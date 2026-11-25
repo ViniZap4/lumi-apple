@@ -361,11 +361,11 @@ struct PanesRenderTests {
                         if id == one {
                             PaneHeaderBar(title: "Launch board", folder: "boards", views: [.board, .source], selection: .board,
                                           canEdit: true, focused: false, onSelect: { _ in }, onClose: {})
-                            KanbanBoardView(model: board, title: "Launch board", status: nil, motion: false, onSource: nil)
+                            KanbanBoardView(model: board, title: "Launch board", status: nil, motion: false, onSource: nil, embedded: true)
                         } else {
                             PaneHeaderBar(title: "launch", folder: "maps", views: [.canvas, .source], selection: .canvas,
                                           canEdit: true, focused: true, badge: "2 editing", onSelect: { _ in }, onClose: {})
-                            CanvasBoardView(model: canvas, title: "Launch plan", motion: false, onSource: nil)
+                            CanvasBoardView(model: canvas, title: "Launch plan", motion: false, onSource: nil, embedded: true)
                         }
                     }
                 }

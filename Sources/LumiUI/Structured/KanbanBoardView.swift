@@ -13,6 +13,9 @@ public struct KanbanBoardView: View {
     let status: String?
     let motion: Bool
     let onSource: (() -> Void)?
+    /// The host pane's header shows the title and view switch: no
+    /// toolbar row; status, pending keys and the filter float top-right.
+    let embedded: Bool
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -30,7 +33,9 @@ public struct KanbanBoardView: View {
     @Environment(\.lumiMotionPolicy) private var policy
     static let space = "kanban-board"
 
-    public init(model: KanbanBoardModel, title: String = "", status: String? = nil, motion: Bool = true, onSource: (() -> Void)? = nil) {
+    public init(model: KanbanBoardModel, title: String = "", status: String? = nil, motion: Bool = true, onSource: (() -> Void)? = nil,
+                embedded: Bool = false) {
+        self.embedded = embedded
         self.model = model
         self.title = title
         self.status = status
@@ -42,8 +47,10 @@ public struct KanbanBoardView: View {
 
     public var body: some View {
         VStack(spacing: 0) {
-            toolbar
-            Divider().overlay(theme.separator)
+            if !embedded {
+                toolbar
+                Divider().overlay(theme.separator)
+            }
             ScrollViewReader { proxy in
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 12) {
@@ -77,6 +84,7 @@ public struct KanbanBoardView: View {
         .coordinateSpace(name: Self.space)
         .overlay(alignment: .topLeading) { ghost }
         .overlay(alignment: .bottom) { noticeView }
+        .overlay(alignment: .bottomTrailing) { if embedded { floatingTools } }
         .background(theme.background)
         .focusable()
         .focusEffectDisabled()
@@ -101,6 +109,29 @@ public struct KanbanBoardView: View {
                 .font(.headline)
                 .foregroundStyle(theme.text)
                 .lineLimit(1)
+            toolItems
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+    }
+
+    /// Embedded: the toolbar's controls minus the title, only when there
+    /// is something to show.
+    @ViewBuilder
+    private var floatingTools: some View {
+        if status != nil || model.pending != nil || model.filterOpen || !model.filter.isEmpty || onSource != nil {
+            HStack(spacing: 10) { toolItems }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.background.opacity(0.92)))
+                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+                .shadow(color: .black.opacity(theme.isDark ? 0.35 : 0.12), radius: 8, y: 3)
+                .padding(10)
+        }
+    }
+
+    @ViewBuilder
+    private var toolItems: some View {
+        Group {
             if let status {
                 Text(status)
                     .font(.caption)
@@ -113,7 +144,7 @@ public struct KanbanBoardView: View {
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(theme.accent)
             }
-            Spacer(minLength: 8)
+            if !embedded { Spacer(minLength: 8) }
             if model.filterOpen || !model.filter.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: "line.3.horizontal.decrease")
@@ -136,8 +167,6 @@ public struct KanbanBoardView: View {
                 ViewToggle(selection: "Board", onSource: onSource)
             }
         }
-        .padding(.horizontal, 16)
-        .frame(height: 44)
     }
 
     // MARK: - Lanes

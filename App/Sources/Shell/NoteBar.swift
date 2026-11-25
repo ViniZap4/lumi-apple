@@ -26,7 +26,9 @@ struct NoteBar: View {
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
-        .frame(height: ShellMetrics.noteBarHeight)
+        // In a split the note bar IS the primary pane's header: same
+        // height as the other panes' headers (one aligned header row).
+        .frame(height: appState.isSplit ? ShellMetrics.paneHeaderHeight : ShellMetrics.noteBarHeight)
         .background(theme.background)
         .overlay(alignment: .bottom) { Hairline() }
         // In a split the note bar is the primary pane's header: a

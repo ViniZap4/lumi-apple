@@ -143,6 +143,9 @@ public struct StructuredNoteView: View {
     let onSource: (() -> Void)?
     /// Open Source with the caret at a UTF-16 offset (canvas JSON error).
     let onSourceAt: ((Int) -> Void)?
+    /// The host's pane header / note bar carries the title and the view
+    /// switch: the board / canvas drops its own toolbar row.
+    let embedded: Bool
     let motion: Bool
     /// Hosts that route keys per pane get the handler here (nil when the
     /// view goes); without it the view installs into `StructuredKeyRouting`.
@@ -167,6 +170,7 @@ public struct StructuredNoteView: View {
         openLink: @escaping (String, StructuredOpenTarget) -> Void = { _, _ in },
         onSource: (() -> Void)? = nil,
         onSourceAt: ((Int) -> Void)? = nil,
+        embedded: Bool = false,
         keySink: ((((StructuredKey) -> Bool)?) -> Void)? = nil,
         readOnly: Bool = false,
         onMode: ((StructuredModeKeys.Request) -> Void)? = nil
@@ -184,6 +188,7 @@ public struct StructuredNoteView: View {
         self.openLink = openLink
         self.onSource = onSource
         self.onSourceAt = onSourceAt
+        self.embedded = embedded
         _state = State(initialValue: StructuredHostState(kind: kind, body: body))
     }
 
@@ -250,9 +255,9 @@ public struct StructuredNoteView: View {
     @ViewBuilder
     private var content: some View {
         if let k = state.kanban {
-            KanbanBoardView(model: k, title: title, status: status, motion: motion, onSource: onSource)
+            KanbanBoardView(model: k, title: title, status: status, motion: motion, onSource: onSource, embedded: embedded)
         } else if let c = state.canvas {
-            CanvasBoardView(model: c, title: title, status: status, motion: motion, onSource: onSource, onSourceAt: onSourceAt)
+            CanvasBoardView(model: c, title: title, status: status, motion: motion, onSource: onSource, onSourceAt: onSourceAt, embedded: embedded)
         }
     }
 

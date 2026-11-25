@@ -129,6 +129,9 @@ struct StructuredPane: View {
                     // The pane header / note bar carries Board | Source.
                     onSource: nil,
                     onSourceAt: { context.openSourceAt($0) },
+                    // One header row per pane (space pass): the pane
+                    // header / note bar shows the title and view switch.
+                    embedded: true,
                     keySink: { context.registerKeys($0) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest
@@ -145,6 +148,9 @@ struct StructuredPane: View {
                     // The pane header / note bar carries Board | Source.
                     onSource: nil,
                     onSourceAt: { context.openSourceAt($0) },
+                    // One header row per pane (space pass): the pane
+                    // header / note bar shows the title and view switch.
+                    embedded: true,
                     keySink: { context.registerKeys($0) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest

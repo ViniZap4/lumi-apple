@@ -22,6 +22,10 @@ public struct CanvasBoardView: View {
     let onSource: (() -> Void)?
     /// Open Source with the caret at a UTF-16 offset (the JSON error).
     let onSourceAt: ((Int) -> Void)?
+    /// The host pane's header already shows the title and the view
+    /// switch: no toolbar row; zoom, fit, colours and status float in a
+    /// tool pill at the bottom right (web `.cv-tools`).
+    let embedded: Bool
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -31,7 +35,8 @@ public struct CanvasBoardView: View {
     @State private var dragging = false
 
     public init(model: CanvasBoardModel, title: String = "", status: String? = nil, motion: Bool = true,
-                onSource: (() -> Void)? = nil, onSourceAt: ((Int) -> Void)? = nil) {
+                onSource: (() -> Void)? = nil, onSourceAt: ((Int) -> Void)? = nil, embedded: Bool = false) {
+        self.embedded = embedded
         self.model = model
         self.title = title
         self.status = status
@@ -56,7 +61,7 @@ public struct CanvasBoardView: View {
                 chrome
                 connectPreview
                 VStack(spacing: 0) {
-                    toolbar
+                    if !embedded { toolbar }
                     if model.invalid != nil { CanvasInvalidBanner(model: model, onSource: openSourceAtError) }
                     Spacer(minLength: 0)
                 }
@@ -80,6 +85,8 @@ public struct CanvasBoardView: View {
             .onChange(of: geo.size) { _, s in model.setSize(s) }
         }
         .overlay(alignment: .bottom) { noticeView }
+        .overlay(alignment: .bottomTrailing) { if embedded { toolPill } }
+        .onAppear { model.topInset = embedded ? 0 : CanvasBoardModel.toolbarHeight }
         .background(theme.background)
         .focusable()
         .focusEffectDisabled()
@@ -320,9 +327,42 @@ public struct CanvasBoardView: View {
             if let onSource { ViewToggle(selection: "Canvas", onSource: onSource) }
         }
         .padding(.horizontal, 14)
-        .frame(height: CanvasBoardModel.topInset)
+        .frame(height: CanvasBoardModel.toolbarHeight)
         .background(.bar)
         .overlay(alignment: .bottom) { Rectangle().fill(theme.separator).frame(height: 0.5) }
+    }
+
+    /// Embedded (split-pane) tools: everything the toolbar row offered
+    /// except the title the pane header already shows.
+    private var toolPill: some View {
+        HStack(spacing: 8) {
+            if let status {
+                Text(status)
+                    .font(.caption)
+                    .foregroundStyle(theme.textDim)
+            }
+            if let p = model.pending {
+                Text(p == "C-w" ? "⌃w" : p)
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(theme.accent)
+            }
+            if model.hasSelection && model.isEditable { palette }
+            HStack(spacing: 2) {
+                iconButton("minus", help: "Zoom out (_ zo ⌘-)") { model.zoom(by: 1 / CanvasGeometry.zoomStep) }
+                Text("\(Int((v.zoom * 100).rounded()))%")
+                    .font(.caption.monospacedDigit())
+                    .foregroundStyle(theme.textDim)
+                    .frame(width: 42)
+                iconButton("plus", help: "Zoom in (+ = zi ⌘+)") { model.zoom(by: CanvasGeometry.zoomStep) }
+                iconButton("arrow.up.left.and.arrow.down.right", help: "Fit (0)") { model.fitAll() }
+            }
+            if let onSource { ViewToggle(selection: "Canvas", onSource: onSource) }
+        }
+        .padding(.horizontal, 8).padding(.vertical, 4)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.background.opacity(0.92)))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+        .shadow(color: .black.opacity(theme.isDark ? 0.35 : 0.12), radius: 8, y: 3)
+        .padding(14)
     }
 
     private var palette: some View {
@@ -433,7 +473,7 @@ public struct CanvasBoardView: View {
         DragGesture(minimumDistance: 0)
             .onChanged { g in
                 // The toolbar strip and the picker own their clicks.
-                if !dragging && (g.startLocation.y < CanvasBoardModel.topInset || model.picker != nil) { return }
+                if !dragging && (g.startLocation.y < model.topInset || model.picker != nil) { return }
                 if !dragging {
                     dragging = true
                     model.pointerDown(at: g.startLocation, shift: Self.shiftDown, panning: Self.spaceHeld || model.spaceDown)

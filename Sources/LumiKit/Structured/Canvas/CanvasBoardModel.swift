@@ -40,7 +40,12 @@ public final class CanvasBoardModel {
         case missing
     }
 
-    public static let topInset = 44.0
+    /// Height of the canvas's own toolbar row.
+    public static let toolbarHeight = 44.0
+    /// Space the board keeps clear at the top for chrome: the toolbar, or
+    /// nothing when the host pane's header carries the title (split
+    /// panes: one header row).
+    public var topInset = CanvasBoardModel.toolbarHeight
     public static let handleRadius = 7.0
 
     public private(set) var doc: any LiveText
@@ -249,8 +254,8 @@ public final class CanvasBoardModel {
     }
 
     public func fitAll(ease: Bool = true) {
-        var v = CanvasGeometry.fit(CanvasGeometry.bounds(nodes.map(\.rect)), size.width, size.height - Self.topInset, pad: 56)
-        v.y += Self.topInset
+        var v = CanvasGeometry.fit(CanvasGeometry.bounds(nodes.map(\.rect)), size.width, size.height - topInset, pad: 56)
+        v.y += topInset
         setViewport(v, ease: ease)
     }
 
@@ -276,9 +281,9 @@ public final class CanvasBoardModel {
         let r = CanvasGeometry.toScreen(viewport, n.rect)
         let pad = 40.0
         guard size.width > 0 else { return }
-        if r.minX >= pad, r.minY >= Self.topInset + pad, r.maxX <= size.width - pad, r.maxY <= size.height - pad { return }
+        if r.minX >= pad, r.minY >= topInset + pad, r.maxX <= size.width - pad, r.maxY <= size.height - pad { return }
         let c = CanvasGeometry.toScreen(viewport, CGPoint(x: n.rect.midX, y: n.rect.midY))
-        pan(dx: size.width / 2 - c.x, dy: (size.height + Self.topInset) / 2 - c.y, ease: true)
+        pan(dx: size.width / 2 - c.x, dy: (size.height + topInset) / 2 - c.y, ease: true)
     }
 
     // MARK: - Selection / editing

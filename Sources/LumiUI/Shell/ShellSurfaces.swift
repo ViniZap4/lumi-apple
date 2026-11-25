@@ -160,7 +160,7 @@ public struct PaneHeaderBar: View {
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
-        .frame(height: 27)
+        .frame(height: ShellMetrics.paneHeaderHeight)
         .background(focused ? theme.text.opacity(theme.isDark ? 0.035 : 0.025) : Color.clear)
         .overlay(alignment: .bottom) { Hairline() }
         // Double-click the header: zoom (buttons inside keep their clicks).

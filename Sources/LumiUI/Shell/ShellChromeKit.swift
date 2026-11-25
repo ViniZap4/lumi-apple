@@ -22,6 +22,9 @@ public enum ShellMetrics {
     public static let statusLineHeight: CGFloat = 21
     public static let legendHeight: CGFloat = 19
     public static let noteBarHeight: CGFloat = 34
+    /// Pane header in a split; the primary pane's note bar shrinks to it
+    /// so every pane's content starts on the same line.
+    public static let paneHeaderHeight: CGFloat = 27
     #if os(macOS)
     /// Room for the traffic lights when the sidebar is hidden.
     public static let trafficLightInset: CGFloat = 78
