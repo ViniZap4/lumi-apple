@@ -37,7 +37,7 @@ import Observation
 /// update sent before it reached the server.
 @Observable
 @MainActor
-public final class NoteSyncSession: CollaborativeDocument {
+public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     public let vaultID: UUID
     public let noteID: String
 
@@ -113,6 +113,10 @@ public final class NoteSyncSession: CollaborativeDocument {
     /// Test seam: the reconnect delay for an attempt.
     @ObservationIgnored public var backoff: @Sendable (Int) -> Double = { SyncBackoff.delay(attempt: $0) }
     @ObservationIgnored public var tickInterval: Double = 3
+    /// Remote carets (awareness `cursor`), resolved against the replica.
+    @ObservationIgnored private let cursorFeed = RemoteCursorBroadcaster()
+    @ObservationIgnored private var cursorStates: [PeerCursorState] = []
+    @ObservationIgnored private var cursorResolveScheduled = false
 
     public init(
         vaultID: UUID,
@@ -194,9 +198,21 @@ public final class NoteSyncSession: CollaborativeDocument {
         phase = .closed
         reconnectStatus = nil
         peers = []
+        cursorStates = []
+        cursorFeed.send(.empty)
     }
 
     public var isDestroyed: Bool { destroyed }
+
+    // MARK: - RemoteCursorSource
+
+    public var currentRemoteCursors: RemoteCursorUpdate {
+        RemoteCursorUpdate(cursors: cursorFeed.last.cursors, moved: [])
+    }
+
+    public func observeRemoteCursors(_ handler: @escaping @MainActor (RemoteCursorUpdate) -> Void) -> RemoteCursorObservation {
+        cursorFeed.observe(handler)
+    }
 
     // MARK: - CollaborativeDocument
 
@@ -223,6 +239,7 @@ public final class NoteSyncSession: CollaborativeDocument {
         guard !result.update.isEmpty else { return }
         changed()
         noteLocalUpdate(result.update)
+        shiftCursors(through: edits)
     }
 
     /// Bookkeeping for every update this replica authored.
@@ -259,6 +276,7 @@ public final class NoteSyncSession: CollaborativeDocument {
             changeHandler?(.undo(change.edits))
         }
         if !change.update.isEmpty { noteLocalUpdate(change.update) }
+        shiftCursors(through: change.edits)
     }
 
     // MARK: - Explicit actions
@@ -424,6 +442,8 @@ public final class NoteSyncSession: CollaborativeDocument {
         guard !destroyed else { return }
         awareness.clearRemotes()
         peers = []
+        cursorStates = []
+        cursorFeed.send(.empty)
         switch code {
         case 4401:
             // A ticket connection may just have presented a stale ticket
@@ -564,7 +584,7 @@ public final class NoteSyncSession: CollaborativeDocument {
         case YProtocol.messageAwareness:
             let (changed, reply) = awareness.apply(msg.body)
             if let reply { transport.send(YProtocol.encodeAwareness(reply)) }
-            if changed { peers = awareness.peers }
+            if changed { awarenessChanged() }
         case YProtocol.messageQueryAwareness:
             transport.send(YProtocol.encodeAwareness(awareness.fullUpdate()))
         case YProtocol.messageAuth:
@@ -580,6 +600,7 @@ public final class NoteSyncSession: CollaborativeDocument {
         guard !edits.isEmpty else { return }
         changed()
         changeHandler?(.remote(edits))
+        if !cursorStates.isEmpty { scheduleCursorResolve() }
     }
 
     // MARK: - Acknowledgement probes
@@ -657,7 +678,69 @@ public final class NoteSyncSession: CollaborativeDocument {
         if let renewal, transportOpen, let transport {
             transport.send(YProtocol.encodeAwareness(renewal))
         }
-        if changed { peers = awareness.peers }
+        if changed { awarenessChanged() }
+    }
+
+    // MARK: - Remote cursors
+
+    private func awarenessChanged() {
+        let p = awareness.peers
+        if p != peers { peers = p }
+        let states = awareness.peerCursors
+        guard states != cursorStates else { return }
+        cursorStates = states
+        scheduleCursorResolve()
+    }
+
+    /// Coalesce resolutions (one scratch clone per main-actor turn).
+    private func scheduleCursorResolve() {
+        guard !cursorResolveScheduled else { return }
+        cursorResolveScheduled = true
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.cursorResolveScheduled = false
+            self.resolveCursors()
+        }
+    }
+
+    /// Resolve every peer's relative positions against the replica.
+    /// Internal for tests.
+    func resolveCursors() {
+        guard !destroyed else { return }
+        guard hasSynced, !cursorStates.isEmpty else {
+            cursorFeed.send(RemoteCursorUpdate(cursors: [], moved: []))
+            return
+        }
+        var positions: [YRelativePosition] = []
+        for s in cursorStates { positions += [s.anchor, s.head] }
+        let resolved = crdt.resolve(positions)
+        let length = crdt.length
+        let previous = Dictionary(cursorFeed.last.cursors.map { ($0.clientID, $0) }, uniquingKeysWith: { a, _ in a })
+        var cursors: [RemoteCursor] = []
+        var moved = Set<UInt64>()
+        for (i, s) in cursorStates.enumerated() {
+            let id = s.peer.clientID
+            let prev = previous[id]
+            // An unresolvable position (deleted character, update not
+            // received yet) keeps its last place.
+            guard let a = resolved[2 * i] ?? prev?.anchor, let h = resolved[2 * i + 1] ?? prev?.head else { continue }
+            let c = RemoteCursor(clientID: id, name: s.peer.name, color: s.peer.color, colorLight: s.colorLight,
+                                 anchor: min(max(0, a), length), head: min(max(0, h), length))
+            if prev?.anchor != c.anchor || prev?.head != c.head { moved.insert(id) }
+            cursors.append(c)
+        }
+        cursorFeed.send(RemoteCursorUpdate(cursors: cursors, moved: moved))
+    }
+
+    /// The local user edited: shift carets without animation (and
+    /// without cloning the doc — this is the typing path).
+    private func shiftCursors(through edits: [TextEdit]) {
+        let last = cursorFeed.last
+        guard !last.cursors.isEmpty, !edits.isEmpty else { return }
+        let sticks = Dictionary(cursorStates.map { ($0.peer.clientID, ($0.anchor.sticksLeft, $0.head.sticksLeft)) },
+                                uniquingKeysWith: { a, _ in a })
+        cursorFeed.send(RemoteCursorUpdate(cursors: RemoteCursorMath.map(last.cursors, through: edits, sticksLeft: sticks),
+                                           moved: []))
     }
 
     /// The awareness clientID this session announces (tests / debugging).

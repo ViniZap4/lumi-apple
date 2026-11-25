@@ -238,6 +238,11 @@ public struct AwarenessState: Sendable {
         remotes.removeAll()
     }
 
+    /// Live remote states (clientID → JSON).
+    var remoteStates: [UInt64: String] {
+        remotes.compactMapValues(\.json)
+    }
+
     /// Visible peers, sorted by name then clientID. States without a
     /// `user` object are ignored.
     public var peers: [PeerPresence] {

@@ -366,6 +366,45 @@ extension YrsSerial {
             a.destroy()
         }
 
+        @Test("remote cursors: a peer's awareness caret resolves, snaps on local typing, glides on remote edits")
+        func remoteCursors() async throws {
+            let room = FakeRoom(text: "hello world")
+            let id = try firstStructID(room.doc.encodeStateAsUpdate())
+            let connector = FakeConnector(room: room)
+            let s = makeSession(connector)
+            var updates: [RemoteCursorUpdate] = []
+            let token = s.observeRemoteCursors { updates.append($0) }
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            func rel(_ off: UInt64) -> String {
+                #"{"type":null,"tname":"content","item":{"client":\#(id.client),"clock":\#(id.clock + off)},"assoc":0}"#
+            }
+            let state = ##"{"user":{"name":"Maya","color":"#f7768e","colorLight":"#f7768e33"},"cursor":{"anchor":\##(rel(0)),"head":\##(rel(5))}}"##
+            let frame = YProtocol.encodeAwareness(AwarenessCodec.encode([AwarenessEntry(clientID: 77, clock: 1, stateJSON: state)]))
+            connector.transports[0].push(.message(frame))
+            #expect(await eventually { updates.last?.cursors.first?.head == 5 })
+            let first = try #require(updates.last)
+            #expect(first.moved == [77])
+            #expect(first.cursors.first?.selection == NSRange(location: 0, length: 5))
+            #expect(first.cursors.first?.colorLight == "#f7768e33")
+            #expect(s.peers.map(\.name) == ["Maya"])
+            // Local typing before the caret: shifted, not "moved" (no glide).
+            s.applyLocal(Replica.ins(0, ">> "))
+            #expect(updates.last?.cursors.first?.anchor == 3)
+            #expect(updates.last?.cursors.first?.head == 8)
+            #expect(updates.last?.moved.isEmpty == true)
+            // A third party's edit re-resolves (moved → glide).
+            room.serverEdit(Replica.ins(0, "#"))
+            #expect(await eventually { updates.last?.cursors.first?.head == 9 })
+            #expect(updates.last?.moved == [77])
+            // The peer leaves: its caret goes.
+            let leave = YProtocol.encodeAwareness(AwarenessCodec.encode([AwarenessEntry(clientID: 77, clock: 2, stateJSON: nil)]))
+            connector.transports[0].push(.message(leave))
+            #expect(await eventually { updates.last?.cursors.isEmpty == true })
+            s.destroy()
+            withExtendedLifetime(token) {}
+        }
+
         @Test("an empty synced replica is flagged; Load file contents seeds it once, explicitly (§2.2.5)")
         func legacyEmpty() async throws {
             let room = FakeRoom(text: "")

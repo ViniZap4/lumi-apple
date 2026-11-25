@@ -46,6 +46,8 @@ protocol EditorTextSurface: AnyObject {
     func scrollViewport(toLine line: Double)
     /// Take keyboard focus (pane navigation back to the editor).
     func focusEditor()
+    /// Remote collaborators' carets / selections / name tags.
+    func showRemoteCursors(_ update: RemoteCursorUpdate)
 }
 
 extension EditorTextSurface {
@@ -58,6 +60,7 @@ extension EditorTextSurface {
     func viewportTopLine() -> Double? { nil }
     func scrollViewport(toLine line: Double) {}
     func focusEditor() {}
+    func showRemoteCursors(_ update: RemoteCursorUpdate) {}
 }
 
 /// What the chrome shows about the editor: mode, pending keys (legend /
@@ -146,6 +149,8 @@ public final class VimController {
     /// split preview's scroll sync.
     @ObservationIgnored public var onUserInteraction: (() -> Void)?
     @ObservationIgnored public private(set) weak var document: CollaborativeDocument?
+    /// Keeps the remote-cursor feed of `document` flowing to the surface.
+    @ObservationIgnored private var remoteCursorObservation: RemoteCursorObservation?
     /// Pane keys (`⌃h/j/k/l`, `⌃w …`) in normal / visual mode. Observed:
     /// the legend shows the `⌃w` completions while one is pending.
     public var paneKeys = EditorPaneKeys()
@@ -185,6 +190,12 @@ public final class VimController {
         guard let document else { return }
         document.changeHandler = { [weak self] change in
             self?.applyDocumentChange(change)
+        }
+        if let source = document as? RemoteCursorSource {
+            remoteCursorObservation = source.observeRemoteCursors { [weak self] update in
+                self?.surface?.showRemoteCursors(update)
+            }
+            surface?.showRemoteCursors(source.currentRemoteCursors)
         }
         if document.text != buffer.text {
             applyDocumentChange(.resync(document.text))

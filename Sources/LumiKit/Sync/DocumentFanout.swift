@@ -75,6 +75,7 @@ public final class DocumentFanout {
         }
 
         public var text: String { document.text }
+        fileprivate var hubDocument: CollaborativeDocument { document }
         public var isEditable: Bool { document.isEditable }
 
         public func applyLocal(_ edits: [TextEdit]) {
@@ -84,5 +85,16 @@ public final class DocumentFanout {
         @discardableResult public func undo() -> Bool { hub?.undo(false, from: self) ?? document.undo() }
         @discardableResult public func redo() -> Bool { hub?.undo(true, from: self) ?? document.redo() }
         public func breakUndoGroup() { document.breakUndoGroup() }
+    }
+}
+
+extension DocumentFanout.View: RemoteCursorSource {
+    /// Remote carets of the shared document (every pane sees them).
+    public var currentRemoteCursors: RemoteCursorUpdate {
+        (hubDocument as? RemoteCursorSource)?.currentRemoteCursors ?? .empty
+    }
+
+    public func observeRemoteCursors(_ handler: @escaping @MainActor (RemoteCursorUpdate) -> Void) -> RemoteCursorObservation {
+        (hubDocument as? RemoteCursorSource)?.observeRemoteCursors(handler) ?? RemoteCursorObservation(handler)
     }
 }

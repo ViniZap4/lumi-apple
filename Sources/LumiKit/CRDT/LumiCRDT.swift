@@ -135,6 +135,79 @@ public final class LumiCRDT {
         return try result.get()
     }
 
+    // MARK: - Relative positions
+
+    /// Resolve Yjs relative positions (a peer's awareness `cursor`) to
+    /// UTF-16 offsets in the current text — Yjs
+    /// `createAbsolutePositionFromRelativePosition`. Nil when a position
+    /// cannot be resolved here: another type, an item we have not
+    /// received yet, or a deleted character.
+    ///
+    /// yswift 0.2.1 exposes neither StickyIndex nor item IDs, so this
+    /// never touches the replica: it clones the doc into a scratch
+    /// replica and, for each distinct item, applies a delete-set-only
+    /// update removing exactly that character — the delta yrs reports
+    /// (`retain r, delete 1`) is its index. Deletions accumulate in the
+    /// scratch doc and are mapped back to original offsets. One clone
+    /// per call; callers coalesce (never per keystroke).
+    public func resolve(_ positions: [YRelativePosition]) -> [Int?] {
+        guard !positions.isEmpty else { return [] }
+        let length = self.length
+        var out = [Int?](repeating: nil, count: positions.count)
+        var wanted: [YItemID] = []
+        var seen = Set<YItemID>()
+        for (i, p) in positions.enumerated() where p.addresses(rootText: Self.textName) {
+            guard let item = p.item else {
+                out[i] = p.assoc >= 0 ? length : 0
+                continue
+            }
+            if seen.insert(item).inserted { wanted.append(item) }
+        }
+        guard !wanted.isEmpty else { return out }
+
+        let scratch = YDocument()
+        let text = scratch.getOrCreateText(named: Self.textName)
+        let collector = DeltaCollector()
+        let sub = text.observe { collector.record($0) }
+        defer { sub.cancel() }
+        let state = encodeStateAsUpdate()
+        scratch.transactSync { txn in try? txn.transactionApplyUpdate(update: Array(state)) }
+
+        var removed: [Int] = [] // original offsets, ascending
+        var found: [YItemID: Int] = [:]
+        for id in wanted {
+            collector.begin()
+            let probe = Self.deleteSetUpdate(client: id.client, clock: id.clock)
+            scratch.transactSync { txn in try? txn.transactionApplyUpdate(update: Array(probe)) }
+            let edits = collector.end()
+            guard edits.count == 1, let e = edits.first, e.length == 1, e.replacement.isEmpty else { continue }
+            var original = e.location
+            for d in removed {
+                if d <= original { original += 1 } else { break }
+            }
+            found[id] = original
+            removed.insert(original, at: removed.firstIndex { $0 > original } ?? removed.count)
+        }
+        for (i, p) in positions.enumerated() {
+            guard let item = p.item, let idx = found[item], p.addresses(rootText: Self.textName) else { continue }
+            out[i] = min(length, idx + (p.assoc < 0 ? 1 : 0))
+        }
+        return out
+    }
+
+    /// lib0-v1 update with no structs and a delete set of exactly one
+    /// character `(client, clock)`.
+    static func deleteSetUpdate(client: UInt64, clock: UInt64) -> Data {
+        var d = Data()
+        YProtocol.writeVarUint(0, into: &d)      // no struct clients
+        YProtocol.writeVarUint(1, into: &d)      // one delete-set client
+        YProtocol.writeVarUint(client, into: &d)
+        YProtocol.writeVarUint(1, into: &d)      // one range
+        YProtocol.writeVarUint(clock, into: &d)
+        YProtocol.writeVarUint(1, into: &d)      // length 1
+        return d
+    }
+
     // MARK: - Remote
 
     /// Merge a peer update (SyncStep2 / Update frame, REST snapshot

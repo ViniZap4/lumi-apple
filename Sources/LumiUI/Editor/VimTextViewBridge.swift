@@ -150,6 +150,8 @@ struct VimTextViewBridge: NSViewRepresentable {
         )
         textView.blockCursorPreference = blockCursor
         textView.yankColor = NSColor(theme.accent)
+        textView.remoteCaretRing = NSColor(theme.background)
+        textView.remoteCaretMotion = context.environment.lumiMotionPolicy
         textView.remoteFlashColor = NSColor(theme.info)
         // Vim visual selection is drawn as a rendering attribute (like
         // the block selection) so it shows whatever the focus state —
@@ -229,6 +231,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        remoteCaretsIfLoaded?.hover(at: convert(event.locationInWindow, from: nil))
         guard live != nil, let onHoverLink, let storage = textStorage, storage.length > 0 else { return }
         let point = convert(event.locationInWindow, from: nil)
         let idx = characterIndexForInsertion(at: point)
@@ -444,6 +447,11 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         controller.surface = self
         if cursorView.superview == nil { addSubview(cursorView) }
         applyingEngineChange = true
+        defer {
+            if let source = controller.document as? RemoteCursorSource {
+                showRemoteCursors(source.currentRemoteCursors)
+            }
+        }
         let styler = self.styler ?? EditorStyler(theme: .tokyoNight, fontSize: 13)
         textStorage?.setAttributedString(NSAttributedString(string: controller.buffer.text, attributes: insertionAttributes ?? styler.baseAttributes))
         if let storage = textStorage {
@@ -513,6 +521,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         applyingEngineChange = false
         if live != nil { liveTextChanged(edits) }
         if !appliedHighlights.isEmpty || !appliedBlock.isEmpty { reapplyRenderingHighlights() }
+        remoteCaretsIfLoaded?.setNeedsLayout()
     }
 
     func showSelection(_ range: NSRange, scroll: Bool) {
@@ -939,6 +948,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             guard let self else { return }
             self.cursorUpdateScheduled = false
             self.updateCursor()
+            self.remoteCaretsIfLoaded?.relayoutNow()
         }
     }
 
@@ -1063,6 +1073,31 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         sv.reflectScrolledClipView(sv.contentView)
     }
 
+    // MARK: Remote collaborators
+
+    private var remoteCaretsStorage: RemoteCaretsOverlay?
+    /// Peer carets, selections and name tags (created on first use).
+    var remoteCarets: RemoteCaretsOverlay {
+        if let remoteCaretsStorage { return remoteCaretsStorage }
+        let o = RemoteCaretsOverlay(host: self, geometry: self)
+        o.ringColor = remoteCaretRing
+        o.motion = remoteCaretMotion
+        remoteCaretsStorage = o
+        return o
+    }
+    var remoteCaretsIfLoaded: RemoteCaretsOverlay? { remoteCaretsStorage }
+    var remoteCaretRing: NSColor = .textBackgroundColor {
+        didSet { remoteCaretsStorage?.ringColor = remoteCaretRing }
+    }
+    var remoteCaretMotion: LumiMotion = .full {
+        didSet { remoteCaretsStorage?.motion = remoteCaretMotion }
+    }
+
+    func showRemoteCursors(_ update: RemoteCursorUpdate) {
+        guard remoteCaretsStorage != nil || !update.cursors.isEmpty else { return }
+        remoteCarets.apply(update, below: cursorView)
+    }
+
     // MARK: Yank highlight
 
     var yankColor: NSColor = .systemTeal
@@ -1173,6 +1208,30 @@ final class YankFlashView: NSView {
             MainActor.assumeIsolated { completion() }
         }
     }
+}
+
+extension VimAppKitTextView: RemoteCaretGeometry {
+    func remoteCaretCell(at offset: Int) -> CGRect? {
+        cellRect(for: NSRange(location: offset, length: 0))
+    }
+
+    func remoteSelectionRects(_ range: NSRange) -> [CGRect] {
+        guard let tlm = textLayoutManager, let tcm = tlm.textContentManager,
+              NSMaxRange(range) <= remoteTextLength,
+              let start = tcm.location(tcm.documentRange.location, offsetBy: range.location),
+              let end = tcm.location(start, offsetBy: range.length),
+              let tr = NSTextRange(location: start, end: end) else { return [] }
+        let origin = textContainerOrigin
+        var rects: [CGRect] = []
+        tlm.ensureLayout(for: tr)
+        tlm.enumerateTextSegments(in: tr, type: .standard, options: []) { _, frame, _, _ in
+            if frame.width > 0.5 { rects.append(frame.offsetBy(dx: origin.x, dy: origin.y)) }
+            return true
+        }
+        return rects
+    }
+
+    var remoteTextLength: Int { (string as NSString).length }
 }
 
 #elseif canImport(UIKit)
