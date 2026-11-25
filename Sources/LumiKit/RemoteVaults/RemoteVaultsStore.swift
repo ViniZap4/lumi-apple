@@ -22,6 +22,7 @@ public final class UnavailableNoteSession: CollaborativeDocument {
     public var hasSynced: Bool { false }
     public var emptyAtSync: Bool { false }
     public var termination: SessionTermination? { nil }
+    public var mode: SyncMode { .read }
     public var connectionNotice: String? { nil }
     public var isDestroyed: Bool { true }
     public var text: String { "" }
@@ -358,14 +359,14 @@ public final class RemoteVaultsStore {
     /// Open (or keep) the live session for a note. Switching notes
     /// destroys the previous session first — retargeting a replica is
     /// forbidden (§2.2.1, V16). No-op on platforms without a CRDT.
-    public func openLiveSession(vaultID: UUID, noteID: String, user: AwarenessUser?) {
+    public func openLiveSession(vaultID: UUID, noteID: String, user: AwarenessUser?, mode: SyncMode = .edit) {
         #if canImport(YSwift)
-        if let s = openSession, s.vaultID == vaultID, s.noteID == noteID, !s.isDestroyed {
+        if let s = openSession, s.vaultID == vaultID, s.noteID == noteID, s.mode == mode, !s.isDestroyed {
             if s.termination == nil { s.start() }
             return
         }
         destroyOpenSession()
-        openSession = acquireSession(vaultID: vaultID, noteID: noteID, user: user)
+        openSession = acquireSession(vaultID: vaultID, noteID: noteID, user: user, mode: mode)
         #endif
     }
 
@@ -373,12 +374,12 @@ public final class RemoteVaultsStore {
     /// pane, a board / canvas view), building and starting it when no
     /// pane holds one. Release it with `releaseSession`. nil where there
     /// is no local CRDT.
-    public func acquireSession(vaultID: UUID, noteID: String, user: AwarenessUser?) -> OpenNoteSession? {
+    public func acquireSession(vaultID: UUID, noteID: String, user: AwarenessUser?, mode: SyncMode = .edit) -> OpenNoteSession? {
         #if canImport(YSwift)
         var made = false
         let session = sessionPool.acquire(Self.poolKey(vaultID, noteID)) {
             made = true
-            let session = makeSession(vaultID: vaultID, noteID: noteID, user: user)
+            let session = makeSession(vaultID: vaultID, noteID: noteID, user: user, mode: mode)
             session.onReplicaConflict = { [weak self, weak session] conflict in
                 guard let self, let session else { return }
                 self.handleReplicaConflict(conflict, from: session, user: user)
@@ -424,16 +425,16 @@ public final class RemoteVaultsStore {
     }
 
     #if canImport(YSwift)
-    private func makeSession(vaultID: UUID, noteID: String, user: AwarenessUser?) -> NoteSyncSession {
+    private func makeSession(vaultID: UUID, noteID: String, user: AwarenessUser?, mode: SyncMode = .edit) -> NoteSyncSession {
         var binding: ReplicaBinding?
-        if let store = replicaStore, let account = replicaAccount {
+        if mode == .edit, let store = replicaStore, let account = replicaAccount {
             let key = ReplicaKey(account: account, vaultID: vaultID, noteID: noteID)
             let row = notes.first { $0.id == noteID && $0.vaultID == vaultID }
             binding = ReplicaBinding(store: store, key: key, title: row?.title, path: row?.path)
             store.evict(protecting: [key])
         }
         return NoteSyncSession(vaultID: vaultID, noteID: noteID, connector: makeConnector(client),
-                               user: user, replica: binding)
+                               user: user, replica: binding, mode: mode)
     }
 
     /// A replica that could not be merged: keep pending text as a

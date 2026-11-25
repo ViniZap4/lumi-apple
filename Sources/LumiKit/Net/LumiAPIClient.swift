@@ -404,10 +404,39 @@ public actor LumiAPIClient {
     /// (~30 s) ticket for the live-sync WebSocket upgrade (`?ticket=`),
     /// so the long-lived token never lands in a URL. Servers without the
     /// endpoint answer 404; callers then fall back to `?token=`.
-    public func createWSTicket(vaultID: UUID, noteID: String) async throws(LumiAPIError) -> WSTicket {
+    public func createWSTicket(vaultID: UUID, noteID: String, mode: SyncMode = .edit) async throws(LumiAPIError) -> WSTicket {
         let escaped = noteID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? noteID
         let path = "/api/vaults/\(vaultID.uuidString.lowercased())/notes/\(escaped)/ws-ticket"
+        // Edit tickets keep the empty body older servers expect; read
+        // tickets (M2: Viewers, mirror books) ask {"mode":"read"}.
+        if mode == .read {
+            return try await request(method: "POST", path: path, body: WSTicketRequest(mode: mode.rawValue), requireToken: true)
+        }
         return try await request(method: "POST", path: path, body: EmptyBody(), requireToken: true)
+    }
+
+    /// `PATCH /api/vaults/:vault/notes/:id {"publish": bool}` (M3, note.edit):
+    /// sets / removes `publish: true` in the note's frontmatter. Canvas
+    /// notes answer 400.
+    public func setNotePublish(vaultID: UUID, noteID: String, publish: Bool) async throws(LumiAPIError) {
+        let escaped = noteID.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? noteID
+        let urlPath = "/api/vaults/\(vaultID.uuidString.lowercased())/notes/\(escaped)"
+        let _: EmptyResponse = try await request(method: "PATCH", path: urlPath, body: PublishFlagRequest(publish: publish), requireToken: true)
+    }
+
+    /// `GET /api/vaults/:vault/federations` (M2; any member).
+    public func listFederations(vaultID: UUID) async throws(LumiAPIError) -> [FederationLink] {
+        let r: FederationListResponse = try await request(method: "GET", path: "/api/vaults/\(vaultID.uuidString.lowercased())/federations",
+                                                          body: nil as EmptyBody?, requireToken: true)
+        return r.federations
+    }
+
+    /// `POST /api/vaults/:vault/federation-invites` — a mirror invite,
+    /// optionally a publish mirror (M3: needs vault.federate AND
+    /// vault.manage; sever_policy defaults to purge for publish).
+    public func createFederationInvite(vaultID: UUID, _ body: FederationInviteRequest) async throws(LumiAPIError) -> FederationInvite {
+        try await request(method: "POST", path: "/api/vaults/\(vaultID.uuidString.lowercased())/federation-invites",
+                          body: body, requireToken: true)
     }
 
     /// `POST /api/vaults/:vault/notes` — capability `note.create` required.
@@ -858,6 +887,10 @@ struct UpdateNoteRequest: Encodable, Sendable {
         if let tags { try c.encode(tags, forKey: .tags) }
     }
 }
+
+struct WSTicketRequest: Encodable, Sendable { let mode: String }
+struct PublishFlagRequest: Encodable, Sendable { let publish: Bool }
+struct FederationListResponse: Decodable, Sendable { let federations: [FederationLink] }
 
 struct EmptyBody: Codable, Sendable {}
 struct EmptyResponse: Codable, Sendable {

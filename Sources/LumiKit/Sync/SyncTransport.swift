@@ -40,8 +40,16 @@ extension SyncTransport {
 /// Opens connections for a note session: resolves auth (ws-ticket first,
 /// `?token=` fallback), builds the URL and dials. Also answers the
 /// auth probe of CRDT-CLIENT-PROTOCOL §5.
+/// What a live socket may do (M2): `edit`, or `read` — Viewers and
+/// mirror books join empty, receive updates and never send any.
+public enum SyncMode: String, Sendable, Equatable {
+    case edit, read
+}
+
 public protocol SyncConnector: Sendable {
     func connect(vaultID: UUID, noteID: String) async throws(SyncConnectError) -> any SyncTransport
+    /// Dial with a ticket of `mode`.
+    func connect(vaultID: UUID, noteID: String, mode: SyncMode) async throws(SyncConnectError) -> any SyncTransport
     func probeAuth() async -> AuthProbeResult
     /// Lineage identity of the note (`crdt_epoch` + `created_at`, from
     /// `GET …/notes/:id`), checked before a persisted replica is merged
@@ -50,6 +58,11 @@ public protocol SyncConnector: Sendable {
 }
 
 extension SyncConnector {
+    /// Connectors without modes dial an edit socket.
+    public func connect(vaultID: UUID, noteID: String, mode: SyncMode) async throws(SyncConnectError) -> any SyncTransport {
+        try await connect(vaultID: vaultID, noteID: noteID)
+    }
+
     /// Connectors that cannot look the note up skip the stamp check; the
     /// state-vector half of the lineage guard still runs.
     public func noteLineage(vaultID: UUID, noteID: String) async -> NoteLineageProbe { .unsupported }
@@ -200,6 +213,10 @@ public final class WebSocketConnector: SyncConnector {
     }
 
     public func connect(vaultID: UUID, noteID: String) async throws(SyncConnectError) -> any SyncTransport {
+        try await connect(vaultID: vaultID, noteID: noteID, mode: .edit)
+    }
+
+    public func connect(vaultID: UUID, noteID: String, mode: SyncMode) async throws(SyncConnectError) -> any SyncTransport {
         guard let baseURL = await client.baseURL,
               let token = await client.token, !token.isEmpty
         else { throw .notConfigured }
@@ -207,7 +224,7 @@ public final class WebSocketConnector: SyncConnector {
         var epoch: String?
         if !ticketUnsupported.withLock({ $0 }) {
             do {
-                let t = try await client.createWSTicket(vaultID: vaultID, noteID: noteID)
+                let t = try await client.createWSTicket(vaultID: vaultID, noteID: noteID, mode: mode)
                 auth = .ticket(t.ticket)
                 epoch = t.crdtEpoch
             } catch {

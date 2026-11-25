@@ -31,19 +31,24 @@ public struct VaultFederation: Codable, Sendable, Equatable, Hashable {
     public let role: String?
     public let homeURL: String?
     public let status: String?
+    /// This server's follower link: `"replica"` | `"mirror"` | nil (M1+).
+    public let mode: String?
 
     enum CodingKeys: String, CodingKey {
-        case role, status
+        case role, status, mode
         case homeURL = "home_url"
     }
 
-    public init(role: String?, homeURL: String?, status: String?) {
+    public init(role: String?, homeURL: String?, status: String?, mode: String? = nil) {
         self.role = role
         self.homeURL = homeURL
         self.status = status
+        self.mode = mode
     }
 
     public var isHome: Bool { role == "home" }
+    /// A read-only mirror on this server.
+    public var isMirror: Bool { role == "mirror" || mode == "mirror" }
 }
 
 /// `GET /api/vaults/:vault/changes` envelope.

@@ -74,7 +74,13 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     /// replaces this session with a fresh one.
     @ObservationIgnored public var onReplicaConflict: ((ReplicaConflict) -> Void)?
 
-    @ObservationIgnored private let crdt: LumiCRDT
+    @ObservationIgnored private var crdt: LumiCRDT
+    /// `.read` (M2): a Viewer / mirror-book socket. Never editable, never
+    /// sends an update (the server closes with 4403 `read_only`).
+    public let mode: SyncMode
+    /// A read session's doc was reset (1012 `mirror_rebuild`): the next
+    /// SyncStep2 refills it and the editor resyncs.
+    @ObservationIgnored private var rebuildPending = false
     @ObservationIgnored public let replica: ReplicaBinding?
     /// False while a restored replica's lineage is unproven.
     @ObservationIgnored private var lineageVerified = true
@@ -124,18 +130,22 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
         connector: any SyncConnector,
         user: AwarenessUser?,
         awarenessClientID: UInt64 = AwarenessState.randomClientID(),
-        replica: ReplicaBinding? = nil
+        replica: ReplicaBinding? = nil,
+        mode: SyncMode = .edit
     ) {
+        self.mode = mode
         self.vaultID = vaultID
         self.noteID = noteID
         self.connector = connector
         self.crdt = LumiCRDT()
-        self.replica = replica
+        // Read sessions keep no offline replica (nothing to send, and a
+        // mirror rebuild must be able to drop the doc).
+        self.replica = mode == .read ? nil : replica
         self.awareness = AwarenessState(clientID: awarenessClientID)
         if let user {
             _ = awareness.setLocal(user.stateJSON())
         }
-        if let replica {
+        if let replica = self.replica {
             let crdt = self.crdt
             replica.stateProvider = { crdt.encodeStateAsUpdate() }
             if let stored = replica.restored { restore(stored) }
@@ -225,7 +235,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     }
 
     public var isEditable: Bool {
-        hasSynced && !destroyed && termination != .forbidden && termination != .notFound
+        mode == .edit && hasSynced && !destroyed && termination != .forbidden && termination != .notFound
             && termination != .lineageChanged
     }
 
@@ -285,7 +295,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     /// when live and the replica is empty.
     @discardableResult
     public func initialiseFromFile(_ body: String) -> Bool {
-        guard hasSynced, phase == .live, crdt.length == 0,
+        guard mode == .edit, hasSynced, phase == .live, crdt.length == 0,
               let update = crdt.initialiseFromFile(body)
         else { return false }
         emptyAtSync = false
@@ -362,7 +372,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
         }
         let transport: any SyncTransport
         do {
-            transport = try await connector.connect(vaultID: vaultID, noteID: noteID)
+            transport = try await connector.connect(vaultID: vaultID, noteID: noteID, mode: mode)
         } catch {
             guard !destroyed, !Task.isCancelled else { return }
             connectTask = nil
@@ -455,7 +465,14 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
                 terminate(.unauthorized)
                 return
             }
+        // Read sockets: 4403 `read_only` is terminal (never a reconnect
+        // loop); edit sockets: no note.edit.
         case 4403: terminate(.forbidden); return
+        case 1012 where mode == .read:
+            // 1012 `mirror_rebuild`: the mirror rebuilt a diverged note
+            // (same epoch). Never merge the old doc into it: join empty
+            // again and resync the view on the next SyncStep2.
+            resetForRebuild()
         case 4404: noteGone(); return
         case 1008: terminate(.policy); return
         default: break
@@ -485,6 +502,16 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
             guard let self, !Task.isCancelled, !self.destroyed else { return }
             await self.connect()
         }
+    }
+
+    private func resetForRebuild() {
+        let shown = text
+        crdt = LumiCRDT()
+        knownServerSV = StateVector()
+        probes.removeAll()
+        rebuildPending = true
+        // Keep showing the old text until the rebuilt doc arrives.
+        textCache = shown
     }
 
     /// 4404 / lineage probe 404: the note is gone. Pending edits become a
@@ -557,7 +584,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
                 }
                 // Server asks what we have that it lacks — including
                 // every offline edit (V11). Empty doc → `[0,0]`.
-                if let diff = try? crdt.encodeDiff(againstStateVector: msg.body) {
+                // A read socket never sends document state.
+                if mode == .edit, let diff = try? crdt.encodeDiff(againstStateVector: msg.body) {
                     transport.send(YProtocol.encodeSyncStep2(update: diff))
                 }
                 // Then our Step1: the server's Step2 reply both fills us
@@ -566,6 +594,13 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
             case YProtocol.syncStep2:
                 guard lineageVerified else { return }
                 applyRemoteUpdate(msg.body)
+                if rebuildPending {
+                    // The mirror rebuilt this note: show its doc as is.
+                    rebuildPending = false
+                    textCache = nil
+                    changed()
+                    changeHandler?(.resync(crdt.text))
+                }
                 acknowledgeProbe()
                 if !hasSynced {
                     hasSynced = true
@@ -596,6 +631,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
 
     private func applyRemoteUpdate(_ update: Data) {
         guard let edits = try? crdt.applyRemote(update: update) else { return }
+        // Refilling a rebuilt doc: the editor resyncs once on Step2.
+        if rebuildPending { return }
         if hasSynced { replica?.recordRemote(update) }
         guard !edits.isEmpty else { return }
         // A peer filled the legacy-empty doc (their "Load file

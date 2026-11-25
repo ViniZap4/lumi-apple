@@ -122,6 +122,9 @@ public struct RemoteNoteContent: Decodable, Sendable, Equatable, Identifiable {
     /// `kanban-plugin` from the parsed `frontmatter` map (server bodies
     /// carry no frontmatter, so this is how a board is recognised).
     public let kanbanPlugin: String?
+    /// `publish: true` in the frontmatter (M3 publish mirrors, scope
+    /// "flagged").
+    public let publish: Bool
 
     enum CodingKeys: String, CodingKey {
         case id, path, body, frontmatter
@@ -130,10 +133,12 @@ public struct RemoteNoteContent: Decodable, Sendable, Equatable, Identifiable {
 
     private struct FrontmatterFlags: Decodable {
         let kanbanPlugin: String?
-        enum CodingKeys: String, CodingKey { case kanbanPlugin = "kanban-plugin" }
+        let publish: Bool?
+        enum CodingKeys: String, CodingKey { case kanbanPlugin = "kanban-plugin", publish }
         init(from decoder: Decoder) throws {
             let c = try decoder.container(keyedBy: CodingKeys.self)
             kanbanPlugin = try? c.decodeIfPresent(String.self, forKey: .kanbanPlugin)
+            publish = try? c.decodeIfPresent(Bool.self, forKey: .publish)
         }
     }
 
@@ -143,15 +148,18 @@ public struct RemoteNoteContent: Decodable, Sendable, Equatable, Identifiable {
         vaultID = try c.decode(UUID.self, forKey: .vaultID)
         path = try c.decode(String.self, forKey: .path)
         body = try c.decode(String.self, forKey: .body)
-        kanbanPlugin = (try? c.decodeIfPresent(FrontmatterFlags.self, forKey: .frontmatter))??.kanbanPlugin
+        let flags = (try? c.decodeIfPresent(FrontmatterFlags.self, forKey: .frontmatter)) ?? nil
+        kanbanPlugin = flags?.kanbanPlugin
+        publish = flags?.publish ?? false
     }
 
-    public init(id: String, vaultID: UUID, path: String, body: String, kanbanPlugin: String? = nil) {
+    public init(id: String, vaultID: UUID, path: String, body: String, kanbanPlugin: String? = nil, publish: Bool = false) {
         self.id = id
         self.vaultID = vaultID
         self.path = path
         self.body = body
         self.kanbanPlugin = kanbanPlugin
+        self.publish = publish
     }
 }
 
@@ -214,16 +222,19 @@ public struct WSTicket: Decodable, Sendable, Equatable {
     /// before redeem, so the doc joined with this ticket IS this epoch.
     /// Nil on servers predating it.
     public let crdtEpoch: String?
+    /// `"edit"` or `"read"` (M2); nil on servers predating modes.
+    public let mode: String?
 
     enum CodingKeys: String, CodingKey {
-        case ticket
+        case ticket, mode
         case expiresAt = "expires_at"
         case crdtEpoch = "crdt_epoch"
     }
 
-    public init(ticket: String, expiresAt: String? = nil, crdtEpoch: String? = nil) {
+    public init(ticket: String, expiresAt: String? = nil, crdtEpoch: String? = nil, mode: String? = nil) {
         self.ticket = ticket
         self.expiresAt = expiresAt
         self.crdtEpoch = crdtEpoch
+        self.mode = mode
     }
 }

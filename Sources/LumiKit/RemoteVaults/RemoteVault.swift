@@ -23,9 +23,14 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
     public let role: String?
     public let canEdit: Bool?
     public let federation: VaultFederation?
+    /// This server only holds a read-only mirror of the vault (M1+).
+    public let mirror: Bool?
+
+    /// Read-only here: a mirror book (the server refuses every write).
+    public var isMirror: Bool { mirror == true || federation?.isMirror == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, name, head, role, federation
+        case id, slug, name, head, role, federation, mirror
         case createdBy = "created_by"
         case createdAt = "created_at"
         case ownerUserID = "owner_user_id"
@@ -36,7 +41,8 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
     public init(id: UUID, slug: String, name: String, createdBy: UUID, createdAt: Date?,
                 ownerUserID: UUID? = nil, copiedFrom: VaultCopyProvenance? = nil,
                 head: Int64? = nil, role: String? = nil, canEdit: Bool? = nil,
-                federation: VaultFederation? = nil) {
+                federation: VaultFederation? = nil, mirror: Bool? = nil) {
+        self.mirror = mirror
         self.id = id
         self.slug = slug
         self.name = name
@@ -67,6 +73,7 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.role = try container.decodeIfPresent(String.self, forKey: .role)
         self.canEdit = try container.decodeIfPresent(Bool.self, forKey: .canEdit)
         self.federation = try container.decodeIfPresent(VaultFederation.self, forKey: .federation)
+        self.mirror = try container.decodeIfPresent(Bool.self, forKey: .mirror)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -88,6 +95,7 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
         try container.encodeIfPresent(role, forKey: .role)
         try container.encodeIfPresent(canEdit, forKey: .canEdit)
         try container.encodeIfPresent(federation, forKey: .federation)
+        try container.encodeIfPresent(mirror, forKey: .mirror)
     }
 }
 

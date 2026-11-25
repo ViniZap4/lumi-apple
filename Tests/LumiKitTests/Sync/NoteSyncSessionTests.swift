@@ -131,6 +131,13 @@ final class FakeConnector: SyncConnector, @unchecked Sendable {
 
     @MainActor init(room: FakeRoom) { self.room = room }
 
+    private(set) var dialedModes: [SyncMode] = []
+
+    func connect(vaultID: UUID, noteID: String, mode: SyncMode) async throws(SyncConnectError) -> any SyncTransport {
+        dialedModes.append(mode)
+        return try await connect(vaultID: vaultID, noteID: noteID)
+    }
+
     func connect(vaultID: UUID, noteID: String) async throws(SyncConnectError) -> any SyncTransport {
         if offline { throw .transient("offline") }
         let mode = modes.isEmpty ? .join : modes.removeFirst()
@@ -171,12 +178,13 @@ func eventually(_ timeout: Double = 2, _ condition: () -> Bool) async -> Bool {
 }
 
 @MainActor
-private func makeSession(_ connector: FakeConnector, note: String = "n1", user: String = "ana") -> NoteSyncSession {
+private func makeSession(_ connector: FakeConnector, note: String = "n1", user: String = "ana", mode: SyncMode = .edit) -> NoteSyncSession {
     let s = NoteSyncSession(
         vaultID: UUID(uuidString: "3F2504E0-4F89-11D3-9A0C-0305E82C3301")!,
         noteID: note,
         connector: connector,
-        user: AwarenessUser(username: user, displayName: user.capitalized)
+        user: AwarenessUser(username: user, displayName: user.capitalized),
+        mode: mode
     )
     s.backoff = { _ in 0.01 }
     return s
@@ -403,6 +411,41 @@ extension YrsSerial {
             #expect(await eventually { updates.last?.cursors.isEmpty == true })
             s.destroy()
             withExtendedLifetime(token) {}
+        }
+
+        @Test("read mode (M2): read ticket, live updates, never sends document state, 4403 terminal, 1012 rebuild resyncs")
+        func readMode() async throws {
+            let room = FakeRoom(text: "hello")
+            let connector = FakeConnector(room: room)
+            let s = makeSession(connector, mode: .read)
+            var changes: [DocumentChange] = []
+            s.changeHandler = { changes.append($0) }
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            #expect(connector.dialedModes == [.read])
+            #expect(s.text == "hello")
+            #expect(!s.isEditable)
+            s.applyLocal(Replica.ins(0, "x"))
+            #expect(!s.initialiseFromFile("x"))
+            #expect(s.text == "hello")
+            // Live: a peer's edit arrives.
+            room.serverEdit(Replica.ins(5, " world"))
+            #expect(await eventually { s.text == "hello world" })
+            // Nothing document-changing (no Step2, no update) ever left.
+            let sent = room.received.filter { $0.type == YProtocol.messageSync && $0.syncSub != YProtocol.syncStep1 }
+            #expect(sent.isEmpty)
+            // 1012 mirror_rebuild: reconnect, rejoin empty, resync once.
+            connector.transports[0].drop(code: 1012)
+            #expect(await eventually { connector.transports.count == 2 && s.phase == .live })
+            #expect(await eventually { changes.contains(.resync("hello world")) })
+            #expect(s.text == "hello world")
+            #expect(s.termination == nil)
+            // 4403 read_only: terminal, no reconnect loop.
+            connector.transports[1].drop(code: 4403)
+            #expect(await eventually { s.termination == .forbidden })
+            try await Task.sleep(nanoseconds: 80_000_000)
+            #expect(connector.transports.count == 2)
+            s.destroy()
         }
 
         @Test("an empty synced replica is flagged; Load file contents seeds it once, explicitly (§2.2.5)")

@@ -81,6 +81,66 @@ struct LumiAPIClientVaultTests {
         }
     }
 
+    @Test("M2/M3: read ws-ticket sends {mode:read}; publish PATCH; federations list; mirror invite with consent")
+    func federationM2M3() async throws {
+        let vaultID = UUID(uuidString: "3F2504E0-4F89-11D3-9A0C-0305E82C3301")!
+        @Sendable func body(_ request: URLRequest) -> String {
+            var sent = Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let n = stream.read(&buffer, maxLength: buffer.count)
+                    if n <= 0 { break }
+                    sent.append(buffer, count: n)
+                }
+                stream.close()
+            }
+            return String(data: sent, encoding: .utf8) ?? ""
+        }
+        MockURLProtocol.setHandler { request in
+            let path = request.url?.path ?? ""
+            let ok = { (status: Int, json: String) in
+                (HTTPURLResponse(url: request.url!, statusCode: status, httpVersion: nil, headerFields: nil)!, Data(json.utf8))
+            }
+            if path.hasSuffix("/ws-ticket") {
+                #expect(body(request) == #"{"mode":"read"}"#)
+                return ok(201, #"{"ticket":"t1","expires_at":"2026-11-25T10:00:30Z","crdt_epoch":"e1","mode":"read"}"#)
+            }
+            if path.hasSuffix("/federations") {
+                return ok(200, #"{"federations":[{"id":"f1","vault_id":"x","role":"home","peer_url":"https://m.example","status":"active","mode":"mirror","sever_policy":"purge","publish":{"allowed":true,"scope":"folder:pub","index":false},"paused":false,"last_contact_at":null,"mirror_acked_seq":10,"head_seq":13,"lag_seq":3,"pending_deletes":2,"oldest_pending_delete_at":"2026-11-23T10:00:00Z","erasure_lagging":true},{"id":"f2","vault_id":"x","role":"follower","peer_url":"https://h.example","status":"active","mode":"mirror","publish":null,"paused":true,"home_seq":5,"promoted":false,"last_integrity_at":null}]}"#)
+            }
+            if path.hasSuffix("/federation-invites") {
+                let b = body(request)
+                #expect(b.contains(#""mode":"mirror""#))
+                #expect(b.contains(#""scope":"flagged""#))
+                #expect(b.contains(#""index":false"#))
+                return ok(201, #"{"token":"tok","mode":"mirror","sever_policy":"purge","publish":{"allowed":true,"scope":"flagged"},"expires_at":"2026-12-01T00:00:00Z"}"#)
+            }
+            #expect(request.httpMethod == "PATCH")
+            #expect(body(request) == #"{"publish":true}"#)
+            return ok(200, "{}")
+        }
+        let client = makeClient()
+        await client.setBaseURL(baseURL)
+        await client.setToken("tok-123")
+        let t = try await client.createWSTicket(vaultID: vaultID, noteID: "n1", mode: .read)
+        #expect(t.mode == "read" && t.crdtEpoch == "e1")
+        let links = try await client.listFederations(vaultID: vaultID)
+        #expect(links.count == 2)
+        #expect(links[0].lagSeq == 3 && links[0].pendingDeletes == 2 && links[0].erasureLagging)
+        #expect(links[0].publish?.scope == "folder:pub")
+        #expect(FederationCopy.lag(links[0]) == "3 alterações atrás")
+        #expect(FederationCopy.pendingDeletes(links[0]) == "2 exclusões pendentes")
+        #expect(FederationCopy.erasureWarning(links[0]) != nil)
+        #expect(FederationCopy.status(links[1]) == "pausado")
+        #expect(FederationCopy.integrity(links[1]) == "integridade ainda não verificada")
+        #expect(links[1].publish == nil && links[1].homeSeq == 5)
+        let inv = try await client.createFederationInvite(vaultID: vaultID, FederationInviteRequest(publish: PublishPolicy()))
+        #expect(inv.token == "tok" && inv.severPolicy == "purge")
+        try await client.setNotePublish(vaultID: vaultID, noteID: "n1", publish: true)
+    }
+
     @Test("login with validation failure surfaces .server")
     func loginValidationFail() async throws {
         MockURLProtocol.setHandler { request in
