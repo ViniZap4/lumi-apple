@@ -31,6 +31,6 @@ struct AccountLockedTests {
         #expect(LumiAPIError.accountLockedMessage(retryAfter: 540) == "Conta bloqueada — tente de novo em 9 min")
         #expect(LumiAPIError.accountLockedMessage(retryAfter: 541) == "Conta bloqueada — tente de novo em 10 min")
         #expect(LumiAPIError.accountLockedMessage(retryAfter: 5) == "Conta bloqueada — tente de novo em 1 min")
-        #expect(LumiAPIError.accountLockedMessage(retryAfter: nil) == "Conta bloqueada — tente de novo mais tarde")
+        #expect(LumiAPIError.accountLockedMessage(retryAfter: nil) == "Conta bloqueada — tente de novo mais tarde.")
     }
 }

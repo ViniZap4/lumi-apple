@@ -34,7 +34,7 @@ extension LumiAPIError {
     /// pt-BR copy for a locked account: "Conta bloqueada — tente de novo
     /// em N min" (minutes rounded up, at least 1).
     public static func accountLockedMessage(retryAfter: Int?) -> String {
-        guard let s = retryAfter, s > 0 else { return "Conta bloqueada — tente de novo mais tarde" }
+        guard let s = retryAfter, s > 0 else { return "Conta bloqueada — tente de novo mais tarde." }
         let minutes = max(1, (s + 59) / 60)
         return "Conta bloqueada — tente de novo em \(minutes) min"
     }

@@ -770,10 +770,14 @@ struct CanvasInvalidBanner: View {
                 Text(Self.headline(model.invalidLocation))
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(theme.text)
-                Text("Somente leitura — mostrando a última versão válida.")
+                Text("Mostrando a última versão válida, somente leitura.")
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
-                if let detail = model.invalidLocation?.message ?? model.invalid?.replacingOccurrences(of: "Invalid JSON: ", with: "") {
+                if model.twoDocuments != nil {
+                    Text("O arquivo tem dois canvases seguidos (provavelmente duas edições simultâneas).")
+                        .font(.caption)
+                        .foregroundStyle(theme.textDim)
+                } else if let detail = model.invalidLocation?.message ?? model.invalid?.replacingOccurrences(of: "Invalid JSON: ", with: "") {
                     Text(detail)
                         .font(.caption.monospaced())
                         .foregroundStyle(theme.textDim)
@@ -783,9 +787,15 @@ struct CanvasInvalidBanner: View {
             }
             Spacer(minLength: 8)
             if let onSource {
-                Button("Abrir Source", action: onSource)
+                Button(model.invalidLocation.map { "Abrir Source (linha \($0.line))" } ?? "Abrir Source", action: onSource)
                     .buttonStyle(.borderless)
                     .help("Abre o Source com o cursor no erro")
+            }
+            if model.canKeepNewerDocument {
+                Button("Manter a versão mais recente") { model.keepNewerDocument() }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .help("Desfaz com u ou ⌘Z")
             }
             if model.canRestoreLastValid {
                 Button("Restaurar última versão válida") { model.restoreLastValid() }

@@ -57,6 +57,9 @@ public final class CanvasBoardModel {
     public private(set) var lastValidText: String?
     /// Where the JSON broke (nil when valid, or not a syntax error).
     public private(set) var invalidLocation: CanvasErrorLocation?
+    /// The file is two concatenated canvases (two replicas' first writes
+    /// into an empty text): "Manter a versão mais recente".
+    public private(set) var twoDocuments: (CanvasJSONDocument, CanvasJSONDocument)?
     /// Local geometry during a gesture (never written until drop).
     public private(set) var drafts: [String: CGRect] = [:]
     public private(set) var viewport = CanvasViewport()
@@ -121,8 +124,10 @@ public final class CanvasBoardModel {
             lastGood = (p.nodes, p.edges)
             lastValidText = text
             invalidLocation = nil
+            twoDocuments = nil
         } else {
             invalidLocation = CanvasErrorLocation(text: text)
+            twoDocuments = CanvasRecover.splitDocuments(text)
         }
         // Drop selection of nodes that are gone.
         let ids = Set(baseNodes.map(\.id))
@@ -195,19 +200,41 @@ public final class CanvasBoardModel {
         invalid != nil && !readOnly && doc.isEditable && lastValidText != nil && lastValidText != doc.read()
     }
 
-    /// Bring back the last text that parsed: ONE minimal ranged edit from
-    /// the current (broken) text, through the LiveText — so it is a
-    /// normal local change, undoable with `u` / ⌘Z like any other.
+    /// Bring back the last text that parsed: minimal per-hunk ranged edits
+    /// from the current (broken) text in ONE LiveText apply — a normal
+    /// local change, undoable with `u` / ⌘Z like any other.
     @discardableResult
     public func restoreLastValid() -> Bool {
         guard canRestoreLastValid, let good = lastValidText else { return false }
         let cur = doc.read()
-        guard let edit = RangedEdits.diff(cur, good) else { return false }
-        guard Canvas.fitsLimit(cur, [edit]) else {
+        return write(cur, good)
+    }
+
+    /// Two concatenated documents: keep the most recent one.
+    public var canKeepNewerDocument: Bool {
+        invalid != nil && !readOnly && doc.isEditable && twoDocuments != nil
+    }
+
+    @discardableResult
+    public func keepNewerDocument() -> Bool {
+        guard canKeepNewerDocument else { return false }
+        let cur = doc.read()
+        guard let docs = CanvasRecover.splitDocuments(cur) else { return false }
+        let keep = CanvasRecover.newerDocument(docs, lastValid: lastValidText)
+        guard write(cur, CanvasRecover.keepDocumentText(cur, keep)) else { return false }
+        flash("Versão mais recente mantida (u desfaz)")
+        return true
+    }
+
+    /// Minimal per-hunk ranged edits from `cur` to `next`, one transaction.
+    private func write(_ cur: String, _ next: String) -> Bool {
+        let edits = RangedEdits.diffEdits(cur, next)
+        guard !edits.isEmpty else { return false }
+        guard Canvas.fitsLimit(cur, edits) else {
             flash("Canvas too large (4 MiB limit)")
             return false
         }
-        doc.apply([edit])
+        doc.apply(edits)
         return true
     }
 

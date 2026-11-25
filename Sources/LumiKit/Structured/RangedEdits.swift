@@ -80,4 +80,116 @@ public enum RangedEdits {
     public static func cost(_ edits: [TextEdit]) -> Int {
         edits.reduce(0) { $0 + ($1.to - $1.from) + $1.insert.utf16.count }
     }
+
+    /// Minimal ranged edits turning `a` into `b`: one edit per changed run
+    /// of lines (Myers line diff), each trimmed to its own common prefix /
+    /// suffix — port of web `diffEdits`. Unchanged lines between two
+    /// changes are never rewritten, so a peer's concurrent edit there is
+    /// not displaced: with the single prefix/suffix hunk, moving two
+    /// distant canvas nodes deleted and re-inserted every node between
+    /// them and a concurrent edit of one survived as an orphan fragment
+    /// (invalid JSON). Disjoint, in `a` coordinates. Falls back to `diff`
+    /// when the line diff exceeds `maxD`.
+    public static func diffEdits(_ a: String, _ b: String, maxD: Int = 400) -> [TextEdit] {
+        guard let whole = diff(a, b) else { return [] }
+        let x = Array(a.utf16)
+        let y = Array(b.utf16)
+        // Whole lines around the changed span.
+        var lineStart = 0
+        if whole.from > 0 {
+            var i = whole.from - 1
+            while i >= 0, x[i] != 0x0A { i -= 1 }
+            lineStart = i + 1
+        }
+        let tailA = x.count - whole.to
+        var lineEndA = x.count
+        if let nl = x[whole.to...].firstIndex(of: 0x0A) { lineEndA = nl + 1 }
+        let suffix = x.count - lineEndA
+        if suffix > tailA { return [whole] }
+        let midA = Array(x[lineStart..<lineEndA])
+        let midB = Array(y[lineStart..<(y.count - suffix)])
+        let la = splitLines(midA)
+        let lb = splitLines(midB)
+        if la.count < 3, lb.count < 3 { return [whole] }
+        guard let hunks = lineHunks(la, lb, maxD: maxD), hunks.count > 1 else { return [whole] }
+        var offA = [0]
+        for l in la { offA.append(offA[offA.count - 1] + l.count) }
+        var offB = [0]
+        for l in lb { offB.append(offB[offB.count - 1] + l.count) }
+        var edits: [TextEdit] = []
+        for (a0, a1, b0, b1) in hunks {
+            let sa = String(decoding: midA[offA[a0]..<offA[a1]], as: UTF16.self)
+            let sb = String(decoding: midB[offB[b0]..<offB[b1]], as: UTF16.self)
+            if let e = diff(sa, sb, offset: lineStart + offA[a0]) { edits.append(e) }
+        }
+        return edits
+    }
+
+    private static func splitLines(_ s: [UInt16]) -> [ArraySlice<UInt16>] {
+        var out: [ArraySlice<UInt16>] = []
+        var start = 0
+        for i in s.indices where s[i] == 0x0A {
+            out.append(s[start...i])
+            start = i + 1
+        }
+        if start < s.count { out.append(s[start...]) }
+        return out
+    }
+
+    /// Line hunks `[aFrom, aTo) → [bFrom, bTo)` by Myers' O(ND) diff, or
+    /// nil when the edit distance exceeds `maxD`.
+    private static func lineHunks(_ a: [ArraySlice<UInt16>], _ b: [ArraySlice<UInt16>], maxD: Int) -> [(Int, Int, Int, Int)]? {
+        let n = a.count, m = b.count
+        let maxDist = min(n + m, maxD)
+        let off = maxDist + 1
+        var v = [Int](repeating: 0, count: 2 * maxDist + 3)
+        var trace: [[Int]] = []
+        var found = -1
+        outer: for d in 0...maxDist {
+            trace.append(v)
+            var k = -d
+            while k <= d {
+                var x = (k == -d || (k != d && v[off + k - 1] < v[off + k + 1])) ? v[off + k + 1] : v[off + k - 1] + 1
+                var y = x - k
+                while x < n, y < m, a[x] == b[y] {
+                    x += 1
+                    y += 1
+                }
+                v[off + k] = x
+                if x >= n, y >= m {
+                    found = d
+                    break outer
+                }
+                k += 2
+            }
+        }
+        guard found >= 0 else { return nil }
+        var keep: [(Int, Int)] = []
+        var x = n, y = m
+        var d = found
+        while d >= 0 {
+            let vd = trace[d]
+            let k = x - y
+            let prevK = (k == -d || (k != d && vd[off + k - 1] < vd[off + k + 1])) ? k + 1 : k - 1
+            let px = vd[off + prevK]
+            let py = px - prevK
+            while x > px, y > py, x > 0, y > 0 {
+                x -= 1
+                y -= 1
+                keep.append((x, y))
+            }
+            x = px
+            y = py
+            d -= 1
+        }
+        keep.reverse()
+        var hunks: [(Int, Int, Int, Int)] = []
+        var ax = 0, by = 0
+        for (kx, ky) in keep + [(n, m)] {
+            if kx > ax || ky > by { hunks.append((ax, kx, by, ky)) }
+            ax = kx + 1
+            by = ky + 1
+        }
+        return hunks
+    }
 }

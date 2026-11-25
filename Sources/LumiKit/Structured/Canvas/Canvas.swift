@@ -418,15 +418,17 @@ public enum Canvas {
         }
     }
 
-    /// Apply `op` to the CURRENT text and return the minimal edit (or []
+    /// Apply `op` to the CURRENT text and return the minimal edits (or []
     /// when nothing changes / the text does not parse). The file keeps
     /// its style.
     public static func commit(_ current: String, _ op: CanvasOp) -> [TextEdit] {
         guard let p = parse(current).parsed else { return [] }
         let empty = current.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
         let next = serialize(op(p.data), style: empty ? .default : p.style)
-        guard let e = RangedEdits.diff(current, next) else { return [] }
-        return [e]
+        // One edit per changed run of lines: a multi-node move never
+        // rewrites the nodes between the moved ones (concurrent edits of
+        // those merge intact — see CanvasMergeTests).
+        return RangedEdits.diffEdits(current, next)
     }
 
     // MARK: - Node builders (key order matches the web client's literals)
@@ -458,9 +460,9 @@ public enum Canvas {
 
     /// UTF-8 size guard for a commit (server limit: 4 MiB per note).
     public static func fitsLimit(_ current: String, _ edits: [TextEdit]) -> Bool {
-        guard let e = edits.first else { return true }
+        guard !edits.isEmpty else { return true }
         let cur = current.utf16.count
-        if cur + e.insert.utf16.count <= 1_000_000 { return true }
+        if cur + edits.reduce(0, { $0 + $1.insert.utf16.count }) <= 1_000_000 { return true }
         return RangedEdits.apply(edits, to: current).utf8.count <= maxBytes
     }
 }
