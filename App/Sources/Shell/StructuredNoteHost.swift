@@ -128,6 +128,7 @@ struct StructuredPane: View {
                     openLink: { context.openStructured($0, $1) },
                     // The pane header / note bar carries Board | Source.
                     onSource: nil,
+                    onSourceAt: { context.openSourceAt($0) },
                     keySink: { context.registerKeys($0) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest
@@ -143,6 +144,7 @@ struct StructuredPane: View {
                     openLink: { context.openStructured($0, $1) },
                     // The pane header / note bar carries Board | Source.
                     onSource: nil,
+                    onSourceAt: { context.openSourceAt($0) },
                     keySink: { context.registerKeys($0) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest

@@ -253,6 +253,47 @@ struct CanvasBoardModelTests {
         #expect(m.invalid == nil && m.isEditable)
     }
 
+    @Test("JSON inválido: the error's line/column; restore = one minimal ranged edit, undoable")
+    func invalidRestore() {
+        let (m, lt) = model()
+        let good = lt.read()
+        #expect(m.lastValidText == good)
+        #expect(m.invalidLocation == nil)
+        // A peer deletes a closing quote on line 3 (mid-edit in Source).
+        let ns = good as NSString
+        let line3 = ns.lineRange(for: NSRange(location: (good.split(separator: "\n", omittingEmptySubsequences: false)[0...1].joined(separator: "\n") as NSString).length + 1, length: 0))
+        let quote = ns.range(of: "\"", options: [], range: NSRange(location: line3.location, length: line3.length))
+        lt.remote([TextEdit(location: quote.location, length: 1, replacement: "")])
+        let loc = try! #require(m.invalidLocation)
+        #expect(loc.line >= 3)
+        #expect(loc.offset > quote.location - 1)
+        #expect(m.lastValidText == good)
+        #expect(m.canRestoreLastValid)
+        // Reading mode never edits.
+        m.readOnly = true
+        #expect(!m.restoreLastValid())
+        m.readOnly = false
+        let before = lt.read()
+        #expect(m.restoreLastValid())
+        #expect(lt.read() == good)
+        #expect(m.invalid == nil && m.invalidLocation == nil)
+        // One ranged edit, not a replace-all: only the quote came back.
+        #expect(RangedEdits.diff(before, good).map { $0.length == 0 && $0.insert == "\"" } == true)
+        lt.undo()
+        #expect(lt.read() == before)
+        #expect(m.invalid != nil)
+    }
+
+    @Test("error location: 1-based line and column from the parser offset")
+    func errorLocation() {
+        let loc = CanvasErrorLocation(text: "{\n  \"nodes\": [\n    x\n]}")
+        #expect(loc?.line == 3)
+        #expect(loc?.column == 5)
+        #expect(CanvasErrorLocation(text: "{}") == nil)
+        #expect(CanvasErrorLocation(text: "  ") == nil)
+        #expect(CanvasBoardModel(doc: MemoryLiveText("{oops")).lastValidText == nil)
+    }
+
     @Test("zoom keys and wheel; links open only over http(s)")
     func zoomAndLinks() {
         let (m, _) = model()

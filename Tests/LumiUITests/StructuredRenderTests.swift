@@ -83,17 +83,26 @@ struct StructuredRenderTests {
         m.setPreview("Projects/Roadmap.md", .ok("# Roadmap\n\n- [x] Kanban board\n- [ ] Canvas view\n- [ ] Hover preview\n\nShip **part 2** by December."))
         m.select(["b1c2d3e4f5a6b7c8"])
         let size = NSSize(width: 1100, height: 680)
-        let h = Self.host(CanvasBoardView(model: m, title: "Launch plan", motion: false, onSource: {}), theme: theme, size: size)
+        var jumped: Int?
+        let h = Self.host(CanvasBoardView(model: m, title: "Launch plan", motion: false, onSource: {}, onSourceAt: { jumped = $0 }), theme: theme, size: size)
         Self.settle(h, 0.4)
         #expect(m.size == CGSize(width: 1100, height: 680))
         #expect(m.viewport.zoom > 0.5)
         let mode = theme.tokens.isDark ? "dark" : "light"
         try Self.png(h, "canvas-\(mode)")
-        // Invalid JSON mid-edit: banner + last good parse.
-        lt.remote([TextEdit(from: 0, to: 1, insert: "")])
+        // Invalid JSON mid-edit (a peer dropped a quote on line 4):
+        // pt-BR banner with the position, Abrir Source, Restaurar.
+        let ns = lt.read() as NSString
+        var lineStart = 0
+        for _ in 0..<3 { lineStart = NSMaxRange(ns.lineRange(for: NSRange(location: lineStart, length: 0))) }
+        let quote = ns.range(of: "\"", options: [], range: NSRange(location: lineStart, length: ns.length - lineStart))
+        lt.remote([TextEdit(location: quote.location, length: 1, replacement: "")])
         Self.settle(h)
         #expect(m.invalid != nil && m.nodes.count == 5)
+        #expect(m.invalidLocation != nil && m.canRestoreLastValid)
+        #expect(CanvasInvalidBanner.headline(m.invalidLocation).hasPrefix("JSON inválido na linha"))
         try Self.png(h, "canvas-invalid-\(mode)")
+        _ = jumped
     }
 }
 #endif

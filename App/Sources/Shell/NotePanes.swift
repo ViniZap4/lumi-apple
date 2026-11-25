@@ -379,6 +379,7 @@ struct SecondaryNotePane: View {
 extension AppState {
     func adoptPaneEditor(_ controller: VimController, leaf: PaneLeafID) {
         paneEditors[leaf] = WeakVimController(controller)
+        if let offset = pendingSourceJumps.removeValue(forKey: leaf) { controller.revealUTF16Offset(offset) }
         controller.paneKeys.ctrlHJKL = preferences.ctrlHJKLPanes
         controller.onPaneCommand = { [weak self] command in self?.performPane(command) ?? false }
         controller.onFocus = { [weak self] in self?.noteSecondaryFocus(leaf) }

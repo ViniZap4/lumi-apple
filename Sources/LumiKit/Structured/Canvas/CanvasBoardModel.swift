@@ -47,6 +47,11 @@ public final class CanvasBoardModel {
     public private(set) var text: String
     public private(set) var parse: CanvasParse
     public private(set) var lastGood: (nodes: [CanvasNode], edges: [CanvasEdge]) = ([], [])
+    /// The last text that parsed — what "Restaurar última versão válida"
+    /// brings back.
+    public private(set) var lastValidText: String?
+    /// Where the JSON broke (nil when valid, or not a syntax error).
+    public private(set) var invalidLocation: CanvasErrorLocation?
     /// Local geometry during a gesture (never written until drop).
     public private(set) var drafts: [String: CGRect] = [:]
     public private(set) var viewport = CanvasViewport()
@@ -107,7 +112,13 @@ public final class CanvasBoardModel {
     }
 
     private func adoptParse() {
-        if let p = parse.parsed { lastGood = (p.nodes, p.edges) }
+        if let p = parse.parsed {
+            lastGood = (p.nodes, p.edges)
+            lastValidText = text
+            invalidLocation = nil
+        } else {
+            invalidLocation = CanvasErrorLocation(text: text)
+        }
         // Drop selection of nodes that are gone.
         let ids = Set(baseNodes.map(\.id))
         if selection.contains(where: { !ids.contains($0) }) { selection = selection.filter(ids.contains) }
@@ -170,6 +181,29 @@ public final class CanvasBoardModel {
         }
         if !edits.isEmpty { doc.apply(edits) }
         return !edits.isEmpty
+    }
+
+    // MARK: - Invalid JSON recovery
+
+    /// The banner can offer "Restaurar última versão válida".
+    public var canRestoreLastValid: Bool {
+        invalid != nil && !readOnly && doc.isEditable && lastValidText != nil && lastValidText != doc.read()
+    }
+
+    /// Bring back the last text that parsed: ONE minimal ranged edit from
+    /// the current (broken) text, through the LiveText — so it is a
+    /// normal local change, undoable with `u` / ⌘Z like any other.
+    @discardableResult
+    public func restoreLastValid() -> Bool {
+        guard canRestoreLastValid, let good = lastValidText else { return false }
+        let cur = doc.read()
+        guard let edit = RangedEdits.diff(cur, good) else { return false }
+        guard Canvas.fitsLimit(cur, [edit]) else {
+            flash("Canvas too large (4 MiB limit)")
+            return false
+        }
+        doc.apply([edit])
+        return true
     }
 
     // MARK: - Viewport

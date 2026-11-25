@@ -174,6 +174,7 @@ extension AppState {
     /// Wire the mounted editor / split so clicks keep `paneFocus` true.
     func adoptEditor(_ controller: VimController) {
         activeEditor = controller
+        if let offset = pendingSourceJumps.removeValue(forKey: primaryLeaf) { controller.revealUTF16Offset(offset) }
         controller.paneKeys.ctrlHJKL = preferences.ctrlHJKLPanes
         controller.onPaneCommand = { [weak self] command in
             self?.performPane(command) ?? false

@@ -42,6 +42,9 @@ struct NoteViewContext {
     let releaseSession: @MainActor (NoteViewSession) -> Void
     /// Switch this pane to another view (Board ⇄ Source).
     let switchView: @MainActor (NoteViewMode) -> Void
+    /// Switch to Source with the caret at a UTF-16 offset (canvas
+    /// "JSON inválido" → "Abrir Source").
+    let openSourceAt: @MainActor (Int) -> Void
     /// Open a book path / card link from a structured view: here, in a
     /// vertical split, or (link nodes) in the browser.
     let openStructured: @MainActor (String, StructuredOpenTarget) -> Void
@@ -149,6 +152,10 @@ extension AppState {
             acquireSession: { [weak self] in self?.acquireNoteViewSession(path: path, owner: owner) },
             releaseSession: { $0.release() },
             switchView: { [weak self] v in self?.setPaneView(leaf, v) },
+            openSourceAt: { [weak self] offset in
+                self?.pendingSourceJumps[leaf] = offset
+                self?.setPaneView(leaf, .source)
+            },
             openStructured: { [weak self] href, target in self?.openStructuredLink(href, target, from: leaf) },
             registerKeys: { [weak self] handler in self?.structuredKeySinks[leaf] = handler },
             retain: { [weak self] h in

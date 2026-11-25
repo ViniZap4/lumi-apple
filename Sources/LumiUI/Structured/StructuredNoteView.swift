@@ -141,6 +141,8 @@ public struct StructuredNoteView: View {
     let loadNote: ((String) async -> String?)?
     let openLink: (String, StructuredOpenTarget) -> Void
     let onSource: (() -> Void)?
+    /// Open Source with the caret at a UTF-16 offset (canvas JSON error).
+    let onSourceAt: ((Int) -> Void)?
     let motion: Bool
     /// Hosts that route keys per pane get the handler here (nil when the
     /// view goes); without it the view installs into `StructuredKeyRouting`.
@@ -164,6 +166,7 @@ public struct StructuredNoteView: View {
         motion: Bool = true,
         openLink: @escaping (String, StructuredOpenTarget) -> Void = { _, _ in },
         onSource: (() -> Void)? = nil,
+        onSourceAt: ((Int) -> Void)? = nil,
         keySink: ((((StructuredKey) -> Bool)?) -> Void)? = nil,
         readOnly: Bool = false,
         onMode: ((StructuredModeKeys.Request) -> Void)? = nil
@@ -180,6 +183,7 @@ public struct StructuredNoteView: View {
         self.motion = motion
         self.openLink = openLink
         self.onSource = onSource
+        self.onSourceAt = onSourceAt
         _state = State(initialValue: StructuredHostState(kind: kind, body: body))
     }
 
@@ -248,7 +252,7 @@ public struct StructuredNoteView: View {
         if let k = state.kanban {
             KanbanBoardView(model: k, title: title, status: status, motion: motion, onSource: onSource)
         } else if let c = state.canvas {
-            CanvasBoardView(model: c, title: title, status: status, motion: motion, onSource: onSource)
+            CanvasBoardView(model: c, title: title, status: status, motion: motion, onSource: onSource, onSourceAt: onSourceAt)
         }
     }
 

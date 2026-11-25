@@ -237,6 +237,9 @@ final class AppState {
     var paneVim: [PaneLeafID: VimStatus] = [:]
     /// Mounted editors of secondary panes.
     @ObservationIgnored var paneEditors: [PaneLeafID: WeakVimController] = [:]
+    /// Caret offset for the next Source editor a pane mounts (canvas
+    /// "Abrir Source" on a JSON error).
+    @ObservationIgnored var pendingSourceJumps: [PaneLeafID: Int] = [:]
     /// Keyboard scrolling of secondary readers.
     @ObservationIgnored var paneReaders: [PaneLeafID: ReadModeCoordinator] = [:]
     /// Pane frames in window coordinates (a click focuses the pane).

@@ -419,6 +419,22 @@ extension YrsSerial {
             s.destroy()
         }
 
+        @Test("a peer filling the legacy-empty doc clears emptyAtSync (no second Load file contents)")
+        func emptyAtSyncClears() async throws {
+            let room = FakeRoom(text: "")
+            let connector = FakeConnector(room: room)
+            let s = makeSession(connector)
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            #expect(s.emptyAtSync)
+            room.serverEdit(Replica.ins(0, "{\"nodes\":[]}"))
+            #expect(await eventually { s.text == "{\"nodes\":[]}" })
+            #expect(!s.emptyAtSync)
+            #expect(!s.initialiseFromFile("{\"nodes\":[]}"))
+            #expect(s.text == "{\"nodes\":[]}")
+            s.destroy()
+        }
+
         @Test("pull-to-refresh merges the snapshot state into the kept replica (V8)")
         func refreshMerges() async throws {
             let room = FakeRoom(text: "hello world")

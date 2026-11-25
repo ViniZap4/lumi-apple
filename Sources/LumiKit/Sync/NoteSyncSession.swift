@@ -598,6 +598,11 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
         guard let edits = try? crdt.applyRemote(update: update) else { return }
         if hasSynced { replica?.recordRemote(update) }
         guard !edits.isEmpty else { return }
+        // A peer filled the legacy-empty doc (their "Load file
+        // contents"): recovery no longer applies. Leaving the flag set
+        // would keep structured views on the REST preview and offer a
+        // second initialise — a duplicated body if it ever raced.
+        if emptyAtSync, crdt.length > 0 { emptyAtSync = false }
         changed()
         changeHandler?(.remote(edits))
         if !cursorStates.isEmpty { scheduleCursorResolve() }

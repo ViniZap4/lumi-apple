@@ -48,6 +48,7 @@ struct MemoryLiveTextTests {
 final class CRDTDocument: CollaborativeDocument {
     let crdt: LumiCRDT
     var updates: [Data] = []
+    var localOps: [[TextEdit]] = []
     var changeHandler: ((DocumentChange) -> Void)?
     var isEditable = true
 
@@ -55,6 +56,7 @@ final class CRDTDocument: CollaborativeDocument {
 
     var text: String { crdt.text }
     func applyLocal(_ edits: [TextEdit]) {
+        localOps.append(edits)
         let r = crdt.applyLocal(edits)
         if !r.update.isEmpty { updates.append(r.update) }
     }
@@ -117,6 +119,29 @@ extension YrsSerial {
             #expect(lt.read().hasPrefix("# Title"))
             #expect(seen.last == false)
             sub.cancel()
+        }
+
+        @Test("canvas restore over the CRDT: one update, one ranged op, undone by the session undo")
+        func canvasRestoreOverCRDT() throws {
+            let good = #"{"nodes":[{"id":"a","type":"text","text":"hi","x":0,"y":0,"width":250,"height":60}],"edges":[]}"#
+            let server = Replica.server(good)
+            let doc = CRDTDocument(try Replica.joined(server))
+            let lt = DocumentLiveText(document: doc)
+            let m = CanvasBoardModel(doc: lt)
+            // A peer's half-typed edit breaks the JSON.
+            let peer = try Replica.joined(server)
+            try doc.receive(peer.applyLocal(Replica.ins(10, "{")).update)
+            #expect(m.invalid != nil)
+            let broken = doc.text
+            let sent = doc.updates.count
+            #expect(m.restoreLastValid())
+            #expect(doc.text == good)
+            #expect(doc.updates.count == sent + 1)
+            // One minimal ranged op (delete the stray brace), never a replace-all.
+            #expect(doc.localOps.last?.count == 1)
+            #expect(doc.localOps.last?.first.map { $0.length == 1 && $0.replacement.isEmpty } == true)
+            lt.undo()
+            #expect(doc.text == broken)
         }
 
         @Test("honours editable; chains the previous change handler and restores it on detach")

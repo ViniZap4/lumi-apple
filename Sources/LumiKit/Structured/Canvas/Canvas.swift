@@ -103,6 +103,44 @@ public enum CanvasParse: Sendable, Equatable {
     public var error: String? { if case let .failure(e) = self { return e } else { return nil } }
 }
 
+/// Where a canvas's JSON fails to parse: UTF-16 offset plus 1-based
+/// line and column (what the banner shows and Source jumps to).
+public struct CanvasErrorLocation: Sendable, Equatable {
+    public let offset: Int
+    public let line: Int
+    public let column: Int
+    public let message: String
+
+    public init(offset: Int, line: Int, column: Int, message: String) {
+        self.offset = offset
+        self.line = line
+        self.column = column
+        self.message = message
+    }
+
+    /// Nil when `text` parses (or is empty).
+    public init?(text: String) {
+        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        do {
+            _ = try JSONValue.parse(text)
+            return nil
+        } catch {
+            self.init(offset: error.offset, in: text, message: error.message)
+        }
+    }
+
+    public init(offset: Int, in text: String, message: String) {
+        let units = Array(text.utf16)
+        let off = min(max(0, offset), units.count)
+        var line = 1, lineStart = 0
+        for i in 0..<off where units[i] == 0x0A {
+            line += 1
+            lineStart = i + 1
+        }
+        self.init(offset: off, line: line, column: off - lineStart + 1, message: message)
+    }
+}
+
 public enum CanvasColor: Sendable, Equatable {
     case preset(Int)
     case hex(String)

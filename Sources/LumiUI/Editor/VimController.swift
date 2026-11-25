@@ -520,6 +520,17 @@ public final class VimController {
     }
     public func scrollViewport(toLine line: Double) { surface?.scrollViewport(toLine: line) }
 
+    /// Put the caret at a UTF-16 offset and scroll it into view (Source
+    /// opened on a canvas JSON error).
+    public func revealUTF16Offset(_ offset: Int) {
+        var b = buffer
+        b.cursor = Self.charOffset(utf16: max(0, offset), in: buffer.text)
+        b.cursor = b.clampedCursor(allowPastEnd: state.mode.isTyping)
+        buffer = b
+        state.desiredColumn = nil
+        showEngineSelection(scroll: true)
+    }
+
     /// The user moved the caret with the mouse / touch.
     func userMovedSelection(to range: NSRange) {
         let allowPastEnd = !vimEnabled || state.mode.isTyping

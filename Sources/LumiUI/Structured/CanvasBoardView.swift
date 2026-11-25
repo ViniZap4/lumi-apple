@@ -20,6 +20,8 @@ public struct CanvasBoardView: View {
     let status: String?
     let motion: Bool
     let onSource: (() -> Void)?
+    /// Open Source with the caret at a UTF-16 offset (the JSON error).
+    let onSourceAt: ((Int) -> Void)?
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
@@ -28,12 +30,14 @@ public struct CanvasBoardView: View {
     @State private var pinchOrigin: CanvasViewport?
     @State private var dragging = false
 
-    public init(model: CanvasBoardModel, title: String = "", status: String? = nil, motion: Bool = true, onSource: (() -> Void)? = nil) {
+    public init(model: CanvasBoardModel, title: String = "", status: String? = nil, motion: Bool = true,
+                onSource: (() -> Void)? = nil, onSourceAt: ((Int) -> Void)? = nil) {
         self.model = model
         self.title = title
         self.status = status
         self.motion = motion
         self.onSource = onSource
+        self.onSourceAt = onSourceAt
     }
 
     private var animates: Bool { motion && !systemReduceMotion }
@@ -53,7 +57,7 @@ public struct CanvasBoardView: View {
                 connectPreview
                 VStack(spacing: 0) {
                     toolbar
-                    if let invalid = model.invalid { invalidBanner(invalid) }
+                    if model.invalid != nil { CanvasInvalidBanner(model: model, onSource: openSourceAtError) }
                     Spacer(minLength: 0)
                 }
                 if model.picker != nil { pickerView }
@@ -351,26 +355,13 @@ public struct CanvasBoardView: View {
         .help(help)
     }
 
-    private func invalidBanner(_ message: String) -> some View {
-        HStack(spacing: 8) {
-            Image(systemName: "exclamationmark.triangle.fill")
-                .foregroundStyle(theme.warning)
-            Text("Invalid JSON — read-only, showing the last good version.")
-                .font(.callout)
-                .foregroundStyle(theme.text)
-            Text(message.replacingOccurrences(of: "Invalid JSON: ", with: ""))
-                .font(.caption.monospaced())
-                .foregroundStyle(theme.textDim)
-                .lineLimit(1)
-            Spacer()
-            if let onSource {
-                Button("Fix in Source", action: onSource)
-                    .buttonStyle(.borderless)
-            }
+    /// "Abrir Source": at the error when the host can jump, else plain.
+    private var openSourceAtError: (() -> Void)? {
+        if let onSourceAt {
+            let offset = model.invalidLocation?.offset ?? 0
+            return { onSourceAt(offset) }
         }
-        .padding(.horizontal, 14).padding(.vertical, 8)
-        .background(theme.warning.opacity(0.12))
-        .overlay(alignment: .bottom) { Rectangle().fill(theme.warning.opacity(0.4)).frame(height: 0.5) }
+        return onSource
     }
 
     @ViewBuilder
@@ -714,5 +705,58 @@ private struct EdgeDrawLayer: View, Animatable {
         Canvas { ctx, _ in
             draw(&ctx) { id in f.contains(id) ? min(a, o) : a }
         }
+    }
+}
+
+/// "JSON inválido" banner (web `CanvasView.svelte` parity): where the
+/// parse failed, "Abrir Source" (caret on the error) and "Restaurar
+/// última versão válida" (one minimal ranged edit, undoable). The canvas
+/// stays read-only on the last good parse meanwhile.
+struct CanvasInvalidBanner: View {
+    let model: CanvasBoardModel
+    let onSource: (() -> Void)?
+    @Environment(\.theme) private var theme
+
+    static func headline(_ loc: CanvasErrorLocation?) -> String {
+        guard let loc else { return "JSON inválido" }
+        return "JSON inválido na linha \(loc.line), coluna \(loc.column)"
+    }
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "exclamationmark.triangle.fill")
+                .foregroundStyle(theme.warning)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(Self.headline(model.invalidLocation))
+                    .font(.callout.weight(.semibold))
+                    .foregroundStyle(theme.text)
+                Text("Somente leitura — mostrando a última versão válida.")
+                    .font(.caption)
+                    .foregroundStyle(theme.textDim)
+                if let detail = model.invalidLocation?.message ?? model.invalid?.replacingOccurrences(of: "Invalid JSON: ", with: "") {
+                    Text(detail)
+                        .font(.caption.monospaced())
+                        .foregroundStyle(theme.textDim)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
+                }
+            }
+            Spacer(minLength: 8)
+            if let onSource {
+                Button("Abrir Source", action: onSource)
+                    .buttonStyle(.borderless)
+                    .help("Abre o Source com o cursor no erro")
+            }
+            if model.canRestoreLastValid {
+                Button("Restaurar última versão válida") { model.restoreLastValid() }
+                    .buttonStyle(.borderedProminent)
+                    .controlSize(.small)
+                    .tint(theme.warning)
+                    .help("Desfaz com u ou ⌘Z")
+            }
+        }
+        .padding(.horizontal, 14).padding(.vertical, 8)
+        .background(theme.warning.opacity(0.12))
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.warning.opacity(0.4)).frame(height: 0.5) }
     }
 }
