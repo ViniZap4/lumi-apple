@@ -342,8 +342,10 @@ struct SecondaryNotePane: View {
             }
         case let .remote(vault):
             guard let row else { return }
-            if LumiCRDT.isSupported, appState.can("note.write") {
-                session = appState.remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: appState.awarenessUser)
+            if LumiCRDT.isSupported {
+                // Writers edit live; Viewers and mirror books read live (M2).
+                let mode: SyncMode = appState.can("note.write") ? .edit : .read
+                session = appState.remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: appState.awarenessUser, mode: mode)
             }
             if session?.hasSynced != true {
                 let store = appState.remoteVaultsStore

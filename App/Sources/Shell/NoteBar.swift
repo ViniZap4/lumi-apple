@@ -35,6 +35,7 @@ struct NoteBar: View {
         // double-click zooms it (tmux prefix z).
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if appState.isSplit { appState.toggleZoom(appState.primaryLeaf) } }
+        .task(id: appState.selectedRemoteVaultID) { await appState.remoteVaultsStore.learnPublishLinks() }
     }
 
     private var lead: some View {
@@ -124,8 +125,31 @@ struct NoteBar: View {
         }
     }
 
+    /// Remote markdown note of a book that feeds a publish mirror (M3).
+    private var publishNoteID: String? {
+        guard let id = appState.selectedRemoteNoteID, appState.openNoteKind == .markdown,
+              appState.can("note.write"), appState.remoteVaultsStore.hasPublishMirror else { return nil }
+        return id
+    }
+
     private var actions: some View {
         HStack(spacing: 4) {
+            if let id = publishNoteID {
+                let on = appState.remoteVaultsStore.publishFlags[id] == true
+                iconButton(on ? "globe.americas.fill" : "globe.americas", active: on,
+                           help: on ? "Publicada no espelho público — clique para despublicar" : "Publicar esta nota no espelho público",
+                           id: "notebar:publish") {
+                    Task {
+                        do {
+                            try await appState.remoteVaultsStore.setNotePublish(noteID: id, publish: !on)
+                            appState.showToast(on ? "nota despublicada" : "nota marcada para publicar", tone: .info)
+                        } catch {
+                            appState.showToast("não foi possível alterar a publicação — \(appState.describe(error))", tone: .warning)
+                        }
+                    }
+                }
+                .task(id: id) { await appState.remoteVaultsStore.learnPublishFlag(noteID: id) }
+            }
             NoteModeSwitch(
                 views: appState.openNoteViews,
                 selection: appState.noteViewMode,

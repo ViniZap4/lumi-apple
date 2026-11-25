@@ -645,6 +645,60 @@ public final class RemoteVaultsStore {
     private func recordFrontmatter(_ content: RemoteNoteContent) {
         let v = content.kanbanPlugin ?? ""
         if kanbanFormats[content.id] != v { kanbanFormats[content.id] = v }
+        if publishFlags[content.id] != content.publish { publishFlags[content.id] = content.publish }
+    }
+
+    // MARK: - Federation (M2) / publish (M3)
+
+    /// `publish: true` per note id, learned from `/content`.
+    public private(set) var publishFlags: [String: Bool] = [:]
+
+    /// Learn a note's publish flag (once).
+    public func learnPublishFlag(noteID: String) async {
+        guard publishFlags[noteID] == nil, let vaultID = selectedVaultID,
+              let content = try? await client.getNoteContent(vaultID: vaultID, noteID: noteID) else { return }
+        recordFrontmatter(content)
+    }
+
+    /// Flip the note's `publish` frontmatter flag (`PATCH {"publish"}`).
+    public func setNotePublish(noteID: String, publish: Bool) async throws(LumiAPIError) {
+        guard let vaultID = selectedVaultID else { throw LumiAPIError.network(message: "no vault selected") }
+        try await client.setNotePublish(vaultID: vaultID, noteID: noteID, publish: publish)
+        publishFlags[noteID] = publish
+    }
+
+    /// Federation links of the selected vault (members only).
+    public func federations() async throws(LumiAPIError) -> [FederationLink] {
+        guard let vaultID = selectedVaultID else { return [] }
+        let links = try await client.listFederations(vaultID: vaultID)
+        publishLinksVault = vaultID
+        hasPublishMirror = links.contains { $0.isHome && $0.isMirror && $0.status == "active" && $0.publish?.allowed == true }
+        return links
+    }
+
+    /// The selected vault feeds an active publish mirror (the per-note
+    /// "Publicar" toggle shows only then). Learned by `federations()`.
+    public private(set) var hasPublishMirror = false
+    @ObservationIgnored private var publishLinksVault: UUID?
+
+    /// Learn `hasPublishMirror` once per selected vault.
+    public func learnPublishLinks() async {
+        guard let id = selectedVaultID, publishLinksVault != id else { return }
+        publishLinksVault = id
+        hasPublishMirror = false
+        _ = try? await federations()
+    }
+
+    /// A mirror invite for the selected vault (optionally publishing).
+    public func createMirrorInvite(_ request: FederationInviteRequest) async throws(LumiAPIError) -> FederationInvite {
+        guard let vaultID = selectedVaultID else { throw LumiAPIError.network(message: "no vault selected") }
+        return try await client.createFederationInvite(vaultID: vaultID, request)
+    }
+
+    /// The selected vault is a read-only mirror on this server.
+    public var selectedVaultIsMirror: Bool {
+        guard let id = selectedVaultID else { return false }
+        return vaults.first { $0.id == id }?.isMirror == true
     }
 
     /// Create a new note in the currently-selected vault and prepend it to

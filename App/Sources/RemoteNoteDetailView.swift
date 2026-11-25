@@ -62,6 +62,11 @@ struct RemoteNoteDetailView: View {
     /// `note.write` capability check. Mirrors the audit/invite checks in
     /// `RemoteVaultDetailView` — matches against the current session's
     /// member row inside the active vault.
+    /// Edit socket for writers on a normal book, read socket otherwise.
+    private var liveMode: SyncMode {
+        canEditNotes && !appState.remoteVaultsStore.selectedVaultIsMirror ? .edit : .read
+    }
+
     private var canEditNotes: Bool {
         guard let account = appState.activeAccount,
               let caps = appState.remoteVaultsStore.capabilities(forUsername: account.username) else { return false }
@@ -118,10 +123,12 @@ struct RemoteNoteDetailView: View {
     private var sessionBanner: some View {
         if let session = liveSession {
             if let termination = session.termination {
-                bannerRow(icon: "lock", tint: theme.warning, message: describe(termination))
+                bannerRow(icon: "lock", tint: theme.warning,
+                          message: session.mode == .read && termination == .forbidden
+                              ? "leitura ao vivo encerrada pelo servidor (somente leitura)" : describe(termination))
             } else if let notice = session.connectionNotice {
                 bannerRow(icon: "wifi.exclamationmark", tint: theme.warning, message: notice)
-            } else if session.hasSynced, session.emptyAtSync, session.text.isEmpty,
+            } else if session.mode == .edit, session.hasSynced, session.emptyAtSync, session.text.isEmpty,
                       let body = appState.remoteVaultsStore.openNoteSnapshot?.text, !body.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.badge.arrow.up")
@@ -401,6 +408,8 @@ struct RemoteNoteDetailView: View {
 
     private func phaseLabel(_ session: OpenNoteSession) -> String {
         switch session.phase {
+        case .live where session.mode == .read:
+            return appState.remoteVaultsStore.selectedVaultIsMirror ? "ao vivo · espelho somente leitura" : "ao vivo · somente leitura"
         case .live: return session.peers.isEmpty ? "live" : "live · \(session.peers.count + 1) editing"
         case .syncing: return "syncing…"
         case .connecting: return "connecting…"
@@ -471,10 +480,12 @@ struct RemoteNoteDetailView: View {
         let store = appState.remoteVaultsStore
         let vaultID = vault.id
         let noteID = listRow.id
-        if LumiCRDT.isSupported && canEditNotes {
+        if LumiCRDT.isSupported {
             // One replica per open note: joins empty, syncs, keeps the
             // doc across reconnects (CRDT-CLIENT-PROTOCOL §2, §5).
-            store.openLiveSession(vaultID: vaultID, noteID: noteID, user: awarenessUser)
+            // Viewers and mirror books join a read socket (M2): live,
+            // never editable, never sending.
+            store.openLiveSession(vaultID: vaultID, noteID: noteID, user: awarenessUser, mode: liveMode)
         }
         if let current = store.openNoteSnapshot, current.id == noteID {
             seedEditorIfNeeded(from: current)
@@ -519,8 +530,8 @@ struct RemoteNoteDetailView: View {
     /// state is merged into the kept replica (never a fresh doc, V8).
     private func refresh() {
         let store = appState.remoteVaultsStore
-        if LumiCRDT.isSupported && canEditNotes {
-            store.openLiveSession(vaultID: vault.id, noteID: listRow.id, user: awarenessUser)
+        if LumiCRDT.isSupported {
+            store.openLiveSession(vaultID: vault.id, noteID: listRow.id, user: awarenessUser, mode: liveMode)
         }
         Task { await store.loadOpenNote(vaultID: vault.id, noteID: listRow.id) }
     }

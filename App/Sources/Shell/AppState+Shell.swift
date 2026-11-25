@@ -85,6 +85,9 @@ extension AppState {
     func can(_ capability: String) -> Bool {
         guard let book = openBook else { return false }
         if book.kind == .local { return true }
+        // A mirror book is read-only here whatever the role (the server
+        // refuses every note write with mirror_read_only).
+        if remoteVaultsStore.selectedVaultIsMirror, capability.hasPrefix("note."), capability != "note.read" { return false }
         guard let account = activeAccount,
               let caps = remoteVaultsStore.capabilities(forUsername: account.username) else { return false }
         let ns = capability.split(separator: ".").first.map { String($0) + ".*" } ?? ""

@@ -30,6 +30,7 @@ struct RemoteVaultDetailView: View {
                 if canManageMembers { roleSection }
                 if canCreateInvites { inviteSection }
                 if canReadAudit { auditSection }
+                FederationsSection()
             }
             .padding(.horizontal, 24)
             .padding(.vertical, 20)
