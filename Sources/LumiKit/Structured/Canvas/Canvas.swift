@@ -304,7 +304,15 @@ public enum Canvas {
             do {
                 v = try JSONValue.parse(text)
             } catch {
-                return .failure("Invalid JSON: \(error.description)")
+                // Concurrent first cards: objects in an array with no
+                // comma between them. Read them as if the comma were
+                // there (no banner); the next local commit writes valid
+                // JSON (multi-hunk diff). Never written back on read.
+                guard let healed = CanvasRecover.healMissingCommas(text),
+                      let hv = try? JSONValue.parse(healed) else {
+                    return .failure("Invalid JSON: \(error.description)")
+                }
+                v = hv
             }
             guard case let .object(o) = v else { return .failure("A canvas file must hold a JSON object.") }
             top = o

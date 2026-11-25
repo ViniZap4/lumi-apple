@@ -46,6 +46,54 @@ public enum CanvasRecover {
         doc.text + (current.hasSuffix("\n") ? "\n" : "")
     }
 
+    /// The one corruption tolerated on read: two array elements that are
+    /// objects with NO comma between them (`}` whitespace `{` inside an
+    /// array). Two replicas adding the first card to the server's
+    /// multi-line empty canvas at the same time merge exactly like that.
+    /// Returns the text with those commas added — a read-side view only,
+    /// never written back (two clients would write `,,`); the next local
+    /// commit re-serialises valid JSON. Nil when there is nothing to heal.
+    /// Nothing broader is accepted. Port of web `healMissingCommas`.
+    public static func healMissingCommas(_ text: String) -> String? {
+        let u = Array(text.utf16)
+        var stack: [UInt16] = []
+        var at: [Int] = []
+        var i = 0
+        while i < u.count {
+            let c = u[i]
+            if c == 0x22 {
+                i += 1
+                while i < u.count {
+                    if u[i] == 0x5C { i += 1 } else if u[i] == 0x22 { break }
+                    i += 1
+                }
+                i += 1
+                continue
+            }
+            if c == 0x7B || c == 0x5B {
+                stack.append(c)
+            } else if c == 0x7D || c == 0x5D {
+                _ = stack.popLast()
+                if c == 0x7D, stack.last == 0x5B {
+                    let j = skipWS(u, i + 1)
+                    if j < u.count, u[j] == 0x7B { at.append(i + 1) }
+                }
+            }
+            i += 1
+        }
+        guard !at.isEmpty else { return nil }
+        var out: [UInt16] = []
+        out.reserveCapacity(u.count + at.count)
+        var prev = 0
+        for p in at {
+            out += u[prev..<p]
+            out.append(0x2C)
+            prev = p
+        }
+        out += u[prev...]
+        return String(decoding: out, as: UTF16.self)
+    }
+
     private static func skipWS(_ u: [UInt16], _ start: Int) -> Int {
         var i = start
         while i < u.count, u[i] == 0x20 || u[i] == 0x09 || u[i] == 0x0A || u[i] == 0x0D { i += 1 }

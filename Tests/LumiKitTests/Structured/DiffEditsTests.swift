@@ -49,6 +49,25 @@ struct DiffEditsTests {
     }
 }
 
+@Suite("CanvasRecover — missing commas between array objects")
+struct HealMissingCommasTests {
+    @Test("adds a comma only between two objects of an array")
+    func heals() {
+        #expect(CanvasRecover.healMissingCommas("{\"nodes\":[\n\t\t{\"id\":\"a\"}\n\t\n\t\t{\"id\":\"b\"}\n\t]}")
+                == "{\"nodes\":[\n\t\t{\"id\":\"a\"},\n\t\n\t\t{\"id\":\"b\"}\n\t]}")
+        #expect(CanvasRecover.healMissingCommas(#"{"a":[{"x":1}{"y":2}{"z":3}]}"#) == #"{"a":[{"x":1},{"y":2},{"z":3}]}"#)
+    }
+
+    @Test("leaves everything else alone (top-level documents, strings, other errors)")
+    func strict() {
+        #expect(CanvasRecover.healMissingCommas(#"{"a":1}{"b":2}"#) == nil)
+        #expect(CanvasRecover.healMissingCommas(#"{"t":"}{"}"#) == nil)
+        #expect(CanvasRecover.healMissingCommas(#"{"a":[1 2]}"#) == nil)
+        #expect(CanvasRecover.healMissingCommas(#"{"a":{"b":1}}"#) == nil)
+        #expect(Canvas.parse(#"{"nodes":[{"id":"a"} 7]}"#).parsed == nil)
+    }
+}
+
 @Suite("CanvasRecover — two concatenated documents")
 struct CanvasRecoverTests {
     @Test("split, pick the newer, keep it")
@@ -139,6 +158,36 @@ extension YrsSerial {
             commit(b, Canvas.addNode(card("fromB")))
             try Replica.sync(a, b)
             #expect(Canvas.parse(a.text).parsed == nil)
+        }
+
+        @Test("concurrent first cards on the multi-line empty canvas: tolerated on read, healed by the next commit")
+        func multiLineEmpty() throws {
+            let empty = "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}"
+            let (a, b) = try pair(empty)
+            commit(a, Canvas.addNode(card("fromA")))
+            commit(b, Canvas.addNode(card("fromB")))
+            try Replica.sync(a, b)
+            let merged = a.text
+            #expect((try? JSONValue.parse(merged)) == nil)
+            #expect(merged.range(of: #"\}\s*\n\s*\{"#, options: .regularExpression) != nil)
+            // Read: both cards, no banner.
+            let p = try #require(Canvas.parse(merged).parsed)
+            #expect(p.nodes.map(\.id).sorted() == ["fromA", "fromB"])
+            let m = CanvasBoardModel(doc: MemoryLiveText(merged))
+            #expect(m.invalid == nil && m.isEditable)
+            // Nothing was written by reading.
+            #expect(a.text == merged)
+            // A later commit from either side re-serialises valid JSON and
+            // the merge with the other replica stays valid.
+            for side in 0..<2 {
+                let (x, y) = try pair(merged)
+                commit(side == 0 ? x : y, Canvas.patchNodes(["fromA": [("x", .number(500))]]))
+                try Replica.sync(x, y)
+                #expect(x.text == y.text)
+                #expect((try? JSONValue.parse(x.text)) != nil)
+                #expect(Canvas.parse(x.text).parsed?.nodes.first { $0.id == "fromA" }?.x == 500)
+                #expect(x.text.range(of: #",\s*\]"#, options: .regularExpression) == nil)
+            }
         }
 
         @Test("appending cards concurrently to a non-empty canvas stays valid")
