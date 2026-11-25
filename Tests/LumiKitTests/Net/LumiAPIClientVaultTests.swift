@@ -67,6 +67,20 @@ struct LumiAPIClientVaultTests {
         }
     }
 
+    @Test("login on a locked account (423 account_locked) surfaces .accountLocked with retry_after")
+    func loginLocked() async throws {
+        MockURLProtocol.setHandler { request in
+            let response = HTTPURLResponse(url: request.url!, statusCode: 423, httpVersion: nil, headerFields: nil)!
+            let data = #"{"error":"account_locked","retry_after":540}"#.data(using: .utf8)!
+            return (response, data)
+        }
+        let client = makeClient()
+        await client.setBaseURL(baseURL)
+        await #expect(throws: LumiAPIError.accountLocked(retryAfter: 540)) {
+            _ = try await client.login(username: "alice", password: "right")
+        }
+    }
+
     @Test("login with validation failure surfaces .server")
     func loginValidationFail() async throws {
         MockURLProtocol.setHandler { request in

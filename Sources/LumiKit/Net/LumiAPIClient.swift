@@ -535,15 +535,10 @@ public actor LumiAPIClient {
             }
         }
 
-        if http.statusCode == 401 {
-            throw .unauthorized
-        }
-
-        // Try to parse the server's `{ "error": code, "detail": message? }` envelope.
-        if let envelope = try? decoder.decode(ServerErrorEnvelope.self, from: data) {
-            throw .server(status: http.statusCode, code: envelope.error, detail: envelope.detail)
-        }
-        throw .invalidResponse(status: http.statusCode)
+        // 401, 423 account_locked, the `{ "error": code, "detail"? }`
+        // envelope, or a bare status.
+        throw LumiAPIError.fromResponse(status: http.statusCode, body: data,
+                                        retryAfterHeader: http.value(forHTTPHeaderField: "Retry-After"))
     }
 }
 

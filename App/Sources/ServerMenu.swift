@@ -465,6 +465,8 @@ struct SignInSheet: View {
             default:
                 return detail ?? code
             }
+        case .accountLocked(let retryAfter):
+            return LumiAPIError.accountLockedMessage(retryAfter: retryAfter)
         case .invalidResponse(let status):
             return "unexpected server response (HTTP \(status))"
         case .decoding(let message):

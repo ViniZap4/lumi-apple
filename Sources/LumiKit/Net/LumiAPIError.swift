@@ -23,6 +23,58 @@ public enum LumiAPIError: Error, Sendable, Equatable {
 
     /// Anything else: unexpected status with no parseable error envelope.
     case invalidResponse(status: Int)
+
+    /// `423 {"error":"account_locked","retry_after":<seconds>}` — the
+    /// password was right but the account is locked after too many wrong
+    /// ones. `retryAfter` is nil when the server did not say.
+    case accountLocked(retryAfter: Int?)
+}
+
+extension LumiAPIError {
+    /// pt-BR copy for a locked account: "Conta bloqueada — tente de novo
+    /// em N min" (minutes rounded up, at least 1).
+    public static func accountLockedMessage(retryAfter: Int?) -> String {
+        guard let s = retryAfter, s > 0 else { return "Conta bloqueada — tente de novo mais tarde" }
+        let minutes = max(1, (s + 59) / 60)
+        return "Conta bloqueada — tente de novo em \(minutes) min"
+    }
+
+    /// Map a non-2xx response to an error (pure; unit-tested).
+    public static func fromResponse(status: Int, body: Data, retryAfterHeader: String? = nil) -> LumiAPIError {
+        if status == 401 { return .unauthorized }
+        let decoder = JSONDecoder()
+        if status == 423, let locked = try? decoder.decode(LockedEnvelope.self, from: body), locked.error == "account_locked" {
+            let header = retryAfterHeader.flatMap { Int($0.trimmingCharacters(in: .whitespaces)) }
+            return .accountLocked(retryAfter: locked.retryAfter ?? header)
+        }
+        if let envelope = try? decoder.decode(ServerErrorEnvelope.self, from: body) {
+            return .server(status: status, code: envelope.error, detail: envelope.detail)
+        }
+        return .invalidResponse(status: status)
+    }
+}
+
+private struct LockedEnvelope: Decodable {
+    let error: String
+    let retryAfter: Int?
+
+    enum CodingKeys: String, CodingKey {
+        case error
+        case retryAfter = "retry_after"
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        error = try c.decode(String.self, forKey: .error)
+        // Seconds as an integer; tolerate a float.
+        if let i = try? c.decodeIfPresent(Int.self, forKey: .retryAfter) {
+            retryAfter = i
+        } else if let d = try? c.decodeIfPresent(Double.self, forKey: .retryAfter) {
+            retryAfter = Int(d.rounded(.up))
+        } else {
+            retryAfter = nil
+        }
+    }
 }
 
 extension LumiAPIError {

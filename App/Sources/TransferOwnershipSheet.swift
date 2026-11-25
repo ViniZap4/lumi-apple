@@ -177,6 +177,7 @@ struct TransferOwnershipSheet: View {
                 return detail ?? code
             }
         case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
+        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
         case .decoding(let m): return "decode failed: \(m)"
         }
     }

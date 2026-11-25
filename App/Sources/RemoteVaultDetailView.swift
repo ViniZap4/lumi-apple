@@ -185,6 +185,7 @@ struct RemoteVaultDetailView: View {
                 return detail ?? code
             }
         case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
+        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
         case .decoding(let m): return "decode failed: \(m)"
         }
     }
@@ -832,6 +833,7 @@ struct RemoteVaultDetailView: View {
         case .network(let m): return "network error: \(m)"
         case .server(_, let code, let detail): return detail ?? code
         case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
+        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
         case .decoding(let m): return "decode failed: \(m)"
         }
     }
