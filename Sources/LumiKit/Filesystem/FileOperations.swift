@@ -31,8 +31,10 @@ public enum FileOperations {
     // MARK: - Create
 
     /// Empty JSON Canvas body, byte-identical to the server's
-    /// (CRDT-CLIENT-PROTOCOL §13).
-    public static let emptyCanvas = "{\"nodes\":[],\"edges\":[]}\n"
+    /// (CRDT-CLIENT-PROTOCOL §13): the multi-line Obsidian layout, so two
+    /// concurrent first cards merge as whole lines (tolerated on read by
+    /// `CanvasRecover.healMissingCommas`) instead of clobbering one span.
+    public static let emptyCanvas = "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}"
 
     /// `name` → `name.canvas` (an existing `.canvas` suffix is kept once).
     public static func canvasFileName(_ name: String) -> String {

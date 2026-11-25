@@ -10,14 +10,15 @@ struct CanvasFilesTests {
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = try FileOperations.createCanvas(in: dir, name: "Launch plan.canvas")
         #expect(url.lastPathComponent == "Launch plan.canvas")
-        #expect(try String(contentsOf: url, encoding: .utf8) == "{\"nodes\":[],\"edges\":[]}\n")
+        // The server's multi-line empty canvas, no trailing newline.
+        #expect(try String(contentsOf: url, encoding: .utf8) == "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}")
         let again = try FileOperations.createCanvas(in: dir, name: "Launch plan")
         #expect(again.lastPathComponent == "Launch plan-2.canvas")
         let renamed = try FileOperations.rename(at: url, to: "Roadmap")
         #expect(renamed.lastPathComponent == "Roadmap.canvas")
         let renamed2 = try FileOperations.rename(at: renamed, to: "Map.canvas")
         #expect(renamed2.lastPathComponent == "Map.canvas")
-        #expect(try String(contentsOf: renamed2, encoding: .utf8) == "{\"nodes\":[],\"edges\":[]}\n")
+        #expect(try String(contentsOf: renamed2, encoding: .utf8) == FileOperations.emptyCanvas)
         #expect(FileOperations.canvasFileName("x.CANVAS") == "x.canvas")
     }
 

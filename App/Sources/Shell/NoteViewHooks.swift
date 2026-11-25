@@ -182,8 +182,10 @@ extension AppState {
                 self?.localDocs.release(path, session: doc, defer: true)
             }
         case let .remote(vault):
-            guard can("note.write"), let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-                  let live = remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: awarenessUser) else { return nil }
+            // Writers edit live; Viewers and mirror books read live (M2).
+            let mode: SyncMode = can("note.write") ? .edit : .read
+            guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
+                  let live = remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: awarenessUser, mode: mode) else { return nil }
             let view = docView(for: live, owner: owner)
             return NoteViewSession(key: row.id, local: nil, document: view,
                                    structured: FanoutStructuredSession(session: live, view: view)) { [weak self] in

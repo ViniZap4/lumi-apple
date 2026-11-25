@@ -153,7 +153,8 @@ extension YrsSerial {
 
         @Test("two first cards on the server's single-line empty canvas cannot merge validly (restore path)")
         func serverEmpty() throws {
-            let (a, b) = try pair(FileOperations.emptyCanvas)
+            // Servers before the multi-line empty canvas.
+            let (a, b) = try pair("{\"nodes\":[],\"edges\":[]}\n")
             commit(a, Canvas.addNode(card("fromA")))
             commit(b, Canvas.addNode(card("fromB")))
             try Replica.sync(a, b)
@@ -162,7 +163,9 @@ extension YrsSerial {
 
         @Test("concurrent first cards on the multi-line empty canvas: tolerated on read, healed by the next commit")
         func multiLineEmpty() throws {
-            let empty = "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}"
+            let empty = FileOperations.emptyCanvas
+            #expect(empty == "{\n\t\"nodes\":[],\n\t\"edges\":[]\n}")
+            #expect(Canvas.parse(empty).parsed?.nodes.isEmpty == true)
             let (a, b) = try pair(empty)
             commit(a, Canvas.addNode(card("fromA")))
             commit(b, Canvas.addNode(card("fromB")))

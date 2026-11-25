@@ -106,6 +106,9 @@ final class StructuredHostState {
     /// Live once the session is editable and not a legacy empty doc.
     var isLive: Bool {
         guard let s = session else { return false }
+        // Read sessions (Viewers, mirror books): live once synced, never
+        // editable (DocumentLiveText refuses every write).
+        if s.mode == .read { return s.hasSynced && !s.isDestroyed }
         return s.isEditable && !(s.emptyAtSync && !body.isEmpty)
     }
 

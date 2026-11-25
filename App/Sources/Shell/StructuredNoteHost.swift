@@ -59,6 +59,7 @@ final class FanoutStructuredSession: StructuredSession {
     var termination: SessionTermination? { session.termination }
     var peers: [PeerPresence] { session.peers }
     var isDestroyed: Bool { session.isDestroyed }
+    var mode: SyncMode { session.mode }
     func initialiseFromFile(_ body: String) -> Bool { session.initialiseFromFile(body) }
 }
 
@@ -199,7 +200,9 @@ struct StructuredPane: View {
     /// Server notes: the pane shell's pooled session, through a fan-out
     /// view; read-only roles and platforms without a CRDT stay read-only.
     private var remoteSource: StructuredSource {
-        guard !context.isReadOnly, LumiCRDT.isSupported else { return .readOnly }
+        // Writers get an edit socket, Viewers and mirror books a read
+        // socket (M2): live, never written.
+        guard LumiCRDT.isSupported else { return .readOnly }
         let ctx = context
         return .session(acquire: {
             guard let h = ctx.acquireSession(), let s = h.structured else {
