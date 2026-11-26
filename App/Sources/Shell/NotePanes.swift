@@ -202,7 +202,7 @@ struct SecondaryNotePane: View {
                 .overlay(alignment: .leading) {
                     // Vim mode colour on the editing pane's edge (§6.7).
                     if focused, appState.paneView(leaf).isEditing, appState.preferences.vimEnabled {
-                        ModeEdge(color: (appState.paneVim[leaf]?.mode ?? .normal).chromeColor(theme))
+                        ModeEdge(color: (appState.editorStatus.pane(leaf)?.mode ?? .normal).chromeColor(theme))
                     }
                 }
                 .clipped()
@@ -281,7 +281,7 @@ struct SecondaryNotePane: View {
                     vimrc: appState.preferences.parsedVimrc,
                     blockCursor: appState.preferences.vimBlockCursor,
                     fileName: path,
-                    onStatusChange: { appState.paneVim[leaf] = $0 }
+                    onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
                 )
                 .presentation(live ? appState.livePresentation(baseURL: localURL?.deletingLastPathComponent(),
                                                                vaultRoot: appState.session?.rootURL, live: true) : .source,
@@ -305,7 +305,7 @@ struct SecondaryNotePane: View {
                 vimrc: appState.preferences.parsedVimrc,
                 blockCursor: appState.preferences.vimBlockCursor,
                 fileName: path,
-                onStatusChange: { appState.paneVim[leaf] = $0 }
+                onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
             )
             .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true) : .source,
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })

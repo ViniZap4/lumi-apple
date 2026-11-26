@@ -35,18 +35,31 @@ final class AppState {
     /// always land in the preview pane first.
     var editorMode: NoteDisplayMode = .view
 
+    /// What changes while you type (vim modes and statuses, pending
+    /// keys) lives in its own store; the properties below forward to it.
+    let editorStatus = EditorStatusStore()
+
     /// Live vim engine mode for the currently open note. Surfaced to the
     /// toolbar's VimModeBadge so the user sees NORMAL / INSERT / VISUAL /
     /// COMMAND from anywhere in the chrome.
-    var liveVimMode: VimMode = .normal
+    var liveVimMode: VimMode {
+        get { editorStatus.liveVimMode }
+        set { editorStatus.liveVimMode = newValue }
+    }
 
     /// Live editor status (mode, pending keys, recording, leader maps) —
     /// drives the command legend and the status line.
-    var liveVimStatus = VimStatus()
+    var liveVimStatus: VimStatus {
+        get { editorStatus.liveVimStatus }
+        set { editorStatus.liveVimStatus = newValue }
+    }
 
     /// Keys pending in the explorer / reader keymap (`g`, `z`, a count),
     /// for the legend's which-key completions.
-    var shellPending = ""
+    var shellPending: String {
+        get { editorStatus.shellPending }
+        set { editorStatus.shellPending = newValue }
+    }
 
     /// Notes scanned from the currently selected vault. Cached here so the
     /// detail view can resolve a selection by id without re-walking the disk.
@@ -234,7 +247,11 @@ final class AppState {
     /// the sidebar, per `paneFocus`).
     var secondaryFocus: PaneLeafID?
     /// Vim status of each secondary pane's editor (status line, legend).
-    var paneVim: [PaneLeafID: VimStatus] = [:]
+    /// Reads every pane; per-pane views use `editorStatus.pane(_:)`.
+    var paneVim: [PaneLeafID: VimStatus] {
+        get { editorStatus.allPanes }
+        set { editorStatus.allPanes = newValue }
+    }
     /// Mounted editors of secondary panes.
     @ObservationIgnored var paneEditors: [PaneLeafID: WeakVimController] = [:]
     /// Caret offset for the next Source editor a pane mounts (canvas
