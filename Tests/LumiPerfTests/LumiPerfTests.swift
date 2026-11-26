@@ -4,7 +4,7 @@ import XCTest
 @testable import LumiUI
 
 /// XCTest performance tests (docs/PERF-BUDGETS.md, Mac column). They run
-/// under `swift test` (10 iterations each, reported, never failing) and
+/// under `swift test` (5 iterations each, reported, never failing) and
 /// in Xcode, where `.xcbaseline` baselines turn them into a gate. The
 /// corpus is the shared deterministic one (PerfCorpus), so numbers line
 /// up with the web and Go benchmarks.
