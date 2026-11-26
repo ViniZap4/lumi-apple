@@ -123,12 +123,18 @@ enum Snapshot {
 @MainActor
 struct SnapshotTests {
 
+    /// Entrances (`lumiEnter`) are driven by SwiftUI animations that never
+    /// advance without a window, so cards and nodes would be captured at
+    /// opacity 0. The test-only motion clock renders their rest frame.
+    static let restClock: Double = 30
+
     static func bg(_ theme: LumiTheme) -> NSColor { MarkdownPalette.concrete(theme.tokens.background) }
 
     static func boardView(_ theme: LumiTheme) -> NSView {
         let m = KanbanBoardModel(doc: MemoryLiveText(StructuredRenderTests.fixture("kanban/basic.md")))
         m.setCursor(KanbanCursor(lane: 0, card: 1))
-        let h = StructuredRenderTests.host(KanbanBoardView(model: m, title: "Launch board", status: nil, motion: false, onSource: {}),
+        let h = StructuredRenderTests.host(KanbanBoardView(model: m, title: "Launch board", status: nil, motion: false, onSource: {})
+                                               .environment(\.lumiMotionClock, Self.restClock),
                                            theme: theme, size: NSSize(width: 1000, height: 560))
         StructuredRenderTests.settle(h)
         return h
@@ -138,7 +144,8 @@ struct SnapshotTests {
         let m = CanvasBoardModel(doc: MemoryLiveText(StructuredRenderTests.fixture("canvas/obsidian.canvas")))
         m.setPreview("Projects/Roadmap.md", .ok("# Roadmap\n\n- [x] Kanban board\n- [ ] Canvas view\n\nShip **part 2** by December."))
         m.select(["b1c2d3e4f5a6b7c8"])
-        let h = StructuredRenderTests.host(CanvasBoardView(model: m, title: "Launch plan", motion: false, onSource: {}, onSourceAt: { _ in }),
+        let h = StructuredRenderTests.host(CanvasBoardView(model: m, title: "Launch plan", motion: false, onSource: {}, onSourceAt: { _ in })
+                                               .environment(\.lumiMotionClock, Self.restClock),
                                            theme: theme, size: NSSize(width: 1100, height: 680))
         StructuredRenderTests.settle(h, 0.4)
         return h
