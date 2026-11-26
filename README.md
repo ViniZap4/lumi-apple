@@ -14,6 +14,31 @@ Like the Go TUI, this client can either open a local folder/iCloud Drive vault o
 - Xcode 26+ with Swift 6.2 (`swift-tools-version: 6.2`)
 - `xcodegen` to materialize the Xcode project (installed by `make bootstrap`)
 
+## Signing (Developer Program pending)
+
+Releases are **ad-hoc signed and not notarized** (Phase 3 owner decision Q4 (b)):
+`DEVELOPMENT_TEAM` stays empty, the release build uses `CODE_SIGN_IDENTITY=-`,
+and the first launch needs right-click → Abrir. No build step notarizes,
+staples or requires a Team ID, so nothing fails without the program.
+
+What works on an ad-hoc build: App Intents / App Shortcuts / Siri,
+CoreSpotlight, Foundation Models, Writing Tools, MenuBarExtra, Services,
+Liquid Glass. Each of those work packages must still be checked on an
+ad-hoc-signed build; an OS feature that refuses one is reported, not worked
+around.
+
+When the Apple Developer Program (US$ 99/yr) is joined, these steps are added:
+
+1. Set `DEVELOPMENT_TEAM` in `project.yml` and sign with the *Developer ID
+   Application* certificate (keep `ENABLE_HARDENED_RUNTIME: YES`; the main
+   app stays unsandboxed, outside the Mac App Store).
+2. Notarize the DMG: `xcrun notarytool submit Lumi.dmg --keychain-profile <profile> --wait`,
+   then `xcrun stapler staple Lumi.dmg`; the release job then signs instead
+   of ad-hoc signing.
+3. Only then: App Groups (`group.<TEAM>.lumi`), widget / Control Center
+   extensions and keychain sharing, which need a provisioned entitlement and
+   are out of Phase 3.
+
 ## Layout
 
 ```
