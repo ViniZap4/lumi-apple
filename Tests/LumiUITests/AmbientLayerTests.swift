@@ -113,6 +113,18 @@ struct AmbientLayerTests {
         #expect(fader.speed == 0)
     }
 
+    @Test("a shape of another kind swaps the content layer and re-installs the loop on it")
+    func shapeKindChange() {
+        let v = AmbientLayerHostView(frame: CGRect(x: 0, y: 0, width: 40, height: 40))
+        let loop = AmbientLoop.breath(low: 0.5, period: 2)
+        v.configure(shape: ResolvedAmbientShape(kind: .circle, colors: [CGColor(gray: 1, alpha: 1)]), loop: loop)
+        v.gateOverride = true
+        #expect(v.content is CAShapeLayer)
+        v.configure(shape: ResolvedAmbientShape(kind: .rect, colors: [CGColor(gray: 1, alpha: 1)]), loop: loop)
+        #expect(!(v.content is CAShapeLayer))
+        #expect(v.content.animationKeys() == ["lumi.ambient.opacity"])
+    }
+
     @Test("the view is never hit-testable")
     func noHitTest() {
         let v = AmbientLayerHostView(frame: CGRect(x: 0, y: 0, width: 50, height: 50))

@@ -278,14 +278,18 @@ final class AmbientLayerHostView: AmbientPlatformView {
         let loopChanged = loop != self.loop
         let maskChanged = mask != maskRects || maskRadius != self.maskRadius
         guard shapeChanged || loopChanged || maskChanged else { return }
-        if let old = self.shape, shapeChanged, !Self.sameLayerClass(old.kind, shape.kind) { replaceContentLayer(for: shape.kind) }
-        if self.shape == nil { replaceContentLayer(for: shape.kind) }
+        // A new content layer carries no animations: rebuild them too.
+        var replaced = false
+        if self.shape.map({ !Self.sameLayerClass($0.kind, shape.kind) }) ?? true {
+            replaceContentLayer(for: shape.kind)
+            replaced = true
+        }
         self.shape = shape
         self.loop = loop
         maskRects = mask
         self.maskRadius = maskRadius
         layoutLayers()
-        if loopChanged { rebuildAnimations() }
+        if loopChanged || replaced { rebuildAnimations() }
     }
 
     func configureHosted(_ view: AnyView, loop: AmbientLoop) {
