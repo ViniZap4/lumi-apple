@@ -10,8 +10,8 @@ Like the Go TUI, this client can either open a local folder/iCloud Drive vault o
 
 ## Requirements
 
-- macOS 15+ (Sequoia or newer)
-- Xcode 16+ with Swift 6
+- macOS 26+ (the Mac target since Phase 3; iOS 18 / visionOS 2 still compile but do not ship)
+- Xcode 26+ with Swift 6.2 (`swift-tools-version: 6.2`)
 - `xcodegen` to materialize the Xcode project (installed by `make bootstrap`)
 
 ## Layout

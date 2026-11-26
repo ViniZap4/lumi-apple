@@ -1,11 +1,14 @@
-// swift-tools-version: 6.0
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
     name: "lumi-apple",
     platforms: [
         .iOS(.v18),
-        .macOS(.v15),
+        // Phase 3 (Q4): the Mac requires macOS 26 (Foundation Models,
+        // Spotlight-run App Intents, Liquid Glass). iOS / visionOS keep
+        // compiling at their old floors; they do not ship.
+        .macOS(.v26),
         .visionOS(.v2)
     ],
     products: [

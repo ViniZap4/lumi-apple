@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: com.vinizap.lumi
   deploymentTarget:
     iOS: "18.0"
-    macOS: "15.0"
+    macOS: "26.0"
     visionOS: "2.0"
   developmentLanguage: en
   groupSortPosition: top
@@ -66,6 +66,6 @@ targets:
         CODE_SIGN_ENTITLEMENTS: App/Resources/Lumi.entitlements
         TARGETED_DEVICE_FAMILY: "1,2,7"
         IPHONEOS_DEPLOYMENT_TARGET: "18.0"
-        MACOSX_DEPLOYMENT_TARGET: "15.0"
+        MACOSX_DEPLOYMENT_TARGET: "26.0"
         XROS_DEPLOYMENT_TARGET: "2.0"
         CODE_SIGN_STYLE: Automatic

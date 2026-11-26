@@ -109,9 +109,9 @@ struct VimTextViewBridge: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.drawsBackground = false
         textView.textContainerInset = NSSize(width: 12, height: 12)
-        if #available(macOS 15.2, *) {
-            textView.writingToolsBehavior = .default
-        }
+        // Writing Tools rewrites reach the CRDT as minimal ranged ops:
+        // `VimController.applyExternalEdit` lowers them (protocol §3).
+        textView.writingToolsBehavior = .default
 
         // Scroll-view configuration (the default init leaves the text
         // view at zero size with no width tracking).
@@ -855,10 +855,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     private func setSystemCaret(visible: Bool) {
         let color = visible ? caretColor : NSColor.clear
         if insertionPointColor != color { insertionPointColor = color }
-        if #available(macOS 14.0, *) {
-            for case let indicator as NSTextInsertionIndicator in subviews {
-                indicator.displayMode = visible ? .automatic : .hidden
-            }
+        for case let indicator as NSTextInsertionIndicator in subviews {
+            indicator.displayMode = visible ? .automatic : .hidden
         }
     }
 
