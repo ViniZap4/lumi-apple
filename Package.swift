@@ -52,7 +52,9 @@ let package = Package(
         .testTarget(
             name: "LumiUITests",
             dependencies: ["LumiUI"],
-            path: "Tests/LumiUITests"
+            path: "Tests/LumiUITests",
+            // Snapshot baselines are read from disk by path, not bundled.
+            exclude: ["__Snapshots__"]
         )
     ],
     swiftLanguageModes: [.v6]
