@@ -53,6 +53,13 @@ let package = Package(
             name: "LumiUITests",
             dependencies: ["LumiUI"],
             path: "Tests/LumiUITests"
+        ),
+        // XCTest performance tests + the shared bench corpus
+        // (docs/PERF-BUDGETS.md). Run alone: swift test --filter LumiPerfTests
+        .testTarget(
+            name: "LumiPerfTests",
+            dependencies: ["LumiKit", "LumiUI"],
+            path: "Tests/LumiPerfTests"
         )
     ],
     swiftLanguageModes: [.v6]
