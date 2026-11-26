@@ -195,6 +195,8 @@ final class AppState {
     var toasts: [ShellToast] = []
     /// Key → action reader for the explorer and reader.
     @ObservationIgnored var keymap = ShellKeymap()
+    /// Modo zen (Shell/ZenMode.swift); observable on its own.
+    @ObservationIgnored lazy var zen = ZenController(preferences: preferences)
     /// The mounted vim editor (task toggles from the split preview go
     /// through it so its buffer, view and CRDT stay one).
     @ObservationIgnored weak var activeEditor: VimController?

@@ -110,6 +110,8 @@ extension VimEngine {
             fx = .host("zoom")
         case "Ex", "Exp", "Explore", "exp", "expl", "explo", "explor", "explore":
             fx = .host("explore")
+        case "zen":
+            fx = .host("zen")
         case "follow":
             fx = .host("follow")
         case "hover":

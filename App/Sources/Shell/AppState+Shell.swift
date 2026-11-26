@@ -261,6 +261,7 @@ extension AppState {
         if explorer.prompt != nil { return false }
 
         keymap.ctrlHJKLPanes = preferences.ctrlHJKLPanes
+        keymap.leader = preferences.parsedVimrc.leader.count == 1 ? preferences.parsedVimrc.leader.first! : "\\"
         let now = ProcessInfo.processInfo.systemUptime
         // The focused pane's Board / Canvas takes its keys first
         // (SPEC-PARTE2 §5–6). `-` is never taken by them: it falls
@@ -341,6 +342,7 @@ extension AppState {
         case .settings: showSettings = true
         case .hints: startHints()
         case .books: openFloatingExplorer(level: .books)
+        case .zen: zen.toggle()
         default: return false
         }
         return true

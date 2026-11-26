@@ -89,6 +89,8 @@ public enum ShellAction: Sendable, Equatable {
     case follow          // gf
     /// `gb`: the floating overlay at the books level (switch book).
     case books           // gb
+    /// `<leader>z`: toggle Modo zen.
+    case zen             // <leader>z
     /// First key of a chord (`g`, `z`) or a count digit: consumed, no-op.
     case pending
 }
@@ -110,6 +112,16 @@ public struct ShellKeymap: Sendable {
     /// chords always do.
     public var ctrlHJKLPanes = true
 
+    /// The vim leader (`\` by default). A leader that is already a shell
+    /// key (Space = palette, `,` = settings…) is not armed here, so those
+    /// keys keep their meaning. `<leader>z` = zen, `<leader>e` = explorer.
+    public var leader: Character = "\\"
+
+    /// Prefix sentinel for the leader.
+    static let leaderPrefix: Character = "\u{1C}"
+    /// Printable keys the shell binds on their own (never a shell leader).
+    static let shellBound = Set("0123456789gzjkGhlHL~: ?[]ieRF-/nNardyp.,fqubK{}")
+
     /// Prefix sentinel for `⌃w`.
     static let ctrlW: Character = "\u{17}"
 
@@ -130,7 +142,7 @@ public struct ShellKeymap: Sendable {
     /// Keys typed but not yet resolved (`5`, `g`, `5g`) — the legend shows
     /// their continuations.
     public var pendingDisplay: String {
-        (count.map(String.init) ?? "") + (prefix.map { $0 == Self.ctrlW ? "^W" : String($0) } ?? "")
+        (count.map(String.init) ?? "") + (prefix.map { $0 == Self.ctrlW ? "^W" : $0 == Self.leaderPrefix ? String(leader) : String($0) } ?? "")
     }
 
     /// Returns nil when the key is not bound in `context` (the caller lets
@@ -203,6 +215,13 @@ public struct ShellKeymap: Sendable {
                     }
                 } else if p == "[" || p == "]" {
                     if ch == p { count = nil; return p == "[" ? .prevHeading : .nextHeading }
+                } else if p == Self.leaderPrefix {
+                    count = nil
+                    switch ch {
+                    case "z": return .zen
+                    case "e": return .explore
+                    default: return nil
+                    }
                 } else if p == "z" {
                     switch ch {
                     case "h": count = nil; return .home
@@ -212,6 +231,13 @@ public struct ShellKeymap: Sendable {
                 }
             }
             // Unknown second key: fall through and treat it on its own.
+        }
+
+        // The vim leader (a printable key the shell does not bind).
+        if ch == leader, !Self.shellBound.contains(ch) {
+            prefix = Self.leaderPrefix
+            prefixAt = now
+            return .pending
         }
 
         // Count prefix (no digit is bound on its own; `0` only extends).

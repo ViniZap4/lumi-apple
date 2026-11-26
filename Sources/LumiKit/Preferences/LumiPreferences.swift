@@ -144,6 +144,12 @@ public final class LumiPreferences {
         didSet { store.set(Keys.showKeybindsBar, showKeybindsBar) }
     }
 
+    /// Modo zen: no bars at all and hidden traffic lights; the top-left
+    /// hot corner reveals them (ZenReveal). Per device.
+    public var zenMode: Bool {
+        didSet { store.set(Keys.zenMode, zenMode) }
+    }
+
     /// Master switch for vim mode in the edit pane. When off the editor
     /// behaves like a regular text field (system shortcuts, no modal
     /// states, Writing Tools enabled). When on the vim engine drives
@@ -340,6 +346,7 @@ public final class LumiPreferences {
         self.vimBlockCursor = store.bool(Keys.vimBlockCursor) ?? true
         self.editorSyntaxColor = store.bool(Keys.editorSyntaxColor) ?? true
         self.showKeybindsBar = store.bool(Keys.showKeybindsBar) ?? true
+        self.zenMode = store.bool(Keys.zenMode) ?? false
         self.vimEnabled = store.bool(Keys.vimEnabled) ?? true
         self.contentAnimations = store.bool(Keys.contentAnimations) ?? true
         let rawFamily = store.string(Keys.readingFontFamily) ?? ReadingFontFamily.system.rawValue
@@ -413,6 +420,7 @@ public final class LumiPreferences {
         static let vimBlockCursor = "vim_block_cursor"
         static let editorSyntaxColor = "editor_syntax_color"
         static let showKeybindsBar = "show_keybinds_bar"
+        static let zenMode = "zen_mode"
         static let themeMode = "theme_mode"
         static let readingScale = "reading_scale"
         static let readingWidth = "reading_width"
