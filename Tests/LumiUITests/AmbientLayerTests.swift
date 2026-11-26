@@ -99,6 +99,10 @@ struct AmbientLayerTests {
         let b = try #require(v.content.animation(forKey: "lumi.ambient.transform.translation.x") as? CABasicAnimation)
         #expect((b.toValue as? Double) == 560)
         #expect(v.content.frame.width == 160)
+        // Same phase: the rebuilt loop keeps the original start time, so a
+        // window resize never snaps the drift back to its beginning.
+        #expect(a.beginTime > 0)
+        #expect(b.beginTime == a.beginTime)
     }
 
     @Test("hosted breathing animates the fader layer, never the SwiftUI host's own layer")

@@ -237,6 +237,9 @@ final class AmbientLayerHostView: AmbientPlatformView {
     /// Installed and currently advancing (not frozen).
     private(set) var running = false
     private var builtFor: CGSize = .zero
+    /// Local start time of the current loops (content / fader time), so
+    /// a resize rebuild keeps the phase instead of snapping back to 0.
+    private var phaseStart: (pivot: CFTimeInterval, content: CFTimeInterval)?
     /// Tests: force the gate open / closed regardless of window state.
     var gateOverride: Bool? { didSet { evaluate() } }
 
@@ -449,7 +452,7 @@ final class AmbientLayerHostView: AmbientPlatformView {
             pivot.mask = m
         }
         // Shift tracks are in fractions of the size: rebuild on resize.
-        if installed, b.size != builtFor { rebuildAnimations() }
+        if installed, b.size != builtFor { rebuildAnimations(keepPhase: true) }
     }
 
     // MARK: Animations
@@ -500,10 +503,11 @@ final class AmbientLayerHostView: AmbientPlatformView {
         faderLayer?.removeAllAnimations()
         installed = false
         running = false
+        phaseStart = nil
         thaw()
     }
 
-    private func rebuildAnimations() {
+    private func rebuildAnimations(keepPhase: Bool = false) {
         guard installed, let loop else { return }
         let wasRunning = running
         for l in [pivot, content] { l.removeAllAnimations() }
@@ -511,9 +515,23 @@ final class AmbientLayerHostView: AmbientPlatformView {
         thaw()
         let size = bounds.size
         let set = Self.animations(for: loop, size: size)
-        for (k, a) in set.pivot { pivot.add(a, forKey: k) }
+        let now = CACurrentMediaTime()
+        let start: (pivot: CFTimeInterval, content: CFTimeInterval)
+        if keepPhase, let phaseStart {
+            start = phaseStart
+        } else {
+            start = (pivot.convertTime(now, from: nil), (contentTarget ?? content).convertTime(now, from: nil))
+            phaseStart = start
+        }
+        for (k, a) in set.pivot {
+            a.beginTime = start.pivot
+            pivot.add(a, forKey: k)
+        }
         if let target = contentTarget {
-            for (k, a) in set.content { target.add(a, forKey: k) }
+            for (k, a) in set.content {
+                a.beginTime = start.content
+                target.add(a, forKey: k)
+            }
         }
         builtFor = size
         running = true
