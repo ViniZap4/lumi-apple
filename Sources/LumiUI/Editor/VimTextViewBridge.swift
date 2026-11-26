@@ -580,6 +580,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     }
 
     override func keyDown(with event: NSEvent) {
+        LumiSignposts.untilNextFrame("keystroke.layout", size: textStorage?.length)
         controller?.onUserInteraction?()
         guard let controller, controller.vimEnabled else { super.keyDown(with: event); return }
         if event.modifierFlags.contains(.command) || hasMarkedText() {

@@ -63,7 +63,10 @@ extension AppState {
             openFloatingExplorer(level: .books)
             return
         }
-        if !showFloatingExplorer { floatingReturnSlot = currentSlot }
+        if !showFloatingExplorer {
+            floatingReturnSlot = currentSlot
+            LumiSignposts.untilNextFrame("explorer.open")
+        }
         floatingLevel = level
         if level == .files {
             if let path = panePath(focusedLeaf) { explorer.revealPath(path) }

@@ -79,6 +79,7 @@ extension AppState {
         case let .local(root):
             let url = root.appendingPathComponent(path)
             guard (try? LumiOpenURL.localNoteURL(path, in: root)) != nil, session != nil else { return false }
+            LumiSignposts.untilNextFrame("note.open")
             if selectedRemoteNoteID != nil { selectedRemoteNoteID = nil }
             let entry = NoteEntry(url: url, relativePath: path, updatedAt: Date())
             bindPrimaryLocal(path: path, url: url)
