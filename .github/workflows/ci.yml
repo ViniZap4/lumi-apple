@@ -24,7 +24,18 @@ jobs:
       - name: Build
         run: swift build -v
       - name: Test
+        # Offscreen snapshots (Tests/LumiUITests/Render/SnapshotTests.swift)
+        # write every render here; baselines are recorded from this image.
+        env:
+          LUMI_SNAPSHOT_OUT: ${{ runner.temp }}/lumi-snapshots
         run: swift test -v
+      - name: Upload snapshot renders
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lumi-snapshots
+          path: ${{ runner.temp }}/lumi-snapshots
+          if-no-files-found: ignore
 
   app-build:
     name: Build Lumi app (${{ matrix.platform }})
