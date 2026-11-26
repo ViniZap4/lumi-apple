@@ -303,6 +303,8 @@ struct CommandPalette: View {
         cmd("legend", appState.preferences.showKeybindsBar ? "Hide command legend" : "Show command legend", aliases: "view keys hints which-key") {
             appState.preferences.showKeybindsBar.toggle()
         }
+        cmd("zen", appState.zen.isOn ? "Sair do modo zen" : "Modo zen", "\\z ⌃⌘Z",
+            aliases: "zen focus minimal distraction free chrome hide bars traffic lights :zen") { appState.zen.toggle() }
         cmd("keys", "Keyboard shortcuts", "?", aliases: "help keymap") { appState.showHelp = true }
         cmd("offline-copies", "Offline copies…", aliases: "recover conflict pending export offline") {
             appState.showRecoveredNotes()

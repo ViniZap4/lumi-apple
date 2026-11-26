@@ -130,7 +130,7 @@ struct ShellMain: View {
             ShellTopLine()
             #endif
             if appState.isNoteOpen, !appState.isSplit {
-                NoteBar()
+                NoteBar().zenHidden()
             }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -141,11 +141,11 @@ struct ShellMain: View {
                 // Explorer ↔ reader ↔ editor: a short cross-fade with a
                 // small lift (instant under Reduce Motion).
                 .animation(appState.animation(.standard), value: appState.surface)
-            if appState.preferences.showKeybindsBar {
+            if appState.preferences.showKeybindsBar, !appState.zen.isOn {
                 ShellLegendLine()
                     .transition(appState.transition(.opacity.combined(with: .move(edge: .bottom))))
             }
-            ShellStatusLine()
+            ShellStatusLine().zenHidden()
         }
         // Depth: what is behind the floating explorer recedes (smaller,
         // softer, a touch desaturated) — it reads as *behind*, not gone.
@@ -177,6 +177,7 @@ struct ShellMain: View {
             }
         }
         .overlay { HoverCardOverlay() }
+        .modifier(ZenChrome())
         .overlay {
             if let session = appState.hintSession {
                 HintOverlay(session: session)

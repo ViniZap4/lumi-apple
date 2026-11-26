@@ -549,6 +549,7 @@ public extension VimState {
     static let defaultLeaderMaps: [VimrcMap] = [
         VimrcMap(mode: .normal, lhs: "p", rhs: ":preview split<CR>", noremap: true, line: 0, leader: true),
         VimrcMap(mode: .normal, lhs: "e", rhs: ":explore<CR>", noremap: true, line: 0, leader: true),
+        VimrcMap(mode: .normal, lhs: "z", rhs: ":zen<CR>", noremap: true, line: 0, leader: true),
     ]
 
     mutating func addDefaultLeaderMaps() {

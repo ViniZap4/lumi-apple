@@ -20,7 +20,7 @@ struct NoteArea: View {
                 Group {
                     if id == tree.mainLeaf {
                         VStack(spacing: 0) {
-                            NoteBar()
+                            NoteBar().zenHidden()
                             PrimaryNoteContent()
                         }
                     } else if case let .note(path, view) = content {
@@ -197,6 +197,7 @@ struct SecondaryNotePane: View {
                           onZoom: { appState.toggleZoom(leaf) },
                           onSelect: { appState.setPaneView(leaf, $0) },
                           onClose: { appState.closeLeaf(leaf) })
+                .zenHidden()
             content(resolution?.route ?? .reader, resolved: resolution?.view ?? view)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .leading) {

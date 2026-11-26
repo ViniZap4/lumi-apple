@@ -411,6 +411,7 @@ public enum CommandLegend {
             let known: [String: String] = [
                 "w": "save", "write": "save", "q": "close", "quit": "close", "wq": "close", "x": "close",
                 "noh": "clear search", "nohlsearch": "clear search", "reg": "registers", "marks": "marks",
+                "zen": "modo zen",
             ]
             if let k = known[name], body == name { return k }
             return ":" + body
