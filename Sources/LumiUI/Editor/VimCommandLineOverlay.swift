@@ -6,15 +6,16 @@ import LumiKit
 /// display-only reflection so there's no risk of de-syncing the engine's idea
 /// of the pattern from the user-visible one.
 ///
-/// The caret is a thin animated rectangle drawn at the trailing edge of the
-/// buffer. We don't try to support cursor-mid-pattern (real vim does, but it's
-/// not worth the engine surface for a v1 of search).
+/// The caret is a thin blinking rectangle drawn at the trailing edge of the
+/// buffer; the blink is a Core Animation loop (`AmbientLayer`), not a
+/// SwiftUI `repeatForever`, so it costs no per-frame app work. We don't try
+/// to support cursor-mid-pattern (real vim does, but it's not worth the
+/// engine surface for a v1 of search).
 struct VimCommandLineOverlay: View {
     let prefix: Character
     let buffer: String
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    @State private var caretVisible: Bool = true
 
     var body: some View {
         HStack(spacing: 0) {
@@ -22,10 +23,8 @@ struct VimCommandLineOverlay: View {
                 .foregroundStyle(theme.accent)
             Text(buffer)
                 .foregroundStyle(theme.text)
-            Rectangle()
-                .fill(theme.accent)
+            caret
                 .frame(width: 8, height: 14)
-                .opacity(caretVisible ? 1 : 0)
                 .padding(.leading, 2)
             Spacer(minLength: 0)
         }
@@ -38,13 +37,15 @@ struct VimCommandLineOverlay: View {
                 .fill(theme.border)
                 .frame(height: 0.5)
         }
-        .onAppear {
-            // The editor's cursor moved here (command line / search);
-            // it blinks unless the user asked to reduce motion.
-            guard !reduceMotion else { return }
-            withAnimation(.easeInOut(duration: 0.5).repeatForever()) {
-                caretVisible.toggle()
-            }
+    }
+
+    /// The editor's cursor moved here (command line / search); it blinks
+    /// unless the user asked to reduce motion.
+    @ViewBuilder private var caret: some View {
+        if reduceMotion {
+            Rectangle().fill(theme.accent)
+        } else {
+            AmbientLayer(.rect(theme.accent), loop: AmbientLoop([.opacity(from: 1, to: 0)], duration: 0.5))
         }
     }
 }

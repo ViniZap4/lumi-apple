@@ -108,35 +108,40 @@ struct PrimaryNoteContent: View {
 struct NoteSkeleton: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    @State private var phase: CGFloat = -1
+
+    /// The placeholder bars (width × height), 12 pt apart.
+    static let bars: [CGSize] = [CGSize(width: 260, height: 22)]
+        + [520, 480, 560, 300, 500, 420].map { CGSize(width: $0, height: 11) }
+
+    /// The bars' rectangles in the stack's coordinates (the shimmer mask).
+    static var barRects: [CGRect] {
+        var y: CGFloat = 0
+        return bars.map { b in
+            defer { y += b.height + 12 }
+            return CGRect(x: 0, y: y, width: b.width, height: b.height)
+        }
+    }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(0..<7, id: \.self) { i in
+            ForEach(Self.bars.indices, id: \.self) { i in
                 RoundedRectangle(cornerRadius: 4)
                     .fill(theme.text.opacity(0.07))
-                    .frame(width: i == 0 ? 260 : CGFloat([520, 480, 560, 300, 500, 420][(i - 1) % 6]), height: i == 0 ? 22 : 11)
+                    .frame(width: Self.bars[i].width, height: Self.bars[i].height)
             }
         }
         .overlay {
             if appState.motionEnabled {
-                GeometryReader { geo in
-                    LinearGradient(colors: [.clear, theme.text.opacity(0.08), .clear], startPoint: .leading, endPoint: .trailing)
-                        .frame(width: geo.size.width * 0.4)
-                        .offset(x: phase * geo.size.width)
-                }
-                .mask(VStack(alignment: .leading, spacing: 12) {
-                    ForEach(0..<7, id: \.self) { _ in RoundedRectangle(cornerRadius: 4).frame(height: 11) }
-                })
-                .allowsHitTesting(false)
+                // The sweep runs in the render server (<= 30 fps, frozen
+                // while occluded or inactive), clipped to the bars.
+                AmbientLayer(.band([theme.text.opacity(0), theme.text.opacity(0.08), theme.text.opacity(0)], width: 0.4),
+                             loop: AmbientLoop([.shift(from: CGPoint(x: -1, y: 0), to: CGPoint(x: 1.4, y: 0))],
+                                               duration: 1.2, autoreverses: false, easeInOut: false),
+                             mask: Self.barRects, maskRadius: 4)
             }
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .onAppear {
-            guard appState.motionEnabled else { return }
-            withAnimation(.linear(duration: 1.2).repeatForever(autoreverses: false)) { phase = 1.4 }
-        }
         .accessibilityLabel("Loading note")
     }
 }
