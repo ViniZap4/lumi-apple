@@ -125,9 +125,12 @@ public extension View {
         modifier(Recede(active: active))
     }
 
-    /// Opacity breathing (presence, sync, the focused pane's edge).
+    /// Opacity breathing (presence, sync, the focused pane's edge). Live,
+    /// it runs in the render server (`AmbientHostedBreathing`, <= 30 fps,
+    /// frozen when occluded or inactive); under `lumiMotionClock` it is
+    /// evaluated in closed form for frame renders.
     func lumiBreathing(low: Double = 0.55, period: Double = 5.2, active: Bool = true) -> some View {
-        modifier(Breathing(low: low, period: period, active: active))
+        Breathing(content: self, low: low, period: period, active: active)
     }
 
     /// One damped shake (§6.5 error), replayed when `trigger` changes.
@@ -170,36 +173,27 @@ struct RecedeEffect: ViewModifier, Animatable {
     }
 }
 
-struct Breathing: ViewModifier {
+struct Breathing<Content: View>: View {
+    let content: Content
     let low: Double
     let period: Double
     let active: Bool
     @Environment(\.lumiMotionPolicy) private var motion
     @Environment(\.lumiMotionClock) private var clock
-    @State private var exhale = false
 
-    func body(content: Content) -> some View {
-        let on = active && motion.ambient
-        let opacity: Double
-        if let t = clock, on {
-            opacity = low + (1 - low) * (0.5 + 0.5 * cos(2 * .pi * t / period))
-        } else {
-            opacity = on && exhale ? low : 1
-        }
-        return content
-            .opacity(opacity)
-            .onAppear { start(on) }
-            .onChange(of: on) { _, v in start(v) }
+    /// Opacity at `t` on the same curve as the live loop (frame renders).
+    static func opacity(low: Double, period: Double, at t: Double) -> Double {
+        low + (1 - low) * (0.5 + 0.5 * cos(2 * .pi * t / period))
     }
 
-    private func start(_ on: Bool) {
-        guard clock == nil else { return }
-        if on {
-            withAnimation(.easeInOut(duration: period / 2).repeatForever(autoreverses: true)) { exhale = true }
+    var body: some View {
+        let on = active && motion.ambient
+        if let t = clock {
+            content.opacity(on ? Self.opacity(low: low, period: period, at: t) : 1)
+        } else if on {
+            AmbientHostedBreathing(content: content, loop: .breath(low: low, period: period))
         } else {
-            var t = Transaction()
-            t.disablesAnimations = true
-            withTransaction(t) { exhale = false }
+            content
         }
     }
 }
@@ -280,9 +274,14 @@ public struct SyncPulseDot: View {
                 .stroke(color, lineWidth: 1.5)
                 .scaleEffect(1 + 1.6 * r)
                 .opacity(motion.allowed ? 0.9 * (1 - r) : 0)
-            Circle()
-                .fill(color)
-                .lumiBreathing(low: 0.35, period: 1.6, active: syncing)
+            if syncing, motion.ambient, clock == nil {
+                // Live: a Core Animation circle (no hosted SwiftUI per row).
+                AmbientLayer(.circle(color), loop: .breath(low: 0.35, period: 1.6))
+            } else {
+                Circle()
+                    .fill(color)
+                    .lumiBreathing(low: 0.35, period: 1.6, active: syncing)
+            }
         }
         .frame(width: size, height: size)
         .onChange(of: pulse) { _, _ in
@@ -354,7 +353,6 @@ public struct LivingGradient: View {
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
     @Environment(\.lumiMotionClock) private var clock
-    @State private var drift = false
     @State private var pointer: CGPoint?
 
     public init() {}
@@ -364,16 +362,28 @@ public struct LivingGradient: View {
             let w = geo.size.width, h = geo.size.height
             let m = max(w, h)
             // Same curve as the 48 s autoreversing ease (for frame renders).
-            let phase: Double = clock.map { 0.5 - 0.5 * cos(.pi * $0 / LumiDuration.ambient) } ?? (drift ? 1 : 0)
+            let phase: Double = clock.map { 0.5 - 0.5 * cos(.pi * $0 / LumiDuration.ambient) } ?? 0
             let par = parallax(in: geo.size)
+            let a1 = theme.isDark ? 0.20 : 0.16, a2 = theme.isDark ? 0.16 : 0.12
             ZStack {
-                bloom(theme.primary, diameter: m * 0.78, alpha: theme.isDark ? 0.20 : 0.16)
-                    .offset(x: -w * 0.22 + w * 0.10 * phase + par.width * 1.4, y: -h * 0.28 + h * 0.06 * phase + par.height * 1.4)
-                    .rotationEffect(.degrees(8 * phase))
-                    .animation(drift && clock == nil ? .easeInOut(duration: LumiDuration.ambient).repeatForever(autoreverses: true) : nil, value: drift)
-                bloom(theme.secondary, diameter: m * 0.64, alpha: theme.isDark ? 0.16 : 0.12)
-                    .offset(x: w * 0.26 - w * 0.08 * phase - par.width, y: h * 0.18 - h * 0.08 * phase - par.height)
-                    .animation(drift && clock == nil ? .easeInOut(duration: 61).repeatForever(autoreverses: true) : nil, value: drift)
+                if motion.ambient, clock == nil {
+                    // Live: both drifts loop in the render server at <= 30 fps
+                    // and freeze while the window is occluded or inactive.
+                    // Only the pointer parallax stays in SwiftUI.
+                    AmbientLayer(.bloom(bloomStops(theme.primary, a1), diameter: 0.78, center: CGPoint(x: -0.22, y: -0.28)),
+                                 loop: AmbientLoop([.shift(from: .zero, to: CGPoint(x: 0.10, y: 0.06)), .turn(from: 0, to: 8)],
+                                                   duration: LumiDuration.ambient))
+                        .offset(x: par.width * 1.4, y: par.height * 1.4)
+                    AmbientLayer(.bloom(bloomStops(theme.secondary, a2), diameter: 0.64, center: CGPoint(x: 0.26, y: 0.18)),
+                                 loop: AmbientLoop([.shift(from: .zero, to: CGPoint(x: -0.08, y: -0.08))], duration: 61))
+                        .offset(x: -par.width, y: -par.height)
+                } else {
+                    bloom(theme.primary, diameter: m * 0.78, alpha: a1)
+                        .offset(x: -w * 0.22 + w * 0.10 * phase + par.width * 1.4, y: -h * 0.28 + h * 0.06 * phase + par.height * 1.4)
+                        .rotationEffect(.degrees(8 * phase))
+                    bloom(theme.secondary, diameter: m * 0.64, alpha: a2)
+                        .offset(x: w * 0.26 - w * 0.08 * phase - par.width, y: h * 0.18 - h * 0.08 * phase - par.height)
+                }
             }
             .frame(width: w, height: h)
             .animation(motion.animation(.soft), value: pointer)
@@ -387,13 +397,18 @@ public struct LivingGradient: View {
         }
         .clipped()
         .allowsHitTesting(motion.ambient)
-        .onAppear { if motion.ambient, clock == nil { drift = true } }
         .accessibilityHidden(true)
     }
 
     private func parallax(in size: CGSize) -> CGSize {
         guard let p = pointer, motion.ambient else { return .zero }
         return CGSize(width: (p.x / max(1, size.width) - 0.5) * 24, height: (p.y / max(1, size.height) - 0.5) * 16)
+    }
+
+    /// The bloom's three stops; transparent stops keep the hue so the CA
+    /// gradient (unpremultiplied) never fringes through black.
+    private func bloomStops(_ c: Color, _ alpha: Double) -> [Color] {
+        [c.opacity(alpha), c.opacity(alpha * 0.35), c.opacity(0)]
     }
 
     private func bloom(_ c: Color, diameter: CGFloat, alpha: Double) -> some View {
@@ -415,6 +430,9 @@ public struct FocusLight: View {
 
     public init(radius: CGFloat = 0) { self.radius = radius }
 
+    @Environment(\.lumiMotionPolicy) private var motion
+    @Environment(\.lumiMotionClock) private var clock
+
     public var body: some View {
         let ramp = theme.ramp
         ZStack(alignment: .top) {
@@ -422,11 +440,19 @@ public struct FocusLight: View {
                 .strokeBorder(ramp.accentLine, lineWidth: 1)
             LinearGradient(colors: [ramp.accentWash, .clear], startPoint: .top, endPoint: .bottom)
                 .frame(height: 90)
-            Rectangle()
-                .fill(LinearGradient(colors: [.clear, theme.primary, .clear], startPoint: .leading, endPoint: .trailing))
-                .frame(height: 2)
-                .shadow(color: ramp.accentGlow, radius: 6, y: 1)
-                .lumiBreathing(low: 0.55, period: 5.2)
+            if motion.ambient, clock == nil {
+                // Live: the breathing top edge is a Core Animation band.
+                AmbientLayer(.band([theme.primary.opacity(0), theme.primary, theme.primary.opacity(0)],
+                                   glow: ramp.accentGlow, glowRadius: 6, glowY: 1),
+                             loop: .breath(low: 0.55, period: 5.2))
+                    .frame(height: 2)
+            } else {
+                Rectangle()
+                    .fill(LinearGradient(colors: [.clear, theme.primary, .clear], startPoint: .leading, endPoint: .trailing))
+                    .frame(height: 2)
+                    .shadow(color: ramp.accentGlow, radius: 6, y: 1)
+                    .lumiBreathing(low: 0.55, period: 5.2)
+            }
         }
         .allowsHitTesting(false)
     }

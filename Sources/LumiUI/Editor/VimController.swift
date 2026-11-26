@@ -440,22 +440,28 @@ public final class VimController {
         guard !edit.isNoOp else { return }
         let ns = NSMutableString(string: buffer.text)
         guard edit.apply(to: ns) else { return }
+        let oldText = buffer.text
+        let newText = ns as String
+        // System text services (Writing Tools above all) replace whole
+        // paragraphs; the CRDT gets the minimal ranged ops instead
+        // (protocol §3, Phase 3 vector V10). Right to left, so the list
+        // is valid sequentially and maps positions like `edit` would.
+        let edits = RangedEdits.sortedDescending(RangedEdits.lowerReplacement(edit, in: oldText))
+        guard !edits.isEmpty else { return }
         if document == nil, vimEnabled {
             state.history.push(.init(buffer: buffer))
         } else {
             document?.breakUndoGroup()
         }
-        let oldText = buffer.text
-        let newText = ns as String
         let caret = edit.location + edit.replacementLength
         state.marks = state.marks.mapValues { m in
-            Self.charOffset(utf16: PositionMapper.map(Self.utf16Offset(char: m, in: oldText), through: [edit]), in: newText)
+            Self.charOffset(utf16: PositionMapper.map(Self.utf16Offset(char: m, in: oldText), through: edits), in: newText)
         }
         buffer = TextBuffer(text: newText, cursor: Self.charOffset(utf16: caret, in: newText))
         if vimEnabled, !state.mode.isTyping {
             buffer.cursor = buffer.clampedCursor(allowPastEnd: false)
         }
-        commitLocal([edit], applyToSurface: false)
+        commitLocal(edits, applyToSurface: false)
         document?.breakUndoGroup()
     }
 

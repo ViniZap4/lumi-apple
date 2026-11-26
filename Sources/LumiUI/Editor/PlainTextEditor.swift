@@ -27,12 +27,10 @@ public struct PlainTextEditor: NSViewRepresentable {
         textView.isAutomaticTextReplacementEnabled = false
         textView.drawsBackground = false
         textView.textContainerInset = NSSize(width: 12, height: 12)
-        if #available(macOS 15.2, *) {
-            // Default Writing Tools behavior — system handles surfacing
-            // proofreading, rewrite, summarize, and Image Playground when
-            // the user invokes them from menu or context.
-            textView.writingToolsBehavior = .default
-        }
+        // Default Writing Tools behavior — system handles surfacing
+        // proofreading, rewrite, summarize, and Image Playground when
+        // the user invokes them from menu or context.
+        textView.writingToolsBehavior = .default
         textView.string = text
 
         let scrollView = NSScrollView()

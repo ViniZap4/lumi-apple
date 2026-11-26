@@ -136,9 +136,10 @@ public enum RangedEdits {
         return out
     }
 
-    /// Line hunks `[aFrom, aTo) → [bFrom, bTo)` by Myers' O(ND) diff, or
+    /// Hunks of lines (or any token slices, see `wordEdits`)
+    /// `[aFrom, aTo) → [bFrom, bTo)` by Myers' O(ND) diff, or
     /// nil when the edit distance exceeds `maxD`.
-    private static func lineHunks(_ a: [ArraySlice<UInt16>], _ b: [ArraySlice<UInt16>], maxD: Int) -> [(Int, Int, Int, Int)]? {
+    static func lineHunks(_ a: [ArraySlice<UInt16>], _ b: [ArraySlice<UInt16>], maxD: Int) -> [(Int, Int, Int, Int)]? {
         let n = a.count, m = b.count
         let maxDist = min(n + m, maxD)
         let off = maxDist + 1

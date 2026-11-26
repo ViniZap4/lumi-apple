@@ -12,7 +12,6 @@ struct BookStatusDot: View {
     var pulse: Int = 0
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotion) private var motion
-    @State private var breathing = false
     @State private var ring: CGFloat = 1
     @State private var ringOpacity: Double = 0
 
@@ -34,13 +33,15 @@ struct BookStatusDot: View {
             case .error:
                 Circle().fill(theme.error).frame(width: size, height: size)
             case .syncing:
-                Circle().fill(theme.info)
-                    .frame(width: size, height: size)
-                    // Breathes while syncing (still under Reduce Motion).
-                    .opacity(breathing ? 0.3 : 1)
-                    .scaleEffect(breathing && motion ? 0.85 : 1)
-                    .animation(motion ? .easeInOut(duration: 0.8).repeatForever(autoreverses: true) : nil, value: breathing)
-                    .onAppear { breathing = motion }
+                if motion {
+                    // Breathes while syncing: a Core Animation loop
+                    // (<= 30 fps, frozen while occluded or inactive).
+                    AmbientLayer(.circle(theme.info),
+                                 loop: AmbientLoop([.opacity(from: 1, to: 0.3), .scale(from: 1, to: 0.85)], duration: 0.8))
+                        .frame(width: size, height: size)
+                } else {
+                    Circle().fill(theme.info).frame(width: size, height: size)
+                }
             case .upToDate:
                 Circle().fill(Color.green.opacity(0.85)).frame(width: size, height: size)
             }

@@ -328,7 +328,7 @@ struct BlockView: View {
         case let .footnotes(items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(items, id: \.id) { item in
-                    Text("\(item.number). ") + Text(InlineRenderer.render(item.inline, theme: theme))
+                    Text(AttributedString("\(item.number). ") + InlineRenderer.render(item.inline, theme: theme))
                 }
             }
             .font(.footnote)
