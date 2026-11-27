@@ -18,6 +18,8 @@ struct RootView: View {
         ShellMain()
         #if os(macOS)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
+        // Zen: the note runs up under the (hidden) title bar, no strip.
+        .ignoresSafeArea(.container, edges: appState.zen.isOn ? .top : [])
         #endif
         .background(theme.background)
         .sheet(isPresented: $bound.showSettings) {
@@ -125,7 +127,13 @@ struct ShellMain: View {
     var body: some View {
         VStack(spacing: 0) {
             #if os(macOS)
-            Hairline()
+            if appState.zen.isOn {
+                // A clean margin where the traffic lights and the corner
+                // dock appear: no bar, no line, nothing under them.
+                Color.clear.frame(height: 28)
+            } else {
+                Hairline()
+            }
             #else
             ShellTopLine()
             #endif
@@ -188,6 +196,7 @@ struct ShellMain: View {
         .animation(appState.animation(.standard), value: appState.isSplit)
         #if os(macOS)
         .toolbar {
+            if !appState.zen.isOn {
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 6) {
                     ExplorerButton()
@@ -200,6 +209,7 @@ struct ShellMain: View {
                 ShellSyncDot()
             }
             .glassHidden()
+            }
         }
         #endif
         .overlay(alignment: .bottomTrailing) { ShellToastOverlay() }

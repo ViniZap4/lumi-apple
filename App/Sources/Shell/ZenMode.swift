@@ -126,7 +126,9 @@ struct ZenChrome: ViewModifier {
         let zen = appState.zen
         content
             #if os(macOS)
-            .toolbar(zen.isOn ? .hidden : .automatic, for: .windowToolbar)
+            // Not `.toolbar(.hidden)`: on macOS 15+ that drops the whole
+            // title bar, traffic lights included, and they never come back.
+            // The toolbar's items are removed instead (RootView).
             .background {
                 ZenWindowBridge(isOn: zen.isOn, buttonsVisible: zen.reveal.showsWindowButtons,
                                 reduced: !appState.motionEnabled) { x, y in zen.pointer(x: x, y: y) }
@@ -176,6 +178,9 @@ final class ZenTrackingView: NSView {
     private var tracking: NSTrackingArea?
     private var observers: [NSObjectProtocol] = []
     private var generation = 0
+    /// Local mouse-moved monitor: the title bar strip sits above the
+    /// hosting view, so a tracking area alone never sees the hot corner.
+    private var monitor: Any?
 
     private static let buttons: [NSWindow.ButtonType] = [.closeButton, .miniaturizeButton, .zoomButton]
 
@@ -214,12 +219,24 @@ final class ZenTrackingView: NSView {
         observers = []
         if let t = tracking { removeTrackingArea(t) }
         tracking = nil
+        if let m = monitor { NSEvent.removeMonitor(m) }
+        monitor = nil
         isOn = false
         buttonsVisible = true
         applyButtons(animated: false)
     }
 
     private func updateTracking() {
+        if isOn, monitor == nil {
+            window?.acceptsMouseMovedEvents = true
+            monitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved, .leftMouseDragged]) { [weak self] event in
+                MainActor.assumeIsolated { self?.monitored(event) }
+                return event
+            }
+        } else if !isOn, let m = monitor {
+            NSEvent.removeMonitor(m)
+            monitor = nil
+        }
         if isOn, tracking == nil {
             let t = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
                                    owner: self, userInfo: nil)
@@ -234,6 +251,17 @@ final class ZenTrackingView: NSView {
     override func mouseMoved(with event: NSEvent) { report(event) }
     override func mouseEntered(with event: NSEvent) { report(event) }
     override func mouseExited(with event: NSEvent) { onPointer?(nil, nil) }
+
+    private func monitored(_ event: NSEvent) {
+        guard isOn, let window, event.window === window else { return }
+        let p = event.locationInWindow
+        let h = window.frame.height
+        if p.x < 0 || p.y < 0 || p.x > window.frame.width || p.y > h {
+            onPointer?(nil, nil)
+        } else {
+            onPointer?(Double(p.x), Double(h - p.y))
+        }
+    }
 
     private func report(_ event: NSEvent) {
         guard isOn, let window else { return }
