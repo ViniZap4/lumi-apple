@@ -1,4 +1,5 @@
 import SwiftUI
+import LumiKit
 
 #if canImport(AppKit)
 import AppKit
@@ -27,4 +28,8 @@ public extension EnvironmentValues {
     /// iOS / visionOS: hardware-keyboard j/k/d/u/g/G/space scrolling in
     /// the read pane (macOS routes these through the app's key monitor).
     @Entry var markdownKeyboardScrolling: Bool = true
+    /// "Divisor" (Settings → Aparência): how `---` draws in every
+    /// reader below. Inject at the root next to `\.theme`; hosted
+    /// roots (`NSHostingController`) forward it like the theme.
+    @Entry var markdownHrStyle: MarkdownHrStyle = .line
 }

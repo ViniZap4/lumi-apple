@@ -69,6 +69,7 @@ public struct MarkdownReader: View {
     public let showsHeader: Bool
 
     @Environment(\.theme) private var theme
+    @Environment(\.markdownHrStyle) private var hrStyle
     @State private var zoom = MarkdownZoom.shared
     @State private var parsed: MarkdownDocument?
     @State private var parsedFor: String = ""
@@ -111,7 +112,7 @@ public struct MarkdownReader: View {
     }
 
     private var style: MarkdownRenderStyle {
-        MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil)
+        MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle)
     }
 
     /// The header, minus the title when the body already opens with the

@@ -31,13 +31,17 @@ public struct LivePreviewOptions: Equatable, Sendable {
     public var vaultRoot: URL?
     /// Measure (pt) of the text column, like the reader's reading width.
     public var readingWidth: Double
+    /// "Divisor": how `---` draws (same token as the reader).
+    public var hrStyle: MarkdownHrStyle
 
-    public init(scale: Double = 1, fontFamily: MarkdownFontFamily = .system, baseURL: URL? = nil, vaultRoot: URL? = nil, readingWidth: Double = 760) {
+    public init(scale: Double = 1, fontFamily: MarkdownFontFamily = .system, baseURL: URL? = nil, vaultRoot: URL? = nil, readingWidth: Double = 760,
+                hrStyle: MarkdownHrStyle = .line) {
         self.scale = scale
         self.fontFamily = fontFamily
         self.baseURL = baseURL
         self.vaultRoot = vaultRoot
         self.readingWidth = readingWidth
+        self.hrStyle = hrStyle
     }
 }
 
@@ -133,6 +137,9 @@ final class LiveLineDecoration: NSObject {
         var rule: MarkdownPlatformColor
         var quoteBar: MarkdownPlatformColor
         var quoteFill: MarkdownPlatformColor
+        /// `---`: a plain hairline unless Divisor is Gradiente.
+        var hrGradient: Bool
+        var hrLine: MarkdownPlatformColor
         var hrStart: MarkdownPlatformColor
         var hrEnd: MarkdownPlatformColor
         var calloutColor: MarkdownPlatformColor
@@ -209,7 +216,8 @@ final class LivePreviewStyler {
         self.theme = theme
         self.options = options
         self.widgetsEnabled = widgetsEnabled
-        self.style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true)
+        self.style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
+                                         hrStyle: options.hrStyle)
         self.palette = MarkdownPalette.shared(theme)
         self.fonts = MarkdownFontBook(family: options.fontFamily)
     }
@@ -757,6 +765,7 @@ final class LivePreviewStyler {
         let c = calloutKind.map { palette.callout($0) } ?? palette.primary
         return .init(panel: palette.text.withAlphaComponent(0.045), panelBorder: palette.codeBorder, rule: palette.rule,
                      quoteBar: palette.quoteBar, quoteFill: palette.quoteFill,
+                     hrGradient: style.hrStyle == .gradient, hrLine: palette.hrLine,
                      hrStart: palette.hrStart, hrEnd: palette.hrEnd, calloutColor: c,
                      calloutTitle: calloutKind.map { palette.calloutTitle($0) } ?? palette.heading(1),
                      em: style.em, quoteIndent: style.quoteIndent, calloutPadH: style.calloutPaddingH,

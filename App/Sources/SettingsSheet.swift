@@ -152,7 +152,7 @@ struct SettingsSheet: View {
 
     private var headerSubtitle: String {
         switch selected {
-        case .appearance: return "themes, colors, light/dark mode"
+        case .appearance: return "themes, colors, light/dark mode, divider"
         case .editor: return "fonts, line numbers, syntax color, default open mode"
         case .vim: return "vim-style key bindings throughout the app"
         case .navigation: return "tree browser preview density"
@@ -192,6 +192,13 @@ struct SettingsSheet: View {
                 detail: "Body font in the read pane. Editor stays monospaced.",
                 selection: $prefs.readingFontFamily,
                 options: LumiPreferences.ReadingFontFamily.allCases,
+                label: { $0.label }
+            )
+            pickerRow(
+                title: "Divisor",
+                detail: "How a --- rule draws in notes. Linha: a calm hairline. Gradiente: a fading line in the theme's accents.",
+                selection: $prefs.hrStyle,
+                options: MarkdownHrStyle.allCases,
                 label: { $0.label }
             )
             toggleRow(

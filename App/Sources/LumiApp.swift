@@ -33,6 +33,7 @@ struct LumiApp: App {
             RootView()
                 .environment(appState)
                 .environment(\.theme, appState.theme.tokens)
+                .environment(\.markdownHrStyle, appState.preferences.hrStyle)
                 .preferredColorScheme(preferredScheme)
                 .tint(appState.theme.tokens.primary)
                 // lumi://open… (SPEC-PARTE2 §8): handled by this window,

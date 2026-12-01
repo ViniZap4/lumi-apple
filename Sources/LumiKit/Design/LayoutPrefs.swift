@@ -81,3 +81,16 @@ public enum MotionLevel: String, CaseIterable, Identifiable, Sendable {
         systemReduceMotion ? .reduced : self
     }
 }
+
+/// "Divisor" (Personalização de tema; web parity: `hrStyle` line |
+/// gradient, default line). How a `---` rule draws in the reader, split
+/// preview and Live Preview. Ornaments default calm (DESIGN-LANGUAGE
+/// §2.6): `line` is a 1 pt hairline, `gradient` the decorative
+/// primary → secondary fade.
+public enum MarkdownHrStyle: String, CaseIterable, Identifiable, Hashable, Sendable {
+    case line, gradient
+
+    public var id: String { rawValue }
+    /// pt-BR label (Settings).
+    public var label: String { self == .line ? "Linha" : "Gradiente" }
+}

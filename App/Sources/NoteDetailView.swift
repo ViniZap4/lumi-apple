@@ -374,7 +374,8 @@ struct NativeScrollHost<Content: View>: NSViewRepresentable {
     /// hosted markdown reads — without this the preview pane rendered
     /// light themes with the default dark tokens.
     private func hostedRoot(_ context: Context) -> AnyView {
-        AnyView(content().environment(\.theme, context.environment.theme))
+        AnyView(content().environment(\.theme, context.environment.theme)
+            .environment(\.markdownHrStyle, context.environment.markdownHrStyle))
     }
 
     func makeNSView(context: Context) -> NSScrollView {

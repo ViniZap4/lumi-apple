@@ -43,4 +43,20 @@ struct LayoutPrefsTests {
         #expect(!q.reduceMotion)
         #expect(MotionLevel.gentle.effective(systemReduceMotion: true) == .reduced)
     }
+
+    @Test("Divisor: Linha (default) / Gradiente, persisted; junk falls back to Linha")
+    func hrStyle() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lumi-prefs-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("apple.yaml")
+        #expect(MarkdownHrStyle.allCases.map(\.label) == ["Linha", "Gradiente"])
+        let p = LumiPreferences(store: PreferencesStore(fileURL: url))
+        #expect(p.hrStyle == .line)
+        p.hrStyle = .gradient
+        #expect(LumiPreferences(store: PreferencesStore(fileURL: url)).hrStyle == .gradient)
+        let store = PreferencesStore(fileURL: url)
+        store.set("hr_style", "glow")
+        #expect(LumiPreferences(store: store).hrStyle == .line)
+    }
 }
