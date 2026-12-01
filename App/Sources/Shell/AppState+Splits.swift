@@ -518,6 +518,7 @@ extension AppState {
         case "close", "close!": closeFocusedPane()
         case "explore": openFloatingExplorer()
         case "zen": zen.toggle()
+        case "lumi": openPalette(commands: true)
         case "follow": followLinkInFocusedPane(.current)
         case "hover": hoverFromKeyboard()
         default: return false

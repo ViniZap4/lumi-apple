@@ -550,6 +550,11 @@ public extension VimState {
         VimrcMap(mode: .normal, lhs: "p", rhs: ":preview split<CR>", noremap: true, line: 0, leader: true),
         VimrcMap(mode: .normal, lhs: "e", rhs: ":explore<CR>", noremap: true, line: 0, leader: true),
         VimrcMap(mode: .normal, lhs: "z", rhs: ":zen<CR>", noremap: true, line: 0, leader: true),
+        VimrcMap(mode: .normal, lhs: ";", rhs: ":lumi<CR>", noremap: true, line: 0, leader: true),
+        // `Space ;` = lumi's command line even while the leader is not Space
+        // (owner 2026-12-01). A Space with any other key, or `timeoutlen`
+        // without one, still moves right (vim's pending-map rule).
+        VimrcMap(mode: .normal, lhs: "<Space>;", rhs: ":lumi<CR>", noremap: true, line: 0, leader: false),
     ]
 
     mutating func addDefaultLeaderMaps() {

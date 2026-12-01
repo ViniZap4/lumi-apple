@@ -189,9 +189,9 @@ final class AppState {
 
     /// Explorer for the open book (miller columns over the note tree).
     let explorer = ExplorerModel()
-    /// Command palette (⌘K, `space`, `:`).
+    /// Command palette (⌘K, `space`; `space ;` = command mode).
     var showPalette = false
-    /// `:` opened the palette: commands rank before notes.
+    /// `space ;` opened the palette: commands rank before notes.
     var paletteCommandMode = false
     /// Text the palette opens with ("book ", "theme ").
     var paletteSeed = ""

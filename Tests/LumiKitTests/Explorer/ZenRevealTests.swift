@@ -100,3 +100,42 @@ struct ZenRevealTests {
         #expect(VimState.defaultLeaderMaps.contains { $0.lhs == "z" && $0.rhs == ":zen<CR>" })
     }
 }
+
+@Suite("Keymap — Space ; is lumi's command line, : is vim only")
+struct SpaceSemicolonTests {
+    @Test func defaultMapsReachTheCommandLine() {
+        #expect(VimState.defaultLeaderMaps.contains { $0.lhs == ";" && $0.leader && $0.rhs == ":lumi<CR>" })
+        #expect(VimState.defaultLeaderMaps.contains { $0.lhs == "<Space>;" && !$0.leader && $0.rhs == ":lumi<CR>" })
+    }
+
+    @Test func spaceSemicolonInTheEditorEmitsLumi() {
+        var st = VimState()
+        st.addDefaultLeaderMaps()
+        var b = TextBuffer(text: "abc", cursor: 0)
+        var last: VimEffect?
+        for k in VimInput.parse(notation: "<Space>;")! {
+            let r = VimEngine.handle(k, state: st, buffer: b, at: 0)
+            st = r.state; b = r.buffer
+            if let e = r.effect { last = e }
+        }
+        #expect(last == .host("lumi"))
+        #expect(b.cursor == 0)
+        // `:lumi` and the leader chord reach it too.
+        var st2 = VimState()
+        st2.addDefaultLeaderMaps()
+        var b2 = TextBuffer(text: "abc", cursor: 0)
+        var last2: VimEffect?
+        for k in VimInput.parse(notation: "\\;")! {
+            let r = VimEngine.handle(k, state: st2, buffer: b2, at: 0)
+            st2 = r.state; b2 = r.buffer
+            if let e = r.effect { last2 = e }
+        }
+        #expect(last2 == .host("lumi"))
+    }
+
+    @Test func colonIsUnboundInTheShell() {
+        var map = ShellKeymap()
+        #expect(map.feed(.char(":"), context: .reader, now: 0) == nil)
+        #expect(map.feed(.char(":"), context: .explorer, now: 1) == nil)
+    }
+}

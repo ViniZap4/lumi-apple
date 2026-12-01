@@ -77,7 +77,9 @@ struct ShellKeymapTests {
 
     @Test("shell keys: palette, command, help, edit, refresh")
     func shell() {
-        #expect(feed(chars(" :?ieR")) == [.palette, .command, .help, .edit, .edit, .refresh])
+        #expect(feed(chars(" ?ieR")) == [.palette, .help, .edit, .edit, .refresh])
+        // `:` is vim only (owner 2026-12-01): unbound in the shell.
+        #expect(feed(chars(":")) == [nil])
     }
 
     @Test("command-modified keys are left to the menu bar")
@@ -175,7 +177,7 @@ struct ShellPaneKeymapTests {
         #expect(feed([ctrl("d"), ctrl("u")], context: .preview) == [.halfPage(1), .halfPage(-1)])
         #expect(feed(chars("qhie"), context: .preview) == [.close, .parent, .edit, .edit])
         #expect(feed([.key(.escape), .key(.enter)], context: .preview) == [.clearOrBack, .open])
-        #expect(feed(chars("?:"), context: .preview) == [.help, .command])
+        #expect(feed(chars("?: ;"), context: .preview) == [.help, nil, .page(1), .command])
         // The reader keeps [ ] for books and f for page.
         #expect(feed(chars("[f/"), context: .reader) == [.prevBook, .page(1), .find])
     }

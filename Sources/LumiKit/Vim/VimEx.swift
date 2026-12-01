@@ -112,6 +112,9 @@ extension VimEngine {
             fx = .host("explore")
         case "zen":
             fx = .host("zen")
+        // `:lumi` (`<leader>;`, `Space ;`): lumi's own command line.
+        case "lumi":
+            fx = .host("lumi")
         case "follow":
             fx = .host("follow")
         case "hover":

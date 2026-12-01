@@ -131,7 +131,7 @@ public enum CommandLegend {
         .init("gb", "books", .app("books"), tip: "Switch book in the floating explorer (accounts → books)"),
         .init("[ ]", "prev/next book", .keys("]")), .init("space", "commands", .keys(" ")), .init("?", "keys", .keys("?")),
         .init("F", "hints", .app("hints"), tip: "Label everything clickable; type a label to click it"),
-        .init("H L", "history", .keys("H")), .init(":", "command", .keys(":")), .init("R", "refresh", .keys("R")),
+        .init("H L", "history", .keys("H")), .init("space ;", "command", .keys(";")), .init("R", "refresh", .keys("R")),
         .init("⌘,", "settings", .app("settings")),
     ]
 
@@ -148,7 +148,7 @@ public enum CommandLegend {
         // (pane item lands here)
         .init("space", "commands", .keys(" ")), .init("?", "keys", .keys("?")),
         .init("/ n", "find", .keys("/")), .init("{ }", "heading", .keys("}")), .init("gb", "books", .app("books")),
-        .init("⌘E", "edit", .keys("e")), .init(":", "command", .keys(":")), .init("[ ]", "prev/next book", .keys("]")),
+        .init("⌘E", "edit", .keys("e")), .init("space ;", "command", .keys(";")), .init("[ ]", "prev/next book", .keys("]")),
         .init("⌘,", "settings", .app("settings")),
     ]
 

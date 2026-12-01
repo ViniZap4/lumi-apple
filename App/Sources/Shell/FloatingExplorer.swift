@@ -215,9 +215,11 @@ extension AppState {
         case ("l", _), (_, .right?), (_, .enter?): apply(.open)
         case ("[", _): cycleBook(-1)
         case ("]", _): cycleBook(1)
-        case (":", _), (" ", _):
+        case (" ", _):
+            // Space opens the palette; a leading `;` there is `Space ;`,
+            // the command line (`:` is vim only, owner 2026-12-01).
             closeFloatingExplorer(restore: false)
-            openPalette(commands: k.chars == ":")
+            openPalette(commands: false)
         case ("?", _): showHelp = true
         default: break
         }

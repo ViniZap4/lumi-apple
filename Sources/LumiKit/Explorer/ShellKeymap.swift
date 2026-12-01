@@ -62,7 +62,7 @@ public enum ShellAction: Sendable, Equatable {
     case edit            // i e
     // Shell
     case palette         // space
-    case command         // :
+    case command         // Space ; (`:` is vim only, owner 2026-12-01)
     case help            // ?
     case book(Int)       // g1–g9, ⌃1–⌃9
     case prevBook        // [
@@ -131,6 +131,9 @@ public struct ShellKeymap: Sendable {
     private var prefix: Character?
     private var prefixAt: TimeInterval = 0
     private var count: Int?
+    /// When the preview last paged on Space: a `;` right after it is
+    /// `Space ;`, lumi's command line.
+    private var spaceAt: TimeInterval = -.infinity
 
     public init() {}
 
@@ -246,7 +249,12 @@ public struct ShellKeymap: Sendable {
             return .pending
         }
 
-        if context == .preview, ch == " " { count = nil; return .page(1) }
+        if context == .preview, ch == " " { count = nil; spaceAt = now; return .page(1) }
+        if context == .preview, ch == ";", now - spaceAt < Self.chordTimeout {
+            count = nil
+            spaceAt = -.infinity
+            return .command
+        }
         if context == .preview, ch == "[" || ch == "]" {
             prefix = ch
             prefixAt = now
@@ -268,7 +276,6 @@ public struct ShellKeymap: Sendable {
         case "H": count = nil; return .historyBack
         case "L": count = nil; return .historyForward
         case "~": count = nil; return .home
-        case ":": count = nil; return .command
         case " ": count = nil; return .palette
         case "?": count = nil; return .help
         case "[": count = nil; return .prevBook

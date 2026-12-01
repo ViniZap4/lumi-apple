@@ -29,7 +29,7 @@ struct PaletteItem: Identifiable {
     var matchKey: String { [title, subtitle, aliases].joined(separator: " ") }
 }
 
-/// ⌘K / `space` / `:` — open notes, switch books and run every command
+/// ⌘K / `space` (`space ;` = command mode) — open notes, switch books and run every command
 /// that used to live in the toolbar.
 struct CommandPalette: View {
     @Environment(AppState.self) private var appState
@@ -52,6 +52,14 @@ struct CommandPalette: View {
                     .font(ShellFont.palette)
                     .foregroundStyle(theme.text)
                     .focused($focused)
+                    // `Space ;`: a leading `;` turns the palette into lumi's
+                    // command line (`:` is vim only, owner 2026-12-01).
+                    .onChange(of: query) { _, q in
+                        if !appState.paletteCommandMode, q == ";" {
+                            query = ""
+                            appState.paletteCommandMode = true
+                        }
+                    }
                     .onSubmit { run(items) }
                     .onKeyPress(.escape) { close(); return .handled }
                     .onKeyPress(.downArrow) { move(1, items.count); return .handled }
