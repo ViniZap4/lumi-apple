@@ -215,6 +215,7 @@ struct MediaEmbedUITests {
         #expect(LiveWidgetHostView.dragWidth(to: 247, display: MediaDisplay(align: .left), available: 680) == 250)
         #expect(LiveWidgetHostView.dragWidth(to: 380, display: MediaDisplay(align: .right), available: 680) == 300)
         #expect(LiveWidgetHostView.dragWidth(to: 5000, display: MediaDisplay(align: .left), available: 680) == 680)
+        #expect(LiveWidgetHostView.dragWidth(to: 3, display: MediaDisplay(align: .left), available: 680) == 40)
     }
 }
 #endif

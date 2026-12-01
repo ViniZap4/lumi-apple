@@ -295,14 +295,29 @@ struct MediaEmbedPlannerTests {
         #expect(t.replacement == "500")
     }
 
-    @Test("resize drag: snapped to 10, clamped, keeps a px aspect ratio")
+    @Test("resize drag: snapped to 10, clamped to 40…measure, keeps a px aspect ratio")
     func resized() {
         #expect(MediaEmbedPlanner.resized(nil, toWidth: 403, available: 700) == MediaSize(width: .px(400)))
-        #expect(MediaEmbedPlanner.resized(nil, toWidth: 2, available: 700) == MediaSize(width: .px(10)))
+        #expect(MediaEmbedPlanner.resized(nil, toWidth: 2, available: 700) == MediaSize(width: .px(40)))
         #expect(MediaEmbedPlanner.resized(nil, toWidth: 900, available: 705) == MediaSize(width: .px(700)))
         #expect(MediaEmbedPlanner.resized(MediaSize(width: .px(640), height: .px(360)), toWidth: 320, available: 700)
             == MediaSize(width: .px(320), height: .px(180)))
         #expect(MediaEmbedPlanner.resized(MediaSize(width: .percent(100), height: .px(800)), toWidth: 300, available: 700)
             == MediaSize(width: .px(300)))
+        #expect(MediaEmbedPlanner.resized(MediaSize(width: nil, height: .px(300)), toWidth: 300, available: 700)
+            == MediaSize(width: .px(300), height: .px(300)))
+    }
+
+    @Test(":imgsize / :imgalign arguments match the web (sizeArg / alignArg)")
+    func arguments() {
+        #expect(MediaEmbedChange.sizeArgument("400") == .size(MediaSize(width: .px(400))))
+        #expect(MediaEmbedChange.sizeArgument("m") == .size(MediaSize(width: .px(400))))
+        #expect(MediaEmbedChange.sizeArgument("G") == .size(MediaSize(width: .px(640))))
+        #expect(MediaEmbedChange.sizeArgument("full") == .size(MediaSize(width: .percent(100))))
+        for orig in ["orig", "original", "none", "0"] { #expect(MediaEmbedChange.sizeArgument(orig) == .size(nil)) }
+        #expect(MediaEmbedChange.sizeArgument("huge") == nil)
+        #expect(MediaEmbedChange.alignArgument("Center") == .align(.center))
+        #expect(MediaEmbedChange.alignArgument("padrão") == .align(nil))
+        #expect(MediaEmbedChange.alignArgument("middle") == nil)
     }
 }

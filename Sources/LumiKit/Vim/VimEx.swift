@@ -234,19 +234,14 @@ extension VimEngine {
 
         // Embed display parameters (`![[foto.png|400|center]]`) on the
         // cursor's line: one minimal edit to the size / align field.
-        case "imgsize", "imgalign":
-            let change: MediaEmbedChange
-            let lower = args.lowercased()
+        case "imgsize", "imgs", "imgalign", "imga":
+            let isSize = name.hasPrefix("imgs")
             if args.isEmpty {
-                st.message = VimMessage("E471: Argument required", isError: true)
+                st.message = VimMessage(isSize ? "imgsize: use 400, 640x360, 50%, s, m, l, full ou orig"
+                                               : "imgalign: use left, center, right ou none", isError: true)
                 return
-            } else if ["original", "none", "auto", "default"].contains(lower) {
-                change = name == "imgsize" ? .size(nil) : .align(nil)
-            } else if name == "imgsize", let size = MediaSize.parse(args) {
-                change = .size(size)
-            } else if name == "imgalign", let align = MediaAlign(rawValue: lower) {
-                change = .align(align)
-            } else {
+            }
+            guard let change = isSize ? MediaEmbedChange.sizeArgument(args) : MediaEmbedChange.alignArgument(args) else {
                 st.message = VimMessage("E474: Invalid argument: \(args)", isError: true)
                 return
             }

@@ -327,8 +327,8 @@ struct MediaEmbedToolbar: View {
             }
             Rectangle().fill(theme.border).frame(width: 1, height: 14).padding(.horizontal, 3)
             ForEach(Array(MediaEmbedChange.presets.enumerated()), id: \.offset) { _, preset in
-                button(text: preset.label == "Original" ? "1:1" : preset.label,
-                       label: preset.label == "Original" ? "Tamanho original" : "Tamanho \(preset.label)",
+                button(text: preset.id == "orig" ? "1:1" : preset.label,
+                       label: preset.id == "orig" ? "Tamanho original" : "Tamanho \(preset.label)",
                        on: display.size == preset.size) {
                     onChange(.size(preset.size))
                 }

@@ -315,14 +315,34 @@ public enum MediaEmbedChange: Sendable, Hashable {
     /// nil = default alignment (the field is removed).
     case align(MediaAlign?)
 
-    /// Toolbar presets (S/M/L/100%/original).
-    public static let presets: [(label: String, size: MediaSize?)] = [
-        ("S", MediaSize(width: .px(240))),
-        ("M", MediaSize(width: .px(400))),
-        ("L", MediaSize(width: .px(640))),
-        ("100%", MediaSize(width: .percent(100))),
-        ("Original", nil),
+    /// Toolbar presets, same as the web (`SIZE_PRESETS`): P/M/G (240,
+    /// 400, 640 px), 100% of the measure, original (no size).
+    public static let presets: [(id: String, label: String, size: MediaSize?)] = [
+        ("s", "P", MediaSize(width: .px(240))),
+        ("m", "M", MediaSize(width: .px(400))),
+        ("l", "G", MediaSize(width: .px(640))),
+        ("full", "100%", MediaSize(width: .percent(100))),
+        ("orig", "Original", nil),
     ]
+
+    /// `:imgsize` argument (web `sizeArg`): a size, a preset id or label,
+    /// or `orig`/`original`/`none`/`0` (= original). nil when invalid.
+    public static func sizeArgument(_ raw: String) -> MediaEmbedChange? {
+        let a = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !a.isEmpty else { return nil }
+        if ["orig", "original", "none", "0"].contains(a) { return .size(nil) }
+        if let p = presets.first(where: { $0.id == a || $0.label.lowercased() == a }) { return .size(p.size) }
+        guard let size = MediaSize.parse(a) else { return nil }
+        return .size(size.isEmpty ? nil : size)
+    }
+
+    /// `:imgalign` argument (web `alignArg`): left/center/right, or
+    /// `none`/`default`/`padrao`/`padrão` (= default). nil when invalid.
+    public static func alignArgument(_ raw: String) -> MediaEmbedChange? {
+        let a = raw.trimmingCharacters(in: .whitespaces).lowercased()
+        if ["none", "default", "padrao", "padrão"].contains(a) { return .align(nil) }
+        return MediaAlign(rawValue: a).map { .align($0) }
+    }
 }
 
 /// A minimal edit inside one line: replace `range` (Character offsets)
@@ -373,13 +393,16 @@ public enum MediaEmbedPlanner {
     }
 
     /// Width (pt) from a resize drag, snapped to 10 pt and kept within
-    /// `10…available`. A `WxH` px size keeps its aspect ratio; any other
-    /// height is dropped.
+    /// `40…available` (web `snapWidth`). A px height scales with it (aspect
+    /// kept; a height-only size keeps its height); a % height is dropped.
     public static func resized(_ current: MediaSize?, toWidth width: Double, available: Double) -> MediaSize {
-        let snapped = max(10, min((width / 10).rounded() * 10, max(10, (available / 10).rounded(.down) * 10)))
+        let snapped = max(40, min((width / 10).rounded() * 10, max(40, (available / 10).rounded(.down) * 10), 10_000))
         let w = Int(snapped)
-        if let current, case let .px(cw)? = current.width, case let .px(ch)? = current.height, cw > 0 {
-            return MediaSize(width: .px(w), height: .px(max(1, Int((Double(ch) * Double(w) / Double(cw)).rounded()))))
+        if let current, case let .px(ch)? = current.height {
+            if case let .px(cw)? = current.width, cw > 0 {
+                return MediaSize(width: .px(w), height: .px(min(10_000, max(1, Int((Double(ch) * Double(w) / Double(cw)).rounded())))))
+            }
+            if current.width == nil { return MediaSize(width: .px(w), height: .px(ch)) }
         }
         return MediaSize(width: .px(w))
     }
