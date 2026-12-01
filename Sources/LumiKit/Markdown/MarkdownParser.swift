@@ -23,7 +23,8 @@ public enum MarkdownParser {
             baseURL: baseURL,
             footnotes: extraction.footnoteRefs,
             footnoteNumbers: Dictionary(uniqueKeysWithValues: footnotes.order.enumerated().map { ($1, $0 + 1) }),
-            callouts: callouts.markers
+            callouts: callouts.markers,
+            lines: withWikilinks.split(separator: "\n", omittingEmptySubsequences: false)
         )
         var blocks: [MarkdownBlock] = []
         var lines: [Int] = []
@@ -139,6 +140,9 @@ public enum MarkdownParser {
         var footnotes: [String: String] = [:]
         var footnoteNumbers: [String: Int] = [:]
         var callouts: [Int: CalloutMarker] = [:]
+        /// Lines of the text swift-markdown parsed (image alts are read
+        /// back as written, for the embed parameter run).
+        var lines: [Substring] = []
     }
 
     /// One math expression extracted from the source. The token (a
@@ -604,19 +608,26 @@ public enum MarkdownParser {
     }
 
     /// `![[target|alias|400|center]]` (inner text) → `![alias|400|center](dest)`.
-    /// The size / alignment fields ride along in the alt, where
-    /// `blockMedia` reads them back (the `![alt|…](url)` form). Media files
-    /// (`foto.png`, `aula.mp4`, `manual.pdf`) keep their extension; anything
-    /// else is a note transclusion (`target.md`).
+    /// The parameter run (SPEC-LFM §3.14) rides along in the written alt,
+    /// where `blockMedia` reads it back (the `![alt|…](url)` form); pipes in
+    /// the alias are escaped so they stay text. Media files (`foto.png`,
+    /// `aula.mp4`, `manual.pdf`) keep their extension; anything else is a
+    /// note transclusion (`target.md`).
     static func embedImageSyntax(_ inner: String) -> String {
-        let parts = inner.split(separator: "|", omittingEmptySubsequences: false)
-        let target = String(parts.first ?? "").trimmingCharacters(in: .whitespaces)
-        let fields = MediaEmbedFields.classify(Array(parts.dropFirst()))
-        var alt = fields.alias ?? target
-        alt = alt.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
-        if let size = fields.display.size { alt += "|\(size)" }
-        if let align = fields.display.align { alt += "|\(align.rawValue)" }
+        let chars = Array(inner)
+        let ranges = MediaEmbedFields.split(inner)
+        let fields = ranges.map { String(chars[$0]) }
+        let target = (fields.first ?? "").trimmingCharacters(in: .whitespaces)
+        let r = MediaEmbedFields.run(Array(fields.dropFirst()))
         let file = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            .trimmingCharacters(in: .whitespaces)
+        let alias = r.rest.map { MediaEmbedFields.unescapePipes($0).trimmingCharacters(in: .whitespaces) }
+        var alt = (alias?.isEmpty == false ? alias! : file)
+        alt = alt.replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+            .replacingOccurrences(of: "|", with: "\\|")
+        if let size = r.display.size { alt += "|\(size)" }
+        if let align = r.display.align { alt += "|\(align.rawValue)" }
         let ext = (file as NSString).pathExtension.lowercased()
         let dest: String
         if MediaKind.embedMediaExtensions.contains(ext) {
@@ -628,12 +639,55 @@ public enum MarkdownParser {
         return "![\(alt)](\(dest))"
     }
 
-    /// `alt|400|center` → (`alt`, display). Text after the first `|` is
-    /// the field list; an alt without a pipe has no display parameters.
-    static func splitAltFields(_ alt: String) -> (String, MediaDisplay) {
-        guard let pipe = alt.firstIndex(of: "|") else { return (alt, .none) }
-        let fields = alt[alt.index(after: pipe)...].split(separator: "|", omittingEmptySubsequences: false)
-        return (String(alt[..<pipe]).trimmingCharacters(in: .whitespaces), MediaEmbedFields.classify(fields).display)
+    /// Written alt (as in the source, escapes intact) → the parameter run
+    /// and the remaining written alt; nil when there is no run.
+    static func altParameters(_ written: String) -> (rest: String, display: MediaDisplay)? {
+        let r = MediaEmbedFields.parse(written: written, firstIsText: true)
+        guard r.sizeIndex != nil || r.alignIndex != nil else { return nil }
+        return (r.rest ?? "", r.display)
+    }
+
+    /// The written description of an image (`![text](…)`) from its source
+    /// range, or nil when it spans lines or the range is unknown.
+    static func writtenAlt(_ image: Markdown.Image, lines: [Substring]) -> String? {
+        guard let range = image.range, range.lowerBound.line == range.upperBound.line,
+              range.lowerBound.line >= 1, range.lowerBound.line <= lines.count else { return nil }
+        let utf8 = Array(lines[range.lowerBound.line - 1].utf8)
+        let lo = range.lowerBound.column - 1, hi = min(utf8.count, range.upperBound.column - 1)
+        guard lo >= 0, lo + 2 <= hi, let text = String(bytes: utf8[lo..<hi], encoding: .utf8) else { return nil }
+        let c = Array(text)
+        guard c.count >= 2, c[0] == "!", c[1] == "[" else { return nil }
+        var i = 2, depth = 0
+        while i < c.count {
+            if c[i] == "\\" { i += 2; continue }
+            if c[i] == "[" { depth += 1 } else if c[i] == "]" {
+                if depth == 0 { return String(c[2..<i]) }
+                depth -= 1
+            }
+            i += 1
+        }
+        return nil
+    }
+
+    /// Plain text of a written alt fragment (CommonMark decoding: escapes,
+    /// emphasis markers and code ticks dropped).
+    static func plainAlt(_ written: String) -> String {
+        guard written.contains(where: { "\\*_`&[<".contains($0) }) else { return written.trimmingCharacters(in: .whitespaces) }
+        func collect(_ m: any Markup) -> String {
+            if let t = m as? Markdown.Text { return t.string }
+            if let c = m as? InlineCode { return c.code }
+            return m.children.map(collect).joined()
+        }
+        return collect(Document(parsing: written)).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// Alt + display for an image: the run comes off the written alt
+    /// (SPEC-LFM §3.14); without a run the alt reads as in LFM 1.0.
+    fileprivate static func imageAlt(_ image: Markdown.Image, context: ParseContext) -> (String, MediaDisplay) {
+        if let written = writtenAlt(image, lines: context.lines), let p = altParameters(written) {
+            return (plainAlt(p.rest), p.display)
+        }
+        return (image.plainText, .none)
     }
 
     /// `target.md` as a link destination: spaces percent-encoded so
@@ -669,7 +723,7 @@ public enum MarkdownParser {
     }
 
     private static func convertBlock(_ markup: any Markup, context: ParseContext) -> MarkdownBlock? {
-        if let p = markup as? Paragraph, let media = blockMedia(from: p, baseURL: context.baseURL) {
+        if let p = markup as? Paragraph, let media = blockMedia(from: p, context: context) {
             return .media(media)
         }
 
@@ -797,15 +851,17 @@ public enum MarkdownParser {
         return ListItemContent(checkbox: checkbox, blocks: blocks)
     }
 
-    private static func blockMedia(from paragraph: Paragraph, baseURL: URL?) -> MediaReference? {
+    private static func blockMedia(from paragraph: Paragraph, context: ParseContext) -> MediaReference? {
+        let baseURL = context.baseURL
         let visualChildren = paragraph.children.filter { !($0 is SoftBreak) && !($0 is LineBreak) }
         guard visualChildren.count == 1, let image = visualChildren.first as? Markdown.Image,
               let source = image.source else {
             return nil
         }
-        let (alt, display) = splitAltFields(image.plainText)
+        var (alt, display) = imageAlt(image, context: context)
         guard let url = resolve(source: source, baseURL: baseURL) else { return nil }
         let kind = MediaKind.detect(url: url)
+        if kind == .audio { display.size = display.size.flatMap { $0.width.map { MediaSize(width: $0) } } }
         let title = image.title.flatMap { $0.isEmpty ? nil : $0 }
         return MediaReference(url: url, alt: alt, kind: kind, title: title, display: display)
     }
@@ -854,7 +910,7 @@ public enum MarkdownParser {
         case let image as Markdown.Image:
             let rawSource = image.source ?? ""
             let resolvedSource = resolve(source: rawSource, baseURL: context.baseURL)?.absoluteString ?? rawSource
-            return [.image(source: resolvedSource, alt: splitAltFields(image.plainText).0)]
+            return [.image(source: resolvedSource, alt: imageAlt(image, context: context).0)]
         case is LineBreak:
             return [.lineBreak]
         case is SoftBreak:

@@ -9,10 +9,11 @@ import Foundation
 //   ![Diagrama|600|right](https://exemplo.com/d.png)
 //   ![|560|center](https://youtu.be/abc123)
 //
-// Size = `W` or `WxH` (bare number = px, or `%` of the measure); align =
-// `left|center|right`. For `![[…]]` the first field that is neither a
-// size nor an alignment is the alias; for `![alt|…](url)` the alt is the
-// text before the first `|`.
+// LFM 1.1, SPEC-LFM §3.14: fields split at every `|` not preceded by `\`;
+// the *parameter run* is read from the last field backwards (one size
+// `W`/`WxH` in px or `%`, one alignment `left|center|right`, any order)
+// and stops at the first field that is neither. Everything before the run
+// is the alias (`![[…]]`) or the alt (`![…](…)`), as in LFM 1.0.
 
 /// One dimension of an embed's display size.
 public enum MediaLength: Sendable, Hashable, CustomStringConvertible {
@@ -36,14 +37,17 @@ public enum MediaLength: Sendable, Hashable, CustomStringConvertible {
         }
     }
 
-    static func parse(_ s: Substring) -> MediaLength? {
-        guard !s.isEmpty else { return nil }
+    /// One side: ASCII digits, optional `%`. Clamped to 10000 px / 100 %.
+    /// `.some(nil)` is a zero side (consumed, sets nothing).
+    static func parse(_ s: Substring) -> MediaLength?? {
         let isPercent = s.hasSuffix("%")
         let digits = isPercent ? s.dropLast() : s
-        guard !digits.isEmpty, digits.count <= 5, digits.allSatisfy({ $0.isASCII && $0.isNumber }),
-              let v = Int(digits), v > 0 else { return nil }
-        if isPercent { return v <= 100 ? .percent(v) : nil }
-        return .px(v)
+        guard !digits.isEmpty, digits.allSatisfy({ $0.isASCII && $0.isNumber }) else { return nil }
+        let trimmed = digits.drop { $0 == "0" }
+        let limit = isPercent ? 100 : 10_000
+        let v = trimmed.count > 6 ? limit : min(limit, Int(trimmed) ?? 0)
+        if v == 0 { return .some(nil) }
+        return .some(isPercent ? .percent(v) : .px(v))
     }
 }
 
@@ -51,27 +55,32 @@ public enum MediaAlign: String, Sendable, Hashable, CaseIterable {
     case left, center, right
 }
 
-/// `W` or `WxH`.
+/// `W` or `WxH`. A zero side is omitted (`|0x300` → height only).
 public struct MediaSize: Sendable, Hashable, CustomStringConvertible {
-    public var width: MediaLength
+    public var width: MediaLength?
     public var height: MediaLength?
 
-    public init(width: MediaLength, height: MediaLength? = nil) {
+    public init(width: MediaLength?, height: MediaLength? = nil) {
         self.width = width
         self.height = height
     }
 
+    public var isEmpty: Bool { width == nil && height == nil }
+
     public var description: String {
-        height.map { "\(width)x\($0)" } ?? width.description
+        let w = width?.description ?? "0"
+        return height.map { "\(w)x\($0)" } ?? w
     }
 
-    /// `400`, `640x360`, `100%x800`, `50%`. Anything else is not a size.
+    /// `400`, `640x360`, `100%x800`, `50%`, `0x300` (regex
+    /// `^[0-9]+%?(x[0-9]+%?)?$`, lowercase `x`). Anything else is not a size.
     public static func parse<S: StringProtocol>(_ raw: S) -> MediaSize? {
-        let s = Substring(raw.trimmingCharacters(in: .whitespaces))
+        let s = Substring(raw.trimmingCharacters(in: CharacterSet(charactersIn: " \t")))
         let parts = s.split(separator: "x", maxSplits: 2, omittingEmptySubsequences: false)
         switch parts.count {
         case 1:
-            return MediaLength.parse(parts[0]).map { MediaSize(width: $0) }
+            guard let w = MediaLength.parse(parts[0]) else { return nil }
+            return MediaSize(width: w)
         case 2:
             guard let w = MediaLength.parse(parts[0]), let h = MediaLength.parse(parts[1]) else { return nil }
             return MediaSize(width: w, height: h)
@@ -112,28 +121,79 @@ public struct MediaDisplay: Sendable, Hashable {
     }
 }
 
-/// Classification of the `|` fields after a wikilink target or an image
-/// alt: the first size, the first alignment, and (wikilinks) the alias.
+/// The `|` fields of an embed and its parameter run (SPEC-LFM §3.14).
 public struct MediaEmbedFields: Sendable, Hashable {
     public var display: MediaDisplay
-    public var alias: String?
+    /// Fields before the run, joined back with `|` (escapes kept as
+    /// written); nil when there are none.
+    public var rest: String?
+    /// Index of the first field of the run (`fields.count` when empty).
+    public var runStart: Int
+    /// Index of the size / alignment field in the run.
+    public var sizeIndex: Int?
+    public var alignIndex: Int?
 
-    /// `fields` excludes the target (wikilink) / the alt (markdown image).
-    /// For a wikilink the first field that is neither a size nor an
-    /// alignment is the alias; later ones are ignored.
-    public static func classify(_ fields: [Substring]) -> MediaEmbedFields {
-        var out = MediaEmbedFields(display: .none, alias: nil)
-        for f in fields {
-            let t = f.trimmingCharacters(in: .whitespaces)
-            if let size = MediaSize.parse(t) {
-                if out.display.size == nil { out.display.size = size }
-            } else if let align = MediaAlign(rawValue: t.lowercased()) {
-                if out.display.align == nil { out.display.align = align }
-            } else if out.alias == nil, !t.isEmpty {
-                out.alias = t
+    /// Splits at every `|` not preceded by `\`. Ranges are Character
+    /// offsets into `s`; the separator is not part of a field.
+    public static func split(_ s: String) -> [Range<Int>] {
+        let c = Array(s)
+        var out: [Range<Int>] = []
+        var start = 0
+        var i = 0
+        while i < c.count {
+            if c[i] == "\\" { i += 2; continue }
+            if c[i] == "|" {
+                out.append(start..<i)
+                start = i + 1
             }
+            i += 1
         }
+        out.append(start..<c.count)
         return out
+    }
+
+    /// The parameter run over candidate fields (walked from the last one).
+    public static func run(_ fields: [String]) -> MediaEmbedFields {
+        var out = MediaEmbedFields(display: .none, rest: nil, runStart: fields.count)
+        var sizeTaken = false
+        var i = fields.count - 1
+        while i >= 0 {
+            let t = fields[i].trimmingCharacters(in: CharacterSet(charactersIn: " \t"))
+            if !sizeTaken, let size = MediaSize.parse(t) {
+                sizeTaken = true
+                out.sizeIndex = i
+                out.display.size = size.isEmpty ? nil : size
+            } else if out.alignIndex == nil, let align = MediaAlign(rawValue: t.lowercased()) {
+                out.alignIndex = i
+                out.display.align = align
+            } else {
+                break
+            }
+            out.runStart = i
+            i -= 1
+        }
+        if out.runStart > 0 { out.rest = fields[..<out.runStart].joined(separator: "|") }
+        return out
+    }
+
+    /// `text` = everything after the target (wikilink) or the whole written
+    /// alt (markdown, where the first field is always the alt).
+    public static func parse(written: String, firstIsText: Bool) -> MediaEmbedFields {
+        let chars = Array(written)
+        let fields = split(written).map { String(chars[$0]) }
+        guard firstIsText else { return run(fields) }
+        var r = run(Array(fields.dropFirst()))
+        let rest = r.rest.map { fields[0] + "|" + $0 } ?? fields[0]
+        r.rest = rest
+        r.runStart += 1
+        r.sizeIndex = r.sizeIndex.map { $0 + 1 }
+        r.alignIndex = r.alignIndex.map { $0 + 1 }
+        return r
+    }
+
+    /// `a\|b` → `a|b` (the alias reads escaped pipes as text).
+    public static func unescapePipes(_ s: String) -> String {
+        s.replacingOccurrences(of: "\\|", with: "|")
     }
 }
 
@@ -191,8 +251,7 @@ public struct MediaEmbedSyntax: Sendable, Hashable {
         guard j + 1 < c.count else { return nil }
         let inner = start + 3
         guard j > inner else { return nil }
-        let pipes = (inner..<j).filter { c[$0] == "|" }
-        return build(.wikilink, c, range: start..<(j + 2), fieldsStart: pipes.first ?? j, fieldsEnd: j, pipes: pipes)
+        return build(.wikilink, c, range: start..<(j + 2), fieldsStart: inner, fieldsEnd: j)
     }
 
     private static func markdown(_ c: [Character], at start: Int) -> MediaEmbedSyntax? {
@@ -221,21 +280,23 @@ public struct MediaEmbedSyntax: Sendable, Hashable {
             k += 1
         }
         guard k < c.count else { return nil }
-        let pipes = ((start + 2)..<j).filter { c[$0] == "|" && c[$0 - 1] != "\\" }
-        return build(.markdown, c, range: start..<(k + 1), fieldsStart: pipes.first ?? j, fieldsEnd: j, pipes: pipes)
+        return build(.markdown, c, range: start..<(k + 1), fieldsStart: start + 2, fieldsEnd: j)
     }
 
-    private static func build(_ form: Form, _ c: [Character], range: Range<Int>, fieldsStart: Int, fieldsEnd: Int, pipes: [Int]) -> MediaEmbedSyntax {
+    private static func build(_ form: Form, _ c: [Character], range: Range<Int>, fieldsStart: Int, fieldsEnd: Int) -> MediaEmbedSyntax {
         var s = MediaEmbedSyntax(form: form, range: range, fieldsEnd: fieldsEnd, display: .none)
-        for (n, p) in pipes.enumerated() {
-            let end = n + 1 < pipes.count ? pipes[n + 1] : fieldsEnd
-            let text = String(c[(p + 1)..<end]).trimmingCharacters(in: .whitespaces)
-            if let size = MediaSize.parse(text) {
-                if s.sizeField == nil { s.sizeField = p..<end; s.display.size = size }
-            } else if let align = MediaAlign(rawValue: text.lowercased()) {
-                if s.alignField == nil { s.alignField = p..<end; s.display.align = align }
-            }
-        }
+        // Field ranges (absolute) after the target / within the alt.
+        let text = String(c[fieldsStart..<fieldsEnd])
+        let local = MediaEmbedFields.split(text).map { ($0.lowerBound + fieldsStart)..<($0.upperBound + fieldsStart) }
+        let fields = local.map { String(c[$0]) }
+        let r = form == .wikilink
+            ? MediaEmbedFields.run(Array(fields.dropFirst()))
+            : MediaEmbedFields.parse(written: text, firstIsText: true)
+        let offset = form == .wikilink ? 1 : 0
+        s.display = r.display
+        // A field's span includes the `|` before it.
+        if let i = r.sizeIndex { let f = local[i + offset]; s.sizeField = (f.lowerBound - 1)..<f.upperBound }
+        if let i = r.alignIndex { let f = local[i + offset]; s.alignField = (f.lowerBound - 1)..<f.upperBound }
         return s
     }
 
@@ -281,10 +342,10 @@ public struct MediaEmbedLineEdit: Sendable, Hashable {
 public enum MediaEmbedPlanner {
     /// The edit that applies `change` to the first embed of `line`, or nil
     /// when the line has no embed or the change is already in effect.
-    /// Only the parameter field is touched: an existing field's value is
-    /// replaced (the pipe stays), a missing one is inserted (`|400` before
-    /// an alignment field, `|center` at the end of the field list), and a
-    /// cleared one is deleted with its pipe.
+    /// Only the parameter run is touched (SPEC-LFM §3.14): an existing
+    /// field's value is replaced (the pipe stays), a missing one is
+    /// inserted in the canonical order (`|400` before the alignment,
+    /// `|center` at the end), and a cleared one is deleted with its pipe.
     public static func plan(line: String, change: MediaEmbedChange) -> MediaEmbedLineEdit? {
         guard let s = MediaEmbedSyntax.find(in: line) else { return nil }
         return plan(s, change: change)
@@ -293,7 +354,7 @@ public enum MediaEmbedPlanner {
     public static func plan(_ s: MediaEmbedSyntax, change: MediaEmbedChange) -> MediaEmbedLineEdit? {
         switch change {
         case let .size(size):
-            guard size != s.display.size else { return nil }
+            guard size != s.display.size || (size == nil && s.sizeField != nil) else { return nil }
             return edit(field: s.sizeField, value: size?.description,
                         insertAt: s.alignField.map { min($0.lowerBound, s.fieldsEnd) } ?? s.fieldsEnd)
         case let .align(align):
@@ -317,7 +378,7 @@ public enum MediaEmbedPlanner {
     public static func resized(_ current: MediaSize?, toWidth width: Double, available: Double) -> MediaSize {
         let snapped = max(10, min((width / 10).rounded() * 10, max(10, (available / 10).rounded(.down) * 10)))
         let w = Int(snapped)
-        if let current, case let .px(cw) = current.width, case let .px(ch)? = current.height, cw > 0 {
+        if let current, case let .px(cw)? = current.width, case let .px(ch)? = current.height, cw > 0 {
             return MediaSize(width: .px(w), height: .px(max(1, Int((Double(ch) * Double(w) / Double(cw)).rounded()))))
         }
         return MediaSize(width: .px(w))
