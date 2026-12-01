@@ -260,6 +260,11 @@ struct SettingsSheet: View {
                 isOn: $prefs.relativeLineNumbers
             )
             toggleRow(
+                title: "Line numbers in Live",
+                detail: "Show the numbers (or relative distances) in Live Preview too, not only in Source.",
+                isOn: $prefs.lineNumbersInLive
+            )
+            toggleRow(
                 title: "Markdown syntax color",
                 detail: "Highlight headings, code, bold, links while editing.",
                 isOn: $prefs.editorSyntaxColor

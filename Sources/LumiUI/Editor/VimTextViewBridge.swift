@@ -92,6 +92,8 @@ struct VimTextViewBridge: NSViewRepresentable {
     var blockCursor: Bool = true
     /// Source or Live Preview.
     var presentation: EditorPresentation = .source
+    /// Line numbers also in Live Preview (preference).
+    var lineNumbersInLive: Bool = true
     /// ⌘-click on a Live Preview link.
     var onOpenLink: ((LiveLink) -> Void)?
     /// Pointer over / off a Live Preview link (window-content rect).
@@ -171,9 +173,9 @@ struct VimTextViewBridge: NSViewRepresentable {
         if let ruler = scrollView.verticalRulerView as? LineNumberRulerView {
             ruler.theme = theme
             ruler.showRelative = relativeLineNumbers
-            // Line numbers are a Source affordance; Live Preview reads
-            // like the page.
-            let rulers = showLineNumbers && !presentation.isLive
+            // Absolute or relative (vim hybrid: the cursor line shows its
+            // number); in Live Preview only when the preference allows it.
+            let rulers = (showLineNumbers || relativeLineNumbers) && (!presentation.isLive || lineNumbersInLive)
             if scrollView.rulersVisible != rulers {
                 scrollView.rulersVisible = rulers
             }
@@ -1251,6 +1253,7 @@ struct VimTextViewBridge: UIViewRepresentable {
     var blockRanges: [NSRange] = []
     var blockCursor: Bool = true
     var presentation: EditorPresentation = .source
+    var lineNumbersInLive: Bool = true
     var onOpenLink: ((LiveLink) -> Void)?
     var onHoverLink: ((LiveLink?, CGRect) -> Void)?
 

@@ -99,6 +99,7 @@ public struct VimEditor: View {
     /// Hands the controller to the host (task toggles from a preview,
     /// `:preview split`), on appear.
     @Environment(\.vimControllerSink) private var controllerSink
+    @Environment(\.lumiLineNumbersInLive) private var lineNumbersInLive
 
     public var body: some View {
         let opts = controller.state.options
@@ -115,6 +116,7 @@ public struct VimEditor: View {
                 blockRanges: controller.visualHighlightRanges,
                 blockCursor: blockCursor,
                 presentation: presentation,
+                lineNumbersInLive: lineNumbersInLive,
                 onOpenLink: onOpenLink,
                 onHoverLink: onHoverLink
             )

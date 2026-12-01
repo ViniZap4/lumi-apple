@@ -264,6 +264,7 @@ struct ShellMain: View {
         .animation(appState.animation(.standard), value: appState.preferences.showKeybindsBar)
         .lumiMotion(appState.motionPolicy)
         .environment(\.lumiDensity, appState.preferences.density)
+        .environment(\.lumiLineNumbersInLive, appState.preferences.lineNumbersInLive)
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in
