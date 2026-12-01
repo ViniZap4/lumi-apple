@@ -95,9 +95,16 @@ extension View {
     func zenHidden() -> some View { modifier(ZenHidden()) }
 }
 
-/// The corner dock revealed by the hot corner: what the toolbar holds.
+/// The corner dock revealed by the hot corner: what the toolbar holds,
+/// plus what the hidden note bar would offer the writer (view mode, the
+/// split preview) and the way out of zen.
 struct ZenCornerDock: View {
     @Environment(AppState.self) private var appState
+    @Environment(\.theme) private var theme
+
+    private var canWrite: Bool {
+        appState.selectedEntry != nil || appState.can("note.write")
+    }
 
     var body: some View {
         let zen = appState.zen
@@ -105,6 +112,29 @@ struct ZenCornerDock: View {
             ExplorerButton()
             ShellBreadcrumb()
             ShellSyncDot()
+            if appState.isNoteOpen {
+                divider
+                NoteModeSwitch(views: appState.openNoteViews, selection: appState.noteViewMode,
+                               canEdit: canWrite) { appState.setNoteViewMode($0) }
+                    .help("Reading ⇄ editing (⌘E) · ⌥⌘L Live · ⌥⌘S Source")
+                let split = appState.splitPreviewShown && appState.noteViewMode == .source
+                Button { appState.toggleSplitPreview() } label: {
+                    Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
+                        .font(.system(size: 13))
+                        .foregroundStyle(split ? theme.primary : theme.textDim)
+                        .frame(width: 26, height: 22)
+                        .background(RoundedRectangle(cornerRadius: 5).fill(split ? theme.primary.opacity(0.12) : .clear))
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(!canWrite)
+                .help("Preview beside source (\\p · ⌥⌘P)")
+                .accessibilityLabel("Preview beside source")
+            }
+            divider
+            Button("Sair do zen") { zen.set(false) }
+                .controlSize(.small)
+                .help("Sair do modo zen (:zen)")
         }
         .padding(.horizontal, 6)
         .frame(height: 28)
@@ -114,6 +144,10 @@ struct ZenCornerDock: View {
         .allowsHitTesting(zen.isRevealed)
         .accessibilityHidden(!zen.isRevealed)
         .animation(appState.zenDissolve, value: zen.isRevealed)
+    }
+
+    private var divider: some View {
+        Rectangle().fill(theme.border.opacity(0.6)).frame(width: 1, height: 16).padding(.horizontal, 2)
     }
 }
 
@@ -177,7 +211,6 @@ final class ZenTrackingView: NSView {
     private var reduced = false
     private var tracking: NSTrackingArea?
     private var observers: [NSObjectProtocol] = []
-    private var generation = 0
     /// Local mouse-moved monitor: the title bar strip sits above the
     /// hosting view, so a tracking area alone never sees the hot corner.
     private var monitor: Any?
@@ -271,17 +304,22 @@ final class ZenTrackingView: NSView {
         onPointer?(Double(p.x), Double(window.frame.height - p.y))
     }
 
+    /// Hides the traffic lights by opacity only, disabled so they take no
+    /// click. Never `isHidden`: the title bar lays the toolbar out around
+    /// the *visible* buttons, so toolbar items re-added while they were
+    /// hidden (leaving zen) landed under them at x = 0.
     private func applyButtons(animated: Bool) {
         guard let window else { return }
         let show = !isOn || buttonsVisible
-        generation += 1
-        let gen = generation
         let views = Self.buttons.compactMap { window.standardWindowButton($0) }
+        for b in views {
+            if b.isHidden { b.isHidden = false }
+            b.isEnabled = show
+        }
         if !animated {
-            for b in views { b.isHidden = !show; b.alphaValue = show ? 1 : 0 }
+            for b in views { b.alphaValue = show ? 1 : 0 }
             return
         }
-        if show { for b in views where b.isHidden { b.alphaValue = 0; b.isHidden = false } }
         NSAnimationContext.runAnimationGroup { ctx in
             if reduced {
                 ctx.duration = ZenReveal.reducedDissolve
@@ -293,12 +331,6 @@ final class ZenTrackingView: NSView {
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
             }
             for b in views { b.animator().alphaValue = show ? 1 : 0 }
-        } completionHandler: { [weak self] in
-            MainActor.assumeIsolated {
-                // Hidden buttons must not take clicks (alpha 0 still does).
-                guard let self, gen == self.generation, !show else { return }
-                for b in views { b.isHidden = true }
-            }
         }
     }
 }
