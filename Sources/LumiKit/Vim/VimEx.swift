@@ -117,6 +117,10 @@ extension VimEngine {
             fx = .host("lumi")
         case "follow":
             fx = .host("follow")
+        // `:table …` (`Space |` chords, SPEC-KEYMAP §4.2): the editor
+        // runs it against the table under the cursor.
+        case "table":
+            fx = .host(args.isEmpty ? "table" : "table " + args)
         case "hover":
             fx = .host("hover")
 

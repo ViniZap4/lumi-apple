@@ -555,7 +555,18 @@ public extension VimState {
         // (owner 2026-12-01). A Space with any other key, or `timeoutlen`
         // without one, still moves right (vim's pending-map rule).
         VimrcMap(mode: .normal, lhs: "<Space>;", rhs: ":lumi<CR>", noremap: true, line: 0, leader: false),
-    ]
+    ] + tableMaps
+
+    /// `Space |` table group (SPEC-KEYMAP §4.2). Outside a table the
+    /// command does nothing.
+    static let tableMaps: [VimrcMap] = [
+        ("o", "row.add below"), ("O", "row.add above"), ("d", "row.delete"), ("y", "row.duplicate"),
+        ("j", "row.move down"), ("k", "row.move up"), ("a", "col.add right"), ("i", "col.add left"),
+        ("D", "col.delete"), ("l", "col.move right"), ("h", "col.move left"), ("<lt>", "align left"),
+        ("=", "align center"), (">", "align right"), ("s", "sort asc"), ("S", "sort desc"), ("f", "format"),
+    ].map { key, command in
+        VimrcMap(mode: .normal, lhs: "<Space>|" + key, rhs: ":table " + command + "<CR>", noremap: true, line: 0, leader: false)
+    }
 
     mutating func addDefaultLeaderMaps() {
         for m in Self.defaultLeaderMaps {

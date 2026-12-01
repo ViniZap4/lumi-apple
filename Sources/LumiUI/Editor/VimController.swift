@@ -133,7 +133,7 @@ public struct VimStatus: Equatable, Sendable {
 @Observable
 @MainActor
 public final class VimController {
-    public private(set) var buffer: TextBuffer
+    public internal(set) var buffer: TextBuffer
     public var state: VimState
     /// False → plain editing: the text view handles keys natively and the
     /// controller only mirrors its edits (non-vim users on server notes).
@@ -170,6 +170,10 @@ public final class VimController {
     /// The split this editor sits in (set by `SplitScrollSync.attach`).
     @ObservationIgnored public internal(set) weak var split: SplitScrollSync?
     @ObservationIgnored private var mapTimer: Task<Void, Never>?
+    /// Bumped by every local commit (table undo coalescing).
+    @ObservationIgnored var localEditSeq = 0
+    /// The table gesture the last local commit belonged to.
+    @ObservationIgnored var tableUndoGroup: (key: String, seq: Int)?
 
     public init(initialText: String = "", vimEnabled: Bool = true) {
         self.buffer = TextBuffer(text: initialText, cursor: 0)
@@ -276,6 +280,9 @@ public final class VimController {
             return
         }
         guard isEditable else { return }
+        // Insert-mode Tab / Enter inside a GFM table: next cell / cell
+        // below, re-aligned (SPEC-KEYMAP §4.2). Normal mode is untouched.
+        if input == .tab || input == .return, tableKey(input == .tab ? .next : .down) { return }
         if let document, interceptUndo(input, document: document) { return }
         if VimEngine.wantsClipboard(state) { state.clipboard = readSystemPasteboard() }
         if !state.mode.isTyping { state.viewport = currentViewport() }
@@ -354,6 +361,8 @@ public final class VimController {
         scheduleMapTimeout()
         if let effect = result.effect {
             switch effect {
+            case let .host(command) where command == "table" || command.hasPrefix("table "):
+                performTableCommand(String(command.dropFirst(5)).trimmingCharacters(in: .whitespaces))
             case .save, .saveAndClose, .close, .host: onEffect?(effect)
             default: break
             }
@@ -554,7 +563,8 @@ public final class VimController {
         showEngineSelection()
     }
 
-    private func commitLocal(_ edits: [TextEdit], applyToSurface: Bool) {
+    func commitLocal(_ edits: [TextEdit], applyToSurface: Bool) {
+        localEditSeq &+= 1
         if applyToSurface { surface?.applyEdits(edits) }
         document?.applyLocal(edits)
         onTextChange?(buffer.text)

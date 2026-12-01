@@ -646,15 +646,32 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     }
 
     override func doCommand(by selector: Selector) {
+        let name = NSStringFromSelector(selector)
         guard let controller, controller.vimEnabled else {
+            // Modeless editing: Tab / Shift-Tab / Enter move between
+            // table cells while the caret is in a table (keymap §4.2).
+            if let controller, let move = Self.tableMove(name), controller.tableKey(move) { return }
             super.doCommand(by: selector)
             return
         }
-        if let input = VimKeyMapper.input(forCommand: NSStringFromSelector(selector)) {
+        if name == "insertBacktab:" {
+            controller.tableKey(.previous)
+            return
+        }
+        if let input = VimKeyMapper.input(forCommand: name) {
             controller.send(input)
         }
         // Any other selector is swallowed: native editing commands would
         // change the text behind the engine's back.
+    }
+
+    static func tableMove(_ selector: String) -> TableOp.Move? {
+        switch selector {
+        case "insertTab:": return .next
+        case "insertBacktab:": return .previous
+        case "insertNewline:": return .down
+        default: return nil
+        }
     }
 
     // MARK: Edits AppKit makes itself (paste, cut, drop, dictation, Writing Tools, plain typing)
