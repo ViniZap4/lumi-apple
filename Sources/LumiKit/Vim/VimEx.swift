@@ -232,6 +232,30 @@ extension VimEngine {
         case "red", "redo":
             redo(&st, &b)
 
+        // Embed display parameters (`![[foto.png|400|center]]`) on the
+        // cursor's line: one minimal edit to the size / align field.
+        case "imgsize", "imgs", "imgalign", "imga":
+            let isSize = name.hasPrefix("imgs")
+            if args.isEmpty {
+                st.message = VimMessage(isSize ? "imgsize: use 400, 640x360, 50%, s, m, l, full ou orig"
+                                               : "imgalign: use left, center, right ou none", isError: true)
+                return
+            }
+            guard let change = isSize ? MediaEmbedChange.sizeArgument(args) : MediaEmbedChange.alignArgument(args) else {
+                st.message = VimMessage("E474: Invalid argument: \(args)", isError: true)
+                return
+            }
+            let target = lines().0
+            let lineText = doc.lineText(target)
+            guard let syntax = MediaEmbedSyntax.find(in: lineText) else {
+                st.message = VimMessage("No embed on this line", isError: true)
+                return
+            }
+            guard let e = MediaEmbedPlanner.plan(syntax, change: change) else { return }
+            pushUndo(&st, b)
+            let start = doc.lineStart(target)
+            edit(start + e.range.lowerBound, start + e.range.upperBound, e.replacement, &st, &b)
+
         case "sor", "sort":
             sortLines(range ?? (0, doc.lastLine), flags: args, reverse: bang, doc: doc, &st, &b)
 

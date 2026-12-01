@@ -6,6 +6,7 @@ import Foundation
 public enum MediaKind: Sendable, Hashable {
     case image
     case video
+    case audio
     case pdf
     case youtube(videoID: String)
     case vimeo(videoID: String)
@@ -30,10 +31,12 @@ public extension MediaKind {
 
         let ext = url.pathExtension.lowercased()
         switch ext {
-        case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "svg", "tiff":
+        case "png", "jpg", "jpeg", "gif", "webp", "heic", "heif", "bmp", "svg", "tiff", "avif":
             return .image
-        case "mp4", "mov", "m4v", "webm", "mkv":
+        case "mp4", "mov", "m4v", "webm", "mkv", "ogv":
             return .video
+        case "mp3", "wav", "ogg", "m4a", "flac":
+            return .audio
         case "pdf":
             return .pdf
         case "md", "markdown":

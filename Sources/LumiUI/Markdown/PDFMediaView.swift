@@ -3,6 +3,8 @@ import PDFKit
 
 struct PDFMediaView: View {
     let url: URL
+    /// Height from the source (`![[manual.pdf|100%x800]]`), else 400 pt.
+    var height: CGFloat?
     @Environment(\.theme) private var theme
     @Environment(\.markdownLite) private var lite
 
@@ -24,7 +26,7 @@ struct PDFMediaView: View {
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
             PDFRepresentable(url: url)
-                .frame(minHeight: 400)
+                .frame(minHeight: height ?? 400, maxHeight: height)
         }
     }
 }

@@ -156,12 +156,16 @@ public struct MediaReference: Sendable, Hashable {
     public let kind: MediaKind
     /// `![alt](src "title")`: shown as the figure caption.
     public let title: String?
+    /// Display size and alignment (`![[foto.png|400|center]]`,
+    /// `![alt|600|right](url)`). Empty when the source names none.
+    public let display: MediaDisplay
 
-    public init(url: URL, alt: String, kind: MediaKind, title: String? = nil) {
+    public init(url: URL, alt: String, kind: MediaKind, title: String? = nil, display: MediaDisplay = .none) {
         self.url = url
         self.alt = alt
         self.kind = kind
         self.title = title
+        self.display = display
     }
 }
 
