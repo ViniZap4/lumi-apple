@@ -165,7 +165,10 @@ final class MarkdownAttributedBuilder {
             return rule(ctx: ctx, color: palette.hrStart, end: palette.hrEnd, before: m, after: m, fade: true)
 
         case let .media(ref):
-            var source = "![\(ref.alt)](\(ref.url.absoluteString)"
+            var alt = ref.alt
+            if let size = ref.display.size { alt += "|\(size)" }
+            if let align = ref.display.align { alt += "|\(align.rawValue)" }
+            var source = "![\(alt)](\(ref.url.absoluteString)"
             if let title = ref.title { source += " \"\(title)\"" }
             source += ")"
             return attachmentParagraph(.media(ref), source: source, ctx: ctx, before: 0.3 * style.em)

@@ -111,15 +111,15 @@ extension AppState {
             bindPrimaryLocal(path: ne.relativePath, url: ne.url)
             selectedNoteID = ne.relativePath
             selectedEntry = ne
-            editorMode = wantsEdit ? .edit : .view
+            applyOpenMode(edit: wantsEdit)
             syncLayoutContent()
         case let .remote(vaultID):
             if selectedRemoteNoteID != nil, selectedRemoteNoteID != note.id {
                 remoteVaultsStore.closeOpenNote()
                 remoteEditor.reset()
             }
-            remoteEditorMode = wantsEdit && can("note.write") ? .edit : .view
             selectedRemoteNoteID = note.id
+            applyOpenMode(edit: wantsEdit)
             let store = remoteVaultsStore
             Task { await store.loadOpenNote(vaultID: vaultID, noteID: note.id) }
             Task { await store.learnFrontmatter(noteID: note.id) }

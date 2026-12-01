@@ -101,6 +101,11 @@ public final class LumiPreferences {
         didSet { store.set(Keys.relativeLineNumbers, relativeLineNumbers) }
     }
 
+    /// Show the line numbers in Live Preview too (Source always does).
+    public var lineNumbersInLive: Bool {
+        didSet { store.set(Keys.lineNumbersInLive, lineNumbersInLive) }
+    }
+
     /// Font size for the editor and read pane, in points. Clamped 11…22.
     public var editorFontSize: Double {
         didSet {
@@ -341,6 +346,7 @@ public final class LumiPreferences {
         self.reduceMotion = store.bool(Keys.reduceMotion) ?? false
         self.showLineNumbers = store.bool(Keys.showLineNumbers) ?? false
         self.relativeLineNumbers = store.bool(Keys.relativeLineNumbers) ?? false
+        self.lineNumbersInLive = store.bool(Keys.lineNumbersInLive) ?? true
         self.editorFontSize = store.double(Keys.editorFontSize) ?? 14
         self.previewLines = store.int(Keys.previewLines) ?? 20
         self.vimBlockCursor = store.bool(Keys.vimBlockCursor) ?? true
@@ -415,6 +421,7 @@ public final class LumiPreferences {
         static let defaultOpenMode = "default_open_mode"
         static let showLineNumbers = "show_line_numbers"
         static let relativeLineNumbers = "relative_line_numbers"
+        static let lineNumbersInLive = "line_numbers_in_live"
         static let editorFontSize = "editor_font_size"
         static let previewLines = "preview_lines"
         static let vimBlockCursor = "vim_block_cursor"

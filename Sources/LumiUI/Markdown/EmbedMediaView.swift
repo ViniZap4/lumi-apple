@@ -17,6 +17,9 @@ enum EmbedSource: Hashable, Sendable {
 
 struct EmbedMediaView: View {
     let embed: EmbedSource
+    /// The source fixes the height (`![|560x315](…)`): fill the box
+    /// instead of keeping 16:9.
+    var fixedHeight = false
     @Environment(\.theme) private var theme
     @Environment(\.markdownLite) private var lite
 
@@ -38,8 +41,12 @@ struct EmbedMediaView: View {
             .background(theme.overlayBackground.opacity(0.4))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else if let url = embed.iframeURL {
-            EmbedWebViewRepresentable(url: url)
-                .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            if fixedHeight {
+                EmbedWebViewRepresentable(url: url)
+            } else {
+                EmbedWebViewRepresentable(url: url)
+                    .aspectRatio(16.0 / 9.0, contentMode: .fit)
+            }
         } else {
             Color.clear.frame(height: 1)
         }

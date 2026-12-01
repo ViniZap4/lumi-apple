@@ -193,6 +193,9 @@ public extension EnvironmentValues {
     /// light, sweeps) render at this time (s) instead of the wall clock,
     /// so offscreen renders capture deterministic frames.
     @Entry var lumiMotionClock: Double? = nil
+    /// Show the line-number ruler in Live Preview too (Source always
+    /// follows the line-number preferences). App preference.
+    @Entry var lumiLineNumbersInLive: Bool = true
 }
 
 public extension View {

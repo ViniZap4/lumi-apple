@@ -92,6 +92,8 @@ struct VimTextViewBridge: NSViewRepresentable {
     var blockCursor: Bool = true
     /// Source or Live Preview.
     var presentation: EditorPresentation = .source
+    /// Line numbers also in Live Preview (preference).
+    var lineNumbersInLive: Bool = true
     /// ⌘-click on a Live Preview link.
     var onOpenLink: ((LiveLink) -> Void)?
     /// Pointer over / off a Live Preview link (window-content rect).
@@ -171,9 +173,9 @@ struct VimTextViewBridge: NSViewRepresentable {
         if let ruler = scrollView.verticalRulerView as? LineNumberRulerView {
             ruler.theme = theme
             ruler.showRelative = relativeLineNumbers
-            // Line numbers are a Source affordance; Live Preview reads
-            // like the page.
-            let rulers = showLineNumbers && !presentation.isLive
+            // Absolute or relative (vim hybrid: the cursor line shows its
+            // number); in Live Preview only when the preference allows it.
+            let rulers = (showLineNumbers || relativeLineNumbers) && (!presentation.isLive || lineNumbersInLive)
             if scrollView.rulersVisible != rulers {
                 scrollView.rulersVisible = rulers
             }
@@ -337,6 +339,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
                     }
                 }
                 overlays.onActivate = { [weak self] location in self?.activateWidget(at: location) }
+                overlays.canEdit = { [weak self] in self?.controller?.isEditable ?? false }
+                overlays.onMediaChange = { [weak self] location, change in self?.applyMediaChange(at: location, change) }
                 liveOverlays = overlays
             }
             styler.restyleAll(storage, selection: liveSelection)
@@ -410,6 +414,22 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         }
         return host
     }()
+
+    /// A media widget's toolbar / resize handle: one minimal ranged edit
+    /// of the embed's size or alignment field on the line at `location`
+    /// (never the whole line), through the controller so it reaches the
+    /// CRDT as a ranged op and undoes as one step.
+    @discardableResult
+    func applyMediaChange(at location: Int, _ change: MediaEmbedChange) -> Bool {
+        guard let controller, controller.isEditable, let storage = textStorage, location <= storage.length else { return false }
+        let ns = storage.string as NSString
+        var lineEnd = 0, contentsEnd = 0, lineStart = 0
+        ns.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+        let line = ns.substring(with: NSRange(location: lineStart, length: contentsEnd - lineStart))
+        guard let e = MediaEmbedPlanner.plan(line: line, change: change) else { return false }
+        controller.applyProgrammaticEdit(e.textEdit(line: line, lineStart: lineStart))
+        return true
+    }
 
     /// A widget was clicked: put the cursor at the start of its source.
     private func activateWidget(at location: Int) {
@@ -1289,6 +1309,7 @@ struct VimTextViewBridge: UIViewRepresentable {
     var blockRanges: [NSRange] = []
     var blockCursor: Bool = true
     var presentation: EditorPresentation = .source
+    var lineNumbersInLive: Bool = true
     var onOpenLink: ((LiveLink) -> Void)?
     var onHoverLink: ((LiveLink?, CGRect) -> Void)?
 

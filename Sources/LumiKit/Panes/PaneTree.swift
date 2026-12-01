@@ -77,6 +77,15 @@ public enum NoteViewMode: String, Codable, Sendable, CaseIterable {
         case .canvas: return .canvas
         }
     }
+
+    /// The view a note opens in (SPEC-PARTE2 §5a). Without an edit intent,
+    /// Reading. With one (a note just created, `i`/`e` on an explorer
+    /// entry, "open notes in: edit"): markdown's editor, and a board's /
+    /// canvas's interactive Edit view — never its Source (raw JSON /
+    /// markdown), which only an explicit pick opens.
+    public static func openView(for kind: NoteKind, edit: Bool, markdown: NoteViewMode) -> NoteViewMode {
+        edit ? editView(for: kind, markdown: markdown) : .reading
+    }
 }
 
 // MARK: - Tree

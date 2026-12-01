@@ -387,8 +387,17 @@ final class LivePreviewStyler {
             return nil
         case let .image(source):
             guard case let .media(ref)? = MarkdownParser.parse(source, baseURL: options.baseURL).blocks.first,
-                  ref.kind == .image, Self.imageAllowed(ref.url, vaultRoot: options.vaultRoot) else { return nil }
+                  Self.widgetKinds(ref.kind), Self.imageAllowed(ref.url, vaultRoot: options.vaultRoot) else { return nil }
             return .media(ref)
+        }
+    }
+
+    /// Media a Live Preview line collapses into: images, and local or
+    /// https video / audio / PDF (same loading rule as images).
+    static func widgetKinds(_ kind: MediaKind) -> Bool {
+        switch kind {
+        case .image, .video, .audio, .pdf: return true
+        case .youtube, .vimeo, .markdown, .unknown: return false
         }
     }
 

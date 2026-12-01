@@ -215,9 +215,11 @@ final class MarkdownBlockAttachment: NSTextAttachment {
         case let .table(t):
             return CGFloat(t.rows.count + 1) * 36 * scale + 2
         case let .media(ref):
+            if case let .px(h)? = ref.display.height { return CGFloat(h) + 2 }
             switch ref.kind {
             case .image: return 220
             case .video, .youtube, .vimeo: return 300
+            case .audio: return 56
             case .pdf: return 420
             case .markdown: return 120
             case .unknown: return 60

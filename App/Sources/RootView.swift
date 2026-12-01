@@ -199,6 +199,8 @@ struct ShellMain: View {
         #if os(macOS)
         .toolbar {
             if !appState.zen.isOn {
+            // Left: the explorer and where you are (book / folder / title,
+            // the title renames on click).
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 6) {
                     ExplorerButton()
@@ -207,14 +209,23 @@ struct ShellMain: View {
                 .padding(.horizontal, 6)
             }
             .glassHidden()
-            ToolbarItem(placement: .primaryAction) {
-                // Single pane: the note bar's actions join the top bar.
+            // Right: not `.primaryAction` — with the title hidden
+            // (`.hiddenTitleBar`) macOS lays it out right after
+            // `.navigation`, packing everything on the left. A flexible
+            // spacer pushes the actions to the trailing edge
+            // (ToolbarPlacementTests).
+            ToolbarSpacer(.flexible)
+            ToolbarItem(placement: .automatic) {
+                // Single pane: the note bar's actions (publish, Reading |
+                // Live | Source, split preview, settings, Done), then the
+                // sync dot last.
                 HStack(spacing: 6) {
                     if appState.isNoteOpen, !appState.isSplit {
                         NoteBarActions()
                     }
                     ShellSyncDot()
                 }
+                .padding(.trailing, 6)
             }
             .glassHidden()
             }
@@ -253,6 +264,7 @@ struct ShellMain: View {
         .animation(appState.animation(.standard), value: appState.preferences.showKeybindsBar)
         .lumiMotion(appState.motionPolicy)
         .environment(\.lumiDensity, appState.preferences.density)
+        .environment(\.lumiLineNumbersInLive, appState.preferences.lineNumbersInLive)
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in

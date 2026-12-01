@@ -7,8 +7,24 @@ import LumiKit
 public struct MediaView: View {
     public let reference: MediaReference
     @Environment(\.theme) private var theme
+    /// Measure the hosted attachment is laid out at (0 outside one).
+    @Environment(\.markdownAttachmentWidth) private var measure
+
+    public init(reference: MediaReference) {
+        self.reference = reference
+    }
 
     public var body: some View {
+        content
+            .modifier(MediaBox(display: reference.display, measure: measure))
+    }
+
+    private var fixedHeight: CGFloat? {
+        reference.display.height.map { CGFloat($0.resolve(in: Double(measure > 0 ? measure : 760))) }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         // Markdown embeds have their own styled container (left rail +
         // header strip showing the source path) and shouldn't get the
         // generic rounded border the other media types share. Splitting
@@ -21,7 +37,8 @@ public struct MediaView: View {
             // Figure (`.md-figure`): rounded image with a hairline ring,
             // optional caption from the title; click zooms.
             VStack(spacing: 9) {
-                ImageMediaView(url: reference.url, alt: reference.alt)
+                ImageMediaView(url: reference.url, alt: reference.alt, fill: fixedHeight != nil)
+                    .frame(height: fixedHeight)
                     .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                     .overlay(
                         RoundedRectangle(cornerRadius: 8, style: .continuous)
@@ -43,22 +60,25 @@ public struct MediaView: View {
                 }
             }
             .frame(maxWidth: .infinity)
-        case .video, .pdf, .youtube, .vimeo, .unknown:
+        case .video, .audio, .pdf, .youtube, .vimeo, .unknown:
             Group {
                 switch reference.kind {
-                case .image:
-                    EmptyView() // handled in outer switch
                 case .video:
-                    VideoMediaView(url: reference.url)
+                    VideoMediaView(url: reference.url, fixedHeight: fixedHeight != nil)
+                        .frame(height: fixedHeight)
+                case .audio:
+                    AudioMediaView(url: reference.url)
                 case .pdf:
-                    PDFMediaView(url: reference.url)
+                    PDFMediaView(url: reference.url, height: fixedHeight)
                 case let .youtube(id):
-                    EmbedMediaView(embed: .youtube(id: id))
+                    EmbedMediaView(embed: .youtube(id: id), fixedHeight: fixedHeight != nil)
+                        .frame(height: fixedHeight)
                 case let .vimeo(id):
-                    EmbedMediaView(embed: .vimeo(id: id))
+                    EmbedMediaView(embed: .vimeo(id: id), fixedHeight: fixedHeight != nil)
+                        .frame(height: fixedHeight)
                 case .unknown:
                     UnknownMediaView(reference: reference)
-                case .markdown:
+                case .image, .markdown:
                     EmptyView() // handled in outer switch
                 }
             }
@@ -72,9 +92,43 @@ public struct MediaView: View {
     }
 }
 
+/// Display size + alignment of a block embed (`![[foto.png|400|center]]`):
+/// the media lays out in a box of the requested width (px, or % of the
+/// measure; never wider than the measure), placed left / centre / right
+/// inside the full-width row. Without a width the box spans the measure.
+struct MediaBox: ViewModifier {
+    let display: MediaDisplay
+    /// Measure in points; 0 when unknown (then `%` widths span it all and
+    /// px widths are capped by the parent's proposal).
+    let measure: CGFloat
+
+    static func alignment(_ align: MediaAlign?) -> Alignment {
+        switch align ?? .center {
+        case .left: return .leading
+        case .center: return .center
+        case .right: return .trailing
+        }
+    }
+
+    private var width: CGFloat? {
+        guard let w = display.width else { return nil }
+        if measure > 0 { return CGFloat(display.box(available: Double(measure)).width) }
+        if case let .px(v) = w { return CGFloat(v) }
+        return nil
+    }
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: width ?? .infinity)
+            .frame(maxWidth: .infinity, alignment: Self.alignment(display.align))
+    }
+}
+
 private struct ImageMediaView: View {
     let url: URL
     let alt: String
+    /// A fixed box (`WxH`): fit the image inside it.
+    var fill = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -83,9 +137,16 @@ private struct ImageMediaView: View {
             case .empty:
                 placeholder("loading…")
             case let .success(image):
-                image
-                    .resizable()
-                    .scaledToFit()
+                if fill {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else {
+                    image
+                        .resizable()
+                        .scaledToFit()
+                }
             case .failure:
                 placeholder("image unavailable")
             @unknown default:
