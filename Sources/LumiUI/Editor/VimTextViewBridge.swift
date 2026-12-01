@@ -335,6 +335,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
                     }
                 }
                 overlays.onActivate = { [weak self] location in self?.activateWidget(at: location) }
+                overlays.canEdit = { [weak self] in self?.controller?.isEditable ?? false }
+                overlays.onMediaChange = { [weak self] location, change in self?.applyMediaChange(at: location, change) }
                 liveOverlays = overlays
             }
             styler.restyleAll(storage, selection: liveSelection)
@@ -389,6 +391,22 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         } else if textContainerInset != NSSize(width: 12, height: 12) {
             textContainerInset = NSSize(width: 12, height: 12)
         }
+    }
+
+    /// A media widget's toolbar / resize handle: one minimal ranged edit
+    /// of the embed's size or alignment field on the line at `location`
+    /// (never the whole line), through the controller so it reaches the
+    /// CRDT as a ranged op and undoes as one step.
+    @discardableResult
+    func applyMediaChange(at location: Int, _ change: MediaEmbedChange) -> Bool {
+        guard let controller, controller.isEditable, let storage = textStorage, location <= storage.length else { return false }
+        let ns = storage.string as NSString
+        var lineEnd = 0, contentsEnd = 0, lineStart = 0
+        ns.getLineStart(&lineStart, end: &lineEnd, contentsEnd: &contentsEnd, for: NSRange(location: location, length: 0))
+        let line = ns.substring(with: NSRange(location: lineStart, length: contentsEnd - lineStart))
+        guard let e = MediaEmbedPlanner.plan(line: line, change: change) else { return false }
+        controller.applyProgrammaticEdit(e.textEdit(line: line, lineStart: lineStart))
+        return true
     }
 
     /// A widget was clicked: put the cursor at the start of its source.
