@@ -23,6 +23,13 @@ final class ZenController {
     @ObservationIgnored private var hideTask: Task<Void, Never>?
     /// Right edge of the corner dock (window points), fed by its geometry.
     @ObservationIgnored var dockMaxX: Double = 0
+    /// Where the corner dock starts (window x): past the traffic lights
+    /// (their room even while they are faded out), 12 pt in full screen.
+    private(set) var dockLeading: Double = 80
+
+    func setDockLeading(_ x: Double) {
+        if abs(x - dockLeading) > 0.5 { dockLeading = x }
+    }
 
     init(preferences: LumiPreferences) {
         self.preferences = preferences
@@ -138,7 +145,7 @@ struct ZenCornerDock: View {
         }
         .padding(.horizontal, 6)
         .frame(height: 28)
-        .padding(.leading, 72)
+        .padding(.leading, zen.dockLeading)
         .onGeometryChange(for: Double.self) { Double($0.frame(in: .global).maxX) } action: { zen.dockMaxX = $0 }
         .opacity(zen.isRevealed ? 1 : 0)
         .allowsHitTesting(zen.isRevealed)
@@ -165,11 +172,15 @@ struct ZenChrome: ViewModifier {
             // The toolbar's items are removed instead (RootView).
             .background {
                 ZenWindowBridge(isOn: zen.isOn, buttonsVisible: zen.reveal.showsWindowButtons,
-                                reduced: !appState.motionEnabled) { x, y in zen.pointer(x: x, y: y) }
+                                reduced: !appState.motionEnabled, contentKey: zenContentKey,
+                                onDockLeading: { zen.setDockLeading($0) }) { x, y in zen.pointer(x: x, y: y) }
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }
             #endif
+            // SwiftUI scroll views: no edge effect under the title bar
+            // (AppKit ones: ZenWindowSurface, through the bridge).
+            .scrollEdgeEffectHidden(zen.isOn, for: .top)
             .overlay(alignment: .topLeading) {
                 if zen.isOn {
                     ZenCornerDock()
@@ -180,23 +191,37 @@ struct ZenChrome: ViewModifier {
 }
 
 #if os(macOS)
+extension ZenChrome {
+    /// What is on screen: a change mounts new scroll views, which the zen
+    /// surface must reach (ZenWindowSurface).
+    private var zenContentKey: String {
+        guard appState.zen.isOn else { return "" }
+        let panes = appState.noteLayout.leaves.map { "\(appState.panePath($0) ?? "")@\(appState.paneView($0))" }
+        return "\(appState.panePath(nil) ?? "")#\(appState.noteViewMode)#\(panes.joined(separator: "|"))#\(appState.surface)"
+    }
+}
+
 /// Click-through bridge to the NSWindow: hides / shows the traffic
 /// lights and tracks the pointer for the hot corner (only while zen is on).
 struct ZenWindowBridge: NSViewRepresentable {
     var isOn: Bool
     var buttonsVisible: Bool
     var reduced: Bool
+    var contentKey: String
+    var onDockLeading: (Double) -> Void
     var onPointer: (Double?, Double?) -> Void
 
     func makeNSView(context: Context) -> ZenTrackingView {
         let v = ZenTrackingView()
         v.onPointer = onPointer
+        v.onDockLeading = onDockLeading
         return v
     }
 
     func updateNSView(_ v: ZenTrackingView, context: Context) {
         v.onPointer = onPointer
-        v.update(isOn: isOn, buttonsVisible: buttonsVisible, reduced: reduced)
+        v.onDockLeading = onDockLeading
+        v.update(isOn: isOn, buttonsVisible: buttonsVisible, reduced: reduced, contentKey: contentKey)
     }
 
     static func dismantleNSView(_ v: ZenTrackingView, coordinator: ()) {
@@ -206,7 +231,9 @@ struct ZenWindowBridge: NSViewRepresentable {
 
 final class ZenTrackingView: NSView {
     var onPointer: ((Double?, Double?) -> Void)?
+    var onDockLeading: ((Double) -> Void)?
     private var isOn = false
+    private var contentKey = ""
     private var buttonsVisible = true
     private var reduced = false
     private var tracking: NSTrackingArea?
@@ -221,14 +248,38 @@ final class ZenTrackingView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override var acceptsFirstResponder: Bool { false }
 
-    func update(isOn: Bool, buttonsVisible: Bool, reduced: Bool) {
+    func update(isOn: Bool, buttonsVisible: Bool, reduced: Bool, contentKey: String) {
         let changed = isOn != self.isOn || buttonsVisible != self.buttonsVisible
+        let surfaceChanged = isOn != self.isOn || contentKey != self.contentKey
+        self.contentKey = contentKey
         self.isOn = isOn
         self.buttonsVisible = buttonsVisible
         self.reduced = reduced
         updateTracking()
         // After SwiftUI's own titlebar pass (hiding the toolbar relays it out).
         if changed { DispatchQueue.main.async { [weak self] in self?.applyButtons(animated: true) } }
+        if surfaceChanged { applySurface() }
+    }
+
+    /// The zen surface (no title bar strip, no scroll pocket) on what is
+    /// mounted now, and again once lazily mounted views have arrived.
+    private func applySurface() {
+        let on = isOn
+        ZenWindowSurface.apply(on, to: window)
+        guard on else { return }
+        for delay in [0.05, 0.4] {
+            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                guard let self, self.isOn else { return }
+                ZenWindowSurface.apply(true, to: self.window)
+            }
+        }
+    }
+
+    private func reportDockLeading() {
+        guard let window else { return }
+        // The lights' room even while faded out (the dock reveals with them).
+        let inset = TrafficLights.leadingInset(in: window, includeTransparent: true)
+        onDockLeading?(Double(inset > 0 ? inset : TrafficLights.gap))
     }
 
     override func viewDidMoveToWindow() {
@@ -238,13 +289,20 @@ final class ZenTrackingView: NSView {
         guard let window else { return }
         // AppKit re-shows the standard buttons on some relayouts.
         for name in [NSWindow.didResizeNotification, NSWindow.didBecomeKeyNotification,
-                     NSWindow.didExitFullScreenNotification, NSWindow.didEndLiveResizeNotification] {
+                     NSWindow.didExitFullScreenNotification, NSWindow.didEndLiveResizeNotification,
+                     NSWindow.didEnterFullScreenNotification] {
             observers.append(NotificationCenter.default.addObserver(forName: name, object: window, queue: .main) { [weak self] _ in
-                MainActor.assumeIsolated { self?.applyButtons(animated: false) }
+                MainActor.assumeIsolated {
+                    self?.applyButtons(animated: false)
+                    self?.reportDockLeading()
+                    if self?.isOn == true { ZenWindowSurface.apply(true, to: self?.window) }
+                }
             })
         }
         updateTracking()
         applyButtons(animated: false)
+        reportDockLeading()
+        if isOn { ZenWindowSurface.apply(true, to: window) }
     }
 
     func teardown() {
@@ -254,6 +312,7 @@ final class ZenTrackingView: NSView {
         tracking = nil
         if let m = monitor { NSEvent.removeMonitor(m) }
         monitor = nil
+        if isOn { ZenWindowSurface.apply(false, to: window) }
         isOn = false
         buttonsVisible = true
         applyButtons(animated: false)
