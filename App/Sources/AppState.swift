@@ -281,6 +281,8 @@ final class AppState {
     @ObservationIgnored var previousSlot: FocusSlot?
     /// Local notes open in panes: one `EditorState` per note, shared.
     @ObservationIgnored let localDocs = SessionPool<String, EditorState>()
+    /// Book index behind editor suggestions (`AppState+Suggest`).
+    @ObservationIgnored let suggestStore = SuggestIndexStore()
     /// One fan-out per live session so several editors can share it.
     @ObservationIgnored var fanouts: [ObjectIdentifier: DocumentFanout] = [:]
     /// Each mounted editor's handle on its fan-out (held strongly here:

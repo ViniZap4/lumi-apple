@@ -265,6 +265,16 @@ struct SettingsSheet: View {
                 isOn: $prefs.lineNumbersInLive
             )
             toggleRow(
+                title: "Sugestões no Source",
+                detail: "Completa links [[, tags #, callouts > [!, linguagens ``` e o frontmatter enquanto você digita no Source.",
+                isOn: $prefs.suggestInSource
+            )
+            toggleRow(
+                title: "Sugestões no Live",
+                detail: "As mesmas sugestões enquanto você digita no Live Preview.",
+                isOn: $prefs.suggestInLive
+            )
+            toggleRow(
                 title: "Markdown syntax color",
                 detail: "Highlight headings, code, bold, links while editing.",
                 isOn: $prefs.editorSyntaxColor

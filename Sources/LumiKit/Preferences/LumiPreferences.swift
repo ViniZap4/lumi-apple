@@ -106,6 +106,17 @@ public final class LumiPreferences {
         didSet { store.set(Keys.lineNumbersInLive, lineNumbersInLive) }
     }
 
+    /// Editor suggestions (links, tags, callouts, fences, frontmatter)
+    /// while typing in Source.
+    public var suggestInSource: Bool {
+        didSet { store.set(Keys.suggestInSource, suggestInSource) }
+    }
+
+    /// Editor suggestions while typing in Live Preview.
+    public var suggestInLive: Bool {
+        didSet { store.set(Keys.suggestInLive, suggestInLive) }
+    }
+
     /// Font size for the editor and read pane, in points. Clamped 11…22.
     public var editorFontSize: Double {
         didSet {
@@ -347,6 +358,8 @@ public final class LumiPreferences {
         self.showLineNumbers = store.bool(Keys.showLineNumbers) ?? false
         self.relativeLineNumbers = store.bool(Keys.relativeLineNumbers) ?? false
         self.lineNumbersInLive = store.bool(Keys.lineNumbersInLive) ?? true
+        self.suggestInSource = store.bool(Keys.suggestInSource) ?? true
+        self.suggestInLive = store.bool(Keys.suggestInLive) ?? true
         self.editorFontSize = store.double(Keys.editorFontSize) ?? 14
         self.previewLines = store.int(Keys.previewLines) ?? 20
         self.vimBlockCursor = store.bool(Keys.vimBlockCursor) ?? true
@@ -422,6 +435,8 @@ public final class LumiPreferences {
         static let showLineNumbers = "show_line_numbers"
         static let relativeLineNumbers = "relative_line_numbers"
         static let lineNumbersInLive = "line_numbers_in_live"
+        static let suggestInSource = "suggest_in_source"
+        static let suggestInLive = "suggest_in_live"
         static let editorFontSize = "editor_font_size"
         static let previewLines = "preview_lines"
         static let vimBlockCursor = "vim_block_cursor"

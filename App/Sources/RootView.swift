@@ -265,6 +265,9 @@ struct ShellMain: View {
         .lumiMotion(appState.motionPolicy)
         .environment(\.lumiDensity, appState.preferences.density)
         .environment(\.lumiLineNumbersInLive, appState.preferences.lineNumbersInLive)
+        .environment(\.lumiSuggestInSource, appState.preferences.suggestInSource)
+        .environment(\.lumiSuggestInLive, appState.preferences.suggestInLive)
+        .environment(\.lumiSuggestStore, appState.configuredSuggestStore)
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in
