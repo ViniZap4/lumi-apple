@@ -161,25 +161,6 @@ extension AppState {
     }
 }
 
-/// The bottom legend line (web parity): fitted to the width, clickable,
-/// "⋯" only when something is left out.
-struct ShellLegendLine: View {
-    @Environment(AppState.self) private var appState
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        LegendLine(items: appState.legendItems, pending: appState.legendPending) { appState.runLegendAction($0) }
-            .padding(.horizontal, 12)
-            .frame(height: ShellMetrics.legendHeight)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .clipped()
-            .background(theme.background)
-            .overlay(alignment: .top) { Hairline() }
-            .accessibilityElement(children: .contain)
-            .accessibilityLabel("Command legend")
-    }
-}
-
 /// The floating explorer's footer: its own navigation legend with the
 /// item count.
 struct FloatingExplorerLegend: View {

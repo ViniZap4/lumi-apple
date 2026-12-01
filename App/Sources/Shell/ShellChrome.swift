@@ -25,6 +25,11 @@ struct ShellTopLine: View {
 struct ShellBreadcrumb: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
+    /// macOS toolbar, single pane: the open note's folder and title
+    /// (click → rename) follow the book, since there is no note bar.
+    var showsNote = false
+
+    private var noteInline: Bool { showsNote && appState.isNoteOpen && !appState.isSplit }
 
     var body: some View {
         HStack(spacing: 6) {
@@ -36,13 +41,21 @@ struct ShellBreadcrumb: View {
                         .foregroundStyle(theme.textDim.opacity(0.6))
                 }
                 Text(seg)
-                    .font(i == crumbs.count - 1 ? ShellFont.chromeBold : ShellFont.chrome)
-                    .foregroundStyle(i == crumbs.count - 1 ? theme.text : theme.textDim)
+                    .font(i == crumbs.count - 1 && !noteInline ? ShellFont.chromeBold : ShellFont.chrome)
+                    .foregroundStyle(i == crumbs.count - 1 && !noteInline ? theme.text : theme.textDim)
                     .lineLimit(1)
                     .truncationMode(.middle)
                     .layoutPriority(i == crumbs.count - 1 ? 1 : 0)
             }
-            presence
+            if noteInline {
+                Text("/")
+                    .font(ShellFont.chrome)
+                    .foregroundStyle(theme.textDim.opacity(0.6))
+                NoteTitleControl()
+                    .layoutPriority(2)
+            } else {
+                presence
+            }
         }
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -104,54 +117,70 @@ struct ShellSyncDot: View {
     }
 }
 
-/// Thin modal-editor status line: mode, context, counts, sync.
+/// The one bottom bar (web `.statusbar`): the command legend on the left
+/// (fitted, clickable; off with `showKeybindsBar`), and on the right,
+/// compact, the mode pill, zoom, counts and sync. Without the legend the
+/// context (path / filter) fills the left instead.
 struct ShellStatusLine: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 10) {
-            // Mode pill (web `.sb-mode`): the mode's colour on a 16% tint.
-            Text(modeLabel)
-                .font(ShellFont.mode)
-                .tracking(0.6)
-                .foregroundStyle(modeColor)
-                .padding(.horizontal, 7)
-                .frame(height: 16)
-                .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(modeColor.opacity(0.16)))
-                // The pill morphs between modes (width, colour, letters).
-                .contentTransition(appState.motionEnabled ? .interpolate : .identity)
-                .animation(appState.animation(.travel), value: modeLabel)
-            Text(context)
-                .font(ShellFont.small)
-                .foregroundStyle(theme.textDim)
-                .lineLimit(1)
-                .truncationMode(.middle)
-            Spacer(minLength: 8)
-            if appState.isZoomed, !appState.showFloatingExplorer { ZoomBadge() }
-            ForEach(Array(right.enumerated()), id: \.offset) { _, item in
-                Text(item)
+            if appState.preferences.showKeybindsBar {
+                LegendLine(items: appState.legendItems, pending: appState.legendPending) { appState.runLegendAction($0) }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .clipped()
+                    .accessibilityElement(children: .contain)
+                    .accessibilityLabel("Command legend")
+                    .transition(appState.transition(.opacity))
+            } else {
+                Text(context)
                     .font(ShellFont.small)
                     .foregroundStyle(theme.textDim)
                     .lineLimit(1)
-                    .fixedSize()
+                    .truncationMode(.middle)
+                Spacer(minLength: 8)
             }
-            if let book = appState.openBook {
-                let status = appState.sync.status(for: book)
-                HStack(spacing: 4) {
-                    BookStatusDot(status: status, size: 6)
-                    Text(syncLabel(status))
+            HStack(spacing: 10) {
+                // Mode pill (web `.sb-mode`): the mode's colour on a 16% tint.
+                Text(modeLabel)
+                    .font(ShellFont.mode)
+                    .tracking(0.6)
+                    .foregroundStyle(modeColor)
+                    .padding(.horizontal, 7)
+                    .frame(height: 16)
+                    .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(modeColor.opacity(0.16)))
+                    // The pill morphs between modes (width, colour, letters).
+                    .contentTransition(appState.motionEnabled ? .interpolate : .identity)
+                    .animation(appState.animation(.travel), value: modeLabel)
+                if appState.isZoomed, !appState.showFloatingExplorer { ZoomBadge() }
+                ForEach(Array(right.enumerated()), id: \.offset) { _, item in
+                    Text(item)
                         .font(ShellFont.small)
-                        .foregroundStyle(statusColor(status))
+                        .foregroundStyle(theme.textDim)
+                        .lineLimit(1)
                         .fixedSize()
                 }
+                if let book = appState.openBook {
+                    let status = appState.sync.status(for: book)
+                    HStack(spacing: 4) {
+                        BookStatusDot(status: status, size: 6)
+                        Text(syncLabel(status))
+                            .font(ShellFont.small)
+                            .foregroundStyle(statusColor(status))
+                            .fixedSize()
+                    }
+                }
             }
+            .fixedSize()
         }
-        .padding(.leading, 6)
+        .padding(.leading, 12)
         .padding(.trailing, 12)
         .frame(height: ShellMetrics.statusLineHeight)
         .background(theme.overlayBackground.opacity(0.55))
         .overlay(alignment: .top) { Hairline() }
+        .animation(appState.animation(.standard), value: appState.preferences.showKeybindsBar)
     }
 
     private var modeLabel: String {

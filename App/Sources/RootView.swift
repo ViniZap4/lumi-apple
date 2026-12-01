@@ -137,9 +137,13 @@ struct ShellMain: View {
             #else
             ShellTopLine()
             #endif
+            #if !os(macOS)
+            // macOS: single pane, the note bar's pieces live in the
+            // window toolbar (one top bar in line with the traffic lights).
             if appState.isNoteOpen, !appState.isSplit {
                 NoteBar().zenHidden()
             }
+            #endif
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .top) { mainPaneMarker }
@@ -149,10 +153,8 @@ struct ShellMain: View {
                 // Explorer ↔ reader ↔ editor: a short cross-fade with a
                 // small lift (instant under Reduce Motion).
                 .animation(appState.animation(.standard), value: appState.surface)
-            if appState.preferences.showKeybindsBar, !appState.zen.isOn {
-                ShellLegendLine()
-                    .transition(appState.transition(.opacity.combined(with: .move(edge: .bottom))))
-            }
+            // One bottom bar: the command legend on the left, the
+            // essential status compact on the right.
             ShellStatusLine().zenHidden()
         }
         // Depth: what is behind the floating explorer recedes (smaller,
@@ -200,13 +202,19 @@ struct ShellMain: View {
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 6) {
                     ExplorerButton()
-                    ShellBreadcrumb()
+                    ShellBreadcrumb(showsNote: true)
                 }
                 .padding(.horizontal, 6)
             }
             .glassHidden()
             ToolbarItem(placement: .primaryAction) {
-                ShellSyncDot()
+                // Single pane: the note bar's actions join the top bar.
+                HStack(spacing: 6) {
+                    if appState.isNoteOpen, !appState.isSplit {
+                        NoteBarActions()
+                    }
+                    ShellSyncDot()
+                }
             }
             .glassHidden()
             }

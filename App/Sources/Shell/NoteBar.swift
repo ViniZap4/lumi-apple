@@ -4,25 +4,22 @@ import LumiUI
 
 /// Slim bar above an open note (web `.note-bar`): sync dot, folder,
 /// the title (click → rename in place), Reading | Source, the split
-/// preview toggle, settings and Done.
+/// preview toggle, settings and Done. Single pane on macOS, its pieces
+/// live in the window toolbar instead (`NoteTitleControl` in the
+/// breadcrumb, `NoteBarActions` on the right): one top bar in line with
+/// the traffic lights. In a split it is the primary pane's header.
 struct NoteBar: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    @State private var draft = ""
-    @FocusState private var titleFocused: Bool
-    @State private var hoverTitle = false
-
-    private var editing: Bool { appState.isEditing }
-
-    private var canWrite: Bool {
-        appState.selectedEntry != nil || appState.can("note.write")
-    }
 
     var body: some View {
         HStack(spacing: 10) {
-            lead
+            HStack(spacing: 8) {
+                ShellSyncDot()
+                NoteTitleControl()
+            }
             Spacer(minLength: 8)
-            actions
+            NoteBarActions()
         }
         .padding(.leading, 16)
         .padding(.trailing, 10)
@@ -35,12 +32,23 @@ struct NoteBar: View {
         // double-click zooms it (tmux prefix z).
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { if appState.isSplit { appState.toggleZoom(appState.primaryLeaf) } }
-        .task(id: appState.selectedRemoteVaultID) { await appState.remoteVaultsStore.learnPublishLinks() }
+    }
+}
+
+/// The open note's folder, title (click → rename in place) and presence.
+struct NoteTitleControl: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.theme) private var theme
+    @State private var draft = ""
+    @FocusState private var titleFocused: Bool
+    @State private var hoverTitle = false
+
+    private var canWrite: Bool {
+        appState.selectedEntry != nil || appState.can("note.write")
     }
 
-    private var lead: some View {
+    var body: some View {
         HStack(spacing: 8) {
-            ShellSyncDot()
             let folder = appState.openFolderPath
             if !folder.isEmpty {
                 HStack(spacing: 6) {
@@ -125,6 +133,24 @@ struct NoteBar: View {
         }
     }
 
+    private func beginRename() {
+        guard canWrite else { return }
+        appState.renamingTitle = true
+    }
+}
+
+/// The open note's actions: publish, Reading | Live | Source, the split
+/// preview, settings, zoom (split) and Done.
+struct NoteBarActions: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.theme) private var theme
+
+    private var editing: Bool { appState.isEditing }
+
+    private var canWrite: Bool {
+        appState.selectedEntry != nil || appState.can("note.write")
+    }
+
     /// Remote markdown note of a book that feeds a publish mirror (M3).
     private var publishNoteID: String? {
         guard let id = appState.selectedRemoteNoteID, appState.openNoteKind == .markdown,
@@ -132,7 +158,7 @@ struct NoteBar: View {
         return id
     }
 
-    private var actions: some View {
+    var body: some View {
         HStack(spacing: 4) {
             if let id = publishNoteID {
                 let on = appState.remoteVaultsStore.publishFlags[id] == true
@@ -181,6 +207,7 @@ struct NoteBar: View {
                     .hintTarget("notebar:done") { appState.setEditing(false) }
             }
         }
+        .task(id: appState.selectedRemoteVaultID) { await appState.remoteVaultsStore.learnPublishLinks() }
     }
 
     private func iconButton(_ symbol: String, active: Bool, help: String, id: String, action: @escaping () -> Void) -> some View {
@@ -197,11 +224,6 @@ struct NoteBar: View {
         .accessibilityLabel(help)
         .accessibilityAddTraits(active ? .isSelected : [])
         .hintTarget(id, action: action)
-    }
-
-    private func beginRename() {
-        guard canWrite else { return }
-        appState.renamingTitle = true
     }
 }
 
