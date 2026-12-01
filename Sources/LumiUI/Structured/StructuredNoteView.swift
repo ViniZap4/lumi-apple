@@ -158,6 +158,9 @@ public struct StructuredNoteView: View {
     /// The view asks for Edit (`i` / `e` in Reading) or Reading (`Esc` /
     /// `q` in Edit with nothing selected).
     let onMode: ((StructuredModeKeys.Request) -> Void)?
+    /// The user may edit this note (role, platform): Reading offers Edit
+    /// (canvas empty state, double-click on empty space).
+    let canEdit: Bool
 
     @State private var state: StructuredHostState
     @Environment(\.theme) private var theme
@@ -176,8 +179,10 @@ public struct StructuredNoteView: View {
         embedded: Bool = false,
         keySink: ((((StructuredKey) -> Bool)?) -> Void)? = nil,
         readOnly: Bool = false,
-        onMode: ((StructuredModeKeys.Request) -> Void)? = nil
+        onMode: ((StructuredModeKeys.Request) -> Void)? = nil,
+        canEdit: Bool = false
     ) {
+        self.canEdit = canEdit
         self.keySink = keySink
         self.readOnly = readOnly
         self.onMode = onMode
@@ -269,6 +274,13 @@ public struct StructuredNoteView: View {
         c.notes = notes
         c.onOpenFile = { path, split in openLink(path, split ? .split : .current) }
         c.onOpenURL = { url in openLink(url.absoluteString, .external) }
+        if let onMode, canEdit {
+            c.onRequestEdit = { onMode(.edit) }
+            c.canRequestEdit = true
+        } else {
+            c.onRequestEdit = nil
+            c.canRequestEdit = false
+        }
         if let loadNote {
             c.loadNote = loadNote
             c.refreshPreviews()

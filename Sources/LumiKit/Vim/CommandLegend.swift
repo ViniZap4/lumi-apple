@@ -421,14 +421,28 @@ public enum CommandLegend {
 }
 
 public extension CommandLegend {
-    /// Canvas keys (SPEC-PARTE2 §5b–6): `-` is the explorer everywhere;
+    /// Canvas keys in Reading (SPEC-PARTE2 §5a–6): `e` edit first — the
+    /// way in is what a reader looks for; `-` is the explorer everywhere;
     /// zoom lives on `+ = zi ⌘+`, `_ zo ⌘-`, fit on `0 zf`.
     static let canvasItems: [LegendItem] = [
+        LegendItem("e i", "edit", .keys("e"), tip: "Edit mode (also ⌘E, the switch, a double-click on empty space)"),
         LegendItem("-", "explorer", .keys("-"), tip: "The floating explorer — `-` opens it everywhere, a canvas or board too"),
+        LegendItem("hjkl", "pan"),
         LegendItem("+ = zi", "zoom in", .keys("+"), tip: "Zoom in: + = zi ⌘+ (pinch, ⌘-scroll)"),
         LegendItem("_ zo", "zoom out", .keys("_"), tip: "Zoom out: _ zo ⌘- (pinch, ⌘-scroll)"),
         LegendItem("0 zf", "fit", .keys("0"), tip: "Fit every node"),
         LegendItem("Tab", "next node", .keys("Tab")),
+    ]
+
+    /// Canvas keys in Edit (SPEC-PARTE2 §6): creating comes first.
+    static let canvasEditItems: [LegendItem] = [
+        LegendItem("a", "new card", .keys("a"), tip: "New text card (a double-click on empty space too)"),
+        LegendItem("f", "add note", .keys("f")),
+        LegendItem("HJKL", "move"),
+        LegendItem("d", "delete"),
+        LegendItem("-", "explorer", .keys("-"), tip: "The floating explorer — `-` opens it everywhere, a canvas or board too"),
+        LegendItem("Esc", "reading", tip: "Esc / q with nothing selected: back to Reading (also ⌘E)"),
+        LegendItem("+ _ 0", "zoom/fit", tip: "Zoom in: + = zi ⌘+ · out: _ zo ⌘- · fit: 0 zf"),
         LegendItem("hjkl", "pan"),
     ]
 

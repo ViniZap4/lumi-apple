@@ -60,6 +60,10 @@ public struct CanvasBoardView: View {
                                value: model.viewport)
                 chrome
                 connectPreview
+                if let empty = model.emptyState {
+                    emptyView(empty)
+                        .frame(width: geo.size.width, height: geo.size.height)
+                }
                 VStack(spacing: 0) {
                     if !embedded { toolbar }
                     if model.invalid != nil { CanvasInvalidBanner(model: model, onSource: openSourceAtError) }
@@ -402,6 +406,36 @@ public struct CanvasBoardView: View {
             return { onSourceAt(offset) }
         }
         return onSource
+    }
+
+    /// No node yet: a calm, centred message and the way to start
+    /// (SPEC-PARTE2 §6). Only the Editar button takes the pointer: a
+    /// double-click anywhere else still reaches the canvas.
+    private func emptyView(_ state: CanvasEmptyState) -> some View {
+        VStack(spacing: 8) {
+            Text(CanvasEmptyState.title)
+                .font(.title3.weight(.semibold))
+                .foregroundStyle(theme.text.opacity(0.78))
+                .allowsHitTesting(false)
+            if let hint = state.hint {
+                hint.reduce(Text("")) { line, run in
+                    line + (run.1
+                        ? Text(run.0).font(.system(.callout, design: .monospaced).weight(.semibold)).foregroundStyle(theme.text)
+                        : Text(run.0).font(.callout).foregroundStyle(theme.textDim))
+                }
+                .multilineTextAlignment(.center)
+                .allowsHitTesting(false)
+            }
+            if state == .readingWritable, let edit = model.onRequestEdit {
+                Button("Editar", action: edit)
+                    .controlSize(.small)
+                    .padding(.top, 4)
+                    .help("Edit mode (e · ⌘E)")
+            }
+        }
+        .padding(24)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(CanvasEmptyState.title)
     }
 
     @ViewBuilder

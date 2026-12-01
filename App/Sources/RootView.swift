@@ -127,11 +127,11 @@ struct ShellMain: View {
     var body: some View {
         VStack(spacing: 0) {
             #if os(macOS)
-            if appState.zen.isOn {
-                // A clean margin where the traffic lights and the corner
-                // dock appear: no bar, no line, nothing under them.
-                Color.clear.frame(height: 28)
-            } else {
+            // Zen: no strip at all — the note runs up under the
+            // transparent title bar (RootView ignores the top safe area,
+            // ZenWindowSurface drops the scroll pocket); the traffic
+            // lights and the corner dock fade in over it on the hot corner.
+            if !appState.zen.isOn {
                 Hairline()
             }
             #else
@@ -207,6 +207,10 @@ struct ShellMain: View {
                     ShellBreadcrumb(showsNote: true)
                 }
                 .padding(.horizontal, 6)
+                // Never under the traffic lights: AppKit keeps items it
+                // laid out while the lights were hidden at x ≈ 0
+                // (ToolbarPlacementTests); no inset in full screen.
+                .clearsTrafficLights()
             }
             .glassHidden()
             // Right: not `.primaryAction` — with the title hidden
