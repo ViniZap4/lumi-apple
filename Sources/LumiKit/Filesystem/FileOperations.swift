@@ -93,6 +93,43 @@ public enum FileOperations {
         }
     }
 
+    /// Creates a new Obsidian Kanban board (SPEC-PARTE2 §5) in
+    /// `folderURL`: the note frontmatter plus `kanban-plugin: board`, then
+    /// the default lanes and the plugin's settings block
+    /// (`Kanban.newBoardBody`). Returns the file URL.
+    @discardableResult
+    public static func createBoard(in folderURL: URL, title: String) throws -> URL {
+        let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { throw Error.emptyName }
+        guard !trimmed.lowercased().hasSuffix(".canvas") else { throw Error.rejected("a board is a markdown note: drop .canvas") }
+        try ensureDirectory(folderURL)
+        let slug = slugify(trimmed)
+        let url = uniqueURL(folderURL.appendingPathComponent(slug + ".md"))
+        let text = boardFile(id: slug, title: trimmed, now: isoNow())
+        do {
+            try text.write(to: url, atomically: true, encoding: .utf8)
+            return url
+        } catch {
+            throw Error.underlying(error)
+        }
+    }
+
+    /// The text of a new local board file.
+    static func boardFile(id: String, title: String, now: String) -> String {
+        """
+        ---
+        id: \(id)
+        title: \(yamlString(title))
+        created_at: \(now)
+        updated_at: \(now)
+        tags: []
+        kanban-plugin: board
+        ---
+
+
+        """ + Kanban.newBoardBody()
+    }
+
     /// Creates an empty subfolder inside `parentURL`.
     @discardableResult
     public static func createFolder(in parentURL: URL, name: String) throws -> URL {

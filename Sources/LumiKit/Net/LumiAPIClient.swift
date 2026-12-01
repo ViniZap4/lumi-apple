@@ -448,10 +448,11 @@ public actor LumiAPIClient {
         title: String,
         body: String = "",
         tags: [String] = [],
-        kind: String? = nil
+        kind: String? = nil,
+        frontmatter: [String: String]? = nil
     ) async throws(LumiAPIError) -> RemoteNote {
         let path = "/api/vaults/\(vaultID.uuidString.lowercased())/notes"
-        let req = CreateNoteRequest(title: title, body: body, tags: tags, kind: kind)
+        let req = CreateNoteRequest(title: title, body: body, tags: tags, kind: kind, frontmatter: frontmatter)
         return try await request(method: "POST", path: path, body: req, requireToken: true)
     }
 
@@ -846,9 +847,12 @@ struct CreateNoteRequest: Encodable, Sendable {
     /// `"canvas"` creates a JSON Canvas note (CRDT-CLIENT-PROTOCOL §13);
     /// omitted for markdown.
     var kind: String? = nil
+    /// Extra frontmatter the server allow-lists on create: today only
+    /// `kanban-plugin: board|basic` (a new Kanban board).
+    var frontmatter: [String: String]? = nil
 
     enum CodingKeys: String, CodingKey {
-        case title, body, tags, kind
+        case title, body, tags, kind, frontmatter
     }
 
     func encode(to encoder: Encoder) throws {
@@ -856,6 +860,7 @@ struct CreateNoteRequest: Encodable, Sendable {
         try c.encode(title, forKey: .title)
         try c.encode(body, forKey: .body)
         try c.encodeIfPresent(kind, forKey: .kind)
+        if let frontmatter, !frontmatter.isEmpty { try c.encode(frontmatter, forKey: .frontmatter) }
         // Omit when empty so the JSON matches the server's `tags,omitempty`
         // tag — symmetric with how we'd receive it back.
         if !tags.isEmpty {

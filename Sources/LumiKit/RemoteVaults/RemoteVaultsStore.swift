@@ -705,7 +705,8 @@ public final class RemoteVaultsStore {
     /// the cached `notes` list. Returns the new row on success so the host
     /// can navigate to it (e.g. auto-open in edit mode).
     @discardableResult
-    public func createNote(title: String, body: String = "", tags: [String] = [], kind: String? = nil) async throws(LumiAPIError) -> RemoteNote {
+    public func createNote(title: String, body: String = "", tags: [String] = [], kind: String? = nil,
+                           frontmatter: [String: String]? = nil) async throws(LumiAPIError) -> RemoteNote {
         guard let id = selectedVaultID else {
             throw LumiAPIError.network(message: "no vault selected")
         }
@@ -714,11 +715,14 @@ public final class RemoteVaultsStore {
             title: title,
             body: body,
             tags: tags,
-            kind: kind
+            kind: kind,
+            frontmatter: frontmatter
         )
         if !notes.contains(where: { $0.id == created.id }) {
             notes.insert(created, at: 0)
         }
+        // A new board is a board from the first open (no /content round trip).
+        if let f = frontmatter?["kanban-plugin"] { kanbanFormats[created.id] = f }
         return created
     }
 

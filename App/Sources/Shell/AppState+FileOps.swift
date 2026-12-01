@@ -14,6 +14,30 @@ extension AppState {
         explorer.prompt = .init(kind: .create, text: "")
     }
 
+    /// Palette "Novo quadro (kanban)…", `Space n k`, the explorer menu:
+    /// the explorer opens with its create prompt in board mode.
+    func beginCreateBoard() {
+        guard requireOnline("creating notes") else { return }
+        guard can("note.create") else {
+            showToast("you can't create notes in this book (note.create)", tone: .warning)
+            return
+        }
+        if !showFloatingExplorer { openFloatingExplorer() }
+        explorer.prompt = .init(kind: .createBoard, text: "")
+    }
+
+    /// The leader tree's create commands (`Space n n`, `Space n k`):
+    /// palette sequences and the editor's `:lumi nn|nk`.
+    func runLeader(_ command: LeaderCommand) {
+        switch command {
+        case .newNote:
+            if !showFloatingExplorer { openFloatingExplorer() }
+            beginCreate()
+        case .newBoard:
+            beginCreateBoard()
+        }
+    }
+
     func beginRename() {
         guard let cur = explorer.nav.current else { return }
         if !explorer.isLocal {
@@ -59,6 +83,14 @@ extension AppState {
             explorer.prompt = nil
             guard !text.isEmpty else { return }
             Task { await create(text) }
+        case .createBoard:
+            explorer.prompt = nil
+            guard !text.isEmpty else { return }
+            guard !text.hasSuffix("/"), !text.lowercased().hasSuffix(".canvas") else {
+                showToast("a board is a markdown note: type a name (no / or .canvas)", tone: .warning)
+                return
+            }
+            Task { await create(text, board: true) }
         case let .rename(entry):
             explorer.prompt = nil
             guard !text.isEmpty else { return }
@@ -73,9 +105,9 @@ extension AppState {
 
     // MARK: Create
 
-    private func create(_ input: String) async {
+    private func create(_ input: String, board: Bool = false) async {
         let dir = explorer.nav.dir
-        let isFolder = input.hasSuffix("/")
+        let isFolder = !board && input.hasSuffix("/")
         let rel = NoteTree.normalizePath(dir.isEmpty ? input : dir + "/" + input)
         guard !rel.isEmpty else { return }
         switch explorer.source {
@@ -89,7 +121,9 @@ extension AppState {
                     return
                 }
                 // `a name.canvas` creates a JSON Canvas (SPEC-PARTE2 §6).
-                let url = rel.lowercased().hasSuffix(".canvas")
+                let url = board
+                    ? try FileOperations.createBoard(in: target, title: NoteTree.baseName(rel))
+                    : rel.lowercased().hasSuffix(".canvas")
                     ? try FileOperations.createCanvas(in: target, name: NoteTree.baseName(rel))
                     : try FileOperations.createNote(in: target, title: NoteTree.baseName(rel))
                 let created = NoteTree.normalizePath((NoteTree.dirOf(rel).isEmpty ? "" : NoteTree.dirOf(rel) + "/") + url.lastPathComponent)
@@ -107,10 +141,15 @@ extension AppState {
             }
             do {
                 // `a name.canvas` → POST kind:"canvas" (id `<slug>.canvas`).
-                let isCanvas = rel.lowercased().hasSuffix(".canvas")
+                let isCanvas = !board && rel.lowercased().hasSuffix(".canvas")
                 let base = NoteTree.baseName(rel)
                 let title = isCanvas ? String(base.dropLast(7)) : base
-                var created = try await remoteVaultsStore.createNote(title: title, kind: isCanvas ? "canvas" : nil)
+                // A board: `kanban-plugin: board` in the frontmatter (server
+                // allow-list) and the default lanes as the body.
+                var created = board
+                    ? try await remoteVaultsStore.createNote(title: title, body: Kanban.newBoardBody(),
+                                                             frontmatter: ["kanban-plugin": "board"])
+                    : try await remoteVaultsStore.createNote(title: title, kind: isCanvas ? "canvas" : nil)
                 let folder = NoteTree.dirOf(rel)
                 if !folder.isEmpty {
                     let file = NoteTree.baseName(created.path.isEmpty ? created.id + ".md" : created.path)
@@ -246,7 +285,14 @@ extension AppState {
             Task {
                 do {
                     let body = try await remoteVaultsStore.noteBody(noteID: note.id)
-                    var created = try await remoteVaultsStore.createNote(title: yanked.name + " copy", body: body)
+                    // A board's marker lives in the frontmatter and a canvas is
+                    // its own kind: the copy keeps both (noteBody learned the
+                    // frontmatter).
+                    let isCanvas = NoteKind.isCanvasPath(note.path)
+                    let format = remoteVaultsStore.kanbanFormats[note.id].flatMap { $0.isEmpty ? nil : $0 }
+                    var created = try await remoteVaultsStore.createNote(
+                        title: yanked.name + " copy", body: body, kind: isCanvas ? "canvas" : nil,
+                        frontmatter: format.map { ["kanban-plugin": $0] })
                     if !dir.isEmpty {
                         let file = NoteTree.baseName(created.path.isEmpty ? created.id + ".md" : created.path)
                         created = try await remoteVaultsStore.updateNoteMeta(noteID: created.id, path: dir + "/" + file)

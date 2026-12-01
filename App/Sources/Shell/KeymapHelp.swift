@@ -40,7 +40,7 @@ struct KeymapHelpOverlay: View {
             ("click", "focus that pane"), ("insert mode", "⌃h ⌫  ⌃j newline"),
         ]),
         ("App", [
-            ("space  ⌘K", "command palette"), ("space ;", "command line (: is vim only)"), ("gb  ⇧⌘B", "switch book"), ("[  ]", "previous / next book"),
+            ("space  ⌘K", "command palette"), ("space ;", "command line (: is vim only)"), ("space n n  n k", "new note / board (kanban)"), ("gb  ⇧⌘B", "switch book"), ("[  ]", "previous / next book"),
             ("⌃1–9  g1–9", "book by number"), ("⌥⌘,", "book settings"), ("⌘,  :settings", "settings"),
             ("f  F", "hints: click by label"), ("?", "this help"),
             ("<leader>z  :zen  ⌃⌘Z", "Modo zen: no bars; top-left corner reveals"),
