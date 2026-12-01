@@ -577,8 +577,7 @@ public enum MarkdownParser {
             if c == "!" && i + 1 < chars.count && chars[i + 1] == "[" && i + 2 < chars.count && chars[i + 2] == "[" {
                 if let end = findWikilinkClose(chars: chars, from: i + 3) {
                     let inner = String(chars[(i + 3)..<end])
-                    let (target, label) = splitWikilink(inner)
-                    out.append("![\(label ?? target)](\(wikiDestination(target)))")
+                    out.append(embedImageSyntax(inner))
                     i = end + 2
                     atLineStart = false
                     continue
@@ -602,6 +601,39 @@ public enum MarkdownParser {
             i += 1
         }
         return out
+    }
+
+    /// `![[target|alias|400|center]]` (inner text) → `![alias|400|center](dest)`.
+    /// The size / alignment fields ride along in the alt, where
+    /// `blockMedia` reads them back (the `![alt|…](url)` form). Media files
+    /// (`foto.png`, `aula.mp4`, `manual.pdf`) keep their extension; anything
+    /// else is a note transclusion (`target.md`).
+    static func embedImageSyntax(_ inner: String) -> String {
+        let parts = inner.split(separator: "|", omittingEmptySubsequences: false)
+        let target = String(parts.first ?? "").trimmingCharacters(in: .whitespaces)
+        let fields = MediaEmbedFields.classify(Array(parts.dropFirst()))
+        var alt = fields.alias ?? target
+        alt = alt.replacingOccurrences(of: "[", with: "\\[").replacingOccurrences(of: "]", with: "\\]")
+        if let size = fields.display.size { alt += "|\(size)" }
+        if let align = fields.display.align { alt += "|\(align.rawValue)" }
+        let file = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        let ext = (file as NSString).pathExtension.lowercased()
+        let dest: String
+        if MediaKind.embedMediaExtensions.contains(ext) {
+            dest = file.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: " ", with: "%20")
+                .replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
+        } else {
+            dest = wikiDestination(target)
+        }
+        return "![\(alt)](\(dest))"
+    }
+
+    /// `alt|400|center` → (`alt`, display). Text after the first `|` is
+    /// the field list; an alt without a pipe has no display parameters.
+    static func splitAltFields(_ alt: String) -> (String, MediaDisplay) {
+        guard let pipe = alt.firstIndex(of: "|") else { return (alt, .none) }
+        let fields = alt[alt.index(after: pipe)...].split(separator: "|", omittingEmptySubsequences: false)
+        return (String(alt[..<pipe]).trimmingCharacters(in: .whitespaces), MediaEmbedFields.classify(fields).display)
     }
 
     /// `target.md` as a link destination: spaces percent-encoded so
@@ -771,11 +803,11 @@ public enum MarkdownParser {
               let source = image.source else {
             return nil
         }
-        let alt = image.plainText
+        let (alt, display) = splitAltFields(image.plainText)
         guard let url = resolve(source: source, baseURL: baseURL) else { return nil }
         let kind = MediaKind.detect(url: url)
         let title = image.title.flatMap { $0.isEmpty ? nil : $0 }
-        return MediaReference(url: url, alt: alt, kind: kind, title: title)
+        return MediaReference(url: url, alt: alt, kind: kind, title: title, display: display)
     }
 
     private static func convertInline(_ markups: MarkupChildren, context: ParseContext) -> [InlineNode] {
@@ -822,7 +854,7 @@ public enum MarkdownParser {
         case let image as Markdown.Image:
             let rawSource = image.source ?? ""
             let resolvedSource = resolve(source: rawSource, baseURL: context.baseURL)?.absoluteString ?? rawSource
-            return [.image(source: resolvedSource, alt: image.plainText)]
+            return [.image(source: resolvedSource, alt: splitAltFields(image.plainText).0)]
         case is LineBreak:
             return [.lineBreak]
         case is SoftBreak:

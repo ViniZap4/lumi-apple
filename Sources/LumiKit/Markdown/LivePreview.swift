@@ -858,6 +858,16 @@ extension LivePreview {
             let s = String(utf16CodeUnits: Array(t), count: t.count)
             if s.range(of: "^!\\[[^\\]]*\\]\\([^)\\s]+(\\s+\"[^\"]*\")?\\)$", options: .regularExpression) != nil { return .image }
         }
+        // `![[foto.png|400|center]]`: a media-file wikilink embed.
+        if t.first == 33, t.last == 93 {
+            let s = String(utf16CodeUnits: Array(t), count: t.count)
+            if s.hasPrefix("![["), s.hasSuffix("]]"), s.count > 5, !s.dropFirst(3).dropLast(2).contains("]") {
+                let target = s.dropFirst(3).dropLast(2).split(separator: "|", omittingEmptySubsequences: false).first ?? ""
+                let file = target.split(separator: "#", omittingEmptySubsequences: false).first ?? ""
+                let ext = (String(file).trimmingCharacters(in: .whitespaces) as NSString).pathExtension.lowercased()
+                if MediaKind.embedMediaExtensions.contains(ext) { return .image }
+            }
+        }
         return .text
     }
 
