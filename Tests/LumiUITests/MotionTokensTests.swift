@@ -1,3 +1,4 @@
+import Foundation
 import Testing
 import SwiftUI
 import LumiKit
@@ -5,27 +6,50 @@ import LumiKit
 
 @Suite("Motion language: springs, policy, tokens (DESIGN-LANGUAGE §6)")
 struct MotionTokensTests {
-    @Test("the five springs keep the table's numbers (k, c, ζ)")
-    func numbers() {
-        let table: [(LumiSpring, Double, Double, Double)] = [
-            (.snappy, 820, 50, 0.87), (.glide, 600, 40, 0.82), (.gentle, 420, 36, 0.88), (.bouncy, 620, 30, 0.60), (.soft, 220, 28, 0.94),
-        ]
-        for (s, k, c, z) in table {
-            #expect(s.stiffness == k && s.damping == c)
-            #expect(abs(s.dampingRatio - z) < 0.01, "\(s): ζ \(s.dampingRatio)")
+    /// spec/vectors/motion/springs.json: this repo's spec/ submodule, else
+    /// the umbrella's spec/ (this repo checked out inside it).
+    static func springsVector() throws -> [String: Any]? {
+        let repo = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+        for base in [repo, repo.deletingLastPathComponent()] {
+            let url = base.appendingPathComponent("spec/vectors/motion/springs.json")
+            if let data = try? Data(contentsOf: url) {
+                return try JSONSerialization.jsonObject(with: data) as? [String: Any]
+            }
+        }
+        return nil
+    }
+
+    @Test("the five springs are the canonical table (spec/vectors/motion/springs.json)")
+    func canonicalTable() throws {
+        guard let vector = try Self.springsVector() else {
+            Issue.record("spec/vectors/motion/springs.json not found (spec submodule or umbrella checkout)")
+            return
+        }
+        let tol = try #require(vector["tolerance"] as? [String: Double])
+        let springs = try #require(vector["springs"] as? [String: [String: Any]])
+        #expect(Set(springs.keys) == Set(LumiSpring.allCases.map(\.rawValue)))
+        for s in LumiSpring.allCases {
+            let want = try #require(springs[s.rawValue])
+            let num = { (key: String) -> Double in (want[key] as? NSNumber)?.doubleValue ?? .nan }
+            #expect(s.stiffness == num("stiffness") && s.damping == num("damping"), "\(s)")
+            #expect(abs(s.omega - num("omega0")) <= tol["omega0"]!, "\(s): ω0 \(s.omega)")
+            #expect(abs(s.dampingRatio - num("zeta")) <= tol["zeta"]!, "\(s): ζ \(s.dampingRatio)")
+            #expect(abs(s.overshoot * 100 - num("overshoot_pct")) <= tol["overshoot_pct"]!, "\(s): overshoot \(s.overshoot)")
+            #expect(abs(s.rise90 * 1000 - num("rise90_ms")) <= tol["time_ms"]!, "\(s): rise \(s.rise90)")
+            #expect(abs(s.settleTime() * 1000 - num("settle_ms")) <= tol["time_ms"]!, "\(s): settle \(s.settleTime())")
+            // The AppKit approximation duration is settle rounded up to 10 ms.
+            #expect(abs(s.settleDuration * 1000 - (num("settle_ms") / 10).rounded(.up) * 10) < 0.5, "\(s): settleDuration")
         }
     }
 
-    @Test("overshoot and settle match the table (bouncy ~9%, glide ~1%, soft none)")
+    @Test("overshoot stays ≤ 8 % and the closed form agrees with sampling")
     func behaviour() {
-        #expect(abs(LumiSpring.bouncy.overshoot - 0.09) < 0.015)
-        #expect(LumiSpring.glide.overshoot > 0.005 && LumiSpring.glide.overshoot < 0.02)
-        #expect(LumiSpring.soft.overshoot < 0.001)
+        for s in LumiSpring.allCases { #expect(s.overshoot <= 0.08, "\(s)") }
+        #expect(LumiSpring.soft.overshoot < 0.002)
         // Sampled peak agrees with the closed form.
         let peak = stride(from: 0.0, through: 0.6, by: 1 / 480).map { LumiSpring.bouncy.value(at: $0) }.max() ?? 0
         #expect(abs((peak - 1) - LumiSpring.bouncy.overshoot) < 0.005)
-        // Settle: every response spring is done well inside 450 ms.
-        for s in LumiSpring.allCases { #expect(s.settleTime() < 0.45, "\(s) settles in \(s.settleTime())") }
         #expect(LumiSpring.snappy.settleTime() < LumiSpring.soft.settleTime())
         #expect(LumiSpring.gentle.value(at: 0) == 0)
         #expect(abs(LumiSpring.gentle.value(at: 2) - 1) < 1e-4)

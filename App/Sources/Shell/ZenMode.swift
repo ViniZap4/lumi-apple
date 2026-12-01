@@ -325,9 +325,9 @@ final class ZenTrackingView: NSView {
                 ctx.duration = ZenReveal.reducedDissolve
                 ctx.timingFunction = CAMediaTimingFunction(name: .linear)
             } else {
-                // The glide spring's feel (≈ 6 % overshoot is irrelevant for
-                // an opacity): a soft ease-out over its settle time.
-                ctx.duration = 0.41
+                // The glide spring's feel (its 3.4 % overshoot is irrelevant
+                // for an opacity): a soft ease-out over its settle time.
+                ctx.duration = LumiSpring.glide.settleDuration
                 ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.8, 0.2, 1)
             }
             for b in views { b.animator().alphaValue = show ? 1 : 0 }

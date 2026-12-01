@@ -1,37 +1,40 @@
 import SwiftUI
 import LumiKit
 
-/// The five named springs of DESIGN-LANGUAGE §6.1 (mass 1). Same numbers
-/// as the web's `motion.ts` and the TUI's harmonica springs.
+/// The five named springs of DESIGN-LANGUAGE §6.1 (mass 1): ONE table for
+/// web (`motion.ts` SPRING), Mac and TUI (`springParams`), pinned by
+/// `spec/vectors/motion/springs.json` (MotionTokensTests asserts it).
 public enum LumiSpring: String, CaseIterable, Sendable {
-    /// Press, small UI, anything near typing.
+    /// Press, pills, small UI (ζ .794, 1.7 % overshoot, settles in 318 ms).
     case snappy
-    /// Things that travel: list cursor, mode pill, kanban landing, zoom.
+    /// Things that travel: the lamp, carets, panes, the folder carousel,
+    /// landing (ζ .732, 3.4 %, 480 ms).
     case glide
-    /// Panes, views, list entry, folder travel.
+    /// Content and views arriving (ζ .930, 0.03 %, 430 ms).
     case gentle
-    /// Overlays settling, badges popping in, node spawn.
+    /// Only things that pop into existence by user command: overlays
+    /// opening, new canvas nodes, the kanban drop (ζ .634, 7.6 %, 503 ms).
     case bouncy
-    /// Large surfaces, the home entrance, focus veils.
+    /// Large surfaces, veils (ζ .898, 0.2 %, 687 ms).
     case soft
 
     public var stiffness: Double {
         switch self {
-        case .snappy: return 820
-        case .glide: return 600
-        case .gentle: return 420
-        case .bouncy: return 620
-        case .soft: return 220
+        case .snappy: return 700
+        case .glide: return 420
+        case .gentle: return 260
+        case .bouncy: return 420
+        case .soft: return 150
         }
     }
 
     public var damping: Double {
         switch self {
-        case .snappy: return 50
-        case .glide: return 40
-        case .gentle: return 36
-        case .bouncy: return 30
-        case .soft: return 28
+        case .snappy: return 42
+        case .glide: return 30
+        case .gentle: return 30
+        case .bouncy: return 26
+        case .soft: return 22
         }
     }
 
@@ -75,14 +78,40 @@ public enum LumiSpring: String, CaseIterable, Sendable {
     }
 
     /// Time (s) after which the position stays within `tolerance` of 1.
-    public func settleTime(tolerance: Double = 0.005) -> Double {
+    /// The default is the vector's settle (±0.1 %), sampled every 0.01 ms.
+    public func settleTime(tolerance: Double = 0.001) -> Double {
         var last = 0.0
-        var t = 0.0
-        while t < 3 {
+        var i = 0
+        while i <= 300_000 {
+            let t = Double(i) / 100_000
             if abs(value(at: t) - 1) > tolerance { last = t }
-            t += 1.0 / 240
+            i += 1
         }
         return last
+    }
+
+    /// The vector's settle time rounded up to 10 ms (the web's CSS
+    /// duration), for AppKit animations that approximate the spring:
+    /// snappy 0.32, glide 0.48, gentle 0.43, bouncy 0.51, soft 0.69 s.
+    public var settleDuration: Double {
+        switch self {
+        case .snappy: return 0.32
+        case .glide: return 0.48
+        case .gentle: return 0.43
+        case .bouncy: return 0.51
+        case .soft: return 0.69
+        }
+    }
+
+    /// Time (s) to first reach 90 % of the way.
+    public var rise90: Double {
+        var i = 0
+        while i <= 300_000 {
+            let t = Double(i) / 100_000
+            if value(at: t) >= 0.9 { return t }
+            i += 1
+        }
+        return 3
     }
 }
 
