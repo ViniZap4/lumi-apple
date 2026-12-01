@@ -119,6 +119,18 @@ struct StructuredModesTests {
         #expect(NoteViewMode.editView(for: .markdown, markdown: .source) == .source)
         #expect(NoteViewMode.board.isStructuredEdit && !NoteViewMode.reading.isStructuredEdit)
     }
+
+    @Test("opening for edit: a new canvas / board opens in its Edit view, never in Source")
+    func openViews() {
+        // `a plan.canvas`, `i` on an explorer entry, "open notes in: edit".
+        #expect(NoteViewMode.openView(for: .canvas, edit: true, markdown: .live) == .canvas)
+        #expect(NoteViewMode.openView(for: .kanban, edit: true, markdown: .source) == .board)
+        #expect(!NoteViewMode.openView(for: .canvas, edit: true, markdown: .source).isEditing)
+        #expect(NoteViewMode.openView(for: .markdown, edit: true, markdown: .source) == .source)
+        for kind in [NoteKind.markdown, .kanban, .canvas] {
+            #expect(NoteViewMode.openView(for: kind, edit: false, markdown: .live) == .reading)
+        }
+    }
 }
 
 @Suite("Mini canvas / board, kind glyphs")

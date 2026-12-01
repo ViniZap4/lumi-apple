@@ -26,8 +26,10 @@ extension NoteViewHooks {
     static func registerStructured() {
         // Reading | Edit | Source (SPEC-PARTE2 §5a): Reading is the
         // read-only board / canvas, Edit the interactive one.
-        register(.kanban, views: [.reading, .board, .source]) { ctx in AnyView(StructuredPane(context: ctx)) }
-        register(.canvas, views: [.reading, .canvas, .source]) { ctx in AnyView(StructuredPane(context: ctx)) }
+        // One host per note: a pane that moves to another note mounts a
+        // fresh host (its own buffer, session and token).
+        register(.kanban, views: [.reading, .board, .source]) { ctx in AnyView(StructuredPane(context: ctx).id(ctx.notePath)) }
+        register(.canvas, views: [.reading, .canvas, .source]) { ctx in AnyView(StructuredPane(context: ctx).id(ctx.notePath)) }
     }
 }
 
@@ -115,7 +117,10 @@ struct StructuredPane: View {
     @Environment(AppState.self) private var appState
     @State private var handle: NoteViewSession?
     @State private var localText: MemoryLiveText?
-    @State private var leafKey = UUID()
+    /// This host's token: its key handler, fan-out view and retained
+    /// session are its own, so the view that replaces it in the pane
+    /// (Reading ⇄ Edit, another note) keeps them when this one leaves.
+    @State private var host = UUID().uuidString
 
     var body: some View {
         Group {
@@ -133,7 +138,7 @@ struct StructuredPane: View {
                     // One header row per pane (space pass): the pane
                     // header / note bar shows the title and view switch.
                     embedded: true,
-                    keySink: { context.registerKeys($0) },
+                    keySink: { [host] h in context.registerKeys(host, h) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest
                 )
@@ -152,7 +157,7 @@ struct StructuredPane: View {
                     // One header row per pane (space pass): the pane
                     // header / note bar shows the title and view switch.
                     embedded: true,
-                    keySink: { context.registerKeys($0) },
+                    keySink: { [host] h in context.registerKeys(host, h) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest
                 )
@@ -165,7 +170,7 @@ struct StructuredPane: View {
             if let handle, !context.isRemote { context.releaseSession(handle) }
             handle = nil
             localText = nil
-            context.registerKeys(nil)
+            context.registerKeys(host, nil)
         }
         .onChange(of: handle?.text ?? "") { _, text in
             // Another pane (the Source editor) changed the local note.
@@ -190,7 +195,7 @@ struct StructuredPane: View {
     }
 
     private func bindLocal() {
-        guard !context.isRemote, handle == nil, let h = context.acquireSession() else { return }
+        guard !context.isRemote, handle == nil, let h = context.acquireSession(host) else { return }
         handle = h
         let lt = MemoryLiveText(h.text, editable: !context.isReadOnly)
         lt.onWrite = { text in h.writeVerbatim(text) }
@@ -203,14 +208,14 @@ struct StructuredPane: View {
         // Writers get an edit socket, Viewers and mirror books a read
         // socket (M2): live, never written.
         guard LumiCRDT.isSupported else { return .readOnly }
-        let ctx = context
+        let ctx = context, host = self.host
         return .session(acquire: {
-            guard let h = ctx.acquireSession(), let s = h.structured else {
+            guard let h = ctx.acquireSession(host), let s = h.structured else {
                 return .failure(StructuredSessionError("Live editing is not available for this note."))
             }
-            ctx.retain(h)
+            ctx.retain(host, h)
             return .success(s)
-        }, release: { _ in ctx.releaseRetained() })
+        }, release: { _ in ctx.releaseRetained(host) })
     }
 }
 

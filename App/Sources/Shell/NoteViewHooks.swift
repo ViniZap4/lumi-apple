@@ -36,9 +36,11 @@ struct NoteViewContext {
     let isRemote: Bool
     /// Follow a link written in this note (same table as the reader).
     let openLink: @MainActor (String, LinkOpenWhere) -> Void
-    /// Join (or share) the note's document. Edits MUST go through it as
-    /// minimal ranged edits (CRDT-safe). nil when editing is impossible.
-    let acquireSession: @MainActor () -> NoteViewSession?
+    /// Join (or share) the note's document for one host (a token unique
+    /// to the mounted view: its fan-out view and retained handle are its
+    /// own). Edits MUST go through it as minimal ranged edits (CRDT-safe).
+    /// nil when editing is impossible.
+    let acquireSession: @MainActor (_ host: String) -> NoteViewSession?
     let releaseSession: @MainActor (NoteViewSession) -> Void
     /// Switch this pane to another view (Board ⇄ Source).
     let switchView: @MainActor (NoteViewMode) -> Void
@@ -48,12 +50,14 @@ struct NoteViewContext {
     /// Open a book path / card link from a structured view: here, in a
     /// vertical split, or (link nodes) in the browser.
     let openStructured: @MainActor (String, StructuredOpenTarget) -> Void
-    /// The view's key handler while it shows (nil when it goes). Keys
-    /// reach it only while its pane has the keyboard.
-    let registerKeys: @MainActor (((StructuredKey) -> Bool)?) -> Void
+    /// The host's key handler while it shows (nil when it goes). Keys
+    /// reach it only while its pane has the keyboard. Clearing only drops
+    /// a handler the same host registered (the next view of the pane
+    /// mounts before the previous one leaves).
+    let registerKeys: @MainActor (_ host: String, ((StructuredKey) -> Bool)?) -> Void
     /// Keep / drop a session handle for the life of a structured host.
-    let retain: @MainActor (NoteViewSession) -> Void
-    let releaseRetained: @MainActor () -> Void
+    let retain: @MainActor (_ host: String, NoteViewSession) -> Void
+    let releaseRetained: @MainActor (_ host: String) -> Void
 }
 
 /// A note's shared document for a registered view. Local notes edit the
@@ -144,12 +148,14 @@ extension AppState {
         let remoteRow = remoteVaultsStore.notes.first { $0.path == path || $0.id == path }
         let noteID = explorer.isLocal ? path : (remoteRow?.id ?? path)
         let title = remoteRow?.title.isEmpty == false ? remoteRow!.title : NoteTree.stem(path)
-        let owner = "view\(leaf.raw)"
+        // One owner per mounted host: two hosts of one pane overlap
+        // during a swap and must not share a fan-out view or a handle.
+        let owner = { (host: String) in "view\(leaf.raw)~\(host)" }
         return NoteViewContext(
             view: view, kind: kind, notePath: path, noteID: noteID, title: title, text: text,
             isFocused: focusedLeaf == leaf, isReadOnly: !canWritePane(path), isRemote: !explorer.isLocal,
             openLink: { [weak self] href, target in self?.openLink(href, where: target, from: leaf) },
-            acquireSession: { [weak self] in self?.acquireNoteViewSession(path: path, owner: owner) },
+            acquireSession: { [weak self] host in self?.acquireNoteViewSession(path: path, owner: owner(host)) },
             releaseSession: { $0.release() },
             switchView: { [weak self] v in self?.setPaneView(leaf, v) },
             openSourceAt: { [weak self] offset in
@@ -157,14 +163,14 @@ extension AppState {
                 self?.setPaneView(leaf, .source)
             },
             openStructured: { [weak self] href, target in self?.openStructuredLink(href, target, from: leaf) },
-            registerKeys: { [weak self] handler in self?.structuredKeySinks[leaf] = handler },
-            retain: { [weak self] h in
-                self?.noteViewHandles[owner]?.release()
-                self?.noteViewHandles[owner] = h
+            registerKeys: { [weak self] host, handler in self?.structuredKeySinks.set(handler, for: leaf, owner: host) },
+            retain: { [weak self] host, h in
+                self?.noteViewHandles[owner(host)]?.release()
+                self?.noteViewHandles[owner(host)] = h
             },
-            releaseRetained: { [weak self] in
-                self?.noteViewHandles[owner]?.release()
-                self?.noteViewHandles[owner] = nil
+            releaseRetained: { [weak self] host in
+                self?.noteViewHandles[owner(host)]?.release()
+                self?.noteViewHandles[owner(host)] = nil
             }
         )
     }

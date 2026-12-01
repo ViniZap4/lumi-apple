@@ -286,8 +286,10 @@ final class AppState {
     /// Each mounted editor's handle on its fan-out (held strongly here:
     /// editors hold their document weakly).
     @ObservationIgnored var fanoutViews: [String: DocumentFanout.View] = [:]
-    /// Key handlers of the boards / canvases on screen, per pane.
-    @ObservationIgnored var structuredKeySinks: [PaneLeafID: (StructuredKey) -> Bool] = [:]
+    /// Key handlers of the boards / canvases on screen, per pane, owned
+    /// by the host that registered them: a swap (Reading ⇄ Edit, another
+    /// note) mounts the new host before the old one leaves.
+    @ObservationIgnored var structuredKeySinks = OwnedSlots<PaneLeafID, (StructuredKey) -> Bool>()
     /// Session handles structured hosts hold (released with the host).
     @ObservationIgnored var noteViewHandles: [String: NoteViewSession] = [:]
 

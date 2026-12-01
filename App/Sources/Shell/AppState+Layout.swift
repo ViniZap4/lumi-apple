@@ -68,13 +68,29 @@ extension AppState {
                                         vaultRoot: vaultRoot, readingWidth: preferences.readingWidth))
     }
 
+    /// Apply an open's edit intent to the primary pane's (just selected)
+    /// note: markdown edits in the editor; a board / canvas opens in
+    /// Reading or its interactive Edit view, never in Source
+    /// (`NoteViewMode.openView`, SPEC-PARTE2 §5a).
+    func applyOpenMode(edit: Bool) {
+        let view = NoteViewMode.openView(for: openNoteKind, edit: edit, markdown: .live)
+        structuredEditing = view.isStructuredEdit
+        let editorOn = edit && !view.isStructuredEdit
+        if selectedEntry != nil {
+            editorMode = editorOn ? .edit : .view
+        } else if selectedRemoteNoteID != nil {
+            remoteEditorMode = editorOn && can("note.write") ? .edit : .view
+        }
+    }
+
     /// Open a note of the current book by book-relative path. False when
     /// there is no such note.
     @discardableResult
     func openNote(atPath path: String, edit: Bool? = nil) -> Bool {
         let wantsEdit = edit ?? isEditing
         // Boards and canvases always open in Reading (SPEC-PARTE2 §5a).
-        if path != openNotePath { structuredEditing = false }
+        let changed = path != openNotePath
+        if changed { structuredEditing = false }
         switch explorer.source {
         case let .local(root):
             let url = root.appendingPathComponent(path)
@@ -92,6 +108,9 @@ extension AppState {
         case .none:
             return false
         }
+        // Boards and canvases open in Reading unless asked for Edit (a
+        // carried-over editing state is markdown's, never their Source).
+        if openNoteKind != .markdown, changed || edit != nil { applyOpenMode(edit: edit ?? false) }
         keymap.reset()
         syncLayoutContent()
         return true
