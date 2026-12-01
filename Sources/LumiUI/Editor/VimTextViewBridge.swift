@@ -94,6 +94,9 @@ struct VimTextViewBridge: NSViewRepresentable {
     var presentation: EditorPresentation = .source
     /// Line numbers also in Live Preview (preference).
     var lineNumbersInLive: Bool = true
+    /// Editor suggestions for this presentation (preferences).
+    var suggestEnabled: Bool = false
+    var suggestStore: SuggestIndexStore?
     /// ⌘-click on a Live Preview link.
     var onOpenLink: ((LiveLink) -> Void)?
     /// Pointer over / off a Live Preview link (window-content rect).
@@ -164,6 +167,7 @@ struct VimTextViewBridge: NSViewRepresentable {
         let visual = controller.vimEnabled && mode.isVisual
         textView.selectedTextAttributes = [.backgroundColor: visual ? NSColor.clear : NSColor(theme.editorSelection)]
         textView.isEditable = controller.isEditable
+        textView.suggest.configure(enabled: suggestEnabled && controller.isEditable, store: suggestStore, theme: theme)
         textView.applyRenderingHighlights(
             search: highlights, searchColor: NSColor(theme.warning).withAlphaComponent(0.35),
             block: blockRanges, blockColor: NSColor(theme.editorSelection)
@@ -207,6 +211,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     private var didAutoFocus = false
     /// Last range re-highlighted after an edit (tests).
     private(set) var lastHighlightedRange: NSRange?
+    /// Editor suggestions (popup at the caret).
+    private(set) lazy var suggest = EditorSuggest(textView: self)
 
     // MARK: Live Preview
 
@@ -559,6 +565,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             }
         }
         updateCursor()
+        suggest.scheduleRefresh(mayOpen: false)
     }
 
     var currentSelection: NSRange { selectedRange() }
@@ -602,6 +609,9 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     override func keyDown(with event: NSEvent) {
         LumiSignposts.untilNextFrame("keystroke.layout", size: textStorage?.length)
         controller?.onUserInteraction?()
+        if suggest.handleKey(event) { return }
+        let lengthBefore = textStorage?.length
+        defer { suggest.scheduleRefresh(mayOpen: textStorage?.length != lengthBefore) }
         guard let controller, controller.vimEnabled else { super.keyDown(with: event); return }
         if event.modifierFlags.contains(.command) || hasMarkedText() {
             // Shortcuts bubble up; an IME composition owns every key
@@ -715,6 +725,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         controller.userMovedSelection(to: first)
         refreshLive()
         updateCursor()
+        suggest.scheduleRefresh(mayOpen: false)
     }
 
     @objc func undo(_ sender: Any?) { controller?.undo() }
@@ -925,6 +936,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
         scheduleCursorUpdate()
+        if ok { suggest.close() }
         return ok
     }
 
@@ -1272,6 +1284,9 @@ struct VimTextViewBridge: UIViewRepresentable {
     var blockCursor: Bool = true
     var presentation: EditorPresentation = .source
     var lineNumbersInLive: Bool = true
+    /// Editor suggestions: macOS only for now.
+    var suggestEnabled: Bool = false
+    var suggestStore: SuggestIndexStore?
     var onOpenLink: ((LiveLink) -> Void)?
     var onHoverLink: ((LiveLink?, CGRect) -> Void)?
 

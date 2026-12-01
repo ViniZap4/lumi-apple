@@ -100,6 +100,9 @@ public struct VimEditor: View {
     /// `:preview split`), on appear.
     @Environment(\.vimControllerSink) private var controllerSink
     @Environment(\.lumiLineNumbersInLive) private var lineNumbersInLive
+    @Environment(\.lumiSuggestInSource) private var suggestInSource
+    @Environment(\.lumiSuggestInLive) private var suggestInLive
+    @Environment(\.lumiSuggestStore) private var suggestStore
 
     public var body: some View {
         let opts = controller.state.options
@@ -117,6 +120,8 @@ public struct VimEditor: View {
                 blockCursor: blockCursor,
                 presentation: presentation,
                 lineNumbersInLive: lineNumbersInLive,
+                suggestEnabled: SuggestGate.enabled(presentation, inSource: suggestInSource, inLive: suggestInLive),
+                suggestStore: suggestStore,
                 onOpenLink: onOpenLink,
                 onHoverLink: onHoverLink
             )
