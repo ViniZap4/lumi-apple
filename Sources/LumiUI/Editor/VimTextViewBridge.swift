@@ -319,7 +319,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             styler.containerWidth = max(1, (textContainer?.size.width ?? bounds.width) - 2 * (textContainer?.lineFragmentPadding ?? 5))
             live = styler
             tlm.delegate = liveDelegate
-            let style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true)
+            let style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
+                                            hrStyle: options.hrStyle)
             let env = MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot,
                                                 embedDepth: 0, tableHost: tableGridHost)
             if let overlays = liveOverlays {

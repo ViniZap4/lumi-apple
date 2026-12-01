@@ -110,8 +110,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
                 let y = (r.midY).rounded(.down)
                 let line = CGRect(x: r.minX, y: y, width: r.width, height: 1)
                 if deco.padding > 0 {
-                    // `hr`: fades in and out at the ends.
-                    // `hr`: primary → secondary, fading in and out at the ends.
+                    // `hr` (Divisor: Gradiente): primary → secondary, fading in and out at the ends.
                     let band = CGRect(x: line.minX, y: line.minY, width: line.width, height: 1.5)
                     drawGradient(band, colors: [deco.fill.withAlphaComponent(0), deco.fill, deco.stroke, deco.stroke.withAlphaComponent(0)],
                                  locations: [0, 0.2, 0.8, 1], in: context)

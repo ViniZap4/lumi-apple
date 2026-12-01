@@ -89,9 +89,14 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
         case .rule:
             if !lines.isNull {
                 let y = (point.y + lines.midY).rounded(.down)
-                let r = CGRect(x: col.x, y: y, width: usableWidth, height: 1.5)
-                gradient(r, colors: [p.hrStart.withAlphaComponent(0), p.hrStart, p.hrEnd, p.hrEnd.withAlphaComponent(0)],
-                         locations: [0, 0.2, 0.8, 1], in: context)
+                if p.hrGradient {
+                    let r = CGRect(x: col.x, y: y, width: usableWidth, height: 1.5)
+                    gradient(r, colors: [p.hrStart.withAlphaComponent(0), p.hrStart, p.hrEnd, p.hrEnd.withAlphaComponent(0)],
+                             locations: [0, 0.2, 0.8, 1], in: context)
+                } else {
+                    context.setFillColor(p.hrLine.cgColor)
+                    context.fill(CGRect(x: col.x, y: y, width: usableWidth, height: 1))
+                }
             }
         case .none, .widget:
             break

@@ -39,6 +39,7 @@ struct MarkdownAttachmentContent: View {
             }
             .frame(width: max(1, width), alignment: .topLeading)
             .environment(\.theme, environment.style.theme)
+            .environment(\.markdownHrStyle, environment.style.hrStyle)
             .environment(\.markdownScale, environment.style.scale)
             .environment(\.markdownFontFamily, environment.style.fontFamily)
             .environment(\.markdownStagger, false)

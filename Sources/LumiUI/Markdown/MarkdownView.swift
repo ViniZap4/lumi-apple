@@ -260,6 +260,7 @@ struct BlockView: View {
     @Environment(\.theme) private var theme
     @Environment(\.markdownScale) private var scale
     @Environment(\.markdownFontFamily) private var fontFamily
+    @Environment(\.markdownHrStyle) private var hrStyle
 
     var body: some View {
         switch block {
@@ -308,8 +309,15 @@ struct BlockView: View {
             ListBlockView(items: items, ordered: true, start: start)
 
         case .thematicBreak:
+            // "Divisor": calm hairline by default, gradient opt-in.
             Rectangle()
-                .fill(theme.separator)
+                .fill(hrStyle == .gradient
+                      ? AnyShapeStyle(LinearGradient(stops: [.init(color: theme.primary.opacity(0), location: 0),
+                                                             .init(color: theme.primary.opacity(0.55), location: 0.22),
+                                                             .init(color: theme.secondary.opacity(0.55), location: 0.78),
+                                                             .init(color: theme.secondary.opacity(0), location: 1)],
+                                                     startPoint: .leading, endPoint: .trailing))
+                      : AnyShapeStyle(theme.border.opacity(0.9)))
                 .frame(height: 1)
                 .padding(.vertical, 8)
 

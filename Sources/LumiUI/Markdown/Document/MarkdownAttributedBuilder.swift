@@ -162,7 +162,10 @@ final class MarkdownAttributedBuilder {
 
         case .thematicBreak:
             let m = max(0, 2.4 * style.em - style.rhythm)
-            return rule(ctx: ctx, color: palette.hrStart, end: palette.hrEnd, before: m, after: m, fade: true)
+            switch style.hrStyle {
+            case .line: return rule(ctx: ctx, color: palette.hrLine, before: m, after: m, fade: false)
+            case .gradient: return rule(ctx: ctx, color: palette.hrStart, end: palette.hrEnd, before: m, after: m, fade: true)
+            }
 
         case let .media(ref):
             var alt = ref.alt

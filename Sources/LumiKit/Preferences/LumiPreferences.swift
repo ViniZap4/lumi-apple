@@ -91,6 +91,11 @@ public final class LumiPreferences {
         didSet { store.set(Keys.density, density.rawValue) }
     }
 
+    /// "Divisor": how `---` draws (calm hairline by default).
+    public var hrStyle: MarkdownHrStyle {
+        didSet { store.set(Keys.hrStyle, hrStyle.rawValue) }
+    }
+
     /// Show gutter line numbers in the vim editor.
     public var showLineNumbers: Bool {
         didSet { store.set(Keys.showLineNumbers, showLineNumbers) }
@@ -364,6 +369,7 @@ public final class LumiPreferences {
         self.readingMeasure = measure
         self.readingWidth = measure.points
         self.density = ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable
+        self.hrStyle = MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line
         self.motionLevel = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "")
             ?? ((store.bool(Keys.reduceMotion) ?? false) ? .reduced : .full)
         self.escapeSequences = EscapeSequences.decode(store.string(Keys.escapeSequences))
@@ -449,6 +455,7 @@ public final class LumiPreferences {
         static let motionLevel = "motion_level"
         static let readingMeasure = "reading_measure"
         static let density = "density"
+        static let hrStyle = "hr_style"
     }
 
     /// UserDefaults keys used by builds <= F.36. Kept here only for the

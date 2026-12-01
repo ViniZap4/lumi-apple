@@ -23,12 +23,16 @@ public struct MarkdownRenderStyle: Hashable, Sendable {
     public var fontFamily: MarkdownFontFamily
     /// Task checkboxes are clickable (the host can write the note).
     public var tasksInteractive: Bool
+    /// "Divisor" (theme customisation): calm hairline or gradient `---`.
+    public var hrStyle: MarkdownHrStyle
 
-    public init(theme: ThemeTokens, scale: Double = 1.0, fontFamily: MarkdownFontFamily = .system, tasksInteractive: Bool = false) {
+    public init(theme: ThemeTokens, scale: Double = 1.0, fontFamily: MarkdownFontFamily = .system, tasksInteractive: Bool = false,
+                hrStyle: MarkdownHrStyle = .line) {
         self.theme = theme
         self.scale = scale
         self.fontFamily = fontFamily
         self.tasksInteractive = tasksInteractive
+        self.hrStyle = hrStyle
     }
 
     var s: CGFloat { CGFloat(scale) }
@@ -215,7 +219,10 @@ struct MarkdownPalette {
     /// Table header tint and zebra rows.
     let tableHeader: MarkdownPlatformColor
     let tableZebra: MarkdownPlatformColor
-    /// `---`: primary → secondary gradient.
+    /// `---`, default (Divisor: Linha): a 1 pt hairline, the web's
+    /// `--hairline-strong` (border at 90 %).
+    let hrLine: MarkdownPlatformColor
+    /// `---`, Divisor: Gradiente: primary → secondary gradient.
     let hrStart: MarkdownPlatformColor
     let hrEnd: MarkdownPlatformColor
     /// Footnote references and back links.
@@ -291,6 +298,7 @@ struct MarkdownPalette {
         tagFill = accent.withAlphaComponent(tagAlpha)
         tableHeader = primary.withAlphaComponent(theme.isDark ? 0.12 : 0.10)
         tableZebra = text.withAlphaComponent(theme.isDark ? 0.035 : 0.04)
+        hrLine = border.withAlphaComponent(0.9)
         hrStart = Self.platform(OKLab.mix(p, bg, 0.7))
         hrEnd = Self.platform(OKLab.mix(s2, bg, 0.7))
         footnote = ink(p)

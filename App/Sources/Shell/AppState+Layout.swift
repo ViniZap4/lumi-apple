@@ -65,7 +65,7 @@ extension AppState {
         case .monospace: family = .monospace
         }
         return .live(LivePreviewOptions(scale: preferences.readingScale, fontFamily: family, baseURL: baseURL,
-                                        vaultRoot: vaultRoot, readingWidth: preferences.readingWidth))
+                                        vaultRoot: vaultRoot, readingWidth: preferences.readingWidth, hrStyle: preferences.hrStyle))
     }
 
     /// Apply an open's edit intent to the primary pane's (just selected)
