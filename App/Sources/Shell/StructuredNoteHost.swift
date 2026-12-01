@@ -140,7 +140,8 @@ struct StructuredPane: View {
                     embedded: true,
                     keySink: { [host] h in context.registerKeys(host, h) },
                     readOnly: context.view == .reading,
-                    onMode: modeRequest
+                    onMode: modeRequest,
+                    canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported)
                 )
                 .id(context.noteID)
             } else if let localText {
@@ -159,7 +160,8 @@ struct StructuredPane: View {
                     embedded: true,
                     keySink: { [host] h in context.registerKeys(host, h) },
                     readOnly: context.view == .reading,
-                    onMode: modeRequest
+                    onMode: modeRequest,
+                    canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported)
                 )
             } else {
                 NoteSkeleton()

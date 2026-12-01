@@ -214,6 +214,42 @@ struct CanvasBoardModelTests {
         #expect(Canvas.parse(lt.read()).parsed?.nodes.last?.text == "**hello**")
     }
 
+    @Test("empty canvas: the message says how to start, per mode and role")
+    func emptyState() {
+        let (m, lt) = model("{}")
+        #expect(m.emptyState == .editing)
+        m.readOnly = true
+        #expect(m.emptyState == .readOnly)
+        m.onRequestEdit = {}
+        m.canRequestEdit = true
+        #expect(m.emptyState == .readingWritable)
+        #expect(CanvasEmptyState.readingWritable.hint?.contains { $0 == ("e", true) } == true)
+        #expect(CanvasEmptyState.editing.hint?.first.map { $0 == ("a", true) } == true)
+        #expect(CanvasEmptyState.readOnly.hint == nil)
+        // A node: no empty state; invalid JSON: the banner speaks instead.
+        let (full, _) = model()
+        #expect(full.emptyState == nil)
+        lt.replaceExternally("{oops")
+        #expect(m.emptyState == nil)
+    }
+
+    @Test("Reading: a double-click on empty space asks for Edit (writable), never writes")
+    func readingDoubleClickRequestsEdit() {
+        let (m, lt) = model("{}")
+        m.readOnly = true
+        var asked = 0
+        m.doubleClick(at: CGPoint(x: 300, y: 300))
+        #expect(asked == 0 && lt.read() == "{}" && m.notice != nil)
+        m.onRequestEdit = { asked += 1 }
+        m.canRequestEdit = true
+        m.doubleClick(at: CGPoint(x: 300, y: 300))
+        #expect(asked == 1 && lt.read() == "{}")
+        // Edit: the same gesture creates a card there.
+        m.readOnly = false
+        m.doubleClick(at: CGPoint(x: 300, y: 300))
+        #expect(m.editing == .text(id: "new1", isNew: true))
+    }
+
     @Test("colors, delete, file picker, open file / split, undo")
     func keysOps() {
         let (m, lt) = model()

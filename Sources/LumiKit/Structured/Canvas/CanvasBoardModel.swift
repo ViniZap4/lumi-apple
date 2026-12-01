@@ -85,6 +85,12 @@ public final class CanvasBoardModel {
     @ObservationIgnored public var loadNote: ((String) async -> String?)?
     @ObservationIgnored public var onOpenFile: ((String, Bool) -> Void)?
     @ObservationIgnored public var onOpenURL: ((URL) -> Void)?
+    /// Reading asks the host for Edit (a double-click on empty space, the
+    /// empty state's button). Nil: the canvas cannot leave Reading.
+    @ObservationIgnored public var onRequestEdit: (() -> Void)?
+    /// Reading on a canvas the user may edit (the host wired
+    /// `onRequestEdit` and the role writes): the empty state offers Edit.
+    public var canRequestEdit = false
 
     @ObservationIgnored private var keys = CanvasKeys()
     @ObservationIgnored private var subscription: LiveTextSubscription?
@@ -677,8 +683,21 @@ public final class CanvasBoardModel {
         case let .edge(id):
             if let e = edges.first(where: { $0.id == id }) { startEdgeEdit(e) }
         case .empty:
+            // Reading: the gesture that creates in Edit is the way in.
+            if readOnly {
+                if canRequestEdit, let onRequestEdit { onRequestEdit() } else { flash("Read-only") }
+                return
+            }
             addText(at: world(p))
         }
+    }
+
+    /// What the canvas says when it has no node (nil: it has nodes, or
+    /// the JSON is invalid and its banner speaks). pt-BR, as the UI.
+    public var emptyState: CanvasEmptyState? {
+        guard nodes.isEmpty, invalid == nil else { return nil }
+        if readOnly { return canRequestEdit ? .readingWritable : .readOnly }
+        return isEditable ? .editing : .readOnly
     }
 
     // MARK: - Keyboard
@@ -722,5 +741,27 @@ public final class CanvasBoardModel {
             if hasSelection { select([]) } else { return false }
         }
         return true
+    }
+}
+
+/// The empty canvas's message (SPEC-PARTE2 §6): calm, centred, and the
+/// way to start (web `CanvasView.svelte` `.cv-empty`, same copy).
+public enum CanvasEmptyState: Sendable, Equatable {
+    /// Reading, the user may edit: `e` or a double-click to edit, and an
+    /// Editar button.
+    case readingWritable
+    /// Edit: how to create a card.
+    case editing
+    /// Nothing can change (Viewer, mirror, loading): the title only.
+    case readOnly
+
+    public static let title = "Canvas vazio"
+    /// The hint line as (text, isKey) runs; nil for `.readOnly`.
+    public var hint: [(String, Bool)]? {
+        switch self {
+        case .readingWritable: return [("Aperte ", false), ("e", true), (" ou dê um duplo clique para editar", false)]
+        case .editing: return [("a", true), (" ou duplo clique cria um cartão · ", false), ("f", true), (" adiciona uma nota", false)]
+        case .readOnly: return nil
+        }
     }
 }

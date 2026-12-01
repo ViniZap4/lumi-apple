@@ -40,7 +40,8 @@ extension AppState {
             // explorer; zoom is + = zi / _ zo / 0 zf).
             if ctx == .reader, shellPending.isEmpty, !paneView(focusedLeaf).isEditing, structuredKeySinks[focusedLeaf] != nil {
                 let canvas = panePath(focusedLeaf).map(NoteKind.isCanvasPath) ?? false
-                let extra = canvas ? CommandLegend.canvasItems : CommandLegend.boardItems
+                let reading = paneView(focusedLeaf) == .reading
+                let extra = canvas ? (reading ? CommandLegend.canvasItems : CommandLegend.canvasEditItems) : CommandLegend.boardItems
                 items.removeAll { item in extra.contains { $0.keys == item.keys } }
                 items.insert(contentsOf: extra, at: 0)
             }
