@@ -555,6 +555,9 @@ public extension VimState {
         // (owner 2026-12-01). A Space with any other key, or `timeoutlen`
         // without one, still moves right (vim's pending-map rule).
         VimrcMap(mode: .normal, lhs: "<Space>;", rhs: ":lumi<CR>", noremap: true, line: 0, leader: false),
+        // The leader tree's create commands (SPEC-KEYMAP §3.1), same rule.
+        VimrcMap(mode: .normal, lhs: "<Space>nn", rhs: ":lumi nn<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>nk", rhs: ":lumi nk<CR>", noremap: true, line: 0, leader: false),
     ] + tableMaps
 
     /// `Space |` table group (SPEC-KEYMAP §4.2). Outside a table the

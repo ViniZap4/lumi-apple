@@ -18,13 +18,16 @@ final class ExplorerModel {
 
     /// Text prompt shown at the bottom of the explorer (yazi style).
     struct Prompt: Equatable {
-        enum Kind: Equatable { case create, rename(ExplorerEntry), filter }
+        /// `createBoard`: the `a` prompt in board mode (palette "Novo quadro",
+        /// `Space n k`) — a markdown note with `kanban-plugin: board`.
+        enum Kind: Equatable { case create, createBoard, rename(ExplorerEntry), filter }
         var kind: Kind
         var text: String
 
         var label: String {
             switch kind {
             case .create: return "new"
+            case .createBoard: return "new board"
             case .rename: return "rename"
             case .filter: return "filter"
             }
@@ -33,6 +36,7 @@ final class ExplorerModel {
         var hint: String {
             switch kind {
             case .create: return "name · a/b/name makes folders · trailing / makes a folder"
+            case .createBoard: return "board name · a/b/name · lanes A fazer, Fazendo, Feito"
             case .rename: return "new name"
             case .filter: return "type to narrow · ⏎ keep · ⎋ clear"
             }

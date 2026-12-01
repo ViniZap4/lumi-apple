@@ -171,6 +171,9 @@ extension AppState {
         guard let entry else {
             return [
                 ShellMenuItem(id: "new", label: "New note…", keys: "a", enabled: !offline) { self.beginCreate() },
+                ShellMenuItem(id: "new-board", label: "Novo quadro (kanban)…", keys: LeaderCommand.newBoard.hint, enabled: !offline) {
+                    self.beginCreateBoard()
+                },
                 ShellMenuItem(id: "new-folder", label: "New folder…", keys: "", enabled: !offline && explorer.isLocal) {
                     self.beginCreate()
                     self.explorer.prompt?.text = "/"

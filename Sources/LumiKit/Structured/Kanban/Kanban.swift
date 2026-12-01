@@ -409,7 +409,23 @@ public enum Kanban {
     /// A new board file in the layout the obsidian-kanban plugin writes.
     /// `settings`: `.some(nil)` omits the block; nil writes the default.
     public static func build(lanes: [ModelLane], format: KanbanFormat = .board, settings: JSONValue?? = nil) -> String {
-        var out = "---\n\nkanban-plugin: \(format.rawValue)\n\n---\n\n"
+        "---\n\nkanban-plugin: \(format.rawValue)\n\n---\n\n" + buildBody(lanes: lanes, format: format, settings: settings)
+    }
+
+    /// Lanes a new board starts with (pt-BR UI copy; web `NEW_BOARD_LANES`).
+    public static let newBoardLanes = ["A fazer", "Fazendo", "Feito"]
+
+    /// The body of a new board, without frontmatter — byte-identical to
+    /// the web's `newBoardBody()`. A server book sends it as the POST
+    /// `body` next to `frontmatter: {"kanban-plugin": "board"}` (a body
+    /// never carries its own frontmatter block).
+    public static func newBoardBody(lanes: [String] = newBoardLanes) -> String {
+        buildBody(lanes: lanes.map { ModelLane($0) })
+    }
+
+    /// A board's text after the frontmatter, in the plugin's layout.
+    public static func buildBody(lanes: [ModelLane], format: KanbanFormat = .board, settings: JSONValue?? = nil) -> String {
+        var out = ""
         for l in lanes {
             out += "## \(l.title)\n\n"
             if l.complete { out += "**Complete**\n" }

@@ -58,6 +58,12 @@ struct CommandPalette: View {
                         if !appState.paletteCommandMode, q == ";" {
                             query = ""
                             appState.paletteCommandMode = true
+                        } else if !appState.paletteCommandMode, let c = LeaderCommand.forPaletteQuery(q),
+                                  appState.openBook != nil, appState.can("note.create") {
+                            // `Space n k` and the rest of the leader tree
+                            // (SPEC-KEYMAP §3.1): the whole fresh query.
+                            close()
+                            DispatchQueue.main.async { appState.runLeader(c) }
                         }
                     }
                     .onSubmit { run(items) }
@@ -230,7 +236,11 @@ struct CommandPalette: View {
         let open = appState.openBook != nil
         if open {
             if appState.can("note.create") {
-                cmd("new-note", "New note", "a", aliases: "create add") { appState.beginCreate() }
+                cmd("new-note", "New note", "a " + LeaderCommand.newNote.hint, aliases: "create add nova nota") {
+                    appState.runLeader(.newNote)
+                }
+                cmd("new-board", "Novo quadro (kanban)…", LeaderCommand.newBoard.hint,
+                    aliases: "create new board kanban obsidian lanes cards novo") { appState.runLeader(.newBoard) }
             }
             cmd("book-settings", "Book settings", "⌥⌘,", aliases: "book members roles invites audit rename delete") {
                 appState.showBookSettings = true

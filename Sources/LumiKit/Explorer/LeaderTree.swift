@@ -1,0 +1,21 @@
+import Foundation
+
+/// The `Space` leader tree (SPEC-KEYMAP §3.1) as far as the palette runs
+/// it: Space opens the palette, and a fresh query that is exactly a
+/// sequence below runs its command at once (web `leaderCommand`). The
+/// editor reaches the same commands through its `<Space>n…` maps
+/// (`:lumi nk`).
+public enum LeaderCommand: String, CaseIterable, Sendable {
+    /// `Space n n`: new note (the explorer's `a` prompt).
+    case newNote = "nn"
+    /// `Space n k`: new Kanban board (the `a` prompt in board mode).
+    case newBoard = "nk"
+
+    /// Key hint for palette rows and menus.
+    public var hint: String { "␣" + rawValue }
+
+    /// The command a fresh palette query names, if any.
+    public static func forPaletteQuery(_ query: String) -> LeaderCommand? {
+        query.count >= 2 ? LeaderCommand(rawValue: query) : nil
+    }
+}

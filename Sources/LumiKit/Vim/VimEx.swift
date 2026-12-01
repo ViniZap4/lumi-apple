@@ -114,7 +114,7 @@ extension VimEngine {
             fx = .host("zen")
         // `:lumi` (`<leader>;`, `Space ;`): lumi's own command line.
         case "lumi":
-            fx = .host("lumi")
+            fx = .host(args.isEmpty ? "lumi" : "lumi " + args)
         case "follow":
             fx = .host("follow")
         // `:table …` (`Space |` chords, SPEC-KEYMAP §4.2): the editor
