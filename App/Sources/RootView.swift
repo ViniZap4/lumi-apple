@@ -207,6 +207,10 @@ struct ShellMain: View {
                     ShellBreadcrumb(showsNote: true)
                 }
                 .padding(.horizontal, 6)
+                // Never under the traffic lights: AppKit keeps items it
+                // laid out while the lights were hidden at x ≈ 0
+                // (ToolbarPlacementTests); no inset in full screen.
+                .clearsTrafficLights()
             }
             .glassHidden()
             // Right: not `.primaryAction` — with the title hidden
