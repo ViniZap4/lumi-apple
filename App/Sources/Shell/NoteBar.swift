@@ -182,7 +182,9 @@ struct NoteBarActions: View {
                 canEdit: canWrite
             ) { appState.setNoteViewMode($0) }
             .help("Reading ⇄ editing (⌘E) · ⌥⌘L Live · ⌥⌘S Source")
-            .hintTarget("notebar:mode") { appState.setEditing(!editing) }
+            // Like the switch and ⌘E: a board / canvas goes Reading ⇄
+            // Edit (never Source), a markdown note Reading ⇄ editing.
+            .hintTarget("notebar:mode") { appState.toggleEditing() }
 
             iconButton(appState.splitPreviewShown ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                        active: appState.splitPreviewShown && appState.noteViewMode == .source,
