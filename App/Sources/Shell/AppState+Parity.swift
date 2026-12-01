@@ -360,6 +360,37 @@ extension AppState {
         }
     }
 
+    /// Apply an editable-table request from the reader / split preview
+    /// (SPEC-KEYMAP §4.2 grid) as minimal ranged edits, through the same
+    /// three paths as a task toggle. False → not applied (read-only, the
+    /// table moved, not connected).
+    @discardableResult
+    func applyTableRequest(_ request: TableRequest) -> Bool {
+        if isEditing, let editor = activeEditor, editor.isEditable {
+            return editor.performTableRequest(request, undoGroup: nil) != nil
+        }
+        if selectedEntry != nil {
+            guard let plan = TableOps.plan(request, in: editor.currentText) else { return false }
+            editor.currentText = TextEdit.apply(plan.edits, to: editor.currentText)
+            if !isEditing { editor.save() }
+            return true
+        }
+        if let id = selectedRemoteNoteID {
+            guard can("note.write") else {
+                showToast("read-only — note.write required", tone: .warning)
+                return false
+            }
+            guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable else {
+                showToast("not connected yet — try again in a moment", tone: .warning)
+                return false
+            }
+            guard let plan = TableOps.plan(request, in: session.text) else { return false }
+            fanout(for: session).applyExternal(plan.edits)
+            return true
+        }
+        return false
+    }
+
     /// Ex commands the editor hands to the app (`:preview`, `:preview
     /// split`, `:settings`, `\p`).
     func performHostCommand(_ command: String) {

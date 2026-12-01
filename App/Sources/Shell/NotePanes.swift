@@ -255,7 +255,8 @@ struct SecondaryNotePane: View {
                     fontFamily: appState.preferences.readingFontFamily.markdownFamily,
                     readingWidth: appState.preferences.readingWidth,
                     onInAppLink: { url in appState.routeReaderURL(url, from: leaf) },
-                    onToggleTask: canEdit ? { appState.togglePaneTask($0, leaf: leaf, path: path) } : nil
+                    onToggleTask: canEdit ? { appState.togglePaneTask($0, leaf: leaf, path: path) } : nil,
+                    onTableEdit: canEdit ? { appState.applyPaneTableRequest($0, leaf: leaf, path: path) } : nil
                 )
                 .lumiReveal(trigger: path)
                 .environment(\.markdownScrollViewSink, MarkdownScrollViewSink { scroll in
@@ -425,6 +426,29 @@ extension AppState {
     }
 
     /// Task checkbox in a secondary reader: one ranged edit.
+    /// `applyTableRequest` for a secondary pane's reader.
+    @discardableResult
+    func applyPaneTableRequest(_ request: TableRequest, leaf: PaneLeafID, path: String) -> Bool {
+        if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable {
+            return editor.performTableRequest(request, undoGroup: nil) != nil
+        }
+        if let local = localDocs.peek(path) {
+            guard let plan = TableOps.plan(request, in: local.currentText) else { return false }
+            local.currentText = TextEdit.apply(plan.edits, to: local.currentText)
+            if !paneView(leaf).isEditing { local.save() }
+            return true
+        }
+        guard case let .remote(vault) = explorer.source,
+              let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
+              let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable,
+              let plan = TableOps.plan(request, in: s.text) else {
+            showToast("not connected yet — try again in a moment", tone: .warning)
+            return false
+        }
+        fanout(for: s).applyExternal(plan.edits)
+        return true
+    }
+
     func togglePaneTask(_ index: Int, leaf: PaneLeafID, path: String) {
         if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable,
            let edit = MarkdownTasks.toggle(in: editor.buffer.text, index: index) {

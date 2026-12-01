@@ -109,7 +109,8 @@ struct NoteDetailView: View {
                     readingWidth: appState.preferences.readingWidth,
                     onInAppLink: handleInAppLink,
                     yankFlashTrigger: appState.yankFlashAt,
-                    onToggleTask: { appState.toggleTask($0) }
+                    onToggleTask: { appState.toggleTask($0) },
+                    onTableEdit: { appState.applyTableRequest($0) }
                 )
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             }
@@ -133,6 +134,7 @@ struct NoteDetailView: View {
                 baseURL: baseURL,
                 vaultRoot: vaultRoot,
                 onToggleTask: { appState.toggleTask($0) },
+                onTableEdit: { appState.applyTableRequest($0) },
                 onInAppLink: handleInAppLink,
                 focus: appState.splitFocusMarker,
                 onSync: { appState.adoptSplit($0) }

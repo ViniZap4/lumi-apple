@@ -281,7 +281,8 @@ struct RemoteNoteDetailView: View {
                 // Links resolve against the book's note list (paths / wiki).
                 onInAppLink: { url in appState.routeReaderURL(url, from: appState.primaryLeaf) },
                 yankFlashTrigger: appState.yankFlashAt,
-                onToggleTask: canEditNotes ? { appState.toggleTask($0) } : nil
+                onToggleTask: canEditNotes ? { appState.toggleTask($0) } : nil,
+                onTableEdit: canEditNotes ? { appState.applyTableRequest($0) } : nil
             )
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
         }
@@ -306,6 +307,7 @@ struct RemoteNoteDetailView: View {
             scale: appState.preferences.readingScale,
             fontFamily: markdownFontFamilyFromPreferences,
             onToggleTask: canEditNotes ? { appState.toggleTask($0) } : nil,
+            onTableEdit: canEditNotes ? { appState.applyTableRequest($0) } : nil,
             onInAppLink: { url in appState.routeReaderURL(url, from: appState.primaryLeaf) },
             focus: appState.splitFocusMarker,
             onSync: { appState.adoptSplit($0) }
