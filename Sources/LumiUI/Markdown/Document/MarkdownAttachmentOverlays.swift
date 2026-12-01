@@ -53,9 +53,12 @@ final class MarkdownAttachmentOverlays {
     #endif
 
     private struct Mounted {
-        let attachment: MarkdownBlockAttachment
+        var attachment: MarkdownBlockAttachment
         let host: Host
         var width: CGFloat
+        /// Editable table grids: the table's index among the note's
+        /// top-level tables.
+        var tableAnchor: TableAnchor?
         var view: MarkdownPlatformView {
             #if canImport(AppKit)
             host
@@ -122,9 +125,25 @@ final class MarkdownAttachmentOverlays {
 
         var seen = Set<ObjectIdentifier>()
         var heightsChanged = false
-        for (attachment, rect) in markdownAttachments(in: layoutManager, rect: containerRect) {
-            let key = ObjectIdentifier(attachment)
+        let ordinals = environment.tableHost != nil ? tableOrdinals() : [:]
+        let placed = markdownAttachments(in: layoutManager, rect: containerRect)
+        let placedKeys = Set(placed.map { ObjectIdentifier($0.0) })
+        for (attachment, rect) in placed {
+            var key = ObjectIdentifier(attachment)
             seen.insert(key)
+            let anchor = ordinals[key].map { TableAnchor.ordinal($0) }
+            // An edited table is a new attachment: hand it the old grid
+            // host (same table index), so the field being typed in stays.
+            if mounted[key] == nil, let anchor,
+               let old = mounted.first(where: { !placedKeys.contains($0.key) && $0.value.tableAnchor == anchor })?.key,
+               var entry = mounted.removeValue(forKey: old) {
+                mountedGeneration.removeValue(forKey: old)
+                entry.attachment = attachment
+                entry.width = -1
+                mounted[key] = entry
+                mountedGeneration[key] = -1
+            }
+            key = ObjectIdentifier(attachment)
             let frame = CGRect(
                 x: rect.minX + origin.x,
                 y: rect.minY + origin.y,
@@ -132,16 +151,17 @@ final class MarkdownAttachmentOverlays {
                 height: attachment.height
             ).integral
             if var entry = mounted[key] {
-                if entry.width != frame.width || mountedGeneration[key] != environmentGeneration {
+                if entry.width != frame.width || mountedGeneration[key] != environmentGeneration || entry.tableAnchor != anchor {
                     entry.width = frame.width
-                    update(entry.host, attachment: attachment, width: frame.width)
+                    entry.tableAnchor = anchor
+                    update(entry.host, attachment: attachment, width: frame.width, anchor: anchor)
                     mounted[key] = entry
                     mountedGeneration[key] = environmentGeneration
                 }
                 if entry.view.frame != frame { entry.view.frame = frame }
             } else {
-                let host = makeHost(attachment: attachment, width: frame.width)
-                let entry = Mounted(attachment: attachment, host: host, width: frame.width)
+                let host = makeHost(attachment: attachment, width: frame.width, anchor: anchor)
+                let entry = Mounted(attachment: attachment, host: host, width: frame.width, tableAnchor: anchor)
                 mounted[key] = entry
                 mountedGeneration[key] = environmentGeneration
                 entry.view.frame = frame
@@ -176,7 +196,13 @@ final class MarkdownAttachmentOverlays {
 
     /// Drop hosts whose attachment is no longer in the document.
     func retain(only live: Set<ObjectIdentifier>) {
-        for key in mounted.keys where !live.contains(key) { unmount(key) }
+        let editing = environment.tableHost?.active?.anchor
+        for key in mounted.keys where !live.contains(key) {
+            // The grid being typed in moves to its table's new attachment
+            // on the next layout instead of being torn down.
+            if let editing, mounted[key]?.tableAnchor == editing { continue }
+            unmount(key)
+        }
     }
 
     func removeAll() {
@@ -228,11 +254,26 @@ final class MarkdownAttachmentOverlays {
 
     // MARK: Hosting
 
-    private func rootView(attachment: MarkdownBlockAttachment, width: CGFloat) -> MarkdownAttachmentContent {
+    /// Index of every top-level table attachment among the note's
+    /// top-level tables (document order) — the reader's `TableAnchor`.
+    private func tableOrdinals() -> [ObjectIdentifier: Int] {
+        guard let storage = (layoutManager?.textContentManager as? NSTextContentStorage)?.textStorage else { return [:] }
+        var out: [ObjectIdentifier: Int] = [:]
+        var n = 0
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length), options: []) { value, _, _ in
+            guard let a = value as? MarkdownBlockAttachment, case .table = a.payload, a.topLevel else { return }
+            out[ObjectIdentifier(a)] = n
+            n += 1
+        }
+        return out
+    }
+
+    private func rootView(attachment: MarkdownBlockAttachment, width: CGFloat, anchor: TableAnchor?) -> MarkdownAttachmentContent {
         MarkdownAttachmentContent(
             payload: attachment.payload,
             width: width,
             environment: environment,
+            tableAnchor: anchor,
             onHeight: { [weak self, weak attachment] height in
                 guard let self, let attachment else { return }
                 self.reported(height: height, for: attachment)
@@ -240,14 +281,14 @@ final class MarkdownAttachmentOverlays {
         )
     }
 
-    private func makeHost(attachment: MarkdownBlockAttachment, width: CGFloat) -> Host {
+    private func makeHost(attachment: MarkdownBlockAttachment, width: CGFloat, anchor: TableAnchor?) -> Host {
         #if canImport(AppKit)
-        let host = NSHostingView(rootView: rootView(attachment: attachment, width: width))
+        let host = NSHostingView(rootView: rootView(attachment: attachment, width: width, anchor: anchor))
         host.sizingOptions = []
         host.setAccessibilityLabel(attachment.spokenText)
         return host
         #else
-        let host = UIHostingController(rootView: rootView(attachment: attachment, width: width))
+        let host = UIHostingController(rootView: rootView(attachment: attachment, width: width, anchor: anchor))
         host.sizingOptions = []
         host.view.backgroundColor = .clear
         host.view.accessibilityLabel = attachment.spokenText
@@ -255,8 +296,8 @@ final class MarkdownAttachmentOverlays {
         #endif
     }
 
-    private func update(_ host: Host, attachment: MarkdownBlockAttachment, width: CGFloat) {
-        host.rootView = rootView(attachment: attachment, width: width)
+    private func update(_ host: Host, attachment: MarkdownBlockAttachment, width: CGFloat, anchor: TableAnchor?) {
+        host.rootView = rootView(attachment: attachment, width: width, anchor: anchor)
     }
 
     private func measure(_ host: Host, width: CGFloat) -> CGFloat {

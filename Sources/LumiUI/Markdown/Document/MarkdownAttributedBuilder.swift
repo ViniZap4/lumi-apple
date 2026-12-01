@@ -484,6 +484,7 @@ final class MarkdownAttributedBuilder {
         let height = MarkdownAttachmentHeightCache.height(for: payload, width: 0, scale: style.scale)
             ?? MarkdownBlockAttachment.estimatedHeight(for: payload, scale: style.s)
         let attachment = MarkdownBlockAttachment(payload: payload, height: height, spokenText: spokenText(for: payload))
+        attachment.topLevel = ctx.indent == 0 && ctx.listDepth == 0 && ctx.tailInset == 0
         let run = NSMutableAttributedString(attachment: attachment)
         run.addAttributes([
             .font: fonts.font(size: 1),

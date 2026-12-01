@@ -61,6 +61,9 @@ public struct MarkdownReader: View {
     /// Toggle task checkbox `index` (document order). nil → read-only
     /// checkboxes.
     public let onToggleTask: ((Int) -> Void)?
+    /// Apply an editable-table request (writable notes); nil → tables
+    /// stay read-only. Returns false when it could not be applied.
+    public let onTableEdit: ((TableRequest) -> Bool)?
     /// Title + tags above the body (off in the split preview, which
     /// mirrors the source only).
     public let showsHeader: Bool
@@ -86,9 +89,11 @@ public struct MarkdownReader: View {
         onInAppLink: ((URL) -> Bool)? = nil,
         yankFlashTrigger: Date? = nil,
         onToggleTask: ((Int) -> Void)? = nil,
+        onTableEdit: ((TableRequest) -> Bool)? = nil,
         showsHeader: Bool = true
     ) {
         self.onToggleTask = onToggleTask
+        self.onTableEdit = onTableEdit
         self.showsHeader = showsHeader
         self.title = title
         self.tags = tags
@@ -128,7 +133,9 @@ public struct MarkdownReader: View {
             document: parsed ?? Self.emptyDocument,
             style: style,
             readingWidth: readingWidth,
-            onToggleTask: onToggleTask
+            onToggleTask: onToggleTask,
+            source: text,
+            onTableEdit: onTableEdit
         )
         .environment(\.markdownVaultRoot, vaultRoot)
         .environment(\.markdownLinkAction, MarkdownLinkAction { url in

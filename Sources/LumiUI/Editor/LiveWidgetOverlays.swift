@@ -18,7 +18,7 @@ final class LiveWidgetOverlays {
     var onActivate: (Int) -> Void = { _ in }
 
     private struct Mounted {
-        let payload: MarkdownBlockAttachment.Payload
+        var payload: MarkdownBlockAttachment.Payload
         let view: LiveWidgetHostView
         var width: CGFloat
     }
@@ -74,29 +74,41 @@ final class LiveWidgetOverlays {
 
         var keep: [Mounted] = []
         var pool = mounted
+        let host = environment.tableHost
         for item in found {
-            if let i = pool.firstIndex(where: { $0.payload == item.payload }) {
+            // Same payload, or — for an editable table — the same table
+            // whose text just changed (a cell typed into, a peer's edit):
+            // the grid view, and the field in it, stay mounted.
+            let index = pool.firstIndex(where: { $0.payload == item.payload })
+                ?? (isTable(item.payload) && host != nil
+                    ? pool.firstIndex(where: { isTable($0.payload) && $0.view.sourceLocation == item.location }) : nil)
+            if let i = index {
                 var m = pool.remove(at: i)
-                if m.width != item.frame.width {
+                let moved = m.view.sourceLocation != item.location
+                if moved { host?.remap(.offset(m.view.sourceLocation), to: .offset(item.location)) }
+                if m.width != item.frame.width || m.payload != item.payload || (moved && isTable(item.payload)) {
                     m.width = item.frame.width
-                    m.view.host.rootView = content(item.payload, width: item.frame.width)
+                    m.payload = item.payload
+                    m.view.host.rootView = content(item.payload, width: item.frame.width, location: item.location)
                 }
                 if m.view.frame != item.frame { m.view.frame = item.frame }
                 m.view.sourceLocation = item.location
+                m.view.interactive = isTable(item.payload) && host?.canEdit() == true
                 // Re-measure synchronously: the hosted view's geometry
                 // callback is not guaranteed after a width change.
                 let natural = m.view.host.fittingSize.height
                 if natural > 1, abs(natural - item.frame.height) > 0.5 { onHeight(item.payload, ceil(natural)) }
                 keep.append(m)
             } else {
-                let host = NSHostingView(rootView: content(item.payload, width: item.frame.width))
-                host.sizingOptions = []
-                let view = LiveWidgetHostView(host: host)
+                let hosting = NSHostingView(rootView: content(item.payload, width: item.frame.width, location: item.location))
+                hosting.sizingOptions = []
+                let view = LiveWidgetHostView(host: hosting)
                 view.frame = item.frame
                 view.sourceLocation = item.location
+                view.interactive = isTable(item.payload) && host?.canEdit() == true
                 view.onActivate = { [weak self] loc in self?.onActivate(loc) }
                 tv.addSubview(view)
-                let natural = host.fittingSize.height
+                let natural = hosting.fittingSize.height
                 if natural > 1, abs(natural - item.frame.height) > 0.5 { onHeight(item.payload, ceil(natural)) }
                 keep.append(Mounted(payload: item.payload, view: view, width: item.frame.width))
             }
@@ -105,8 +117,14 @@ final class LiveWidgetOverlays {
         mounted = keep
     }
 
-    private func content(_ payload: MarkdownBlockAttachment.Payload, width: CGFloat) -> MarkdownAttachmentContent {
-        MarkdownAttachmentContent(payload: payload, width: width, environment: environment) { [weak self] h in
+    private func isTable(_ payload: MarkdownBlockAttachment.Payload) -> Bool {
+        if case .table = payload { return true }
+        return false
+    }
+
+    private func content(_ payload: MarkdownBlockAttachment.Payload, width: CGFloat, location: Int) -> MarkdownAttachmentContent {
+        MarkdownAttachmentContent(payload: payload, width: width, environment: environment,
+                                  tableAnchor: isTable(payload) ? .offset(location) : nil) { [weak self] h in
             guard h > 1, h.isFinite else { return }
             DispatchQueue.main.async { self?.onHeight(payload, ceil(h)) }
         }
@@ -137,8 +155,14 @@ final class LiveWidgetHostView: NSView {
         host.frame = bounds
     }
 
+    /// An editable table grid: clicks reach the cells (SwiftUI); a click
+    /// on no cell still opens the source.
+    var interactive = false
+
     override func hitTest(_ point: NSPoint) -> NSView? {
-        frame.contains(point) ? self : nil
+        guard frame.contains(point) else { return nil }
+        if interactive, let hit = super.hitTest(point), hit !== self { return hit }
+        return self
     }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

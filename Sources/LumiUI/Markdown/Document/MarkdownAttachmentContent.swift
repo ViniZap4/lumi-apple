@@ -11,6 +11,9 @@ struct MarkdownHostedEnvironment {
     var linkAction: MarkdownLinkAction
     var vaultRoot: URL?
     var embedDepth: Int
+    /// Editable table grids (Live Preview, writable reader); nil → tables
+    /// render read-only.
+    var tableHost: TableGridHost? = nil
 }
 
 /// SwiftUI root mounted on top of a `MarkdownBlockAttachment`. Laid out
@@ -21,6 +24,8 @@ struct MarkdownAttachmentContent: View {
     let payload: MarkdownBlockAttachment.Payload
     let width: CGFloat
     let environment: MarkdownHostedEnvironment
+    /// Where this table sits in the source (grids only).
+    var tableAnchor: TableAnchor? = nil
     let onHeight: (CGFloat) -> Void
 
     var body: some View {
@@ -63,7 +68,15 @@ struct MarkdownAttachmentContent: View {
         case let .code(language, code):
             MarkdownCodeBlockView(language: language, code: code)
         case let .table(table):
+            #if canImport(AppKit)
+            if let host = environment.tableHost, let anchor = tableAnchor {
+                MarkdownTableGridView(table: table, anchor: anchor, host: host)
+            } else {
+                MarkdownTableView(table: table)
+            }
+            #else
             MarkdownTableView(table: table)
+            #endif
         }
     }
 }

@@ -318,11 +318,13 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             live = styler
             tlm.delegate = liveDelegate
             let style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true)
+            let env = MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot,
+                                                embedDepth: 0, tableHost: tableGridHost)
             if let overlays = liveOverlays {
-                overlays.environment = MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot, embedDepth: 0)
+                overlays.environment = env
                 overlays.removeAll()
             } else {
-                let overlays = LiveWidgetOverlays(environment: MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot, embedDepth: 0))
+                let overlays = LiveWidgetOverlays(environment: env)
                 overlays.textView = self
                 overlays.onHeight = { [weak self] payload, height in
                     guard let self, let storage = self.textStorage, let live = self.live else { return }
@@ -390,6 +392,24 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             textContainerInset = NSSize(width: 12, height: 12)
         }
     }
+
+    /// Editable table grids in Live Preview: cell edits go through the
+    /// controller (buffer, view, CRDT) as minimal ranged edits.
+    private(set) lazy var tableGridHost: TableGridHost = {
+        let host = TableGridHost()
+        host.text = { [weak self] in self?.controller?.buffer.text ?? "" }
+        host.canEdit = { [weak self] in self?.controller?.isEditable ?? false }
+        host.perform = { [weak self] request, group in self?.controller?.performTableRequest(request, undoGroup: group) }
+        host.onExit = { [weak self] in
+            guard let self else { return }
+            self.window?.makeFirstResponder(self)
+        }
+        host.revealSource = { [weak self] anchor in
+            guard let self, case let .offset(location) = anchor else { return }
+            self.activateWidget(at: location)
+        }
+        return host
+    }()
 
     /// A widget was clicked: put the cursor at the start of its source.
     private func activateWidget(at location: Int) {
@@ -570,6 +590,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     override func mouseDown(with event: NSEvent) {
         controller?.onUserInteraction?()
+        if live != nil, tableGridHost.active != nil { tableGridHost.end() }
         if handleLiveClick(event) { return }
         super.mouseDown(with: event)
     }

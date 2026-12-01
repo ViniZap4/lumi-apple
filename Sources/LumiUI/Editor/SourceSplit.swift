@@ -25,6 +25,7 @@ public struct SourceSplit<Editor: View>: View {
     let baseURL: URL?
     let vaultRoot: URL?
     let onToggleTask: ((Int) -> Void)?
+    let onTableEdit: ((TableRequest) -> Bool)?
     let onInAppLink: ((URL) -> Bool)?
     /// Which side has keyboard focus (pane navigation): a thin accent
     /// line marks it. nil → no marker.
@@ -59,6 +60,7 @@ public struct SourceSplit<Editor: View>: View {
         baseURL: URL? = nil,
         vaultRoot: URL? = nil,
         onToggleTask: ((Int) -> Void)? = nil,
+        onTableEdit: ((TableRequest) -> Bool)? = nil,
         onInAppLink: ((URL) -> Bool)? = nil,
         focus: ScrollSync.Side? = nil,
         onSync: ((SplitScrollSync) -> Void)? = nil,
@@ -74,6 +76,7 @@ public struct SourceSplit<Editor: View>: View {
         self.baseURL = baseURL
         self.vaultRoot = vaultRoot
         self.onToggleTask = onToggleTask
+        self.onTableEdit = onTableEdit
         self.onInAppLink = onInAppLink
         self.editor = editor
     }
@@ -182,6 +185,7 @@ public struct SourceSplit<Editor: View>: View {
             readingWidth: 720,
             onInAppLink: onInAppLink,
             onToggleTask: onToggleTask,
+            onTableEdit: onTableEdit,
             showsHeader: false
         )
         .background(theme.background)

@@ -185,6 +185,9 @@ final class MarkdownBlockAttachment: NSTextAttachment {
     var height: CGFloat
     /// Text the attachment stands for, used by VoiceOver.
     let spokenText: String
+    /// Rendered at the top level of the note (not in a list, quote or
+    /// callout): only those tables open the editable grid.
+    var topLevel = false
 
     init(payload: Payload, height: CGFloat, spokenText: String) {
         self.payload = payload

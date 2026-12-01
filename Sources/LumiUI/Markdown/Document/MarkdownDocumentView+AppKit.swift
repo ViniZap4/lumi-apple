@@ -49,6 +49,7 @@ final class MarkdownDocumentNSTextView: NSTextView {
 
     override func mouseDown(with event: NSEvent) {
         onInteraction?()
+        owner?.tableHost.end()
         let point = convert(event.locationInWindow, from: nil)
         if event.clickCount == 1, let hit = linkHit(at: point), let url = hit.value as? URL,
            url.scheme?.hasPrefix("lumi-") == true, onInternalLink?(url, hit.range.location) == true {
@@ -190,6 +191,11 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     private var lastHeader: MarkdownHeader?
     private(set) var renderedDocument: MarkdownDocument?
     private var syncScheduled = false
+    /// Editable table grids (writable notes): the reader's source text
+    /// and the app's edit sink.
+    let tableHost = TableGridHost()
+    private var tableSource = ""
+    private var onTableEdit: ((TableRequest) -> Bool)?
 
     private struct HostedEnvKey: Equatable {
         let style: MarkdownRenderStyle
@@ -205,7 +211,25 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
             linkAction: .systemDefault, vaultRoot: nil, embedDepth: 0
         ))
         super.init()
+        configureTableHost()
         configureViews()
+    }
+
+    private func configureTableHost() {
+        tableHost.text = { [weak self] in self?.tableSource ?? "" }
+        tableHost.canEdit = { [weak self] in self?.onTableEdit != nil }
+        tableHost.perform = { [weak self] request, _ in
+            // The app plans against its own text (the editor's, the
+            // replica's or the file's); this plan only tells the grid
+            // where its cursor goes.
+            guard let self, let onTableEdit = self.onTableEdit,
+                  let plan = TableOps.plan(request, in: self.tableSource), onTableEdit(request) else { return nil }
+            return plan
+        }
+        tableHost.onExit = { [weak self] in
+            guard let self else { return }
+            self.textView.window?.makeFirstResponder(self.textView)
+        }
     }
 
     private func configureViews() {
@@ -359,9 +383,15 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         vaultRoot: URL?,
         embedDepth: Int,
         onToggleTask: ((Int) -> Void)? = nil,
+        source: String = "",
+        onTableEdit: ((TableRequest) -> Bool)? = nil,
         sync: SplitScrollSync? = nil
     ) {
         self.linkAction = linkAction
+        tableSource = source
+        if (onTableEdit == nil) != (self.onTableEdit == nil) { hostedEnvKey = nil }
+        self.onTableEdit = onTableEdit
+        if onTableEdit == nil { tableHost.end() }
         self.vaultRoot = vaultRoot
         interaction.onToggleTask = onToggleTask
         if sync !== self.sync {
@@ -383,7 +413,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
                 style: newStyle,
                 linkAction: MarkdownLinkAction { [weak self] url in self?.linkAction.handle(url) ?? false },
                 vaultRoot: vaultRoot,
-                embedDepth: embedDepth
+                embedDepth: embedDepth,
+                tableHost: onTableEdit != nil ? tableHost : nil
             )
         }
         let transformed = interaction.transform(document)
@@ -578,6 +609,10 @@ struct MarkdownDocumentView: NSViewRepresentable {
     let style: MarkdownRenderStyle
     let readingWidth: CGFloat
     var onToggleTask: ((Int) -> Void)?
+    /// Source the document was parsed from (table grids read raw cells).
+    var source: String = ""
+    /// Apply a table grid request to the note; nil → tables read-only.
+    var onTableEdit: ((TableRequest) -> Bool)?
     @Environment(\.splitScrollSync) private var sync
     @Environment(\.markdownLinkAction) private var linkAction
     @Environment(\.markdownVaultRoot) private var vaultRoot
@@ -606,7 +641,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,
-            onToggleTask: onToggleTask, sync: sync
+            onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
         )
         controller.linkHover = linkHover
         controller.attachSink(scrollSink)
