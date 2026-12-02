@@ -26,9 +26,17 @@ final class ZenController {
     /// Where the corner dock starts (window x): past the traffic lights
     /// (their room even while they are faded out), 12 pt in full screen.
     private(set) var dockLeading: Double = 80
+    /// Height of the revealed strip: the title bar's (the traffic
+    /// lights sit in it), at least the dock's row.
+    private(set) var stripHeight: Double = ZenRevealStrip.height(titlebar: 0)
 
     func setDockLeading(_ x: Double) {
         if abs(x - dockLeading) > 0.5 { dockLeading = x }
+    }
+
+    func setTitlebarHeight(_ h: Double) {
+        let strip = ZenRevealStrip.height(titlebar: h)
+        if abs(strip - stripHeight) > 0.5 { stripHeight = strip }
     }
 
     init(preferences: LumiPreferences) {
@@ -145,6 +153,8 @@ struct ZenCornerDock: View {
         }
         .padding(.horizontal, 6)
         .frame(height: 28)
+        // Centred in the strip, level with the traffic lights.
+        .frame(height: zen.stripHeight)
         .padding(.leading, zen.dockLeading)
         .onGeometryChange(for: Double.self) { Double($0.frame(in: .global).maxX) } action: { zen.dockMaxX = $0 }
         .opacity(zen.isRevealed ? 1 : 0)
@@ -173,7 +183,8 @@ struct ZenChrome: ViewModifier {
             .background {
                 ZenWindowBridge(isOn: zen.isOn, buttonsVisible: zen.reveal.showsWindowButtons,
                                 reduced: !appState.motionEnabled, contentKey: zenContentKey,
-                                onDockLeading: { zen.setDockLeading($0) }) { x, y in zen.pointer(x: x, y: y) }
+                                onDockLeading: { zen.setDockLeading($0) },
+                                onTitlebarHeight: { zen.setTitlebarHeight($0) }) { x, y in zen.pointer(x: x, y: y) }
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }
@@ -181,6 +192,17 @@ struct ZenChrome: ViewModifier {
             // SwiftUI scroll views: no edge effect under the title bar
             // (AppKit ones: ZenWindowSurface, through the bridge).
             .scrollEdgeEffectHidden(zen.isOn, for: .top)
+            // The revealed strip: opaque chrome under the lights and the
+            // dock, so the note scrolling beneath never shows through
+            // them. Overlaid (the page never moves); hidden, it is fully
+            // transparent and click-through.
+            .overlay(alignment: .top) {
+                if zen.isOn {
+                    ZenRevealStrip(isRevealed: zen.isRevealed, height: zen.stripHeight,
+                                   animation: appState.zenDissolve)
+                        .ignoresSafeArea(edges: .top)
+                }
+            }
             .overlay(alignment: .topLeading) {
                 if zen.isOn {
                     ZenCornerDock()
@@ -209,18 +231,21 @@ struct ZenWindowBridge: NSViewRepresentable {
     var reduced: Bool
     var contentKey: String
     var onDockLeading: (Double) -> Void
+    var onTitlebarHeight: (Double) -> Void
     var onPointer: (Double?, Double?) -> Void
 
     func makeNSView(context: Context) -> ZenTrackingView {
         let v = ZenTrackingView()
         v.onPointer = onPointer
         v.onDockLeading = onDockLeading
+        v.onTitlebarHeight = onTitlebarHeight
         return v
     }
 
     func updateNSView(_ v: ZenTrackingView, context: Context) {
         v.onPointer = onPointer
         v.onDockLeading = onDockLeading
+        v.onTitlebarHeight = onTitlebarHeight
         v.update(isOn: isOn, buttonsVisible: buttonsVisible, reduced: reduced, contentKey: contentKey)
     }
 
@@ -232,6 +257,7 @@ struct ZenWindowBridge: NSViewRepresentable {
 final class ZenTrackingView: NSView {
     var onPointer: ((Double?, Double?) -> Void)?
     var onDockLeading: ((Double) -> Void)?
+    var onTitlebarHeight: ((Double) -> Void)?
     private var isOn = false
     private var contentKey = ""
     private var buttonsVisible = true
@@ -257,7 +283,12 @@ final class ZenTrackingView: NSView {
         self.reduced = reduced
         updateTracking()
         // After SwiftUI's own titlebar pass (hiding the toolbar relays it out).
-        if changed { DispatchQueue.main.async { [weak self] in self?.applyButtons(animated: true) } }
+        if changed {
+            DispatchQueue.main.async { [weak self] in
+                self?.applyButtons(animated: true)
+                self?.reportDockLeading()
+            }
+        }
         if surfaceChanged { applySurface() }
     }
 
@@ -280,6 +311,8 @@ final class ZenTrackingView: NSView {
         // The lights' room even while faded out (the dock reveals with them).
         let inset = TrafficLights.leadingInset(in: window, includeTransparent: true)
         onDockLeading?(Double(inset > 0 ? inset : TrafficLights.gap))
+        // Title bar height (0 in full screen): what the strip covers.
+        onTitlebarHeight?(Double(max(0, window.frame.height - window.contentLayoutRect.maxY)))
     }
 
     override func viewDidMoveToWindow() {

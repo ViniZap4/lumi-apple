@@ -107,6 +107,114 @@ struct ZenSurfaceTests {
         #expect(w.titlebarSeparatorStyle == .automatic)
     }
 
+    /// The real strip over a page whose text runs under the title bar.
+    struct StripHost: View {
+        let reveal: Reveal
+        let height: CGFloat
+        var body: some View {
+            Reader()
+                .frame(minWidth: 700, minHeight: 400)
+                .ignoresSafeArea(.container, edges: .top)
+                .overlay(alignment: .top) {
+                    ZenRevealStrip(isRevealed: reveal.on, height: height, animation: nil)
+                        .ignoresSafeArea(edges: .top)
+                }
+                // Reference swatch: the theme background as the page
+                // draws it (the shell's chrome colour).
+                .overlay(alignment: .bottomTrailing) {
+                    LumiTheme.tokyoNight.tokens.background.frame(width: 60, height: 40)
+                }
+                .environment(\.theme, LumiTheme.tokyoNight.tokens)
+        }
+    }
+
+    /// Owner report, 2026-12-01: the revealed strip was transparent, the
+    /// note scrolled visibly behind the lights and the dock. Revealed, it
+    /// is opaque chrome (theme background, hairline under it) over the
+    /// whole width; hidden, the page shows through untouched; it never
+    /// moves the page.
+    @Test("revealed strip is opaque chrome with a hairline; hidden it is not there")
+    func revealedStripIsOpaque() throws {
+        _ = NSApplication.shared
+        let reveal = Reveal()
+        let w = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 700, height: 400),
+                         styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                         backing: .buffered, defer: false)
+        w.isReleasedWhenClosed = false
+        w.titleVisibility = .hidden
+        w.titlebarAppearsTransparent = true
+        let titlebar = w.frame.height - w.contentLayoutRect.maxY
+        let height = ZenRevealStrip.height(titlebar: titlebar)
+        #expect(height >= titlebar && height >= 28)
+        let hc = NSHostingController(rootView: StripHost(reveal: reveal, height: height))
+        w.contentViewController = hc
+        defer { w.close() }
+        ZenWindowSurface.apply(true, to: w)
+        pump(w)
+        let root = try #require(w.contentView?.superview)
+        let scroll = try #require(find(NSScrollView.self, in: root))
+        let scrollTop = scroll.convert(scroll.bounds, to: nil).maxY
+
+        func near(_ a: NSColor, _ b: NSColor, _ tol: CGFloat) -> Bool {
+            abs(a.redComponent - b.redComponent) < tol && abs(a.greenComponent - b.greenComponent) < tol
+                && abs(a.blueComponent - b.blueComponent) < tol
+        }
+        func snapshot() throws -> NSBitmapImageRep {
+            let rep = try #require(root.bitmapImageRepForCachingDisplay(in: root.bounds))
+            root.cacheDisplay(in: root.bounds, to: rep)
+            return rep
+        }
+        func color(_ rep: NSBitmapImageRep, _ x: CGFloat, _ y: CGFloat) -> NSColor? {
+            let scale = CGFloat(rep.pixelsWide) / root.bounds.width
+            return rep.colorAt(x: Int(x * scale), y: Int(y * scale))?.usingColorSpace(.sRGB)
+        }
+        // Share of the band (past the traffic lights, above the hairline)
+        // that is exactly `ref`.
+        func share(_ rep: NSBitmapImageRep, of ref: NSColor) -> Double {
+            var total = 0, same = 0
+            var y: CGFloat = 2
+            while y < height - 2 {
+                var x: CGFloat = 100
+                while x < root.bounds.width - 20 {
+                    if let c = color(rep, x, y) {
+                        total += 1
+                        if near(c, ref, 0.004) { same += 1 }
+                    }
+                    x += 2
+                }
+                y += 1
+            }
+            return total > 0 ? Double(same) / Double(total) : 0
+        }
+
+        // Revealed: the band is one opaque colour, the theme's chrome.
+        reveal.on = true
+        pump(w)
+        let shown = try snapshot()
+        try png(root, "zen-strip-revealed")
+        let chrome = try #require(color(shown, root.bounds.width - 30, height / 2))
+        let swatch = try #require(color(shown, root.bounds.width - 30, root.bounds.height - 20))
+        #expect(near(chrome, swatch, 0.004), "strip colour \(chrome) is not the theme background \(swatch)")
+        let opaque = share(shown, of: chrome)
+        #expect(opaque > 0.999, "revealed strip lets the page through (share \(opaque))")
+        // The hairline under it (the normal top bar's).
+        let line = try #require(color(shown, root.bounds.width / 2, height - 0.25))
+        #expect(!near(line, chrome, 0.01), "no hairline under the revealed strip")
+        #expect(scroll.convert(scroll.bounds, to: nil).maxY == scrollTop, "the strip moved the page")
+
+        // Hidden: the page's first line shows through the band (no strip),
+        // and clicks there reach the page.
+        reveal.on = false
+        pump(w)
+        try png(root, "zen-strip-hidden")
+        let through = share(try snapshot(), of: chrome)
+        #expect(through < 0.97, "hidden strip still covers the page (share \(through))")
+        let probe = CGPoint(x: 300, y: w.frame.height - height / 2)
+        let hit = root.hitTest(root.convert(probe, from: nil))
+        #expect(hit.map { $0 === scroll || $0.isDescendant(of: scroll) } ?? false, "hidden strip takes clicks: \(String(describing: hit))")
+        ZenWindowSurface.apply(false, to: w)
+    }
+
     private func png(_ v: NSView, _ name: String) throws {
         guard let dir = ProcessInfo.processInfo.environment["LUMI_RENDER_DIR"] else { return }
         let rep = try #require(v.bitmapImageRepForCachingDisplay(in: v.bounds))
