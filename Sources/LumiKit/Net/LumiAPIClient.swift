@@ -355,7 +355,7 @@ public actor LumiAPIClient {
         return try await request(method: "GET", path: path, body: nil as EmptyBody?, requireToken: true)
     }
 
-    /// `POST /api/vaults/:vault/notes/:id/diff` — capability `note.write`
+    /// `POST /api/vaults/:vault/notes/:id/diff` — capability `note.edit`
     /// required. Sends the full new body; the server CRDT computes the
     /// minimal (remove, insert) op against the current state, preserves
     /// concurrent edits, and returns the post-merge snapshot. Pass the
@@ -376,7 +376,7 @@ public actor LumiAPIClient {
         return try await request(method: "POST", path: path, body: body, requireToken: true)
     }
 
-    /// `POST /api/vaults/:vault/notes/:id/diff` — capability `note.write`
+    /// `POST /api/vaults/:vault/notes/:id/diff` — capability `note.edit`
     /// required. Phase H slice 3 sibling of `applyNoteDiff`: instead of
     /// sending the full body text and letting the server compute the
     /// delta, the caller produces a lib0-v1 Y.Doc update locally (via
@@ -464,7 +464,7 @@ public actor LumiAPIClient {
         let _: EmptyResponse = try await request(method: "DELETE", path: path, body: EmptyBody(), requireToken: true)
     }
 
-    /// `PATCH /api/vaults/:vault/notes/:id` — capability `note.write` required
+    /// `PATCH /api/vaults/:vault/notes/:id` — capability `note.edit` required
     /// (plus `note.move` if `path` is provided). Each field is optional; nil
     /// means "leave alone". Returns the updated note metadata DTO (matching
     /// the list endpoint's row shape) so the caller can refresh its cache.

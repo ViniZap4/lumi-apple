@@ -189,7 +189,7 @@ extension AppState {
             }
         case let .remote(vault):
             // Writers edit live; Viewers and mirror books read live (M2).
-            let mode: SyncMode = can("note.write") ? .edit : .read
+            let mode: SyncMode = can(NoteCapability.edit) ? .edit : .read
             guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
                   let live = remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: awarenessUser, mode: mode) else { return nil }
             let view = docView(for: live, owner: owner)

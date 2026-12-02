@@ -255,7 +255,7 @@ extension AppState {
     }
 
     func canWritePane(_ path: String) -> Bool {
-        explorer.isLocal || can("note.write")
+        explorer.isLocal || can(NoteCapability.edit)
     }
 
     /// Close a pane (`⌃w q`, `:q`, `:close`, the × in its header). The
@@ -367,7 +367,7 @@ extension AppState {
         }
         guard let path = noteLayout.notePath(id) else { return }
         if view.isEditing, !canWritePane(path) {
-            showToast("read-only — note.write required", tone: .warning)
+            showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
             return
         }
         withMotion(.fast) { noteLayout.setContent(.note(path: path, view: view), for: id) }

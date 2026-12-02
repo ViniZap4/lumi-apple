@@ -351,7 +351,7 @@ struct SecondaryNotePane: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     if session?.termination == nil, canEdit { ProgressView().controlSize(.small) }
-                    Text(canEdit ? "connecting to live editing…" : "read-only — note.write required")
+                    Text(canEdit ? "conectando à edição ao vivo…" : "Somente leitura: seu papel neste livro não permite editar notas.")
                         .font(ShellFont.chrome)
                         .foregroundStyle(theme.textDim)
                 }
@@ -383,7 +383,7 @@ struct SecondaryNotePane: View {
             guard let row else { return }
             if LumiCRDT.isSupported {
                 // Writers edit live; Viewers and mirror books read live (M2).
-                let mode: SyncMode = appState.can("note.write") ? .edit : .read
+                let mode: SyncMode = appState.can(NoteCapability.edit) ? .edit : .read
                 boundSession = appState.remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: appState.awarenessUser, mode: mode)
             }
             if boundSession?.hasSynced != true {

@@ -214,7 +214,7 @@ extension AppState {
             ShellMenuItem(id: "open", label: "Open", keys: "⏎") { self.floatingOpen(entry, .current) },
             ShellMenuItem(id: "open-right", label: "Open right", keys: "⌃v") { self.floatingOpen(entry, .vsplit) },
             ShellMenuItem(id: "open-below", label: "Open below", keys: "⌃s") { self.floatingOpen(entry, .hsplit) },
-            ShellMenuItem(id: "edit", label: "Edit", keys: "e", enabled: explorer.isLocal || can("note.write")) { self.open(entry, edit: true) },
+            ShellMenuItem(id: "edit", label: "Edit", keys: "e", enabled: explorer.isLocal || can(NoteCapability.edit)) { self.open(entry, edit: true) },
             ShellMenuItem(id: "rename", label: "Rename / move…", keys: "r", enabled: !offline, separatorAbove: true) {
                 self.selectExplorerEntry(entry)
                 self.beginRename()
@@ -306,8 +306,8 @@ extension AppState {
             }
         case .remote:
             guard requireOnline("moving notes") else { return }
-            guard can("note.write"), let note = entry.note else {
-                showToast("you can't move notes in this book (note.write)", tone: .warning)
+            guard can(NoteCapability.move), let note = entry.note else {
+                showToast("Seu papel neste livro não permite mover notas.", tone: .warning)
                 return
             }
             let file = NoteTree.baseName(path)
@@ -350,8 +350,8 @@ extension AppState {
             return
         }
         if let id = selectedRemoteNoteID {
-            guard can("note.write") else {
-                showToast("read-only — note.write required", tone: .warning)
+            guard can(NoteCapability.edit) else {
+                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
                 return
             }
             guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable else {
@@ -386,8 +386,8 @@ extension AppState {
             return true
         }
         if let id = selectedRemoteNoteID {
-            guard can("note.write") else {
-                showToast("read-only — note.write required", tone: .warning)
+            guard can(NoteCapability.edit) else {
+                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
                 return false
             }
             guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable else {
@@ -463,8 +463,8 @@ extension AppState {
         }
         if let id = selectedRemoteNoteID {
             guard requireOnline("renaming notes") else { return }
-            guard can("note.write") else {
-                showToast("you can't rename notes in this book (note.write)", tone: .warning)
+            guard can(NoteCapability.move) else {
+                showToast("Seu papel neste livro não permite renomear notas.", tone: .warning)
                 return
             }
             Task {

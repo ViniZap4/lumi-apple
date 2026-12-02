@@ -234,7 +234,7 @@ public final class RemoteEditorState {
         case .network(let m): return "network error: \(m)"
         case .server(_, let code, let detail):
             switch code {
-            case "forbidden": return "you don't have permission to edit this note (note.write)"
+            case "forbidden": return "Seu papel neste livro não permite editar esta nota."
             case "not_found": return "this note no longer exists on the server"
             case "validation_failed", "validation": return detail ?? "validation failed"
             case "crdt_unavailable": return "the server's CRDT service is offline — try again shortly"

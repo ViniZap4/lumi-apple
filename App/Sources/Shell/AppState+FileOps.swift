@@ -50,8 +50,8 @@ extension AppState {
                 showToast("folders on a server book are renamed through their notes", tone: .warning)
                 return
             }
-            guard can("note.write") else {
-                showToast("you can't rename notes in this book (note.write)", tone: .warning)
+            guard can(NoteCapability.move) else {
+                showToast("Seu papel neste livro não permite renomear notas.", tone: .warning)
                 return
             }
         }

@@ -44,7 +44,7 @@ struct NoteTitleControl: View {
     @State private var hoverTitle = false
 
     private var canWrite: Bool {
-        appState.selectedEntry != nil || appState.can("note.write")
+        appState.selectedEntry != nil || appState.can(NoteCapability.edit)
     }
 
     var body: some View {
@@ -148,13 +148,13 @@ struct NoteBarActions: View {
     private var editing: Bool { appState.isEditing }
 
     private var canWrite: Bool {
-        appState.selectedEntry != nil || appState.can("note.write")
+        appState.selectedEntry != nil || appState.can(NoteCapability.edit)
     }
 
     /// Remote markdown note of a book that feeds a publish mirror (M3).
     private var publishNoteID: String? {
         guard let id = appState.selectedRemoteNoteID, appState.openNoteKind == .markdown,
-              appState.can("note.write"), appState.remoteVaultsStore.hasPublishMirror else { return nil }
+              appState.can(NoteCapability.edit), appState.remoteVaultsStore.hasPublishMirror else { return nil }
         return id
     }
 

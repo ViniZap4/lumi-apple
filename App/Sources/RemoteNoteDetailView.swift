@@ -59,7 +59,7 @@ struct RemoteNoteDetailView: View {
         return false
     }
 
-    /// `note.write` capability check. Mirrors the audit/invite checks in
+    /// `note.edit` capability check. Mirrors the audit/invite checks in
     /// `RemoteVaultDetailView` — matches against the current session's
     /// member row inside the active vault.
     /// Edit socket for writers on a normal book, read socket otherwise.
@@ -70,7 +70,7 @@ struct RemoteNoteDetailView: View {
     private var canEditNotes: Bool {
         guard let account = appState.activeAccount,
               let caps = appState.remoteVaultsStore.capabilities(forUsername: account.username) else { return false }
-        return caps.contains { $0 == "*" || $0 == "note.*" || $0 == "note.write" || $0 == "vault.*" }
+        return NoteCapability.grants(caps, NoteCapability.edit)
     }
 
     private var displayTitle: String {

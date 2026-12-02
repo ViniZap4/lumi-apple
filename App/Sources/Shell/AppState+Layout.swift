@@ -80,7 +80,7 @@ extension AppState {
         if selectedEntry != nil {
             editorMode = editorOn ? .edit : .view
         } else if selectedRemoteNoteID != nil {
-            remoteEditorMode = editorOn && can("note.write") ? .edit : .view
+            remoteEditorMode = editorOn && can(NoteCapability.edit) ? .edit : .view
         }
     }
 
@@ -122,7 +122,7 @@ extension AppState {
             remoteVaultsStore.closeOpenNote()
             remoteEditor.reset()
         }
-        remoteEditorMode = edit && can("note.write") ? .edit : .view
+        remoteEditorMode = edit && can(NoteCapability.edit) ? .edit : .view
         selectedRemoteNoteID = id
         let store = remoteVaultsStore
         Task { await store.loadOpenNote(vaultID: vaultID, noteID: id) }

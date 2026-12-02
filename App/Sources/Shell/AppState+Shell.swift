@@ -101,8 +101,7 @@ extension AppState {
         if remoteVaultsStore.selectedVaultIsMirror, capability.hasPrefix("note."), capability != "note.read" { return false }
         guard let account = activeAccount,
               let caps = remoteVaultsStore.capabilities(forUsername: account.username) else { return false }
-        let ns = capability.split(separator: ".").first.map { String($0) + ".*" } ?? ""
-        return caps.contains { $0 == "*" || $0 == capability || $0 == ns || $0 == "vault.*" }
+        return NoteCapability.grants(caps, capability)
     }
 
     /// True when Book settings has anything to show beyond the basics.
@@ -185,8 +184,8 @@ extension AppState {
         if selectedEntry != nil {
             editorMode = on ? .edit : .view
         } else if selectedRemoteNoteID != nil {
-            if on && !can("note.write") {
-                showToast("read-only — note.write required", tone: .warning)
+            if on && !can(NoteCapability.edit) {
+                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
                 return
             }
             remoteEditorMode = on ? .edit : .view

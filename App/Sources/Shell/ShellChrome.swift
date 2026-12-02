@@ -271,7 +271,7 @@ struct ShellStatusLine: View {
             }
             if appState.selectedRemoteNoteID != nil {
                 out.append(livePhase)
-                if !appState.can("note.write") { out.append("read-only") }
+                if !appState.can(NoteCapability.edit) { out.append("read-only") }
             } else if appState.editor.isDirty {
                 out.append("modified")
             }

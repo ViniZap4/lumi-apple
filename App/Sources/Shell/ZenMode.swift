@@ -118,7 +118,7 @@ struct ZenCornerDock: View {
     @Environment(\.theme) private var theme
 
     private var canWrite: Bool {
-        appState.selectedEntry != nil || appState.can("note.write")
+        appState.selectedEntry != nil || appState.can(NoteCapability.edit)
     }
 
     var body: some View {

@@ -708,7 +708,7 @@ struct RemoteVaultDetailView: View {
     }
 
     /// `note.create` capability check (slice 4b). Mirrors the note.read /
-    /// note.write checks elsewhere.
+    /// note.edit checks elsewhere.
     private var canCreateNotes: Bool {
         guard let account = appState.activeAccount else { return false }
         let me = appState.remoteVaultsStore.members.first { $0.username == account.username }
