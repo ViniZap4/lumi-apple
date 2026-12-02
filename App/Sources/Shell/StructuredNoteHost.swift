@@ -152,7 +152,9 @@ struct StructuredPane: View {
                     meta: appState.remoteVaultsStore.frontmatters[context.noteID],
                     onMetaPatch: { [noteID = context.noteID] in appState.writeServerNoteMeta(noteID: noteID, $0) },
                     onLinkURL: { context.routeURL($0) },
-                    linkHover: context.linkHover
+                    linkHover: context.linkHover,
+                    uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
+                    listAttachments: { await appState.attachmentPaths() }
                 )
                 .id(context.noteID)
                 .task(id: context.noteID) {
@@ -177,7 +179,9 @@ struct StructuredPane: View {
                     onMode: modeRequest,
                     canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
                     onLinkURL: { context.routeURL($0) },
-                    linkHover: context.linkHover
+                    linkHover: context.linkHover,
+                    uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
+                    listAttachments: { await appState.attachmentPaths() }
                 )
             } else {
                 NoteSkeleton()
@@ -197,6 +201,9 @@ struct StructuredPane: View {
     }
 
     private var kind: StructuredKind { context.kind == .canvas ? .canvas : .kanban }
+
+    /// The canvas may upload into the book (a writer; not a mirror).
+    private var canUpload: Bool { context.kind == .canvas && !context.isReadOnly }
 
     /// Reading ⇄ Edit from the board's keys (SPEC-PARTE2 §5a).
     private var modeRequest: (StructuredModeKeys.Request) -> Void {

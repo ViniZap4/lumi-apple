@@ -73,6 +73,21 @@ extension AppState {
         }
     }
 
+    /// Book paths of the open book's attachments (the canvas "Imagem"
+    /// picker): files on disk, or the files API listing.
+    func attachmentPaths() async -> [String] {
+        switch explorer.source {
+        case let .local(root):
+            return await Task.detached(priority: .userInitiated) { LocalFileList.shared.files(root, fresh: true) }.value
+        case .remote:
+            guard let a = await remoteVaultsStore.attachments(),
+                  let list = try? await a.client.list() else { return [] }
+            return list.map(\.path)
+        case .none:
+            return []
+        }
+    }
+
     // MARK: Upload
 
     /// Upload `data` named `name` into the open book's `attachments/`

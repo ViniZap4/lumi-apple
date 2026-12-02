@@ -1,4 +1,5 @@
 import SwiftUI
+import UniformTypeIdentifiers
 import LumiKit
 #if canImport(AppKit)
 import AppKit
@@ -37,6 +38,8 @@ public struct CanvasBoardView: View {
     @Environment(\.structuredLinks) private var links
     /// The press started on a link (a click, not a drag, follows it).
     @State private var linkPress = false
+    /// Files dragged over the canvas.
+    @State private var dropTargeted = false
 
     public init(model: CanvasBoardModel, title: String = "", status: String? = nil, motion: Bool = true,
                 onSource: (() -> Void)? = nil, onSourceAt: ((Int) -> Void)? = nil, embedded: Bool = false) {
@@ -91,6 +94,19 @@ public struct CanvasBoardView: View {
             #endif
             .onAppear { model.setSize(geo.size) }
             .onChange(of: geo.size) { _, s in model.setSize(s) }
+            // Files dropped from the Finder: uploaded to attachments/,
+            // then file nodes at the drop point (one transaction).
+            .dropDestination(for: URL.self) { urls, location in
+                drop(urls, at: location)
+            } isTargeted: { dropTargeted = $0 && model.isEditable && model.upload != nil }
+            .overlay {
+                if dropTargeted {
+                    RoundedRectangle(cornerRadius: 12, style: .continuous)
+                        .strokeBorder(theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 2, dash: [6, 5]))
+                        .padding(6)
+                        .allowsHitTesting(false)
+                }
+            }
         }
         .overlay(alignment: .topLeading) { nodeBar }
         .overlay(alignment: .top) { addBar }
@@ -458,9 +474,61 @@ public struct CanvasBoardView: View {
         .accessibilityLabel(CanvasEmptyState.title)
     }
 
+    // MARK: - Files (drop, upload)
+
+    private func drop(_ urls: [URL], at location: CGPoint) -> Bool {
+        guard model.isEditable, model.upload != nil else { return false }
+        let files = urls.filter { $0.isFileURL && CanvasBoardModel.droppable($0.lastPathComponent) }
+        guard !files.isEmpty else {
+            model.flash("Tipo não suportado: imagens, vídeo, áudio ou PDF")
+            return false
+        }
+        let at = model.world(location)
+        Task { await model.uploadAndAdd(Self.read(files), at: at) }
+        return true
+    }
+
+    /// Bytes of picked / dropped files (25 MB is the server's cap; the
+    /// upload says why when it refuses).
+    nonisolated static func read(_ urls: [URL]) -> [(name: String, data: Data)] {
+        urls.compactMap { u in
+            let scoped = u.startAccessingSecurityScopedResource()
+            defer { if scoped { u.stopAccessingSecurityScopedResource() } }
+            return (try? Data(contentsOf: u)).map { (u.lastPathComponent, $0) }
+        }
+    }
+
+    /// "Enviar arquivo do Mac…": an open panel inside the app.
+    private func chooseFiles() {
+        #if canImport(AppKit)
+        let at = model.picker?.at ?? model.centerWorld
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = [.image]
+        panel.prompt = "Enviar"
+        panel.message = "Imagens para o canvas (vão para attachments/)"
+        guard panel.runModal() == .OK else { return }
+        let files = panel.urls.filter { CanvasBoardModel.droppable($0.lastPathComponent) }
+        guard !files.isEmpty else { return model.flash("Tipo não suportado") }
+        Task { await model.uploadAndAdd(Self.read(files), at: at) }
+        #endif
+    }
+
     @ViewBuilder
     private var noticeView: some View {
-        if let n = model.notice {
+        if model.uploading > 0 {
+            HStack(spacing: 8) {
+                ProgressView().controlSize(.small)
+                Text(model.uploading == 1 ? "enviando…" : "enviando \(model.uploading) arquivos…")
+            }
+            .font(.callout)
+            .foregroundStyle(theme.text)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Capsule().fill(theme.overlayBackground))
+            .overlay(Capsule().stroke(theme.border, lineWidth: 0.5))
+            .padding(.bottom, 16)
+        } else if let n = model.notice {
             Text(n)
                 .font(.callout)
                 .foregroundStyle(theme.text)
@@ -490,13 +558,28 @@ public struct CanvasBoardView: View {
             }
             .padding(10)
             Divider().overlay(theme.separator)
+            if model.picker?.kind == .image, model.upload != nil {
+                Button(action: chooseFiles) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "square.and.arrow.up").foregroundStyle(theme.accent)
+                        Text("Enviar arquivo do Mac…").foregroundStyle(theme.text)
+                        Spacer()
+                        Text("vai para attachments/").font(.caption).foregroundStyle(theme.textDim)
+                    }
+                    .padding(.horizontal, 10).padding(.vertical, 7)
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help("Escolher imagens no Mac e enviar para o livro")
+                Divider().overlay(theme.separator)
+            }
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     let list = model.pickList
                     ForEach(Array(list.enumerated()), id: \.element.path) { i, n in
                         Button { model.pick(n) } label: {
                             HStack(spacing: 8) {
-                                Image(systemName: "doc.text").foregroundStyle(theme.textDim)
+                                Image(systemName: model.picker?.kind == .image ? "photo" : "doc.text").foregroundStyle(theme.textDim)
                                 Text(n.title ?? (n.path as NSString).deletingPathExtension)
                                     .foregroundStyle(theme.text)
                                 Spacer()
@@ -600,7 +683,7 @@ public struct CanvasBoardView: View {
                 if n.type == .text || n.type == .group {
                     barButton("pencil", "Editar (Enter)") { model.startEdit(n) }
                 }
-                if n.type == .file || n.type == .link {
+                if n.type == .link || (n.type == .file && !CanvasBoardModel.isImagePath(n.file) && !CanvasBoardModel.isMediaPath(n.file)) {
                     barButton("arrow.up.right.square", "Abrir (g f · ⌘-clique ao lado)") { model.open(n, split: Self.commandDown) }
                 }
                 barButton("trash", "Excluir (d · desfaz com u)", tint: theme.error) { model.deleteSelection() }
@@ -727,8 +810,26 @@ struct CanvasNodeCard: View {
     var body: some View {
         switch node.type {
         case .group: group
+        case .file where CanvasBoardModel.isImagePath(node.file): imageCard
         default: card
         }
+    }
+
+    /// An image file node (#2): the image itself, fitted to the node's
+    /// box and clipped to it, loaded through the book's attachment source
+    /// (disk for a local book, the files API with the token + ETag cache
+    /// for a server book). Missing → a calm chip, never a broken icon.
+    private var imageCard: some View {
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        return ZStack {
+            shape.fill(surface)
+            CanvasAttachmentImage(path: node.file)
+                .frame(width: node.width, height: node.height)
+            shape.stroke(tint ?? theme.border, lineWidth: tint == nil ? 1 : 2)
+        }
+        .frame(width: node.width, height: node.height)
+        .clipShape(shape)
+        .shadow(color: .black.opacity(theme.isDark ? 0.3 : 0.07), radius: 3, y: 1)
     }
 
     private var group: some View {
@@ -799,9 +900,25 @@ struct CanvasNodeCard: View {
         .onChange(of: node.height) { _, _ in onOverflow?(overflow) }
     }
 
+    static func mediaSymbol(_ p: String) -> String {
+        switch (p as NSString).pathExtension.lowercased() {
+        case "pdf": return "doc.richtext"
+        case "mp3", "m4a", "ogg", "wav": return "waveform"
+        default: return "film"
+        }
+    }
+
+    static func mediaLabel(_ p: String) -> String {
+        switch (p as NSString).pathExtension.lowercased() {
+        case "pdf": return "PDF"
+        case "mp3", "m4a", "ogg", "wav": return "áudio"
+        default: return "vídeo"
+        }
+    }
+
     private var fileHeader: some View {
         HStack(spacing: 6) {
-            Image(systemName: CanvasBoardModel.isImagePath(node.file) ? "photo" : "doc.text")
+            Image(systemName: CanvasBoardModel.isMediaPath(node.file) ? Self.mediaSymbol(node.file) : "doc.text")
             Text((node.file as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "", options: [.anchored, .backwards, .caseInsensitive])
                 + (node.subpath.map { " › " + ($0.hasPrefix("#") ? String($0.dropFirst()) : $0).replacingOccurrences(of: "#", with: " › ") } ?? ""))
                 .lineLimit(1)
@@ -850,11 +967,16 @@ struct CanvasNodeCard: View {
                 case .loading?:
                     ProgressView().controlSize(.small).padding(12)
                 default:
-                    Text(node.file.isEmpty ? "Sem arquivo"
-                         : CanvasBoardModel.isImagePath(node.file) ? node.file : "Nota não encontrada: \(node.file)")
-                        .font(.callout)
-                        .foregroundStyle(theme.textDim)
-                        .padding(12)
+                    if CanvasBoardModel.isMediaPath(node.file) {
+                        AttachmentChip(name: (node.file as NSString).lastPathComponent, detail: Self.mediaLabel(node.file),
+                                       symbol: Self.mediaSymbol(node.file))
+                            .padding(12)
+                    } else {
+                        Text(node.file.isEmpty ? "Sem arquivo" : "Nota não encontrada: \(node.file)")
+                            .font(.callout)
+                            .foregroundStyle(theme.textDim)
+                            .padding(12)
+                    }
                 }
             }
         case .link:
@@ -1043,5 +1165,28 @@ struct CanvasInvalidBanner: View {
         .padding(.horizontal, 14).padding(.vertical, 8)
         .background(theme.warning.opacity(0.12))
         .overlay(alignment: .bottom) { Rectangle().fill(theme.warning.opacity(0.4)).frame(height: 0.5) }
+    }
+}
+
+/// An image file node's picture: the book's attachment (see
+/// `CanvasNodeCard.imageCard`), fitted, or a calm chip.
+struct CanvasAttachmentImage: View {
+    let path: String
+
+    var body: some View {
+        if let url = URL(string: path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? path),
+           AttachmentCenter.shared.source != nil {
+            AttachmentGate(url: url, alt: path, image: true) { _, img in
+                if let img {
+                    Image(platformImage: img).resizable().scaledToFit()
+                } else {
+                    AttachmentChip(name: NoteTree.baseName(path), detail: "imagem ilegível").padding(12)
+                }
+            }
+            // Canvas file paths are book paths (Obsidian): no note folder.
+            .environment(\.markdownEmbedHost, nil)
+        } else {
+            AttachmentChip(name: NoteTree.baseName(path), detail: "sem acesso aos anexos").padding(12)
+        }
     }
 }

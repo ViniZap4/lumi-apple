@@ -53,8 +53,17 @@ public final class CanvasBoardModel {
     /// the trackpad and the keys). Off for hosts that still pan there.
     public var emptyDragSelects = false
     /// Image files offered by the "Imagem" picker (hosts that list the
-    /// book's attachments set it; a typed path works too).
+    /// book's attachments set it, or `loadImages`; a typed path works too).
     public var images: [CanvasNoteRef] = []
+    /// Lists the book's attachments (book paths) when the image picker
+    /// opens.
+    @ObservationIgnored public var loadImages: (@MainActor () async -> [String])?
+    /// Uploads a file into the book's `attachments/` (name, bytes) and
+    /// returns its book path; nil when it failed (the host said why).
+    /// Without it the canvas offers no upload and ignores dropped files.
+    @ObservationIgnored public var upload: (@MainActor (String, Data) async -> String?)?
+    /// Files being uploaded for a drop / the picker (the view shows it).
+    public private(set) var uploading = 0
 
     public enum PreviewState: Equatable, Sendable {
         case loading
@@ -501,6 +510,57 @@ public final class CanvasBoardModel {
 
     public static func isImagePath(_ p: String) -> Bool { imageExt.contains((p as NSString).pathExtension.lowercased()) }
 
+    /// Video, audio and PDF attachments: shown as a file card, never
+    /// previewed as a note.
+    public static func isMediaPath(_ p: String) -> Bool { mediaExt.contains((p as NSString).pathExtension.lowercased()) }
+
+    /// Add file nodes for book `paths` at world point `at` (the first
+    /// centred there, the next ones cascading) as ONE transaction — one
+    /// undo step — and select them.
+    @discardableResult
+    public func addFiles(_ paths: [String], at: CGPoint) -> Bool {
+        guard !paths.isEmpty else { return false }
+        var ids: [String] = []
+        var ops: [OpRequest] = []
+        for (i, path) in paths.enumerated() {
+            let id = newID()
+            ids.append(id)
+            let media = Self.isMediaPath(path) && !Self.isImagePath(path)
+            let (w, h) = media ? (320, 120) : (400, 300)
+            let d = Double(i) * 40
+            ops.append(OpRequest("canvas.node.add", .obj([
+                "id": .str(id), "type": .str("file"), "file": .str(GS(path)),
+                "x": .num(JSNumber.round(at.x - Double(w) / 2 + d)), "y": .num(JSNumber.round(at.y - Double(h) / 2 + d)),
+                "width": .int(w), "height": .int(h),
+            ])))
+        }
+        guard run(ops) else { return false }
+        select(ids)
+        focusRequest += 1
+        return true
+    }
+
+    /// Upload `files` (name, bytes) into the book and add a file node per
+    /// upload that landed at world point `at`, in one transaction (a drop
+    /// on the canvas, or "Enviar arquivo…" in the image picker).
+    public func uploadAndAdd(_ files: [(name: String, data: Data)], at: CGPoint) async {
+        guard isEditable, let upload, !files.isEmpty else {
+            if !isEditable { flash(readOnly ? "Reading — e to edit" : "Read-only") }
+            return
+        }
+        picker = nil
+        uploading += files.count
+        var paths: [String] = []
+        for f in files {
+            if let p = await upload(f.name, f.data) { paths.append(p) }
+            uploading -= 1
+        }
+        addFiles(paths, at: at)
+    }
+
+    /// Files a drop may add: the attachment types the server accepts.
+    public static func droppable(_ name: String) -> Bool { AttachmentKind.isAllowed(name) }
+
     public var pickList: [CanvasNoteRef] {
         guard let picker, picker.kind != .link else { return [] }
         let q = picker.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
@@ -512,6 +572,12 @@ public final class CanvasBoardModel {
         guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
         if editing != nil { finishEdit() }
         picker = Picker(query: "", at: at ?? nextSlot(400), cursor: 0, kind: kind)
+        if kind == .image, let loadImages {
+            Task { [weak self] in
+                let list = await loadImages()
+                self?.images = list.filter(Self.isImagePath).sorted().map { CanvasNoteRef(path: $0, title: ($0 as NSString).lastPathComponent) }
+            }
+        }
     }
 
     public func pick(_ n: CanvasNoteRef) {
@@ -610,6 +676,8 @@ public final class CanvasBoardModel {
     public func open(_ n: CanvasNode, split: Bool = false) {
         switch n.type {
         case .file:
+            // An attachment is not a note: the node shows it.
+            if Self.isImagePath(n.file) || Self.isMediaPath(n.file) { return flash("Anexo: não abre como nota") }
             // `subpath` (`#Título`, `#^id`): opening goes to it.
             if !n.file.isEmpty { onOpenFile?(n.file + (n.subpath.map { $0.hasPrefix("#") ? $0 : "#" + $0 } ?? ""), split) }
         case .link:
@@ -654,6 +722,7 @@ public final class CanvasBoardModel {
     // MARK: - File previews
 
     private static let imageExt: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]
+    private static let mediaExt: Set<String> = ["mp4", "webm", "mov", "mp3", "m4a", "ogg", "wav", "pdf"]
 
     /// Key of a file node's preview: the file plus its `subpath`.
     public static func previewKey(_ n: CanvasNode) -> String {
@@ -665,7 +734,7 @@ public final class CanvasBoardModel {
             let f = n.file
             let key = Self.previewKey(n)
             let ext = (f as NSString).pathExtension.lowercased()
-            guard !f.isEmpty, previews[key] == nil, !Self.imageExt.contains(ext), ext != "canvas" else { continue }
+            guard !f.isEmpty, previews[key] == nil, !Self.imageExt.contains(ext), !Self.mediaExt.contains(ext), ext != "canvas" else { continue }
             guard let loadNote else {
                 previews[key] = .missing
                 continue

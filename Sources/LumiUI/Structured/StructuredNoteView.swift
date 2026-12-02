@@ -174,6 +174,11 @@ public struct StructuredNoteView: View {
     let onLinkURL: ((URL) -> Void)?
     /// The host's hover card for those links.
     let linkHover: MarkdownLinkHover?
+    /// Canvas: upload a file into the book's `attachments/` (name, bytes)
+    /// → its book path, nil on failure (the host toasts the reason).
+    let uploadAttachment: (@MainActor (String, Data) async -> String?)?
+    /// Canvas: the book's attachment paths (the "Imagem" picker).
+    let listAttachments: (@MainActor () async -> [String])?
 
     @State private var state: StructuredHostState
     @Environment(\.theme) private var theme
@@ -197,8 +202,12 @@ public struct StructuredNoteView: View {
         meta: AuditJSONValue? = nil,
         onMetaPatch: ((MetaPatch) -> Void)? = nil,
         onLinkURL: ((URL) -> Void)? = nil,
-        linkHover: MarkdownLinkHover? = nil
+        linkHover: MarkdownLinkHover? = nil,
+        uploadAttachment: (@MainActor (String, Data) async -> String?)? = nil,
+        listAttachments: (@MainActor () async -> [String])? = nil
     ) {
+        self.uploadAttachment = uploadAttachment
+        self.listAttachments = listAttachments
         self.onLinkURL = onLinkURL
         self.linkHover = linkHover
         self.canEdit = canEdit
@@ -311,6 +320,8 @@ public struct StructuredNoteView: View {
         }
         guard let c = state.canvas else { return }
         c.notes = notes
+        c.upload = uploadAttachment
+        c.loadImages = listAttachments
         c.onOpenFile = { path, split in openLink(path, split ? .split : .current) }
         c.onOpenURL = { url in openLink(url.absoluteString, .external) }
         if let onMode, canEdit {
