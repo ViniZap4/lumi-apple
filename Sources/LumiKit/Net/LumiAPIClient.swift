@@ -592,7 +592,14 @@ struct DeviceLinkRedeemRequest: Codable, Sendable {
     let code: String
     let verifier: String
     let label: String
+    var client: String = lumiClientKind
 }
+
+/// The `client` kind every sign-in of this app declares (login, register,
+/// device-link redeem; SPEC-OPS §10.5). The server stores it on the
+/// session and derives the op origin (`op:apple`) from it; servers before
+/// the ops layer ignore the field.
+public let lumiClientKind = "apple"
 
 /// Answer of `POST /api/auth/device-links`.
 public struct DeviceLinkCode: Codable, Sendable, Equatable {
@@ -625,6 +632,7 @@ public struct DeviceLinkCode: Codable, Sendable, Equatable {
 public struct LoginRequest: Codable, Sendable {
     public let username: String
     public let password: String
+    public var client: String = lumiClientKind
 }
 
 public struct RegisterRequest: Codable, Sendable {
@@ -632,12 +640,14 @@ public struct RegisterRequest: Codable, Sendable {
     public let password: String
     public let displayName: String
     public let consent: ConsentBody
+    public var client: String = lumiClientKind
 
     enum CodingKeys: String, CodingKey {
         case username
         case password
         case displayName = "display_name"
         case consent
+        case client
     }
 }
 
