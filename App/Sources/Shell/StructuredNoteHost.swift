@@ -100,9 +100,13 @@ extension AppState {
             openExternal(href)
         case .current, .split:
             let where_: LinkOpenWhere = target == .split ? .vsplit : .current
-            let path = NoteTree.normalizePath(href)
+            // A canvas file node's `subpath` (`plan.md#Riscos`, `#^id`).
+            let parts = href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+            let path = NoteTree.normalizePath(parts[0])
+            let anchor = parts.count > 1 && !parts[1].isEmpty ? parts[1] : nil
             if noteExists(path) {
                 openNoteIn(path, where: where_, from: leaf)
+                if let anchor { revealAnchor(anchor, path: path, leaf: where_ == .current ? leaf : nil) }
             } else {
                 // A card link (`[[x]]`, `x.md`): the shared link table.
                 openLink(href, where: where_, from: leaf)

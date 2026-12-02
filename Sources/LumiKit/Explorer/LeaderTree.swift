@@ -10,6 +10,12 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case newNote = "nn"
     /// `Space n k`: new Kanban board (the `a` prompt in board mode).
     case newBoard = "nk"
+    /// `Space y h`: copy a link to the heading at / above the caret
+    /// (`[[nota#Título]]`).
+    case copyHeadingLink = "yh"
+    /// `Space y b`: copy a link to the caret's block (`[[nota#^id]]`),
+    /// adding the `^id` when it has none.
+    case copyBlockLink = "yb"
 
     /// Key hint for palette rows and menus.
     public var hint: String { "␣" + rawValue }

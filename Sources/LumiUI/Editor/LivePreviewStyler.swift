@@ -33,9 +33,12 @@ public struct LivePreviewOptions: Equatable, Sendable {
     public var readingWidth: Double
     /// "Divisor": how `---` draws (same token as the reader).
     public var hrStyle: MarkdownHrStyle
+    /// Key of the note being edited (`![[#Título]]` transcludes from it).
+    public var noteKey: String?
 
     public init(scale: Double = 1, fontFamily: MarkdownFontFamily = .system, baseURL: URL? = nil, vaultRoot: URL? = nil, readingWidth: Double = 760,
-                hrStyle: MarkdownHrStyle = .line) {
+                hrStyle: MarkdownHrStyle = .line, noteKey: String? = nil) {
+        self.noteKey = noteKey
         self.scale = scale
         self.fontFamily = fontFamily
         self.baseURL = baseURL
@@ -394,8 +397,11 @@ final class LivePreviewStyler {
             if case let .table(t)? = MarkdownParser.parse(source).blocks.first { return .table(t) }
             return nil
         case let .image(source):
-            guard case let .media(ref)? = MarkdownParser.parse(source, baseURL: options.baseURL).blocks.first,
-                  Self.widgetKinds(ref.kind), Self.imageAllowed(ref.url, vaultRoot: options.vaultRoot) else { return nil }
+            guard case let .media(ref)? = MarkdownParser.parse(source, baseURL: options.baseURL).blocks.first else { return nil }
+            // A note transclusion resolves through the book's
+            // `TransclusionCenter` (same book only), never by URL.
+            if ref.kind == .markdown, ref.embed != nil { return .media(ref) }
+            guard Self.widgetKinds(ref.kind), Self.imageAllowed(ref.url, vaultRoot: options.vaultRoot) else { return nil }
             return .media(ref)
         }
     }

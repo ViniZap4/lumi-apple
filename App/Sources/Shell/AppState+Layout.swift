@@ -56,7 +56,7 @@ extension AppState {
     }
 
     /// Live Preview options for the editor (the reader's prose style).
-    func livePresentation(baseURL: URL?, vaultRoot: URL?, live: Bool? = nil) -> EditorPresentation {
+    func livePresentation(baseURL: URL?, vaultRoot: URL?, live: Bool? = nil, noteKey: String? = nil) -> EditorPresentation {
         guard live ?? (noteViewMode == .live) else { return .source }
         let family: MarkdownFontFamily
         switch preferences.readingFontFamily {
@@ -65,7 +65,8 @@ extension AppState {
         case .monospace: family = .monospace
         }
         return .live(LivePreviewOptions(scale: preferences.readingScale, fontFamily: family, baseURL: baseURL,
-                                        vaultRoot: vaultRoot, readingWidth: preferences.readingWidth, hrStyle: preferences.hrStyle))
+                                        vaultRoot: vaultRoot, readingWidth: preferences.readingWidth, hrStyle: preferences.hrStyle,
+                                        noteKey: noteKey ?? openNotePath))
     }
 
     /// Apply an open's edit intent to the primary pane's (just selected)

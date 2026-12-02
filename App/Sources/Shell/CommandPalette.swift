@@ -246,6 +246,16 @@ struct CommandPalette: View {
                 appState.showBookSettings = true
             }
             cmd("sync", "Sync now", "R", aliases: "refresh reload") { appState.refreshBook() }
+            if appState.panePath(appState.focusedLeaf) != nil {
+                cmd("copy-heading-link", "Copiar link para este título", LeaderCommand.copyHeadingLink.hint,
+                    aliases: "copy link heading title section anchor wikilink título seção") {
+                    appState.runLeader(.copyHeadingLink)
+                }
+                cmd("copy-block-link", "Copiar link para este bloco", LeaderCommand.copyBlockLink.hint,
+                    aliases: "copy link block reference ^id bloco referência") {
+                    appState.runLeader(.copyBlockLink)
+                }
+            }
             cmd("hidden", appState.preferences.explorerShowHidden ? "Hide hidden files" : "Show hidden files", ".", aliases: "dotfiles") {
                 appState.preferences.explorerShowHidden.toggle()
                 appState.explorer.setShowHidden(appState.preferences.explorerShowHidden)

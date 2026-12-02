@@ -74,6 +74,8 @@ public struct MarkdownReader: View {
     @State private var parsed: MarkdownDocument?
     @State private var parsedFor: String = ""
     @State private var yankFlashOpacity: Double = 0
+    /// At most 20 transclusions resolve in this rendered note.
+    @State private var transclusionBudget = TransclusionBudget()
 
     public init(
         title: String,
@@ -139,6 +141,7 @@ public struct MarkdownReader: View {
             onTableEdit: onTableEdit
         )
         .environment(\.markdownVaultRoot, vaultRoot)
+        .environment(\.markdownTransclusionBudget, transclusionBudget)
         .environment(\.markdownLinkAction, MarkdownLinkAction { url in
             onInAppLink?(url) ?? false
         })
@@ -162,7 +165,10 @@ public struct MarkdownReader: View {
         }
         .animation(.easeOut(duration: 0.16), value: zoom.item)
         .onAppear { reparseIfNeeded() }
-        .onChange(of: text) { _, _ in reparseIfNeeded() }
+        .onChange(of: text) { _, _ in
+            transclusionBudget.reset()
+            reparseIfNeeded()
+        }
         .onChange(of: yankFlashTrigger) { _, _ in
             guard yankFlashTrigger != nil else { return }
             // Two-step: instant peak, then drain to zero on the next tick.

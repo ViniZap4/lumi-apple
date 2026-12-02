@@ -144,7 +144,7 @@ public struct CanvasBoardView: View {
 
     private func nodeView(_ n: CanvasNode, order: Int) -> some View {
         let s = CanvasGeometry.toScreen(v, n.rect)
-        return CanvasNodeCard(node: n, preview: model.previews[n.file], editing: editingBinding(n), field: $fieldFocused,
+        return CanvasNodeCard(node: n, preview: model.previews[CanvasBoardModel.previewKey(n)], editing: editingBinding(n), field: $fieldFocused,
                               onCommit: { model.finishEdit() })
             .frame(width: n.width, height: n.height, alignment: .topLeading)
             .scaleEffect(v.zoom, anchor: .topLeading)
@@ -636,7 +636,8 @@ struct CanvasNodeCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
                     Image(systemName: "doc.text")
-                    Text((node.file as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "", options: [.anchored, .backwards, .caseInsensitive]))
+                    Text((node.file as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "", options: [.anchored, .backwards, .caseInsensitive])
+                        + (node.subpath.map { " › " + ($0.hasPrefix("#") ? String($0.dropFirst()) : $0).replacingOccurrences(of: "#", with: " › ") } ?? ""))
                         .lineLimit(1)
                     Spacer()
                 }

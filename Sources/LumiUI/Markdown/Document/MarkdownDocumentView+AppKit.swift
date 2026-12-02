@@ -139,6 +139,7 @@ final class MarkdownDocumentNSTextView: NSTextView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        updateHeadingAffordance(at: convert(event.locationInWindow, from: nil))
         let hit = linkHit(at: convert(event.locationInWindow, from: nil))
         if hit?.range != lastHoverRange {
             lastHoverRange = hit?.range
@@ -149,6 +150,41 @@ final class MarkdownDocumentNSTextView: NSTextView {
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         clearHover()
+        headingAffordance.hide()
+    }
+
+    /// The `#` beside the heading under the pointer (copy a heading link).
+    let headingAffordance = HeadingLinkAffordance()
+
+    private func updateHeadingAffordance(at point: CGPoint) {
+        guard headingAffordance.action != nil, let storage = textStorage, storage.length > 0,
+              let tlm = textLayoutManager, let content = tlm.textContentManager else {
+            headingAffordance.hide()
+            return
+        }
+        if headingAffordance.contains(point, in: self) { return }
+        let origin = textContainerOrigin
+        let probe = CGPoint(x: max(point.x, origin.x + 2), y: point.y)
+        let idx = characterIndexForInsertion(at: probe)
+        let all = NSRange(location: 0, length: storage.length)
+        for c in [idx, idx - 1] where c >= 0 && c < storage.length {
+            var range = NSRange()
+            guard let v = storage.attribute(.lumiAnchor, at: c, longestEffectiveRange: &range, in: all) as? String,
+                  v.hasPrefix("h-"),
+                  let loc = content.location(content.documentRange.location, offsetBy: range.location),
+                  let frag = tlm.textLayoutFragment(for: loc) else { continue }
+            let f = frag.layoutFragmentFrame
+            let line = frag.textLineFragments.first?.typographicBounds ?? CGRect(x: 0, y: 0, width: f.width, height: f.height)
+            let rect = CGRect(x: f.minX + origin.x, y: f.minY + line.minY + origin.y, width: f.width, height: line.height)
+            guard point.y >= f.minY + origin.y - 2, point.y <= f.maxY + origin.y + 2 else { continue }
+            let text = (storage.string as NSString).substring(with: range)
+                .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "\u{FFFC}")))
+            guard !text.isEmpty else { continue }
+            let color = owner?.style.map { NSColor($0.theme.textDim) } ?? .secondaryLabelColor
+            headingAffordance.show(text, lineRect: rect, gutterX: origin.x, in: self, color: color)
+            return
+        }
+        headingAffordance.hide()
     }
 
     func clearHover() {
@@ -181,7 +217,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     /// Hover-preview hook (the app's hover card); nil → path tooltip.
     var linkHover: MarkdownLinkHover?
     private var vaultRoot: URL?
-    private var style: MarkdownRenderStyle?
+    private(set) var style: MarkdownRenderStyle?
     private weak var attachedSink: NSScrollView?
     private var tooltip: NSHostingView<AnyView>?
     private var pendingTooltip: DispatchWorkItem?
@@ -201,6 +237,9 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         let style: MarkdownRenderStyle
         let vaultRoot: URL?
         let embedDepth: Int
+        let embedHost: String?
+        let embedChain: [String]
+        let budget: ObjectIdentifier?
     }
 
     override init() {
@@ -314,7 +353,9 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
             }
             return true
         case let .scroll(anchor):
-            scrollToAnchor(anchor)
+            // `#^id` / unknown headings: the host resolves them against
+            // the note's text (block anchors have no run to scroll to).
+            if !scrollToAnchor(anchor) { return linkAction.handle(url) }
             return true
         }
     }
@@ -343,10 +384,12 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         scheduleSyncLayout()
     }
 
-    func scrollToAnchor(_ name: String) {
+    @discardableResult
+    func scrollToAnchor(_ name: String) -> Bool {
         guard let storage = textView.textStorage, let tlm = textView.textLayoutManager,
               let range = MarkdownDocumentInteraction.anchorRange(name, in: storage),
-              let frame = MarkdownDocumentInteraction.frame(of: range, layoutManager: tlm) else { return }
+              let frame = MarkdownDocumentInteraction.frame(of: range, layoutManager: tlm) else { return false }
+        defer { flash(frame) }
         let clip = scrollView.contentView
         let maxY = max(0, textView.frame.height - clip.bounds.height)
         let y = min(maxY, max(0, frame.minY + textView.textContainerOrigin.y - 24))
@@ -360,6 +403,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
             }
         }
         textView.setSelectedRange(NSRange(location: range.location, length: 0))
+        return true
     }
 
     private func scheduleSyncLayout() {
@@ -382,6 +426,9 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         linkAction: MarkdownLinkAction,
         vaultRoot: URL?,
         embedDepth: Int,
+        embedHost: String? = nil,
+        embedChain: [String] = [],
+        transclusionBudget: TransclusionBudget? = nil,
         onToggleTask: ((Int) -> Void)? = nil,
         source: String = "",
         onTableEdit: ((TableRequest) -> Bool)? = nil,
@@ -406,7 +453,9 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         }
         // Hosted views route links through `self`, so the (unequatable)
         // closure never forces a remount; only real inputs do.
-        let envKey = HostedEnvKey(style: newStyle, vaultRoot: vaultRoot, embedDepth: embedDepth)
+        let envKey = HostedEnvKey(style: newStyle, vaultRoot: vaultRoot, embedDepth: embedDepth,
+                                  embedHost: embedHost, embedChain: embedChain,
+                                  budget: transclusionBudget.map(ObjectIdentifier.init))
         if envKey != hostedEnvKey {
             hostedEnvKey = envKey
             overlays.environment = MarkdownHostedEnvironment(
@@ -414,7 +463,10 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
                 linkAction: MarkdownLinkAction { [weak self] url in self?.linkAction.handle(url) ?? false },
                 vaultRoot: vaultRoot,
                 embedDepth: embedDepth,
-                tableHost: onTableEdit != nil ? tableHost : nil
+                tableHost: onTableEdit != nil ? tableHost : nil,
+                embedHost: embedHost,
+                embedChain: embedChain,
+                transclusionBudget: transclusionBudget
             )
         }
         let transformed = interaction.transform(document)
@@ -619,6 +671,10 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownScrollViewSink) private var scrollSink
     @Environment(\.markdownEmbedDepth) private var embedDepth
     @Environment(\.markdownLinkHover) private var linkHover
+    @Environment(\.markdownEmbedHost) private var embedHost
+    @Environment(\.markdownEmbedChain) private var embedChain
+    @Environment(\.markdownHeadingLink) private var headingLink
+    @Environment(\.markdownTransclusionBudget) private var transclusionBudget
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
 
@@ -641,9 +697,11 @@ struct MarkdownDocumentView: NSViewRepresentable {
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,
+            embedHost: embedHost, embedChain: embedChain, transclusionBudget: transclusionBudget,
             onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
         )
         controller.linkHover = linkHover
+        controller.textView.headingAffordance.action = headingLink
         controller.attachSink(scrollSink)
     }
 }

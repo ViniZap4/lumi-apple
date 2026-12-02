@@ -361,7 +361,7 @@ struct PanesPart2Tests {
     @Test("wikilinks with spaces or headings stay links the router can resolve")
     func wikiDestinations() {
         #expect(MarkdownParser.preprocessWikilinks("see [[Hover cards]]") == "see [Hover cards](Hover%20cards.md)")
-        #expect(MarkdownParser.preprocessWikilinks("[[plan#Risks|r]]") == "[r](plan.md)")
+        #expect(MarkdownParser.preprocessWikilinks("[[plan#Risks|r]]") == "[r](plan.md#Risks)")
         let notes = [ExplorerNote(id: "Hover cards.md", path: "Hover cards.md", title: "Hover cards")]
         #expect(LinkRouting.classify(notes, from: "x.md", href: "Hover%20cards.md") == .note(notes[0]))
     }

@@ -127,6 +127,19 @@ public enum LinkRouting {
         return .missing(p)
     }
 
+    /// The heading / block subpath of a note link (`nota.md#Riscos%20x`,
+    /// `[[nota#A#B|alias]]` → `A#B`, `#^id` → `^id`); nil without one.
+    public static func anchor(of href: String, wiki: Bool = false) -> String? {
+        var h = href.trimmingCharacters(in: .whitespaces)
+        if wiki {
+            h = String(h.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        }
+        guard let hash = h.firstIndex(of: "#") else { return nil }
+        var frag = String(h[h.index(after: hash)...]).trimmingCharacters(in: .whitespaces)
+        if !wiki { frag = frag.removingPercentEncoding ?? frag }
+        return frag.isEmpty ? nil : frag
+    }
+
     /// Wiki targets written in `text` (`[[a]]`, `[[b|B]]` → `a`, `b`),
     /// for telling the reader's rewritten `[x](x.md)` links apart.
     public static func wikiTargets(in text: String) -> Set<String> {

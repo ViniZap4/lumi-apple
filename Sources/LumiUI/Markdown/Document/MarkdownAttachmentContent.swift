@@ -14,6 +14,11 @@ struct MarkdownHostedEnvironment {
     /// Editable table grids (Live Preview, writable reader); nil → tables
     /// render read-only.
     var tableHost: TableGridHost? = nil
+    /// Key of the note being rendered and the transclusion chain around
+    /// it (`TransclusionView`).
+    var embedHost: String? = nil
+    var embedChain: [String] = []
+    var transclusionBudget: TransclusionBudget? = nil
 }
 
 /// SwiftUI root mounted on top of a `MarkdownBlockAttachment`. Laid out
@@ -46,6 +51,9 @@ struct MarkdownAttachmentContent: View {
             .environment(\.markdownLite, false)
             .environment(\.markdownVaultRoot, environment.vaultRoot)
             .environment(\.markdownEmbedDepth, environment.embedDepth)
+            .environment(\.markdownEmbedHost, environment.embedHost)
+            .environment(\.markdownEmbedChain, environment.embedChain)
+            .environment(\.markdownTransclusionBudget, environment.transclusionBudget)
             .environment(\.markdownLinkAction, environment.linkAction)
             .environment(\.markdownAttachmentWidth, width)
             .environment(\.openURL, OpenURLAction { [linkAction = environment.linkAction] url in

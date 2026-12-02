@@ -35,6 +35,10 @@ extension AppState {
             beginCreate()
         case .newBoard:
             beginCreateBoard()
+        case .copyHeadingLink:
+            copyHeadingLinkAtCaret()
+        case .copyBlockLink:
+            copyBlockLinkAtCaret()
         }
     }
 

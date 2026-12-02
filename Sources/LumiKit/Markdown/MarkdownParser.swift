@@ -143,6 +143,13 @@ public enum MarkdownParser {
         /// Lines of the text swift-markdown parsed (image alts are read
         /// back as written, for the embed parameter run).
         var lines: [Substring] = []
+        /// Note transclusions lifted so far (more than
+        /// `Transclusion.maxPerNote` stay link chips).
+        let transclusions = Counter()
+    }
+
+    fileprivate final class Counter {
+        var count = 0
     }
 
     /// One math expression extracted from the source. The token (a
@@ -593,7 +600,8 @@ public enum MarkdownParser {
                 if let end = findWikilinkClose(chars: chars, from: i + 2) {
                     let inner = String(chars[(i + 2)..<end])
                     let (target, label) = splitWikilink(inner)
-                    out.append("[\(label ?? target)](\(wikiDestination(target)))")
+                    let shown = label ?? (target.hasPrefix("#") ? String(target.dropFirst()) : target)
+                    out.append("[\(shown)](\(wikiDestination(target)))")
                     i = end + 2
                     atLineStart = false
                     continue
@@ -694,10 +702,23 @@ public enum MarkdownParser {
     /// `[[Hover cards]]` stays a link (CommonMark destinations end at a
     /// space); `#heading` is dropped from the file part.
     static func wikiDestination(_ target: String) -> String {
-        let file = String(target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        let parts = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        let file = String(parts.first ?? "").trimmingCharacters(in: .whitespaces)
+        let fragment = parts.count > 1 ? encodeFragment(String(parts[1]).trimmingCharacters(in: .whitespaces)) : ""
+        let anchor = fragment.isEmpty ? "" : "#" + fragment
+        // `[[#Título]]`: the same note.
+        if file.isEmpty { return anchor.isEmpty ? ".md" : anchor }
         let encoded = file.replacingOccurrences(of: "%", with: "%25").replacingOccurrences(of: " ", with: "%20")
             .replacingOccurrences(of: "(", with: "%28").replacingOccurrences(of: ")", with: "%29")
-        return encoded.lowercased().hasSuffix(".md") ? encoded : encoded + ".md"
+        return (encoded.lowercased().hasSuffix(".md") ? encoded : encoded + ".md") + anchor
+    }
+
+    /// A heading / block subpath as a URL fragment (`A#B` keeps its inner
+    /// `#` as `%23`; letters, digits, `-_.^~` stay).
+    static func encodeFragment(_ s: String) -> String {
+        var allowed = CharacterSet.alphanumerics
+        allowed.insert(charactersIn: "-_.^~")
+        return s.addingPercentEncoding(withAllowedCharacters: allowed) ?? s
     }
 
     /// Find the closing `]]` for a wikilink that opens at `start`. Bails out
@@ -729,10 +750,14 @@ public enum MarkdownParser {
 
         switch markup {
         case let heading as Heading:
+            // Headings never take a block id (LFM 1.2: `## H ^h` keeps its text).
             return .heading(level: heading.level, inline: convertInline(heading.children, context: context))
 
         case let paragraph as Paragraph:
-            return .paragraph(inline: convertInline(paragraph.children, context: context))
+            // A block id (`texto ^id`, or `^id` alone) is not shown (LFM 1.2).
+            let inline = stripBlockID(convertInline(paragraph.children, context: context))
+            if inline.isEmpty { return nil }
+            return .paragraph(inline: inline)
 
         case let codeBlock as CodeBlock:
             return .codeBlock(language: codeBlock.language, code: codeBlock.code)
@@ -751,9 +776,15 @@ public enum MarkdownParser {
                 }
             }
             let header: [[InlineNode]] = Array(table.head.cells.map { convertInline($0.children, context: context) })
-            let rows: [[[InlineNode]]] = Array(table.body.rows.map { row in
+            var rows: [[[InlineNode]]] = Array(table.body.rows.map { row in
                 Array(row.cells.map { convertInline($0.children, context: context) })
             })
+            // `^id` on the line after a table (GFM reads it as a row).
+            if let last = rows.last, let first = last.first, last.dropFirst().allSatisfy(\.isEmpty),
+               first.count == 1, case let .text(t)? = first.first,
+               t.range(of: "^\\^[A-Za-z0-9-]+$", options: .regularExpression) != nil {
+                rows.removeLast()
+            }
             let columns = max(header.count, rows.map(\.count).max() ?? 0)
             func pad(_ r: [[InlineNode]]) -> [[InlineNode]] { r + Array(repeating: [], count: max(0, columns - r.count)) }
             return .table(MarkdownTable(
@@ -859,11 +890,57 @@ public enum MarkdownParser {
             return nil
         }
         var (alt, display) = imageAlt(image, context: context)
+        if var embed = noteEmbed(source: source, display: display, alt: alt) {
+            embed.ordinal = context.transclusions.count
+            context.transclusions.count += 1
+            guard context.transclusions.count <= Transclusion.maxPerNote else { return nil }
+            let path = String(source.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+            guard let url = path.isEmpty ? URL(string: "#" + (encodeFragment(embed.subpath ?? ""))) : resolve(source: path, baseURL: baseURL)
+            else { return nil }
+            return MediaReference(url: url, alt: alt, kind: .markdown, title: nil, display: display, embed: embed)
+        }
         guard let url = resolve(source: source, baseURL: baseURL) else { return nil }
         let kind = MediaKind.detect(url: url)
         if kind == .audio { display.size = display.size.flatMap { $0.width.map { MediaSize(width: $0) } } }
         let title = image.title.flatMap { $0.isEmpty ? nil : $0 }
         return MediaReference(url: url, alt: alt, kind: kind, title: title, display: display)
+    }
+
+    /// Drops a trailing block id (` ^id`, or a `^id` line) from a
+    /// block's inline content.
+    static func stripBlockID(_ inline: [InlineNode]) -> [InlineNode] {
+        guard case let .text(t)? = inline.last, t.contains("^"),
+              let r = t.range(of: "(^|[ \\t])\\^[A-Za-z0-9-]+[ \\t]*$", options: .regularExpression) else { return inline }
+        var out = inline
+        var rest = String(t[..<r.lowerBound])
+        while rest.last == " " || rest.last == "\t" { rest.removeLast() }
+        out.removeLast()
+        if rest.isEmpty {
+            while let last = out.last, last == .softBreak || last == .lineBreak { out.removeLast() }
+        } else {
+            out.append(.text(rest))
+        }
+        return out
+    }
+
+    /// `![…](nota.md#Título)` / `![…](#^id)` (what `![[…]]` becomes) →
+    /// the transclusion target; nil for media.
+    static func noteEmbed(source: String, display: MediaDisplay, alt: String) -> NoteEmbedTarget? {
+        let parts = source.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false)
+        let path = String(parts.first ?? "")
+        let fragment = parts.count > 1 ? (String(parts[1]).removingPercentEncoding ?? String(parts[1])) : nil
+        if path.isEmpty {
+            guard let fragment, !fragment.isEmpty else { return nil }
+            return NoteEmbedTarget(note: "", subpath: fragment, alias: nil, display: display)
+        }
+        if path.contains(":") { return nil }
+        let decoded = path.removingPercentEncoding ?? path
+        let ext = (decoded as NSString).pathExtension.lowercased()
+        guard ext == "md" || ext == "markdown" else { return nil }
+        var note = decoded
+        if note.hasPrefix("./") { note.removeFirst(2) }
+        note = (note as NSString).deletingPathExtension
+        return NoteEmbedTarget(note: note, subpath: fragment?.isEmpty == true ? nil : fragment, alias: nil, display: display)
     }
 
     private static func convertInline(_ markups: MarkupChildren, context: ParseContext) -> [InlineNode] {
@@ -910,7 +987,12 @@ public enum MarkdownParser {
         case let image as Markdown.Image:
             let rawSource = image.source ?? ""
             let resolvedSource = resolve(source: rawSource, baseURL: context.baseURL)?.absoluteString ?? rawSource
-            return [.image(source: resolvedSource, alt: imageAlt(image, context: context).0)]
+            let alt = imageAlt(image, context: context).0
+            // An inline `![[nota#x]]` stays a link chip (no inline transclusion).
+            if let embed = noteEmbed(source: rawSource, display: .none, alt: alt) {
+                return [.link(destination: resolvedSource, children: [.text(alt.isEmpty ? embed.label() : alt)])]
+            }
+            return [.image(source: resolvedSource, alt: alt)]
         case is LineBreak:
             return [.lineBreak]
         case is SoftBreak:
@@ -931,6 +1013,13 @@ public enum MarkdownParser {
             return direct
         }
         guard let baseURL else { return URL(string: trimmed) }
+        // `nota.md#Título`: resolve the path, keep the fragment.
+        if let hash = trimmed.firstIndex(of: "#") {
+            let path = String(trimmed[..<hash])
+            let fragment = String(trimmed[trimmed.index(after: hash)...])
+            let file = URL(fileURLWithPath: path, relativeTo: baseURL).standardized
+            return URL(string: file.absoluteString + "#" + fragment) ?? file
+        }
         return URL(fileURLWithPath: trimmed, relativeTo: baseURL).standardized
     }
 }

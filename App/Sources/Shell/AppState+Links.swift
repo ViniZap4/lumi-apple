@@ -12,13 +12,14 @@ import UIKit
 
 /// What the hover card shows.
 enum HoverTarget: Equatable {
-    case note(ExplorerNote)
+    /// `anchor`: the heading / block the link names (the card shows it).
+    case note(ExplorerNote, anchor: String? = nil)
     case missing(String)
     case external(String)
 
     var key: String {
         switch self {
-        case let .note(n): return "n:" + n.id
+        case let .note(n, a): return "n:" + n.id + (a.map { "#" + $0 } ?? "")
         case let .missing(p): return "m:" + p
         case let .external(u): return "u:" + u
         }
@@ -69,7 +70,8 @@ extension AppState {
     func wikiTarget(for href: String, in text: String) -> String? {
         let targets = LinkRouting.wikiTargets(in: text)
         guard !targets.isEmpty else { return nil }
-        var h = (href.removingPercentEncoding ?? href).lowercased()
+        let file = String(href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        var h = (file.removingPercentEncoding ?? file).lowercased()
         if h.hasSuffix(".md") { h.removeLast(3) }
         let base = NoteTree.baseName(h)
         return targets.first { $0 == h || $0 == base || NoteTree.baseName($0) == base && h.hasSuffix($0) }
@@ -77,6 +79,11 @@ extension AppState {
 
     func classifyLink(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> LinkTarget {
         let fromPath = panePath(leaf) ?? ""
+        // `[[#Título]]` / `[[#^id]]`: this note.
+        if wiki == true, href.trimmingCharacters(in: .whitespaces).hasPrefix("#") {
+            let anchor = String(href.trimmingCharacters(in: .whitespaces).dropFirst())
+            return .anchor(String(anchor.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""))
+        }
         if wiki == true { return LinkRouting.classify(linkNotes, from: fromPath, href: href, wiki: true) }
         if wiki == nil, let target = wikiTarget(for: href, in: paneText(leaf)) {
             let w = LinkRouting.classify(linkNotes, from: fromPath, href: target, wiki: true)
@@ -91,13 +98,25 @@ extension AppState {
     func openLink(_ href: String, where target: LinkOpenWhere, from leaf: PaneLeafID?, wiki: Bool? = nil) -> Bool {
         switch classifyLink(href, from: leaf, wiki: wiki) {
         case let .note(n):
-            openNoteIn(n.path.isEmpty ? n.id : n.path, where: target, from: leaf)
+            let path = n.path.isEmpty ? n.id : n.path
+            let anchor = LinkRouting.anchor(of: href, wiki: wiki ?? false)
+            // `[[nota#Título]]` / `[x](nota.md#titulo)` to the note already
+            // here: just scroll.
+            if let anchor, target == .current, path == panePath(leaf) {
+                revealAnchor(anchor, path: path, leaf: leaf)
+                return true
+            }
+            openNoteIn(path, where: target, from: leaf)
+            if let anchor { revealAnchor(anchor, path: path, leaf: target == .current ? leaf : nil) }
         case let .missing(p):
             showToast("no note at \(p)", tone: .warning)
         case let .external(url):
             openExternal(url)
-        case .anchor:
-            return false
+        case let .anchor(name):
+            // `[[#Título]]`, `[[#^id]]`, `#slug`: the note in this pane.
+            let sub = name.removingPercentEncoding ?? name
+            guard let path = panePath(leaf), !sub.isEmpty else { return false }
+            revealAnchor(sub, path: path, leaf: leaf)
         case .unsafe:
             showToast("link not followed (unsupported or unsafe)", tone: .warning)
         }
@@ -138,7 +157,8 @@ extension AppState {
             let rel = String(p.dropFirst(root.count + 1))
             let ext = (rel as NSString).pathExtension.lowercased()
             guard ext == "md" || ext == "canvas" || ext.isEmpty else { return nil }
-            return "/" + rel
+            // Keep `#Título` / `#^id` for heading / block navigation.
+            return "/" + rel + (url.fragment(percentEncoded: true).map { "#" + $0 } ?? "")
         }
         return url.absoluteString
     }
@@ -216,7 +236,7 @@ extension AppState {
 
     func hoverTarget(href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> HoverTarget? {
         switch classifyLink(href, from: leaf, wiki: wiki) {
-        case let .note(n): return .note(n)
+        case let .note(n): return .note(n, anchor: LinkRouting.anchor(of: href, wiki: wiki ?? false))
         case let .missing(p): return .missing(p)
         case let .external(u): return .external(u)
         case .anchor, .unsafe: return nil
@@ -284,7 +304,7 @@ extension AppState {
         let card = HoverCardState(target: req.target, anchor: anchor, fromLeaf: req.fromLeaf, keyboard: req.keyboard)
         withMotion(.fast) { hoverCard = card }
         hoverPendingCtrlW = false
-        if case let .note(n) = req.target { loadHoverBody(card.id, note: n) }
+        if case let .note(n, anchor) = req.target { loadHoverBody(card.id, note: n, anchor: anchor) }
     }
 
     private func dismissHoverCard() {
@@ -303,13 +323,17 @@ extension AppState {
         guard let card = hoverCard else { return }
         closeHoverCard(restoreFocus: true)
         switch card.target {
-        case let .note(n): openNoteIn(n.path.isEmpty ? n.id : n.path, where: target, from: card.fromLeaf)
+        case let .note(n, anchor):
+            let path = n.path.isEmpty ? n.id : n.path
+            openNoteIn(path, where: target, from: card.fromLeaf)
+            if let anchor { revealAnchor(anchor, path: path, leaf: nil) }
         case let .external(u): openExternal(u)
         case let .missing(p): showToast("no note at \(p)", tone: .warning)
         }
     }
 
-    private func loadHoverBody(_ id: UUID, note: ExplorerNote) {
+    private func loadHoverBody(_ id: UUID, note: ExplorerNote, anchor: String? = nil) {
+        hoverAnchor = anchor
         let path = note.path.isEmpty ? note.id : note.path
         // Unsaved text of an open note wins.
         if let doc = localDocs.peek(path) {
@@ -355,6 +379,14 @@ extension AppState {
 
     private func applyHoverBody(_ id: UUID, _ raw: String?, error: String?, path: String) {
         guard hoverCard?.id == id else { return }
+        // `[[nota#Título]]`: the card shows that section / block.
+        if let anchor = hoverAnchor, let raw, let fragment = Transclusion.fragment(raw, subpath: anchor) {
+            hoverCard?.structured = nil
+            let ex = HoverPreview.excerpt(fragment)
+            hoverCard?.body = ex.text
+            hoverCard?.truncated = ex.truncated
+            return
+        }
         if let raw {
             hoverCard?.structured = StructuredMini.make(path: path, text: raw)
             noteKindLearned(path, text: raw)

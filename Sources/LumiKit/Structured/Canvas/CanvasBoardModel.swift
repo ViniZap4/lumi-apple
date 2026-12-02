@@ -456,7 +456,8 @@ public final class CanvasBoardModel {
     public func open(_ n: CanvasNode, split: Bool = false) {
         switch n.type {
         case .file:
-            if !n.file.isEmpty { onOpenFile?(n.file, split) }
+            // `subpath` (`#Título`, `#^id`): opening goes to it.
+            if !n.file.isEmpty { onOpenFile?(n.file + (n.subpath.map { $0.hasPrefix("#") ? $0 : "#" + $0 } ?? ""), split) }
         case .link:
             guard let u = Self.safeURL(n.url) else { return flash("Only http(s) links open") }
             onOpenURL?(u)
@@ -492,20 +493,29 @@ public final class CanvasBoardModel {
 
     private static let imageExt: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "svg", "avif", "bmp"]
 
+    /// Key of a file node's preview: the file plus its `subpath`.
+    public static func previewKey(_ n: CanvasNode) -> String {
+        n.file + (n.subpath.map { $0.hasPrefix("#") ? $0 : "#" + $0 } ?? "")
+    }
+
     private func loadPreviews() {
         for n in baseNodes where n.type == .file {
             let f = n.file
+            let key = Self.previewKey(n)
             let ext = (f as NSString).pathExtension.lowercased()
-            guard !f.isEmpty, previews[f] == nil, !Self.imageExt.contains(ext), ext != "canvas" else { continue }
+            guard !f.isEmpty, previews[key] == nil, !Self.imageExt.contains(ext), ext != "canvas" else { continue }
             guard let loadNote else {
-                previews[f] = .missing
+                previews[key] = .missing
                 continue
             }
-            previews[f] = .loading
+            previews[key] = .loading
+            let subpath = n.subpath.map { $0.hasPrefix("#") ? String($0.dropFirst()) : $0 }
             Task { [weak self] in
                 let md = await loadNote(f)
-                let preview: PreviewState = md.map { .ok($0.components(separatedBy: "\n").prefix(40).joined(separator: "\n")) } ?? .missing
-                self?.previews[f] = preview
+                // A `subpath` shows that section / block (LFM 1.2 §3.16).
+                let shown = md.flatMap { subpath?.isEmpty == false ? Transclusion.fragment($0, subpath: subpath) : $0 }
+                let preview: PreviewState = shown.map { .ok($0.components(separatedBy: "\n").prefix(40).joined(separator: "\n")) } ?? .missing
+                self?.previews[key] = preview
             }
         }
     }

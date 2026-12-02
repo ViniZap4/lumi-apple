@@ -86,8 +86,25 @@ public enum MarkdownReading {
     public static func selectedLink(in scrollView: NSScrollView?) -> (url: URL, rect: CGRect)? {
         controller(scrollView)?.selectedLink().map { ($0.0, $0.1) }
     }
+
+    /// Scroll the block holding source line `line` (0-based, of the text
+    /// the reader renders) to the top and briefly highlight it (heading /
+    /// block links). False until the note has rendered.
+    @discardableResult
+    public static func revealSourceLine(_ line: Int, in scrollView: NSScrollView?) -> Bool {
+        controller(scrollView)?.revealSourceLine(line) ?? false
+    }
+
+    /// Source line of the block at the top of the viewport (`Space y h`
+    /// in a reader).
+    public static func topSourceLine(in scrollView: NSScrollView?) -> Int? {
+        controller(scrollView)?.topSourceLine()
+    }
     #else
     public static func selectedLink(in scrollView: UIScrollView?) -> (url: URL, rect: CGRect)? { nil }
+    @discardableResult
+    public static func revealSourceLine(_ line: Int, in scrollView: UIScrollView?) -> Bool { false }
+    public static func topSourceLine(in scrollView: UIScrollView?) -> Int? { nil }
     public static func headingOffsets(in scrollView: UIScrollView?) -> [CGFloat] { [] }
     public static func find(_ op: FindOp, in scrollView: UIScrollView?) {
         if op == .show, let tv = scrollView as? UITextView { tv.findInteraction?.presentFindNavigator(showingReplace: false) }
@@ -119,6 +136,76 @@ extension MarkdownDocumentController {
             if case .heading = block { out.append(max(0, tops[i] + originY - 16)) }
         }
         return out
+    }
+
+    /// See `MarkdownReading.revealSourceLine`.
+    func revealSourceLine(_ line: Int) -> Bool {
+        guard let doc = renderedDocument, !doc.blocks.isEmpty, doc.sourceLines.count == doc.blocks.count,
+              let tlm = textView.textLayoutManager,
+              let tops = MarkdownDocumentInteraction.blockTops(layoutManager: tlm, renderer: renderer, blockCount: doc.blocks.count),
+              !tops.isEmpty else { return false }
+        let index = min(tops.count - 1, doc.sourceLines.lastIndex { $0 <= line } ?? 0)
+        let originY = textView.textContainerOrigin.y
+        let top = tops[index] + originY
+        let bottom = index + 1 < tops.count ? tops[index + 1] + originY : top + 32
+        let clip = scrollView.contentView
+        let maxY = max(0, textView.frame.height - clip.bounds.height)
+        let y = min(maxY, max(0, top - 24))
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduce ? 0 : 0.22
+            ctx.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.3, 1)
+            clip.animator().setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: y))
+        } completionHandler: { [weak self] in
+            MainActor.assumeIsolated {
+                guard let self else { return }
+                self.scrollView.reflectScrolledClipView(self.scrollView.contentView)
+            }
+        }
+        let x = textView.textContainerOrigin.x
+        let width = textView.textContainer?.size.width ?? textView.bounds.width
+        flash(CGRect(x: x - 6, y: top - originY - 2, width: width + 12, height: max(20, bottom - top - 4)))
+        return true
+    }
+
+    /// See `MarkdownReading.topSourceLine`.
+    func topSourceLine() -> Int? {
+        guard let doc = renderedDocument, !doc.blocks.isEmpty, doc.sourceLines.count == doc.blocks.count,
+              let tlm = textView.textLayoutManager,
+              let tops = MarkdownDocumentInteraction.blockTops(layoutManager: tlm, renderer: renderer, blockCount: doc.blocks.count)
+        else { return nil }
+        let y = scrollView.contentView.bounds.minY - textView.textContainerOrigin.y + 8
+        let index = tops.lastIndex { $0 <= y } ?? 0
+        return index < doc.sourceLines.count ? doc.sourceLines[index] : nil
+    }
+
+    /// A brief highlight over a text-container rect (anchor arrival): in
+    /// on the fast spring, out over ~0.7 s; a short static tint under
+    /// Reduce Motion.
+    func flash(_ rect: CGRect) {
+        let origin = textView.textContainerOrigin
+        let view = NSView(frame: rect.offsetBy(dx: 0, dy: origin.y))
+        view.wantsLayer = true
+        view.layer?.cornerRadius = 6
+        let tint = style.map { NSColor($0.theme.accent) } ?? NSColor.controlAccentColor
+        view.layer?.backgroundColor = tint.withAlphaComponent(0.13).cgColor
+        view.alphaValue = 0
+        textView.addSubview(view)
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        NSAnimationContext.runAnimationGroup { ctx in
+            ctx.duration = reduce ? 0 : 0.12
+            view.animator().alphaValue = 1
+        } completionHandler: {
+            MainActor.assumeIsolated {
+                NSAnimationContext.runAnimationGroup { ctx in
+                    ctx.duration = reduce ? 0 : 0.7
+                    ctx.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                    view.animator().alphaValue = 0
+                } completionHandler: {
+                    MainActor.assumeIsolated { view.removeFromSuperview() }
+                }
+            }
+        }
     }
 
     /// Click the link at `index` (internal `lumi-` links, notes, URLs).
