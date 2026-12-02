@@ -129,7 +129,8 @@ struct RemoteNoteDetailView: View {
             } else if let notice = session.connectionNotice {
                 bannerRow(icon: "wifi.exclamationmark", tint: theme.warning, message: notice)
             } else if session.mode == .edit, session.hasSynced, session.emptyAtSync, session.text.isEmpty,
-                      let body = appState.remoteVaultsStore.openNoteSnapshot?.text, !body.isEmpty {
+                      let snap = appState.remoteVaultsStore.openNoteSnapshot, snap.id == listRow.id,
+                      case let body = snap.text, !body.isEmpty {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.badge.arrow.up")
                         .foregroundStyle(theme.info)

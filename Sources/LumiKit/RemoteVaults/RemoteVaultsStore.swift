@@ -72,6 +72,8 @@ public final class RemoteVaultsStore {
     /// Non-nil when the most recent `loadOpenNote` failed. Cleared on a
     /// successful subsequent load or on `closeOpenNote`.
     public private(set) var openNoteError: LumiAPIError?
+    /// Generation of `loadOpenNote`: only the latest fetch lands.
+    @ObservationIgnored private var openNoteLoadSeq = 0
 
     /// The live CRDT session of the open server note
     /// (CRDT-CLIENT-PROTOCOL §2): one replica per open note, kept for
@@ -312,11 +314,19 @@ public final class RemoteVaultsStore {
     /// "Load file contents" body. Never builds or seeds a replica. When a
     /// live session for the same note exists, its full `state` is merged
     /// into that replica instead (pull-to-refresh, §5 / V8).
+    ///
+    /// Only the latest call lands: switching notes quickly (explorer,
+    /// links, a split pane taking the note) used to let an older, slower
+    /// fetch overwrite the newer note's snapshot — the reader showed the
+    /// previous note and "Load file contents" offered its body.
     public func loadOpenNote(vaultID: UUID, noteID: String) async {
+        openNoteLoadSeq &+= 1
+        let seq = openNoteLoadSeq
         openNoteIsLoading = true
         openNoteError = nil
         do {
             let snapshot = try await client.getNoteSnapshot(vaultID: vaultID, noteID: noteID)
+            guard seq == openNoteLoadSeq else { return }
             openNoteSnapshot = snapshot
             #if canImport(YSwift)
             if let session = openSession, session.vaultID == vaultID, session.noteID == noteID,
@@ -325,6 +335,7 @@ public final class RemoteVaultsStore {
             }
             #endif
         } catch {
+            guard seq == openNoteLoadSeq else { return }
             openNoteSnapshot = nil
             openNoteError = error
         }
@@ -348,6 +359,8 @@ public final class RemoteVaultsStore {
 
     /// Clear the currently-open server note and destroy its session.
     public func closeOpenNote() {
+        // A fetch still in flight belongs to the note being closed.
+        openNoteLoadSeq &+= 1
         destroyOpenSession()
         openNoteSnapshot = nil
         openNoteError = nil
