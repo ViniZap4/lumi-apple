@@ -64,8 +64,12 @@ public enum ReplicaLineage {
 
     /// Same server doc history: the server's current vector dominates
     /// everything it ever acknowledged to this replica.
+    ///
+    /// Builds before the §15 client-ID translation acknowledged the
+    /// server's 53-bit clients under their yrs 0.18 aliases; those are
+    /// read back as the real IDs so an upgrade is not a lineage change.
     public static func sameLineage(serverSV: StateVector, acknowledged: StateVector) -> Bool {
-        serverSV.dominates(acknowledged)
+        serverSV.dominates(acknowledged.dealiased(against: serverSV))
     }
 
     /// `created_at` travels with second resolution (RFC 3339).

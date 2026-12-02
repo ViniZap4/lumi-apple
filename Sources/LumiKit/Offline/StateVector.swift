@@ -55,6 +55,23 @@ public struct StateVector: Sendable, Equatable {
         other.clocks.allSatisfy { client, clock in (clocks[client] ?? 0) >= clock }
     }
 
+    /// Renames each client the server does not know but that is the
+    /// yrs 0.18 alias of one of its clients (> UInt32.max) to that
+    /// client (CRDT-CLIENT-PROTOCOL §15).
+    public func dealiased(against server: StateVector) -> StateVector {
+        var real: [UInt64: UInt64] = [:]
+        for id in server.clocks.keys where id > UInt64(UInt32.max) {
+            real[ClientIDMap.alias32(id)] = id
+        }
+        guard !real.isEmpty else { return self }
+        var out: [UInt64: UInt64] = [:]
+        for (client, clock) in clocks {
+            let id = server.clocks[client] == nil ? (real[client] ?? client) : client
+            out[id] = max(out[id] ?? 0, clock)
+        }
+        return StateVector(out)
+    }
+
     /// Component-wise maximum.
     public func merged(with other: StateVector) -> StateVector {
         StateVector(clocks.merging(other.clocks) { max($0, $1) })

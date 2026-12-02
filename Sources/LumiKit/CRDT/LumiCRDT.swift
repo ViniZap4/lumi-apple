@@ -73,6 +73,8 @@ public final class LumiCRDT {
     private var redoGroups: [Int] = []
     private var groupOpen = false
     private let itemsAdded = ItemCounter()
+    /// Server client IDs this yrs 0.18 replica stores aliased (§15).
+    private var clientIDs = ClientIDMap()
 
     public init() {
         let doc = YDocument()
@@ -116,9 +118,23 @@ public final class LumiCRDT {
         return Int(doc.transactSync { txn in ytext.length(in: txn) })
     }
 
-    /// lib0-v1 state vector (SyncStep1 body).
+    /// lib0-v1 state vector (SyncStep1 body), naming the server's real
+    /// client IDs (§15).
     public func stateVector() -> Data {
+        let raw = rawStateVector()
+        return (try? clientIDs.outgoing(stateVector: raw)) ?? raw
+    }
+
+    /// The state vector as yrs 0.18 holds it (aliased IDs).
+    private func rawStateVector() -> Data {
         doc.transactSync { txn in Data(txn.transactionStateVector()) }
+    }
+
+    /// An update leaving the replica, translated to the server's real
+    /// client IDs (§15). Empty when it cannot be translated: sending it
+    /// as is would re-insert the server's text under aliased IDs.
+    private func outgoing(_ update: Data) -> Data {
+        (try? clientIDs.outgoing(update: update)) ?? Data()
     }
 
     /// Full state as one update.
@@ -129,7 +145,18 @@ public final class LumiCRDT {
     /// Diff against a peer's state vector (SyncStep2 body). An empty
     /// vector yields the full state.
     public func encodeDiff(againstStateVector remote: Data) throws -> Data {
-        if remote.isEmpty { return encodeStateAsUpdate() }
+        if remote.isEmpty { return try clientIDs.outgoing(update: encodeStateAsUpdate()) }
+        // yrs 0.18 decodes a state vector's clients as 64-bit but stores
+        // the items it received under alias32(id): alias the peer's
+        // vector first, or the diff re-sends everything the server has
+        // under the aliases (incident 2026-12-02, §15).
+        let peer = try StateVector(decoding: remote)
+        clientIDs.learn(peer.clocks.keys)
+        return try clientIDs.outgoing(update: rawEncodeDiff(ClientIDMap.incoming(stateVector: peer)))
+    }
+
+    /// yrs diff against a state vector already in this replica's IDs.
+    private func rawEncodeDiff(_ remote: Data) throws -> Data {
         let result: Result<Data, Error> = doc.transactSync { txn in
             do {
                 return .success(Data(try txn.transactionEncodeStateAsUpdateFromSv(stateVector: Array(remote))))
@@ -221,6 +248,7 @@ public final class LumiCRDT {
     @discardableResult
     public func applyRemote(update: Data) throws -> [TextEdit] {
         guard !update.isEmpty else { return [] }
+        clientIDs.learn(update: update)
         collector.begin()
         let result: Result<Void, Error> = doc.transactSync(origin: Self.remoteOrigin) { txn in
             do {
@@ -255,7 +283,7 @@ public final class LumiCRDT {
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
-        return doc.transactSync(origin: origin == .op ? Self.opOrigin : Self.editorOrigin) { txn in
+        let result = doc.transactSync(origin: origin == .op ? Self.opOrigin : Self.editorOrigin) { txn in
             var length = Int(ytext.length(in: txn))
             for e in live {
                 guard e.location >= 0, e.length >= 0, e.location + e.length <= length else {
@@ -271,6 +299,7 @@ public final class LumiCRDT {
             }
             return LocalEditResult(update: Data(txn.transactionEncodeUpdate()), applied: true)
         }
+        return LocalEditResult(update: outgoing(result.update), applied: result.applied)
     }
 
     /// Whole-text path (§3.2): diff `newText` against the **current**
@@ -281,7 +310,7 @@ public final class LumiCRDT {
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
-        return doc.transactSync(origin: Self.editorOrigin) { txn in
+        let result = doc.transactSync(origin: Self.editorOrigin) { txn -> (edit: TextEdit?, update: Data) in
             let current = ytext.getString(in: txn)
             guard let edit = TextDiff.edit(from: current, to: newText) else { return (nil, Data()) }
             if edit.length > 0 {
@@ -292,6 +321,7 @@ public final class LumiCRDT {
             }
             return (edit, Data(txn.transactionEncodeUpdate()))
         }
+        return (result.edit, outgoing(result.update))
     }
 
     /// Legacy-note recovery (§2.2.5): insert the REST body into an empty,
@@ -299,11 +329,12 @@ public final class LumiCRDT {
     /// replica is not empty.
     public func initialiseFromFile(_ body: String) -> Data? {
         let ytext = self.ytext
-        return doc.transactSync(origin: Self.initOrigin) { txn -> Data? in
+        let update = doc.transactSync(origin: Self.initOrigin) { txn -> Data? in
             guard ytext.length(in: txn) == 0, !body.isEmpty else { return nil }
             ytext.insert(body, at: 0, in: txn)
             return Data(txn.transactionEncodeUpdate())
         }
+        return update.map(outgoing)
     }
 
     // MARK: - Undo (§8)
@@ -337,7 +368,7 @@ public final class LumiCRDT {
     }
 
     private func runUndo(items: Int, _ step: (YUndoManager<UndoMeta>) throws -> Bool) -> ReplicaChange {
-        let before = stateVector()
+        let before = rawStateVector()
         collector.begin()
         for _ in 0..<items {
             _ = try? step(undoManager)
@@ -345,7 +376,7 @@ public final class LumiCRDT {
         let edits = collector.end()
         // A pure deletion does not advance the state vector; the diff
         // still carries the full delete set, so peers receive it.
-        let update = (try? encodeDiff(againstStateVector: before)) ?? Data()
+        let update = outgoing((try? rawEncodeDiff(before)) ?? Data())
         itemsAdded.value.withLock { $0 = 0 }
         return ReplicaChange(edits: edits, update: update)
     }
