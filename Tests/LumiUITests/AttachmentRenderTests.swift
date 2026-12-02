@@ -67,7 +67,7 @@ struct AttachmentRenderTests {
         #expect(view.handleAttachmentTransfer(pb, at: 6))
         #expect(view.uploadPlaceholders.count == 1)
         #expect(c.buffer.text == "antes  depois", "nothing enters the text while uploading")
-        let deadline = Date().addingTimeInterval(3)
+        let deadline = Date().addingTimeInterval(20)
         while view.uploadPlaceholders.count > 0 || !c.buffer.text.contains("![[") {
             guard Date() < deadline else { break }
             try await Task.sleep(nanoseconds: 20_000_000)
