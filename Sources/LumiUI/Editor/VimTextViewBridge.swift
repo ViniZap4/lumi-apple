@@ -791,15 +791,18 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     func applyRenderingHighlights(search: [NSRange], searchColor: NSColor, block: [NSRange], blockColor: NSColor) {
         guard search != appliedHighlights || searchColor != highlightColor || block != appliedBlock || blockColor != self.blockColor else { return }
+        let previous = appliedHighlights + appliedBlock
         highlightColor = searchColor
         appliedHighlights = search
         appliedBlock = block
         self.blockColor = blockColor
-        reapplyRenderingHighlights()
+        reapplyRenderingHighlights(alsoRedraw: previous)
         refreshLive()
     }
 
-    private func reapplyRenderingHighlights() {
+    /// Re-applies the search / visual rendering attributes and redraws
+    /// what they cover now and covered before (`alsoRedraw`).
+    private func reapplyRenderingHighlights(alsoRedraw previous: [NSRange] = []) {
         guard let tlm = textLayoutManager, let content = tlm.textContentManager else { return }
         tlm.removeRenderingAttribute(.backgroundColor, for: content.documentRange)
         let length = (string as NSString).length
@@ -812,6 +815,49 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
                 tlm.addRenderingAttribute(.backgroundColor, value: color, for: range)
             }
         }
+        redrawRenderingHighlights(previous + appliedHighlights + appliedBlock)
+    }
+
+    /// Rendering attributes change no layout and mark nothing for
+    /// display: TextKit 2's NSTextView keeps each fragment's cached
+    /// drawing (its viewport element views) until something else
+    /// invalidates it, and neither `needsDisplay` on the text view nor
+    /// `invalidateRenderingAttributes` / `invalidateLayout` reaches those
+    /// views. So the vim visual selection (and search highlights) never
+    /// showed on screen (owner report, 2026-12-01) while a from-scratch
+    /// render (`CALayer.render(in:)`) drew it. Mark the fragment views
+    /// under the changed ranges for display ourselves.
+    private func redrawRenderingHighlights(_ ranges: [NSRange]) {
+        guard !ranges.isEmpty, let tlm = textLayoutManager, let content = tlm.textContentManager else { return }
+        let length = (string as NSString).length
+        let origin = textContainerOrigin
+        var dirty: [CGRect] = []
+        for r in ranges {
+            let loc = min(r.location, length)
+            let len = min(r.length, length - loc)
+            guard len > 0,
+                  let start = content.location(content.documentRange.location, offsetBy: loc),
+                  let end = content.location(start, offsetBy: len),
+                  let range = NSTextRange(location: start, end: end)
+            else { continue }
+            tlm.enumerateTextSegments(in: range, type: .standard, options: []) { _, frame, _, _ in
+                // Whole line height, a little wider: the fill covers the
+                // fragment's line, padding included.
+                dirty.append(frame.offsetBy(dx: origin.x, dy: origin.y).insetBy(dx: -8, dy: -2))
+                return true
+            }
+        }
+        guard !dirty.isEmpty else { return }
+        func mark(_ view: NSView) {
+            for sub in view.subviews where sub !== cursorView {
+                let frame = convert(sub.bounds, from: sub)
+                for rect in dirty where rect.intersects(frame) {
+                    sub.setNeedsDisplay(sub.convert(rect.intersection(frame), from: self))
+                }
+                mark(sub)
+            }
+        }
+        mark(self)
     }
 
     // MARK: Cursor (mode-shaped overlay)

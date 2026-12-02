@@ -5,6 +5,7 @@ import LumiKit
 
 #if canImport(AppKit)
 import AppKit
+import ObjectiveC
 
 /// The vim visual selection must actually be *drawn*: the real
 /// `VimEditor` (SwiftUI → `VimTextViewBridge` → TextKit 2 text view) in an
@@ -13,6 +14,14 @@ import AppKit
 /// and the selected glyph cells sampled against unselected ones. Nothing
 /// is shown on screen. The parent re-renders on every status change, as
 /// the app's chrome does.
+///
+/// `CALayer.render(in:)` redraws every view from scratch, so a bitmap
+/// alone cannot see a view whose cached drawing went stale: that is how
+/// the first version of these tests passed while the Mac showed no
+/// selection at all (TextKit 2 never redrew the fragments after the
+/// rendering attribute changed). Every check therefore also asserts that
+/// the view drawing each changed cell was *redisplayed* by the window's
+/// normal display pass (`DrawLedger`), which is what reaches the screen.
 @Suite("Vim visual selection — drawn, offscreen")
 @MainActor
 struct VisualSelectionRenderTests {
@@ -103,6 +112,7 @@ struct VisualSelectionRenderTests {
 
         /// Real key events through `keyDown` → `interpretKeyEvents`.
         func type(_ chars: String) {
+            startLedger()
             let codes: [Character: UInt16] = ["v": 9, "V": 9, "l": 37, "j": 38, "w": 13, "e": 14, "k": 40]
             for ch in chars {
                 let e = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: ch.isUppercase ? [.shift] : [],
@@ -115,7 +125,41 @@ struct VisualSelectionRenderTests {
         }
 
         func keys(_ inputs: [VimInput]) {
+            startLedger()
             for k in inputs { controller?.send(k); pump() }
+        }
+
+        /// Record the displays from here on (the window's own pass).
+        func startLedger() {
+            if let tv = textView { DrawLedger.track(tv) }
+            DrawLedger.reset()
+        }
+
+        /// The view that draws `range`'s glyph cell: the smallest leaf
+        /// under the text view holding the cell's centre (the TextKit 2
+        /// fragment view), not the cursor overlay.
+        func drawingView(for range: NSRange) -> NSView? {
+            guard let tv = textView, let cell = tv.cellRect(for: range) else { return nil }
+            let p = CGPoint(x: cell.midX, y: cell.midY)
+            var best: (view: NSView, area: CGFloat)?
+            func walk(_ v: NSView) {
+                for sub in v.subviews where !sub.isHidden && sub !== tv.cursorView && !(sub is NSTextInsertionIndicator) {
+                    let f = tv.convert(sub.bounds, from: sub)
+                    guard f.width > 0, f.height > 0, f.contains(p) else { continue }
+                    if sub.subviews.isEmpty, f.width * f.height < best?.area ?? .infinity {
+                        best = (sub, f.width * f.height)
+                    }
+                    walk(sub)
+                }
+            }
+            walk(tv)
+            return best?.view
+        }
+
+        /// Was the view drawing `range`'s cell redisplayed since the keys?
+        func redisplayed(_ range: NSRange) -> Bool {
+            guard let v = drawingView(for: range) else { return false }
+            return DrawLedger.drawn.contains(ObjectIdentifier(v))
         }
 
         /// What the window's layer tree holds after a normal display
@@ -177,6 +221,12 @@ struct VisualSelectionRenderTests {
     static let presentations: [EditorPresentation] = [.source, .live(LivePreviewOptions())]
 
     private func check(_ h: Harness, selected: [NSRange], unselected: [NSRange], name: String) throws {
+        // On screen first: the cells that changed were redisplayed by the
+        // window's own display pass (the bitmap below redraws everything).
+        for r in selected {
+            let shown = h.redisplayed(r)
+            #expect(shown, "\(name): selected cell \(r) never redisplayed: the screen keeps the old drawing")
+        }
         let rep = try #require(h.snapshot())
         h.save(rep, name)
         for r in selected {
@@ -233,12 +283,57 @@ struct VisualSelectionRenderTests {
                   unselected: [NSRange(location: 2, length: 1)], name: "head-V-\(p)")
     }
 
+    @Test("Esc clears the painted selection on screen", arguments: [0, 1])
+    func escapeClears(p: Int) throws {
+        let h = Harness(presentation: Self.presentations[p])
+        _ = try #require(h.controller)
+        h.keys([.character("v"), .character("l"), .character("l"), .character("l")])
+        h.keys([.escape])
+        #expect(h.controller?.visualHighlightRanges == [])
+        let shown = h.redisplayed(NSRange(location: 1, length: 1))
+        #expect(shown, "unpainted cell never redisplayed")
+        try check(h, selected: [], unselected: [NSRange(location: 0, length: 1), NSRange(location: 1, length: 1)], name: "esc-\(p)")
+    }
+
     @Test("unfocused window still paints the selection")
     func unfocused() throws {
         let h = Harness(presentation: .source, focused: false)
         _ = try #require(h.controller)
         h.keys([.character("v"), .character("l"), .character("l")])
         try check(h, selected: [NSRange(location: 1, length: 1)], unselected: [NSRange(location: 7, length: 1)], name: "unfocused")
+    }
+}
+
+/// Which views the window displayed (`drawRect:`), recorded by wrapping
+/// the method on the runtime classes found under the text view
+/// (TextKit 2's fragment views are private; the wrapper only records,
+/// then calls the original).
+@MainActor
+enum DrawLedger {
+    nonisolated(unsafe) static var drawn = Set<ObjectIdentifier>()
+    private static var wrapped = Set<ObjectIdentifier>()
+
+    static func reset() { drawn.removeAll() }
+
+    static func track(_ root: NSView) {
+        func walk(_ v: NSView) {
+            wrap(type(of: v))
+            v.subviews.forEach(walk)
+        }
+        walk(root)
+    }
+
+    private static func wrap(_ cls: AnyClass) {
+        guard wrapped.insert(ObjectIdentifier(cls)).inserted else { return }
+        let sel = NSSelectorFromString("drawRect:")
+        guard let method = class_getInstanceMethod(cls, sel) else { return }
+        typealias Draw = @convention(c) (AnyObject, Selector, NSRect) -> Void
+        let original = unsafeBitCast(method_getImplementation(method), to: Draw.self)
+        let block: @convention(block) (AnyObject, NSRect) -> Void = { view, rect in
+            DrawLedger.drawn.insert(ObjectIdentifier(view))
+            original(view, sel, rect)
+        }
+        class_replaceMethod(cls, sel, imp_implementationWithBlock(block), method_getTypeEncoding(method))
     }
 }
 #endif
