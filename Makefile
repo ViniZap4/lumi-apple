@@ -1,6 +1,6 @@
 .DEFAULT_GOAL := help
 
-.PHONY: help bootstrap generate build test lint format clean open
+.PHONY: help bootstrap generate build test lint format clean open ops-registry
 
 help:
 	@echo "lumi-apple — make targets"
@@ -12,6 +12,7 @@ help:
 	@echo "  format      swiftformat ."
 	@echo "  open        generate and open Lumi.xcodeproj in Xcode"
 	@echo "  clean       remove .build, DerivedData, generated xcodeproj"
+	@echo "  ops-registry  re-embed lumi-spec ops/registry.json (SPEC=../spec)"
 
 bootstrap:
 	@command -v xcodegen   >/dev/null 2>&1 || brew install xcodegen
@@ -33,6 +34,11 @@ lint:
 
 format:
 	swiftformat .
+
+SPEC ?= ../spec
+
+ops-registry:
+	python3 scripts/gen-ops-registry.py $(SPEC)/ops/registry.json
 
 open: generate
 	open Lumi.xcodeproj
