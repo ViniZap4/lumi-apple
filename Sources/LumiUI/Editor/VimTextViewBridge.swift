@@ -553,6 +553,10 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         didAutoFocus = true
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
+            // The host decides at the moment of the grab: the user may
+            // have moved to another pane or opened an overlay since the
+            // mount began (`VimController.shouldAutoFocus`).
+            if let allows = self.controller?.shouldAutoFocus, !allows() { return }
             window.makeFirstResponder(self)
         }
     }

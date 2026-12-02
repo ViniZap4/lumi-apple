@@ -156,16 +156,33 @@ struct SecondaryNotePane: View {
 
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    @State private var local: EditorState?
-    @State private var session: OpenNoteSession?
-    @State private var restText: String?
-    @State private var restError: String?
+    @State private var boundLocal: EditorState?
+    @State private var boundSession: OpenNoteSession?
+    /// REST preview while the session connects (generation-guarded).
+    @State private var rest = PaneRestPreview()
     @State private var reader = ReadModeCoordinator()
     @State private var generation = 0
 
     private var row: RemoteNote? {
         appState.remoteVaultsStore.notes.first { $0.path == path || $0.id == path }
     }
+
+    // The documents bound to THIS path only. Between a note switch and
+    // the `.task` that rebinds, the old note's document is still in the
+    // @State: rendering it under the new path showed the previous note
+    // (and mounted an editor on its document — typing there edited it).
+    private var local: EditorState? {
+        guard let l = boundLocal, l.noteID == path else { return nil }
+        return l
+    }
+
+    private var session: OpenNoteSession? {
+        guard let s = boundSession, let row, s.noteID == row.id else { return nil }
+        return s
+    }
+
+    private var restText: String? { rest.text(for: path) }
+    private var restError: String? { rest.error(for: path) }
 
     private var text: String {
         if let local { return local.currentText }
@@ -342,7 +359,7 @@ struct SecondaryNotePane: View {
         case let .local(root):
             guard let s = appState.session, let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return }
             let p = path
-            local = appState.localDocs.acquire(p) {
+            boundLocal = appState.localDocs.acquire(p) {
                 let e = EditorState()
                 e.load(noteID: p, at: url, vaultRoot: s.rootURL)
                 return e
@@ -352,16 +369,18 @@ struct SecondaryNotePane: View {
             if LumiCRDT.isSupported {
                 // Writers edit live; Viewers and mirror books read live (M2).
                 let mode: SyncMode = appState.can("note.write") ? .edit : .read
-                session = appState.remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: appState.awarenessUser, mode: mode)
+                boundSession = appState.remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: appState.awarenessUser, mode: mode)
             }
-            if session?.hasSynced != true {
+            if boundSession?.hasSynced != true {
                 let store = appState.remoteVaultsStore
                 let id = row.id
+                let token = rest.begin(path)
                 Task { @MainActor in
                     do {
-                        restText = try await store.noteBody(noteID: id)
+                        let body = try await store.noteBody(noteID: id)
+                        rest.deliver(token, text: body)
                     } catch {
-                        restError = appState.describe(error)
+                        rest.fail(token, error: appState.describe(error))
                     }
                 }
             }
@@ -371,15 +390,16 @@ struct SecondaryNotePane: View {
     }
 
     private func unbind() {
-        if let local, let id = local.noteID {
-            appState.localDocs.release(id, session: local, defer: true)
+        if let l = boundLocal, let id = l.noteID {
+            appState.localDocs.release(id, session: l, defer: true)
         }
-        local = nil
-        if let s = session {
+        boundLocal = nil
+        if let s = boundSession {
             appState.fanoutViews = appState.fanoutViews.filter { !$0.key.hasPrefix("leaf\(leaf.raw)#") }
             appState.remoteVaultsStore.releaseSession(s, defer: true)
         }
-        session = nil
+        boundSession = nil
+        rest.reset()
     }
 }
 
@@ -392,6 +412,7 @@ extension AppState {
         controller.paneKeys.ctrlHJKL = preferences.ctrlHJKLPanes
         controller.onPaneCommand = { [weak self] command in self?.performPane(command) ?? false }
         controller.onFocus = { [weak self] in self?.noteSecondaryFocus(leaf) }
+        controller.shouldAutoFocus = { [weak self] in self?.editorMayTakeFocus(leaf) ?? false }
         controller.onFollowLink = { [weak self] link in
             self?.openLink(link.href, where: .current, from: leaf, wiki: link.wiki)
             return true
