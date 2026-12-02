@@ -1,0 +1,233 @@
+import Foundation
+
+/// The display form of a card's inline metadata (SPEC-OPS §5.4), read
+/// with the planners' own token parser so the board and `card.setMeta`
+/// never disagree on what a token is. The raw text keeps the tokens;
+/// this only decides what the card shows: a title without tokens, the
+/// tokens as chips, the continuation lines as a body.
+public struct KanbanCardMeta: Sendable, Equatable {
+    /// The first line with every token removed (spaces collapsed).
+    public var title: String
+    /// The continuation lines (indent removed), "" when none.
+    public var body: String
+    /// `YYYY-MM-DD` or nil.
+    public var due: String?
+    /// `H:MM` / `HH:MM` or nil.
+    public var time: String?
+    /// `p1` … `p3` or nil.
+    public var priority: String?
+    public var tags: [String]
+    public var assignees: [String]
+    public var estimate: Double?
+    public var created: String?
+    public var done: String?
+    /// The persistent `^id`, never shown.
+    public var id: String?
+    /// The first line without its trailing run of tokens (what the
+    /// detail panel's title field edits; tokens mid-sentence stay).
+    public var editableTitle: String = ""
+    /// That trailing run, raw (leading space included): appended back
+    /// when the title changes, so no token moves.
+    public var tokenSuffix: String = ""
+
+    /// Subtasks in the body (`- [ ]` / `- [x]` lines): (done, total).
+    public var subtasks: (done: Int, total: Int) {
+        var done = 0, total = 0
+        for l in body.split(separator: "\n") {
+            let t = l.drop { $0 == " " || $0 == "\t" }
+            guard t.count >= 5, "-*+".contains(t.first!), t.dropFirst().first == " ", t.dropFirst(2).first == "[",
+                  t.dropFirst(4).first == "]" else { continue }
+            total += 1
+            if let c = t.dropFirst(3).first, c != " " { done += 1 }
+        }
+        return (done, total)
+    }
+
+    public static func == (l: KanbanCardMeta, r: KanbanCardMeta) -> Bool {
+        l.title == r.title && l.body == r.body && l.due == r.due && l.time == r.time && l.priority == r.priority
+            && l.tags == r.tags && l.assignees == r.assignees && l.estimate == r.estimate && l.created == r.created
+            && l.done == r.done && l.id == r.id && l.editableTitle == r.editableTitle && l.tokenSuffix == r.tokenSuffix
+    }
+
+    public var hasChips: Bool {
+        due != nil || time != nil || priority != nil || !tags.isEmpty || !assignees.isEmpty || estimate != nil
+    }
+
+    public init(title: String, body: String = "", due: String? = nil, time: String? = nil, priority: String? = nil,
+                tags: [String] = [], assignees: [String] = [], estimate: Double? = nil, created: String? = nil,
+                done: String? = nil, id: String? = nil) {
+        self.title = title; self.body = body; self.due = due; self.time = time; self.priority = priority
+        self.tags = tags; self.assignees = assignees; self.estimate = estimate; self.created = created
+        self.done = done; self.id = id
+    }
+
+    /// Parse a card's text (`KanbanCard.text`: first line + continuation).
+    public static func parse(_ text: String) -> KanbanCardMeta {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        let first = GS(lines.first ?? "")
+        let toks = Ops.parseTokens(first)
+        var m = KanbanCardMeta(title: "")
+        var bytes: [UInt8] = []
+        var at = 0
+        for t in toks {
+            if t.start > at { bytes += first.b[at..<t.start] }
+            at = max(at, t.end)
+            let v = t.value.str
+            switch t.field.str {
+            case "due": if m.due == nil { m.due = v }
+            case "time": m.time = v
+            case "priority": m.priority = v
+            case "tag": m.tags.append(v)
+            case "assignee": m.assignees.append(v)
+            case "est": m.estimate = Double(v)
+            case "created": m.created = v
+            case "done": m.done = v
+            case "id": m.id = v
+            default: break
+            }
+        }
+        if at < first.count { bytes += first.b[at...] }
+        // The trailing token run (whitespace between tokens included).
+        func isWS(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 }
+        var cut = first.count
+        while cut > 0 && isWS(first[cut - 1]) { cut -= 1 }
+        for t in toks.reversed() where t.end == cut {
+            cut = t.start
+            while cut > 0 && isWS(first[cut - 1]) { cut -= 1 }
+        }
+        m.editableTitle = String(decoding: first.b[..<cut], as: UTF8.self)
+        m.tokenSuffix = String(decoding: first.b[cut...], as: UTF8.self)
+        m.title = String(decoding: bytes, as: UTF8.self)
+            .split(whereSeparator: { $0 == " " || $0 == "\t" }).joined(separator: " ")
+        let rest = lines.dropFirst()
+        if !rest.isEmpty {
+            // Continuation lines carry the list indent; drop the common one.
+            let indents = rest.filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                .map { $0.prefix { $0 == " " || $0 == "\t" }.count }
+            let cut = indents.min() ?? 0
+            m.body = rest.map { String($0.dropFirst(min(cut, $0.prefix { $0 == " " || $0 == "\t" }.count))) }
+                .joined(separator: "\n").trimmingCharacters(in: .newlines)
+        }
+        return m
+    }
+
+    // MARK: - Chip formatting (pt-BR)
+
+    /// How close a due date is, for the chip colour.
+    public enum DueLevel: Sendable, Equatable {
+        case overdue
+        /// Today up to two days ahead.
+        case soon
+        case later
+    }
+
+    static let months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+
+    static func day(_ iso: String) -> Date? {
+        let p = iso.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "UTC")!
+        return cal.date(from: DateComponents(year: p[0], month: p[1], day: p[2]))
+    }
+
+    /// Days from `today` to `iso` (both `YYYY-MM-DD`), nil when malformed.
+    public static func daysUntil(_ iso: String, today: String) -> Int? {
+        guard let a = day(today), let b = day(iso) else { return nil }
+        return Int(((b.timeIntervalSince(a)) / 86_400).rounded())
+    }
+
+    /// "hoje", "amanhã", "ontem", else "12 dez" (with the year when it
+    /// is not `today`'s).
+    public static func dueLabel(_ iso: String, today: String) -> String {
+        guard let d = daysUntil(iso, today: today) else { return iso }
+        switch d {
+        case 0: return "hoje"
+        case 1: return "amanhã"
+        case -1: return "ontem"
+        default:
+            let p = iso.split(separator: "-").compactMap { Int($0) }
+            let label = "\(p[2]) \(months[max(0, min(11, p[1] - 1))])"
+            return iso.prefix(4) == today.prefix(4) ? label : "\(label) \(p[0])"
+        }
+    }
+
+    public static func dueLevel(_ iso: String, today: String) -> DueLevel {
+        guard let d = daysUntil(iso, today: today) else { return .later }
+        return d < 0 ? .overdue : d <= 2 ? .soon : .later
+    }
+
+    /// "3 pts" / "1 pt" / "2,5 pts".
+    public static func estimateLabel(_ e: Double) -> String {
+        let n = e == e.rounded() ? String(Int(e)) : String(e).replacingOccurrences(of: ".", with: ",")
+        return n + (e == 1 ? " pt" : " pts")
+    }
+
+    /// Up to two initials of an `@user` handle ("ana.souza" → "AS").
+    public static func initials(_ user: String) -> String {
+        let parts = user.split(whereSeparator: { $0 == "." || $0 == "_" || $0 == "-" })
+        let letters = parts.prefix(2).compactMap(\.first)
+        let s = letters.count >= 2 ? String(letters) : String(user.prefix(2))
+        return s.uppercased()
+    }
+
+    /// Today in the local calendar, `YYYY-MM-DD`.
+    public static func today(_ date: Date = Date(), timeZone: TimeZone = .current) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = timeZone
+        let c = cal.dateComponents([.year, .month, .day], from: date)
+        return String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
+    }
+
+    /// WIP limits (`lumi-wip: {lane: n}`) from a text that carries its
+    /// own frontmatter (local files). Server bodies have none: empty.
+    public static func wipLimits(_ text: String) -> [String: Int] {
+        var out: [String: Int] = [:]
+        for (k, v) in Ops.wipMap(Ops.readFrontmatter(GS(text))) { out[k.str] = v }
+        return out
+    }
+}
+
+/// The change a card detail field makes (`card.setMeta` args, SPEC-OPS
+/// §5.4): nil fields are untouched, `.some(nil)` clears.
+public struct KanbanMetaChange: Sendable, Equatable {
+    public var due: String??
+    public var time: String??
+    public var priority: String??
+    public var estimate: String??
+    public var addTags: [String] = []
+    public var removeTags: [String] = []
+    public var addAssignees: [String] = []
+    public var removeAssignees: [String] = []
+
+    public init(due: String?? = nil, time: String?? = nil, priority: String?? = nil, estimate: String?? = nil,
+                addTags: [String] = [], removeTags: [String] = [], addAssignees: [String] = [], removeAssignees: [String] = []) {
+        self.due = due; self.time = time; self.priority = priority; self.estimate = estimate
+        self.addTags = addTags; self.removeTags = removeTags; self.addAssignees = addAssignees; self.removeAssignees = removeAssignees
+    }
+
+    var args: [(GS, JV)] {
+        var out: [(GS, JV)] = []
+        let set = JV.emptyObj()
+        var hasSet = false
+        func put(_ k: GS, _ v: String??) {
+            guard let v else { return }
+            hasSet = true
+            set.set(k, v.map { JV.str(GS($0)) } ?? .null)
+        }
+        put("due", due)
+        put("time", time)
+        put("priority", priority)
+        put("est", estimate)
+        if hasSet { out.append(("set", set)) }
+        func ar(_ k: GS, _ add: [String], _ remove: [String]) {
+            guard !add.isEmpty || !remove.isEmpty else { return }
+            out.append((k, .obj(["add": .strs(add.map { GS($0) }), "remove": .strs(remove.map { GS($0) })])))
+        }
+        ar("tags", addTags, removeTags)
+        ar("assignees", addAssignees, removeAssignees)
+        return out
+    }
+
+    public var isEmpty: Bool { args.isEmpty }
+}
