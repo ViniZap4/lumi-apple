@@ -159,13 +159,18 @@ public struct MediaReference: Sendable, Hashable {
     /// Display size and alignment (`![[foto.png|400|center]]`,
     /// `![alt|600|right](url)`). Empty when the source names none.
     public let display: MediaDisplay
+    /// A note transclusion (`![[nota#Título]]`, kind `.markdown`): the
+    /// note as written and the heading / block it names (LFM 1.2 §3.16).
+    public let embed: NoteEmbedTarget?
 
-    public init(url: URL, alt: String, kind: MediaKind, title: String? = nil, display: MediaDisplay = .none) {
+    public init(url: URL, alt: String, kind: MediaKind, title: String? = nil, display: MediaDisplay = .none,
+                embed: NoteEmbedTarget? = nil) {
         self.url = url
         self.alt = alt
         self.kind = kind
         self.title = title
         self.display = display
+        self.embed = embed
     }
 }
 
