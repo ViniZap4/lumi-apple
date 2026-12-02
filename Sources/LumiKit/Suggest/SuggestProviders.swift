@@ -56,8 +56,12 @@ public struct SuggestResult: Sendable, Hashable {
         self.section = section
     }
 
-    /// Every row is soft (words, closers): Enter passes through.
-    public var isSoft: Bool { !items.isEmpty && items.allSatisfy(\.kind.isSoft) }
+    /// The bare `/` menu: soft as a whole although its rows are snippets.
+    public var softMenu = false
+
+    /// Every row is soft (words, closers), or the bare `/` menu: Enter
+    /// passes through.
+    public var isSoft: Bool { softMenu || (!items.isEmpty && items.allSatisfy(\.kind.isSoft)) }
 
     /// The span `item` replaces.
     public func span(of item: SuggestItem) -> (from: Int, to: Int) {
@@ -73,12 +77,20 @@ public struct SuggestOptions: Sendable, Hashable {
     public var closers: Bool
     /// Clock for the date / time snippets (tests); nil → now.
     public var now: Date?
+    /// A bare `/` (line start or after whitespace) opens the whole
+    /// snippet menu, as a soft popup: Enter still makes a new line and
+    /// Esc still leaves INSERT; the first letter makes it a normal hard
+    /// snippet query (batch 2026-12-02 #12; pending spec change to
+    /// SPEC-PARTE2 §13 / vectors `snippet.not.bare-slash`, so the shared
+    /// vectors run with it off).
+    public var bareSlash: Bool
 
-    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil) {
+    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil, bareSlash: Bool = false) {
         self.words = words
         self.snippets = snippets
         self.closers = closers
         self.now = now
+        self.bareSlash = bareSlash
     }
 
     public static let all = SuggestOptions()
@@ -162,7 +174,7 @@ public enum SuggestProviders {
         guard !inp.inCode, !inp.closingFence, options.snippets || options.closers || options.words else { return nil }
         let opener = SuggestOpeners.innermost(inp.before)
         if opener?.kind == .wiki { return nil }
-        if options.snippets, let r = snippets(inp, now: options.now ?? Date()) { return r }
+        if options.snippets, let r = snippets(inp, now: options.now ?? Date(), bareSlash: options.bareSlash) { return r }
         if options.closers, let r = closers(inp, opener) { return r }
         if options.words { return words(inp, idx) }
         return nil

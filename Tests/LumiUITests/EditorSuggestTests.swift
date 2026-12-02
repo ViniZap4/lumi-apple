@@ -276,6 +276,35 @@ struct EditorSuggestTests {
         #expect(c.state.mode == .insert)
     }
 
+    @Test("a bare / opens the snippet menu (line start, after a space, list / quote / task markers); soft until a letter")
+    func bareSlash() {
+        let opts = SuggestOptions(bareSlash: true)
+        for prefix in ["", "texto ", "- ", "> ", "- [ ] ", "1. "] {
+            let (view, c, _) = Self.make("")
+            view.suggest.configure(enabled: true, store: Self.store(), theme: LumiTheme.tokyoNight.tokens, options: opts)
+            Self.type(c, view, "i" + prefix + "/")
+            #expect(view.suggest.isOpen, "\(prefix)/")
+            #expect(view.suggest.items.contains { $0.kind == .snippet }, "\(prefix)/")
+        }
+        // Not inside a word or a path.
+        let (pv, pc, _) = Self.make("")
+        pv.suggest.configure(enabled: true, store: Self.store(), theme: LumiTheme.tokyoNight.tokens, options: opts)
+        Self.type(pc, pv, "ia/")
+        #expect(!pv.suggest.isOpen)
+        // Soft: Enter closes and makes the new line.
+        let (view, c, _) = Self.make("")
+        view.suggest.configure(enabled: true, store: Self.store(), theme: LumiTheme.tokyoNight.tokens, options: opts)
+        Self.type(c, view, "i/")
+        #expect(view.suggest.isOpen)
+        view.keyDown(with: Self.enter)
+        #expect(c.buffer.text == "/\n")
+        // A letter makes it a hard query: Enter accepts.
+        Self.type(c, view, "/tab")
+        #expect(view.suggest.items.first?.label == "Tabela")
+        view.keyDown(with: Self.enter)
+        #expect(c.buffer.text.hasPrefix("/\n| Coluna 1 | Coluna 2 |"))
+    }
+
     @Test("settings sub-toggles: words / snippets / closers off never open")
     func subToggles() {
         let (view, c, _) = Self.make("projeto\n")

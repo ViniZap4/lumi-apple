@@ -411,7 +411,7 @@ final class EditorSuggest {
         case .enter:
             // Soft items never take Enter: the popup closes, the key
             // makes the new line as usual.
-            if selected < items.count, items[selected].kind.isSoft { close(); return false }
+            if result?.softMenu == true || selected < items.count && items[selected].kind.isSoft { close(); return false }
             accept(selected)
         case .dismiss:
             // A soft popup (words, closers) is passive: Esc closes it AND

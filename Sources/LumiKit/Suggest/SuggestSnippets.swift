@@ -128,13 +128,15 @@ extension SuggestProviders {
     }
 
     /// `/query` → snippets, one ranged edit replacing `/query`.
-    static func snippets(_ inp: SuggestInput, now: Date) -> SuggestResult? {
+    static func snippets(_ inp: SuggestInput, now: Date, bareSlash: Bool = false) -> SuggestResult? {
         if let next = inp.after.unicodeScalars.first, isLMN(next) { return nil }
         let q: String
+        var bare = false
         if let m = match(snippetRE, inp.before), let query = m[1] {
             q = query
-        } else if inp.explicit, match(snippetBareRE, inp.before) != nil {
+        } else if inp.explicit || bareSlash, match(snippetBareRE, inp.before) != nil {
             q = ""
+            bare = !inp.explicit
         } else {
             return nil
         }
@@ -160,7 +162,10 @@ extension SuggestProviders {
             let e = expand(s.body, continuation: continuation, now: now)
             return SuggestItem(kind: .snippet, label: s.label, detail: s.keyword, insert: e.insert, caret: e.caret, reopen: s.reopen)
         }
-        return items.isEmpty ? nil : SuggestResult(from: inp.pos - u16(q) - 1, to: inp.pos, items: items)
+        guard !items.isEmpty else { return nil }
+        var r = SuggestResult(from: inp.pos - u16(q) - 1, to: inp.pos, items: items)
+        r.softMenu = bare
+        return r
     }
 
     /// Finish the innermost inline opener at the caret (one soft row).
