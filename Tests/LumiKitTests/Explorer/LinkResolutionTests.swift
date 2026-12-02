@@ -34,11 +34,9 @@ struct LinkResolutionTests {
         #expect(LinkRouting.resolveLinkPath("Mapa", from: "Comece aqui.md", paths: paths) == "Projetos/Mapa.canvas")
     }
 
-    @Test("percent-encoded targets decode (once or twice)")
+    @Test("percent-encoded targets decode once (the renderer no longer double-encodes)")
     func percentDecoding() {
         #expect(LinkRouting.resolveLinkPath("Texto%20e%20citações.md", from: "Comece aqui.md", paths: paths)
-                == "Formatação/Texto e citações.md")
-        #expect(LinkRouting.resolveLinkPath("Texto%2520e%2520cita%C3%A7%C3%B5es.md", from: "Comece aqui.md", paths: paths)
                 == "Formatação/Texto e citações.md")
     }
 

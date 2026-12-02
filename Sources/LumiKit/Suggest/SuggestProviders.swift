@@ -56,12 +56,8 @@ public struct SuggestResult: Sendable, Hashable {
         self.section = section
     }
 
-    /// The bare `/` menu: soft as a whole although its rows are snippets.
-    public var softMenu = false
-
-    /// Every row is soft (words, closers), or the bare `/` menu: Enter
-    /// passes through.
-    public var isSoft: Bool { softMenu || (!items.isEmpty && items.allSatisfy(\.kind.isSoft)) }
+    /// Every row is soft (words, closers): Enter passes through.
+    public var isSoft: Bool { !items.isEmpty && items.allSatisfy(\.kind.isSoft) }
 
     /// The span `item` replaces.
     public func span(of item: SuggestItem) -> (from: Int, to: Int) {
@@ -78,14 +74,11 @@ public struct SuggestOptions: Sendable, Hashable {
     /// Clock for the date / time snippets (tests); nil → now.
     public var now: Date?
     /// A bare `/` (line start or after whitespace) opens the whole
-    /// snippet menu, as a soft popup: Enter still makes a new line and
-    /// Esc still leaves INSERT; the first letter makes it a normal hard
-    /// snippet query (batch 2026-12-02 #12; pending spec change to
-    /// SPEC-PARTE2 §13 / vectors `snippet.not.bare-slash`, so the shared
-    /// vectors run with it off).
+    /// snippet menu (batch 2026-12-02 #12; vectors
+    /// `snippet.bare-slash.*`). Off only to pin the old behaviour.
     public var bareSlash: Bool
 
-    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil, bareSlash: Bool = false) {
+    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil, bareSlash: Bool = true) {
         self.words = words
         self.snippets = snippets
         self.closers = closers

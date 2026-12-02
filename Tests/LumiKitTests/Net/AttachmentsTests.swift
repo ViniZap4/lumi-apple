@@ -120,3 +120,24 @@ struct AttachmentsTests {
         #expect(AttachmentNaming.embed("attachments/foto 2.png") == "![[attachments/foto 2.png]]")
     }
 }
+
+@Suite("Attachment references")
+struct AttachmentRefTests {
+    let files = ["attachments/foto.png", "Formatação/img/capa.png", "x/foto.png"]
+
+    @Test("rendered URLs back to the written reference, then shortest-path resolution")
+    func written() {
+        let root = URL(fileURLWithPath: "/tmp/book", isDirectory: true)
+        let note = "Formatação/Texto.md"
+        let inFolder = URL(fileURLWithPath: "/tmp/book/Formatação/foto.png")
+        #expect(AttachmentRef.written(inFolder, root: root, notePath: note) == "foto.png")
+        #expect(AttachmentRef.written(URL(fileURLWithPath: "/tmp/book/attachments/foto.png"), root: root, notePath: note) == "/attachments/foto.png")
+        #expect(AttachmentRef.written(URL(string: "img/capa%20nova.png")!, root: nil, notePath: note) == "img/capa nova.png")
+        #expect(AttachmentRef.written(URL(string: "https://x.test/a.png")!, root: nil, notePath: note) == nil)
+        #expect(AttachmentRef.resolve("img/capa.png", notePath: note, files: files) == "Formatação/img/capa.png")
+        #expect(AttachmentRef.resolve("capa.png", notePath: "Comece aqui.md", files: files) == "Formatação/img/capa.png")
+        #expect(AttachmentRef.resolve("foto.png", notePath: "Comece aqui.md", files: files) == "attachments/foto.png")
+        #expect(AttachmentRef.resolve("foto.png", notePath: "x/n.md", files: files) == "x/foto.png")
+        #expect(AttachmentRef.resolve("nada.png", notePath: note, files: files) == nil)
+    }
+}

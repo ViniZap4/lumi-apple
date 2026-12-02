@@ -313,3 +313,36 @@ public final class AttachmentCache: @unchecked Sendable {
         }
     }
 }
+
+/// The written attachment reference behind a rendered media URL, and its
+/// book path (ATTACHMENTS "Resolution": relative to the note's folder,
+/// the book root, then a unique basename — `LinkRouting.resolveLinkPath`).
+public enum AttachmentRef {
+    /// What the note wrote, relative to its folder (`/x` = book root):
+    /// a relative URL decodes once; a file URL under `root` is made
+    /// relative to the note's folder again. nil: not a book file (http,
+    /// or a file outside the book).
+    public static func written(_ url: URL, root: URL?, notePath: String?) -> String? {
+        if url.isFileURL {
+            guard let root else { return nil }
+            let r = root.standardizedFileURL.path
+            let p = url.standardizedFileURL.path
+            guard p.hasPrefix(r + "/") else { return nil }
+            let rel = String(p.dropFirst(r.count + 1))
+            let dir = notePath.map { NoteTree.dirOf(NoteTree.normalizePath($0)) } ?? ""
+            if dir.isEmpty { return rel }
+            if rel.hasPrefix(dir + "/") { return String(rel.dropFirst(dir.count + 1)) }
+            return "/" + rel
+        }
+        guard url.scheme == nil else { return nil }
+        let raw = url.relativeString
+        let path = String(raw.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+        let decoded = path.removingPercentEncoding ?? path
+        return decoded.isEmpty ? nil : decoded
+    }
+
+    /// Book path of `written` among the book's files, or nil (missing).
+    public static func resolve(_ written: String, notePath: String?, files: [String]) -> String? {
+        LinkRouting.resolveLinkPath(written, from: notePath ?? "", paths: files, extensions: [])
+    }
+}
