@@ -334,17 +334,18 @@ extension AppState {
     /// ranged edit: through the mounted editor when there is one (its
     /// buffer, view and — server notes — CRDT stay one), else straight
     /// into the live replica (server) or the file (local).
+    /// Toggle the reader's task `index` through the `task.toggle` planner
+    /// (SPEC-OPS §7.2, §11): live paths apply one `lumi:op` transaction;
+    /// a server note without a live session goes to the executor.
     func toggleTask(_ index: Int) {
         if isEditing, let editor = activeEditor, editor.isEditable,
-           let edit = MarkdownTasks.toggle(in: editor.buffer.text, index: index) {
-            editor.applyProgrammaticEdit(edit)
+           let edits = MarkdownTasks.toggleEdits(in: editor.buffer.text, index: index) {
+            editor.applyOpEdits(edits)
             return
         }
         if selectedEntry != nil {
-            guard let edit = MarkdownTasks.toggle(in: editor.currentText, index: index) else { return }
-            let ns = NSMutableString(string: editor.currentText)
-            guard edit.apply(to: ns) else { return }
-            editor.currentText = ns as String
+            guard let edits = MarkdownTasks.toggleEdits(in: editor.currentText, index: index) else { return }
+            editor.currentText = TextEdit.apply(edits, to: editor.currentText)
             if !isEditing { editor.save() }
             return
         }
@@ -353,13 +354,19 @@ extension AppState {
                 showToast("read-only — note.write required", tone: .warning)
                 return
             }
-            guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable,
-                  let edit = MarkdownTasks.toggle(in: session.text, index: index) else {
-                showToast("not connected yet — try again in a moment", tone: .warning)
+            guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable else {
+                // No live session: the executor, on the text the reader shows.
+                if case let .remote(vault) = explorer.source {
+                    headlessToggleTask(vaultID: vault, noteID: id, text: openNoteText,
+                                       epoch: remoteVaultsStore.openNoteSnapshot?.crdtEpoch, index: index)
+                } else {
+                    showToast("not connected yet — try again in a moment", tone: .warning)
+                }
                 return
             }
+            guard let edits = MarkdownTasks.toggleEdits(in: session.text, index: index) else { return }
             // Through the fan-out: every editor pane on the note sees it.
-            fanout(for: session).applyExternal([edit])
+            fanout(for: session).applyExternal(edits, asOp: true)
         }
     }
 

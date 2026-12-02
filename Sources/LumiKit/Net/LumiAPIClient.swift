@@ -500,6 +500,43 @@ public actor LumiAPIClient {
         }
     }
 
+    /// A raw JSON exchange for endpoints whose non-2xx answers carry a
+    /// body the caller must read (the ops executor's `207` and flat error
+    /// envelope, SPEC-OPS §10.3). Only transport failures throw
+    /// (`.network`), plus `.unauthorized` for a 401 or a missing token.
+    public func rawJSON(method: String, path: String, body: Data?) async throws(LumiAPIError) -> RawJSONResponse {
+        guard let baseURL else { throw .network(message: "no server configured") }
+        guard let url = Self.endpoint(baseURL, path) else { throw .network(message: "invalid path \(path)") }
+        guard let token else { throw .unauthorized }
+        var req = URLRequest(url: url)
+        req.httpMethod = method
+        req.setValue("application/json", forHTTPHeaderField: "Accept")
+        req.setValue(token, forHTTPHeaderField: "X-Lumi-Token")
+        if let body {
+            req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+            req.httpBody = body
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await session.data(for: req)
+        } catch {
+            outcomeObserver?(.failure(.network(message: error.localizedDescription)))
+            throw .network(message: error.localizedDescription)
+        }
+        guard let http = response as? HTTPURLResponse else { throw .invalidResponse(status: -1) }
+        if http.statusCode == 401 {
+            outcomeObserver?(.failure(.unauthorized))
+            throw .unauthorized
+        }
+        outcomeObserver?(.success(()))
+        var headers: [String: String] = [:]
+        for (k, v) in http.allHeaderFields {
+            if let k = k as? String, let v = v as? String { headers[k.lowercased()] = v }
+        }
+        return RawJSONResponse(status: http.statusCode, body: data, headers: headers)
+    }
+
     private func performRequest<Body: Encodable & Sendable, Response: Decodable & Sendable>(
         method: String,
         path: String,

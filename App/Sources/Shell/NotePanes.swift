@@ -487,24 +487,30 @@ extension AppState {
 
     func togglePaneTask(_ index: Int, leaf: PaneLeafID, path: String) {
         if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable,
-           let edit = MarkdownTasks.toggle(in: editor.buffer.text, index: index) {
-            editor.applyProgrammaticEdit(edit)
+           let edits = MarkdownTasks.toggleEdits(in: editor.buffer.text, index: index) {
+            editor.applyOpEdits(edits)
             return
         }
         if let local = localDocs.peek(path) {
-            guard let edit = MarkdownTasks.toggle(in: local.currentText, index: index) else { return }
-            local.currentText = TextEdit.apply([edit], to: local.currentText)
+            guard let edits = MarkdownTasks.toggleEdits(in: local.currentText, index: index) else { return }
+            local.currentText = TextEdit.apply(edits, to: local.currentText)
             if !paneView(leaf).isEditing { local.save() }
             return
         }
         guard case let .remote(vault) = explorer.source,
-              let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-              let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable,
-              let edit = MarkdownTasks.toggle(in: s.text, index: index) else {
-            showToast("not connected yet — try again in a moment", tone: .warning)
+              let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }) else { return }
+        guard let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable else {
+            // No live session: the executor, on the text the pane shows.
+            let text = paneText(leaf)
+            if text.isEmpty {
+                showToast("not connected yet — try again in a moment", tone: .warning)
+            } else {
+                headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, index: index)
+            }
             return
         }
-        fanout(for: s).applyExternal([edit])
+        guard let edits = MarkdownTasks.toggleEdits(in: s.text, index: index) else { return }
+        fanout(for: s).applyExternal(edits, asOp: true)
     }
 
     /// Keys in a focused secondary reader.

@@ -14,9 +14,19 @@ enum ShellSurface: Equatable {
 
 struct ShellToast: Equatable, Identifiable {
     enum Tone: Equatable { case info, success, warning, error }
+    /// A button on the toast ("Desfazer" → revert a changeset).
+    struct Action {
+        let title: String
+        let run: @MainActor () -> Void
+    }
     let id = UUID()
     var text: String
     var tone: Tone = .info
+    var action: Action?
+
+    static func == (l: ShellToast, r: ShellToast) -> Bool {
+        l.id == r.id && l.text == r.text && l.tone == r.tone && l.action?.title == r.action?.title
+    }
 }
 
 extension AppState {
@@ -62,8 +72,8 @@ extension AppState {
         return ""
     }
 
-    func showToast(_ text: String, tone: ShellToast.Tone = .info) {
-        let t = ShellToast(text: text, tone: tone)
+    func showToast(_ text: String, tone: ShellToast.Tone = .info, action: ShellToast.Action? = nil) {
+        let t = ShellToast(text: text, tone: tone, action: action)
         toast = t
         withMotion(.standard) {
             toasts.removeAll { $0.text == text }
@@ -71,7 +81,8 @@ extension AppState {
             if toasts.count > 3 { toasts.removeFirst(toasts.count - 3) }
         }
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: tone == .error ? 6_000_000_000 : 3_000_000_000)
+            // An undo button stays long enough to reach.
+            try? await Task.sleep(nanoseconds: tone == .error || action != nil ? 6_000_000_000 : 3_000_000_000)
             guard let self else { return }
             if self.toast?.id == t.id { self.toast = nil }
             self.withMotion(.standard) { self.toasts.removeAll { $0.id == t.id } }

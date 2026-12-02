@@ -360,6 +360,15 @@ struct ShellToastOverlay: View {
                         .foregroundStyle(theme.text)
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
+                    if let action = toast.action {
+                        Button(action.title) {
+                            appState.toasts.removeAll { $0.id == toast.id }
+                            action.run()
+                        }
+                        .buttonStyle(.borderless)
+                        .font(ShellFont.chrome.weight(.semibold))
+                        .foregroundStyle(theme.accent)
+                    }
                 }
                 .padding(.horizontal, 12)
                 .padding(.vertical, 8)
