@@ -140,6 +140,49 @@ struct StructuredRenderTests {
         try Self.png(h, "mac-board-lane-delete-\(mode)")
     }
 
+    static let overflowCanvas = """
+    {
+    	"nodes":[
+    		{"id":"f1","type":"file","file":"test.md","x":0,"y":0,"width":360,"height":200},
+    		{"id":"f2","type":"file","file":"plan.md","subpath":"#Riscos","x":420,"y":0,"width":320,"height":160},
+    		{"id":"t1","type":"text","text":"Um texto curto","x":0,"y":260,"width":250,"height":60},
+    		{"id":"t2","type":"text","text":"# Longo\\n\\n- um\\n- dois\\n- três\\n- quatro\\n- cinco\\n- seis\\n- sete","x":420,"y":220,"width":260,"height":140,"color":"5"}
+    	],
+    	"edges":[{"id":"e1","fromNode":"f1","fromSide":"right","toNode":"f2","toSide":"left"}]
+    }
+    """
+
+    @Test("canvas: node content clips to its box with a fade; add bar, node bar, marquee (batch 1202)", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func canvasClip(theme: LumiTheme) throws {
+        let lt = MemoryLiveText(Self.overflowCanvas)
+        let m = CanvasBoardModel(doc: lt)
+        let long = (1...30).map { "- linha \($0) da nota de teste" }.joined(separator: "\n")
+        m.setPreview("test.md", .ok("# test\n\n" + long))
+        m.setPreview("plan.md#Riscos", .ok("## Riscos\n\n" + long))
+        let size = NSSize(width: 1100, height: 640)
+        let h = Self.host(CanvasBoardView(model: m, title: "Canvas", motion: false, embedded: true)
+                              .environment(\.lumiMotionClock, 30), theme: theme, size: size)
+        Self.settle(h, 0.4)
+        // The overflow is measured: the file nodes report hidden content.
+        #expect((m.nodeOverflow["f1"] ?? 0) > 100)
+        #expect((m.nodeOverflow["t1"] ?? 1) == 0)
+        let mode = theme.tokens.isDark ? "dark" : "light"
+        try Self.png(h, "mac-canvas-clip-\(mode)")
+        m.select(["f1"])
+        let inside = CanvasGeometry.toScreen(m.viewport, CGPoint(x: 180, y: 120))
+        m.wheel(CanvasGeometry.Wheel(deltaX: 0, deltaY: 160), at: inside)
+        #expect((m.nodeScroll["f1"] ?? 0) > 0)
+        Self.settle(h)
+        try Self.png(h, "mac-canvas-selected-scrolled-\(mode)")
+        m.emptyDragSelects = true
+        let a = CanvasGeometry.toScreen(m.viewport, CGPoint(x: -40, y: 200))
+        m.pointerDown(at: a)
+        m.pointerMove(to: CanvasGeometry.toScreen(m.viewport, CGPoint(x: 700, y: 300)))
+        Self.settle(h)
+        try Self.png(h, "mac-canvas-marquee-\(mode)")
+        m.pointerUp()
+    }
+
     @Test("canvas: groups, cards, edges, selection (dark + light)", arguments: [LumiTheme.tokyoNight, .tokyoDay])
     func canvas(theme: LumiTheme) throws {
         let lt = MemoryLiveText(Self.fixture("canvas/obsidian.canvas"))

@@ -88,9 +88,14 @@ public struct CanvasBoardView: View {
             .onAppear { model.setSize(geo.size) }
             .onChange(of: geo.size) { _, s in model.setSize(s) }
         }
+        .overlay(alignment: .topLeading) { nodeBar }
+        .overlay(alignment: .top) { addBar }
         .overlay(alignment: .bottom) { noticeView }
         .overlay(alignment: .bottomTrailing) { if embedded { toolPill } }
-        .onAppear { model.topInset = embedded ? 0 : CanvasBoardModel.toolbarHeight }
+        .onAppear {
+            model.topInset = embedded ? 0 : CanvasBoardModel.toolbarHeight
+            model.emptyDragSelects = true
+        }
         .background(theme.background)
         .focusable()
         .focusEffectDisabled()
@@ -145,6 +150,9 @@ public struct CanvasBoardView: View {
     private func nodeView(_ n: CanvasNode, order: Int) -> some View {
         let s = CanvasGeometry.toScreen(v, n.rect)
         return CanvasNodeCard(node: n, preview: model.previews[CanvasBoardModel.previewKey(n)], editing: editingBinding(n), field: $fieldFocused,
+                              scroll: model.nodeScroll[n.id] ?? 0,
+                              active: model.selection.contains(n.id),
+                              onOverflow: { [model] over in model.nodeOverflow[n.id] = over },
                               onCommit: { model.finishEdit() })
             .frame(width: n.width, height: n.height, alignment: .topLeading)
             .scaleEffect(v.zoom, anchor: .topLeading)
@@ -240,6 +248,14 @@ public struct CanvasBoardView: View {
     /// Selection outline, side handles, resize corner — screen space.
     private var chrome: some View {
         ZStack(alignment: .topLeading) {
+            if let m = model.marqueeRect {
+                let r = CanvasGeometry.toScreen(v, m)
+                Rectangle()
+                    .fill(theme.accent.opacity(0.08))
+                    .overlay(Rectangle().stroke(theme.accent.opacity(0.7), style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    .frame(width: max(1, r.width), height: max(1, r.height))
+                    .offset(x: r.minX, y: r.minY)
+            }
             ForEach(model.selection, id: \.self) { id in
                 if let n = model.node(id) {
                     let r = CanvasGeometry.toScreen(v, n.rect)
@@ -454,8 +470,9 @@ public struct CanvasBoardView: View {
     private var pickerView: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 6) {
-                Image(systemName: "doc.text.magnifyingglass").foregroundStyle(theme.textDim)
-                TextField("Add a note to the canvas…", text: Binding(
+                Image(systemName: model.picker?.kind == .link ? "link" : model.picker?.kind == .image ? "photo" : "doc.text.magnifyingglass")
+                    .foregroundStyle(theme.textDim)
+                TextField(pickerPlaceholder, text: Binding(
                     get: { model.picker?.query ?? "" },
                     set: { q in model.picker?.query = q; model.picker?.cursor = 0 }
                 ))
@@ -487,7 +504,7 @@ public struct CanvasBoardView: View {
                         .buttonStyle(.plain)
                     }
                     if list.isEmpty {
-                        Text("No notes").font(.callout).foregroundStyle(theme.textDim).padding(10)
+                        Text(pickerEmpty).font(.callout).foregroundStyle(theme.textDim).padding(10)
                     }
                 }
             }
@@ -501,6 +518,111 @@ public struct CanvasBoardView: View {
         .padding(.top, 70)
     }
 
+    private var pickerPlaceholder: String {
+        switch model.picker?.kind {
+        case .link?: return "Cole um link (https://…) e Enter"
+        case .image?: return "Imagem do livro (ou digite o caminho)…"
+        default: return "Adicionar uma nota ao canvas…"
+        }
+    }
+
+    private var pickerEmpty: String {
+        switch model.picker?.kind {
+        case .link?: return "Enter adiciona o link como cartão"
+        case .image?: return "Nenhuma imagem listada: digite o caminho (ex.: anexos/foto.png)"
+        default: return "Nenhuma nota"
+        }
+    }
+
+    // MARK: - Add bar + node bar
+
+    /// Floating add bar (Texto, Nota…, Link, Grupo, Imagem): adds at the
+    /// viewport centre.
+    @ViewBuilder
+    private var addBar: some View {
+        if model.isEditable && model.picker == nil {
+            HStack(spacing: 2) {
+                addButton("Texto", "text.alignleft", "Novo cartão de texto (a t)") { model.add(.text) }
+                addButton("Nota…", "doc.text", "Adicionar nota (a f)") { model.add(.note) }
+                addButton("Link", "link", "Adicionar link") { model.add(.link) }
+                addButton("Grupo", "square.dashed", "Novo grupo") { model.add(.group) }
+                addButton("Imagem", "photo", "Adicionar imagem") { model.add(.image) }
+            }
+            .padding(.horizontal, 6).padding(.vertical, 4)
+            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.background.opacity(0.94)))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.border.opacity(0.6), lineWidth: 0.5))
+            .shadow(color: .black.opacity(theme.isDark ? 0.3 : 0.08), radius: 6, y: 2)
+            .padding(.top, (embedded ? 0 : CanvasBoardModel.toolbarHeight) + (model.invalid != nil ? 56 : 10))
+        }
+    }
+
+    private func addButton(_ title: String, _ icon: String, _ help: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(theme.text.opacity(0.85))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
+    /// The selected node's mini bar: cor, editar, abrir, excluir.
+    @ViewBuilder
+    private var nodeBar: some View {
+        if model.isEditable, model.gesture == nil, model.editing == nil, model.picker == nil, let n = model.selectedNode {
+            let r = CanvasGeometry.toScreen(v, n.rect)
+            HStack(spacing: 2) {
+                Menu {
+                    ForEach(1...6, id: \.self) { i in
+                        Button(StructuredStyle.presetNamesPT[i - 1]) { model.setColor(String(i)) }
+                    }
+                    Divider()
+                    Button("Sem cor") { model.setColor(nil) }
+                } label: {
+                    Circle()
+                        .fill(StructuredStyle.color(Canvas.color(n.color)) ?? theme.muted.opacity(0.5))
+                        .frame(width: 12, height: 12)
+                        .overlay(Circle().stroke(theme.border, lineWidth: 0.5))
+                        .frame(width: 24, height: 22)
+                        .contentShape(Rectangle())
+                }
+                .menuStyle(.button)
+                .buttonStyle(.plain)
+                .menuIndicator(.hidden)
+                .fixedSize()
+                .help("Cor (c1–c6, c0)")
+                if n.type == .text || n.type == .group {
+                    barButton("pencil", "Editar (Enter)") { model.startEdit(n) }
+                }
+                if n.type == .file || n.type == .link {
+                    barButton("arrow.up.right.square", "Abrir (g f · ⌘-clique ao lado)") { model.open(n, split: Self.commandDown) }
+                }
+                barButton("trash", "Excluir (d · desfaz com u)", tint: theme.error) { model.deleteSelection() }
+            }
+            .padding(.horizontal, 4).padding(.vertical, 2)
+            .background(Capsule().fill(theme.background.opacity(0.96)))
+            .overlay(Capsule().stroke(theme.border.opacity(0.7), lineWidth: 0.5))
+            .shadow(color: .black.opacity(theme.isDark ? 0.3 : 0.1), radius: 5, y: 2)
+            .fixedSize()
+            .position(x: r.midX, y: max(16, r.minY - 20))
+            .transition(.opacity)
+        }
+    }
+
+    private func barButton(_ icon: String, _ help: String, tint: Color? = nil, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: icon)
+                .font(.system(size: 11, weight: .medium))
+                .foregroundStyle(tint ?? theme.textDim)
+                .frame(width: 24, height: 22)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+    }
+
     // MARK: - Gestures
 
     private var pointer: some Gesture {
@@ -512,7 +634,8 @@ public struct CanvasBoardView: View {
                     dragging = true
                     model.pointerDown(at: g.startLocation, shift: Self.shiftDown, panning: Self.spaceHeld || model.spaceDown)
                 }
-                model.pointerMove(to: g.location)
+                // Moves and resizes snap to the grid; Alt frees them.
+                model.pointerMove(to: g.location, snap: !Self.optionDown)
             }
             .onEnded { g in
                 guard dragging else { return }
@@ -539,6 +662,14 @@ public struct CanvasBoardView: View {
         #endif
     }
 
+    static var optionDown: Bool {
+        #if canImport(AppKit)
+        NSEvent.modifierFlags.contains(.option)
+        #else
+        false
+        #endif
+    }
+
     static var commandDown: Bool {
         #if canImport(AppKit)
         NSEvent.modifierFlags.contains(.command)
@@ -558,15 +689,30 @@ public struct CanvasBoardView: View {
 }
 
 /// One canvas node at world size (the parent scales it).
+///
+/// The node's box is a hard frame (#11, #19): content is laid out at its
+/// natural height, offset by `scroll` and clipped to the box, with a soft
+/// fade at the bottom while more is hidden (and at the top once
+/// scrolled). The view reports the overflow so the wheel can scroll the
+/// content of a selected node instead of panning.
 struct CanvasNodeCard: View {
     let node: CanvasNode
     let preview: CanvasBoardModel.PreviewState?
     let editing: Binding<String>?
     var field: FocusState<Bool>.Binding
+    var scroll: Double = 0
+    var active = false
+    var onOverflow: ((Double) -> Void)?
     let onCommit: () -> Void
     @Environment(\.theme) private var theme
+    @State private var contentHeight: Double = 0
 
     private var tint: Color? { StructuredStyle.color(Canvas.color(node.color)) }
+    /// File nodes keep their title strip pinned; the rest scrolls.
+    static let fileHeader = 34.0
+    private var header: Double { node.type == .file ? Self.fileHeader : 0 }
+    private var viewport: Double { max(0, node.height - header) }
+    private var overflow: Double { max(0, contentHeight - viewport) }
 
     var body: some View {
         switch node.type {
@@ -583,7 +729,7 @@ struct CanvasNodeCard: View {
                 .stroke((tint ?? theme.border).opacity(0.7), lineWidth: 1.5)
             Group {
                 if let editing {
-                    TextField("Group label", text: editing)
+                    TextField("Rótulo do grupo", text: editing)
                         .textFieldStyle(.plain)
                         .focused(field)
                         .onSubmit(onCommit)
@@ -592,6 +738,7 @@ struct CanvasNodeCard: View {
                 } else if let label = node.label, !label.isEmpty {
                     Text(label)
                         .foregroundStyle(theme.text)
+                        .lineLimit(1)
                 }
             }
             .font(.system(size: 15, weight: .semibold))
@@ -599,22 +746,72 @@ struct CanvasNodeCard: View {
             .background(RoundedRectangle(cornerRadius: 7).fill((tint ?? theme.muted).opacity(0.22)))
             .padding(8)
         }
+        .frame(width: node.width, height: node.height, alignment: .topLeading)
     }
 
+    private var surface: Color { theme.overlayBackground }
+
     private var card: some View {
-        ZStack(alignment: .topLeading) {
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(theme.overlayBackground)
-            if let tint {
-                RoundedRectangle(cornerRadius: 10, style: .continuous).fill(tint.opacity(0.09))
+        let shape = RoundedRectangle(cornerRadius: 10, style: .continuous)
+        let off = min(scroll, overflow)
+        return ZStack(alignment: .topLeading) {
+            shape.fill(surface)
+            if let tint { shape.fill(tint.opacity(0.09)) }
+            VStack(alignment: .leading, spacing: 0) {
+                if node.type == .file { fileHeader }
+                ZStack(alignment: .topLeading) {
+                    content
+                        .frame(width: node.width, alignment: .topLeading)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .onGeometryChange(for: Double.self) { $0.size.height } action: { h in
+                            contentHeight = h
+                            onOverflow?(max(0, h - viewport))
+                        }
+                        .offset(y: -off)
+                        .frame(width: node.width, height: viewport, alignment: .topLeading)
+                        .clipped()
+                    if overflow > 0.5 && editing == nil {
+                        VStack(spacing: 0) {
+                            if off > 0.5 { fade(top: true) }
+                            Spacer(minLength: 0)
+                            if off < overflow - 0.5 { fade(top: false) }
+                        }
+                        .frame(height: viewport)
+                        .allowsHitTesting(false)
+                    }
+                }
             }
-            content
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(tint ?? theme.border, lineWidth: tint == nil ? 1 : 2)
+            shape.stroke(tint ?? theme.border, lineWidth: tint == nil ? 1 : 2)
         }
+        .frame(width: node.width, height: node.height, alignment: .topLeading)
+        .clipShape(shape)
         .shadow(color: .black.opacity(theme.isDark ? 0.3 : 0.07), radius: 3, y: 1)
+        .onChange(of: node.height) { _, _ in onOverflow?(overflow) }
+    }
+
+    private var fileHeader: some View {
+        HStack(spacing: 6) {
+            Image(systemName: CanvasBoardModel.isImagePath(node.file) ? "photo" : "doc.text")
+            Text((node.file as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "", options: [.anchored, .backwards, .caseInsensitive])
+                + (node.subpath.map { " › " + ($0.hasPrefix("#") ? String($0.dropFirst()) : $0).replacingOccurrences(of: "#", with: " › ") } ?? ""))
+                .lineLimit(1)
+            Spacer()
+        }
+        .font(.system(size: 13, weight: .semibold))
+        .foregroundStyle(theme.text)
+        .padding(.horizontal, 12)
+        .frame(width: node.width, height: min(Self.fileHeader, node.height), alignment: .leading)
+        .background(theme.muted.opacity(0.12))
+    }
+
+    /// Soft edge where content is hidden: the card surface (and its tint)
+    /// fading in over 28 units.
+    private func fade(top: Bool) -> some View {
+        let stops: [Color] = [surface.opacity(0), surface.opacity(0.92)]
+        return LinearGradient(colors: top ? stops.reversed() : stops, startPoint: .top, endPoint: .bottom)
+            .overlay(LinearGradient(colors: top ? [(tint ?? .clear).opacity(0.09), .clear] : [.clear, (tint ?? .clear).opacity(0.09)],
+                                    startPoint: .top, endPoint: .bottom))
+            .frame(height: min(28, node.height / 3))
     }
 
     @ViewBuilder
@@ -622,7 +819,7 @@ struct CanvasNodeCard: View {
         switch node.type {
         case .text:
             if let editing {
-                TextField("Text", text: editing, axis: .vertical)
+                TextField("Texto (markdown)", text: editing, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .focused(field)
@@ -634,24 +831,14 @@ struct CanvasNodeCard: View {
             }
         case .file:
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 6) {
-                    Image(systemName: "doc.text")
-                    Text((node.file as NSString).lastPathComponent.replacingOccurrences(of: ".md", with: "", options: [.anchored, .backwards, .caseInsensitive])
-                        + (node.subpath.map { " › " + ($0.hasPrefix("#") ? String($0.dropFirst()) : $0).replacingOccurrences(of: "#", with: " › ") } ?? ""))
-                        .lineLimit(1)
-                    Spacer()
-                }
-                .font(.system(size: 13, weight: .semibold))
-                .foregroundStyle(theme.text)
-                .padding(.horizontal, 12).padding(.vertical, 8)
-                .background(theme.muted.opacity(0.12))
                 switch preview {
                 case let .ok(md)?:
                     CompactProse(text: md, scale: 0.8).padding(12)
                 case .loading?:
                     ProgressView().controlSize(.small).padding(12)
                 default:
-                    Text(node.file.isEmpty ? "No file" : "Note not found: \(node.file)")
+                    Text(node.file.isEmpty ? "Sem arquivo"
+                         : CanvasBoardModel.isImagePath(node.file) ? node.file : "Nota não encontrada: \(node.file)")
                         .font(.callout)
                         .foregroundStyle(theme.textDim)
                         .padding(12)

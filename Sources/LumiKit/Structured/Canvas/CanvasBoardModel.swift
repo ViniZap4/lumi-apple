@@ -22,9 +22,17 @@ public final class CanvasBoardModel {
     }
 
     public struct Picker: Equatable, Sendable {
+        /// What the picker adds: a note, an image file, or a link (the
+        /// query is the URL).
+        public enum Kind: Sendable, Equatable { case note, image, link }
         public var query: String
         public var at: CGPoint
         public var cursor: Int
+        public var kind: Kind = .note
+
+        public init(query: String, at: CGPoint, cursor: Int, kind: Kind = .note) {
+            self.query = query; self.at = at; self.cursor = cursor; self.kind = kind
+        }
     }
 
     public enum Gesture: Equatable, Sendable {
@@ -32,7 +40,21 @@ public final class CanvasBoardModel {
         case move(start: CGPoint, origin: [String: CGRect], moved: Bool)
         case resize(id: String, start: CGPoint, origin: CGRect)
         case connect(from: String, side: CanvasSide, to: CGPoint)
+        /// Rubber-band selection (world points); `base` is the selection
+        /// it adds to (shift).
+        case marquee(start: CGPoint, to: CGPoint, base: [String])
     }
+
+    /// Snap grid (world units) for moves and resizes; Alt disables it.
+    public static let grid = 20.0
+    /// Smallest node a resize leaves.
+    public static let minNodeSize = CGSize(width: 80, height: 40)
+    /// Drag on empty space draws a marquee (pan stays on space+drag,
+    /// the trackpad and the keys). Off for hosts that still pan there.
+    public var emptyDragSelects = false
+    /// Image files offered by the "Imagem" picker (hosts that list the
+    /// book's attachments set it; a typed path works too).
+    public var images: [CanvasNoteRef] = []
 
     public enum PreviewState: Equatable, Sendable {
         case loading
@@ -167,6 +189,12 @@ public final class CanvasBoardModel {
     }
 
     public func node(_ id: String) -> CanvasNode? { nodes.first { $0.id == id } }
+
+    /// The marquee in world coordinates while one is drawn.
+    public var marqueeRect: CGRect? {
+        guard case let .marquee(a, b, _)? = gesture else { return nil }
+        return CGRect(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
+    }
 
     public var selectedNode: CanvasNode? { selection.count == 1 ? node(selection[0]) : nil }
     public var hasSelection: Bool { !selection.isEmpty || selectedEdge != nil }
@@ -355,7 +383,24 @@ public final class CanvasBoardModel {
         setViewport(CanvasGeometry.panBy(viewport, dx, dy), ease: ease)
     }
 
+    /// Scroll offset (world units) of node content taller than its box.
+    public private(set) var nodeScroll: [String: Double] = [:]
+    /// How much each node's content overflows its box (world units),
+    /// measured by the view.
+    @ObservationIgnored public var nodeOverflow: [String: Double] = [:]
+
+    /// Wheel / trackpad: over a selected node whose content overflows,
+    /// the content scrolls inside the node (#11, #19); else the board
+    /// pans (⌘ / pinch zooms).
     public func wheel(_ e: CanvasGeometry.Wheel, at p: CGPoint) {
+        if !(e.ctrl || e.meta), case let .node(id) = hitTest(p), selection.contains(id),
+           let over = nodeOverflow[id], over > 0.5 {
+            let unit: Double = e.deltaMode == 1 ? 16 : e.deltaMode == 2 ? 400 : 1
+            let cur = nodeScroll[id] ?? 0
+            let next = max(0, min(over, cur + e.deltaY * unit / max(0.05, viewport.zoom)))
+            if next != cur { nodeScroll[id] = next }
+            return
+        }
         setViewport(CanvasGeometry.wheel(viewport, e, at: p))
     }
 
@@ -401,15 +446,9 @@ public final class CanvasBoardModel {
         draft = e.label ?? ""
     }
 
-    /// Live collaboration while typing: debounced ranged commits.
-    public func draftChanged() {
-        typingTask?.cancel()
-        typingTask = Task { [weak self] in
-            try? await Task.sleep(nanoseconds: 450_000_000)
-            guard !Task.isCancelled else { return }
-            self?.flushTyping()
-        }
-    }
+    /// Typing in a node edits the draft only: Esc / click-out commits
+    /// the whole edit as ONE transaction, one undo step (batch 1202).
+    public func draftChanged() {}
 
     public func flushTyping() {
         typingTask?.cancel()
@@ -460,15 +499,19 @@ public final class CanvasBoardModel {
         return centerWorld
     }
 
+    public static func isImagePath(_ p: String) -> Bool { imageExt.contains((p as NSString).pathExtension.lowercased()) }
+
     public var pickList: [CanvasNoteRef] {
-        guard let picker else { return [] }
+        guard let picker, picker.kind != .link else { return [] }
         let q = picker.query.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        return Array(notes.filter { q.isEmpty || $0.path.lowercased().contains(q) || ($0.title ?? "").lowercased().contains(q) }.prefix(50))
+        let pool = picker.kind == .image ? images : notes
+        return Array(pool.filter { q.isEmpty || $0.path.lowercased().contains(q) || ($0.title ?? "").lowercased().contains(q) }.prefix(50))
     }
 
-    public func openPicker(at: CGPoint? = nil) {
+    public func openPicker(at: CGPoint? = nil, kind: Picker.Kind = .note) {
         guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
-        picker = Picker(query: "", at: at ?? nextSlot(400), cursor: 0)
+        if editing != nil { finishEdit() }
+        picker = Picker(query: "", at: at ?? nextSlot(400), cursor: 0, kind: kind)
     }
 
     public func pick(_ n: CanvasNoteRef) {
@@ -476,13 +519,62 @@ public final class CanvasBoardModel {
         picker = nil
         let id = newID()
         let add = OpRequest("canvas.node.add", .obj([
-            "id": .str(id), "type": .str("file"), "file": .str(n.path), "x": .num(JSNumber.round(at.x - 200)),
+            "id": .str(id), "type": .str("file"), "file": .str(GS(n.path)), "x": .num(JSNumber.round(at.x - 200)),
             "y": .num(JSNumber.round(at.y - 150)), "width": .int(400), "height": .int(300),
         ]))
         if run([add]) {
             select([id])
         }
         focusRequest += 1
+    }
+
+    /// Enter in a picker with no list match: a typed image path or URL.
+    func pickTyped() -> Bool {
+        guard let p = picker else { return false }
+        let q = p.query.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch p.kind {
+        case .link:
+            guard Self.safeURL(q) != nil else {
+                flash("Cole um link http(s)")
+                return true
+            }
+            picker = nil
+            let id = newID()
+            let add = OpRequest("canvas.node.add", .obj([
+                "id": .str(id), "type": .str("link"), "url": .str(GS(q)), "x": .num(JSNumber.round(p.at.x - 200)),
+                "y": .num(JSNumber.round(p.at.y - 120)), "width": .int(400), "height": .int(240),
+            ]))
+            if run([add]) { select([id]) }
+            focusRequest += 1
+            return true
+        case .image:
+            guard Self.isImagePath(q) else { return false }
+            pick(CanvasNoteRef(path: NoteTree.normalizePath(q)))
+            return true
+        case .note:
+            return false
+        }
+    }
+
+    /// The floating toolbar: what to add at the viewport centre.
+    public enum AddKind: Sendable { case text, note, link, group, image }
+
+    public func add(_ kind: AddKind) {
+        let c = centerWorld
+        switch kind {
+        case .text: addText(at: c)
+        case .note: openPicker(at: c)
+        case .image: openPicker(at: c, kind: .image)
+        case .link: openPicker(at: c, kind: .link)
+        case .group:
+            guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
+            let id = newID()
+            let add = OpRequest("canvas.node.add", .obj([
+                "id": .str(id), "type": .str("group"), "label": .str("Grupo"), "x": .num(JSNumber.round(c.x - 240)),
+                "y": .num(JSNumber.round(c.y - 160)), "width": .int(480), "height": .int(320),
+            ]))
+            if run([add]), let n = node(id) { startEdit(n) }
+        }
     }
 
     /// Picker keys (the query field owns the keyboard).
@@ -500,6 +592,7 @@ public final class CanvasBoardModel {
             picker = p
         case ("Enter", _):
             let list = pickList
+            if pickTyped() { break }
             if list.indices.contains(p.cursor) { pick(list[p.cursor]) }
         default:
             return false
@@ -676,11 +769,19 @@ public final class CanvasBoardModel {
             select([], edge: id)
         case .empty:
             if !shift { select([]) }
-            gesture = .pan(start: p, origin: viewport)
+            if emptyDragSelects && isEditable || emptyDragSelects && shift {
+                gesture = .marquee(start: w, to: w, base: shift ? selection : [])
+            } else {
+                gesture = .pan(start: p, origin: viewport)
+            }
         }
     }
 
-    public func pointerMove(to p: CGPoint) {
+    static func snap(_ v: Double) -> Double { (v / grid).rounded() * grid }
+
+    /// `snap`: moves and resizes land on the 20-unit grid (the view
+    /// passes false while Alt is held).
+    public func pointerMove(to p: CGPoint, snap: Bool = false) {
         guard let g = gesture else { return }
         switch g {
         case let .pan(start, origin):
@@ -690,14 +791,34 @@ public final class CanvasBoardModel {
             let dx = w.x - start.x, dy = w.y - start.y
             if !moved && hypot(dx, dy) * viewport.zoom < 3 { return }
             gesture = .move(start: start, origin: origin, moved: true)
+            var mdx = dx, mdy = dy
+            if snap, let bx = origin.values.map(\.minX).min(), let by = origin.values.map(\.minY).min() {
+                // The moved block's top-left lands on the grid; every
+                // node keeps its offset inside the block.
+                mdx = Self.snap(bx + dx) - bx
+                mdy = Self.snap(by + dy) - by
+            }
             var next: [String: CGRect] = [:]
-            for (id, o) in origin { next[id] = CGRect(x: JSNumber.round(o.minX + dx), y: JSNumber.round(o.minY + dy), width: o.width, height: o.height) }
+            for (id, o) in origin { next[id] = CGRect(x: JSNumber.round(o.minX + mdx), y: JSNumber.round(o.minY + mdy), width: o.width, height: o.height) }
             drafts = next
         case let .resize(id, start, origin):
             let w = world(p)
+            var wd = origin.width + w.x - start.x, ht = origin.height + w.y - start.y
+            if snap {
+                wd = Self.snap(origin.minX + wd) - origin.minX
+                ht = Self.snap(origin.minY + ht) - origin.minY
+            }
             drafts = [id: CGRect(x: origin.minX, y: origin.minY,
-                                 width: max(80, JSNumber.round(origin.width + w.x - start.x)),
-                                 height: max(40, JSNumber.round(origin.height + w.y - start.y)))]
+                                 width: max(Self.minNodeSize.width, JSNumber.round(wd)),
+                                 height: max(Self.minNodeSize.height, JSNumber.round(ht)))]
+        case let .marquee(start, _, base):
+            let to = world(p)
+            gesture = .marquee(start: start, to: to, base: base)
+            let r = CGRect(x: min(start.x, to.x), y: min(start.y, to.y), width: abs(start.x - to.x), height: abs(start.y - to.y))
+            // Nodes the band touches (groups only when wholly inside).
+            let hit = nodes.filter { $0.type == .group ? r.contains($0.rect) : r.intersects($0.rect) }.map(\.id)
+            let next = base + hit.filter { !base.contains($0) }
+            if next != selection { select(next) }
         case let .connect(from, side, _):
             gesture = .connect(from: from, side: side, to: world(p))
         }
@@ -738,9 +859,39 @@ public final class CanvasBoardModel {
                 if run([OpRequest("canvas.edge.add", args)]) {
                     select([], edge: id)
                 }
+            } else if let src = node(from), hypot(to.x - CanvasGeometry.sidePoint(src.rect, side).x,
+                                                  to.y - CanvasGeometry.sidePoint(src.rect, side).y) * viewport.zoom >= 40 {
+                connectToEmpty(from: from, side: side, at: to)
             }
-        case .pan:
+        case .pan, .marquee:
             break
+        }
+    }
+
+    /// A side handle dropped on empty space: a new text node there, joined
+    /// by an edge — both in ONE transaction — and the node opens for
+    /// typing.
+    func connectToEmpty(from: String, side: CanvasSide, at to: CGPoint) {
+        let w = 250.0, h = 60.0
+        let toSide: CanvasSide
+        let origin: CGPoint
+        switch side {
+        case .right: toSide = .left; origin = CGPoint(x: to.x, y: to.y - h / 2)
+        case .left: toSide = .right; origin = CGPoint(x: to.x - w, y: to.y - h / 2)
+        case .bottom: toSide = .top; origin = CGPoint(x: to.x - w / 2, y: to.y)
+        case .top: toSide = .bottom; origin = CGPoint(x: to.x - w / 2, y: to.y - h)
+        }
+        let nid = newID(), eid = newID()
+        let add = OpRequest("canvas.node.add", .obj([
+            "id": .str(GS(nid)), "type": .str("text"), "text": .str(""), "x": .num(JSNumber.round(origin.x)),
+            "y": .num(JSNumber.round(origin.y)), "width": .num(w), "height": .num(h),
+        ]))
+        let edge = OpRequest("canvas.edge.add", .obj(["id": .str(GS(eid)), "from": .str(GS(from)), "to": .str(GS(nid)),
+                                                       "from_side": .str(GS(side.rawValue)), "to_side": .str(GS(toSide.rawValue))]))
+        if run([add, edge]) {
+            select([nid])
+            editing = .text(id: nid, isNew: true)
+            draft = ""
         }
     }
 
