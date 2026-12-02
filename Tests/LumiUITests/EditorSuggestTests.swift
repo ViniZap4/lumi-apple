@@ -225,7 +225,7 @@ struct EditorSuggestTests {
         #expect(doc.localOps.last?.count == 1)
     }
 
-    @Test("Esc on a soft popup keeps it closed for that word until the caret leaves it")
+    @Test("Esc on a soft popup closes it and leaves INSERT in one press; it stays closed for that word")
     func softEscape() {
         let (view, c, _) = Self.make("projeto e programa\n")
         view.suggest.scanWordsNow()
@@ -233,8 +233,8 @@ struct EditorSuggestTests {
         #expect(view.suggest.isOpen)
         view.keyDown(with: Self.esc)
         #expect(!view.suggest.isOpen)
-        #expect(c.state.mode == .insert)
-        Self.type(c, view, "j")
+        #expect(c.state.mode == .normal)
+        Self.type(c, view, "aj")
         #expect(!view.suggest.isOpen)
         Self.type(c, view, " pro")
         #expect(view.suggest.isOpen)
@@ -271,8 +271,8 @@ struct EditorSuggestTests {
         Self.type(c, view, "i/tab")
         #expect(view.suggest.items.first?.label == "Tabela")
         view.keyDown(with: Self.enter)
-        #expect(c.buffer.text == "| Coluna 1 | Coluna 2 |\n| --- | --- |\n|  |  |")
-        #expect(c.cursorUTF16Offset == ("| Coluna 1 | Coluna 2 |\n| --- | --- |\n| " as NSString).length)
+        #expect(c.buffer.text == "| Coluna 1 | Coluna 2 |\n| -------- | -------- |\n|          |          |")
+        #expect(c.cursorUTF16Offset == 50)
         #expect(c.state.mode == .insert)
     }
 

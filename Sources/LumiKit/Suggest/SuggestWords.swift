@@ -1,6 +1,18 @@
 import Foundation
 
-/// One word in a `WordTable`: occurrences and its most-used spelling.
+/// One spelling of a word in a note, with its occurrences (first-seen order).
+public struct WordCount: Sendable, Hashable {
+    public var spelling: String
+    public var count: Int
+
+    public init(_ spelling: String, _ count: Int) {
+        self.spelling = spelling
+        self.count = count
+    }
+}
+
+/// A word group (case-insensitive): occurrences and its most-used
+/// spelling (ties → the first seen).
 public struct WordStat: Sendable, Hashable {
     public var count: Int
     public var spelling: String
@@ -11,48 +23,60 @@ public struct WordStat: Sendable, Hashable {
     }
 }
 
-/// Words keyed case- and accent-insensitively (`SuggestWordsProvider.key`),
-/// with a sorted key list so a prefix lookup is a binary search, not a
-/// walk over the book (Suggestions v2 §B).
+/// Words grouped by lowercase, looked up by folded prefix (binary search
+/// over the folded keys) — Suggestions v2 "Words".
 public struct WordTable: Sendable, Hashable {
+    /// Lowercase group → stat.
     public private(set) var stats: [String: WordStat] = [:]
-    /// Keys sorted by their UTF-8 bytes (prefix ranges are contiguous).
+    /// (folded UTF-8, lowercase group), sorted by the folded bytes.
     private var keys: [[UInt8]] = []
+    private var groups: [String] = []
 
-    /// Distinct words kept per book.
+    /// Distinct groups kept per book.
     public static let bookCap = 20_000
 
     public static let empty = WordTable()
 
     public init() {}
 
-    /// From spelling → count. Beyond `cap` distinct words the most
-    /// frequent are kept.
-    public init(counts: [String: Int], cap: Int = WordTable.bookCap) {
-        var byKey: [String: [String: Int]] = [:]
-        for (w, n) in counts where n > 0 {
-            byKey[SuggestWordsProvider.key(w), default: [:]][w, default: 0] += n
+    /// From notes' ordered word counts; once `cap` groups exist, new
+    /// words are ignored.
+    public init<S: Sequence>(notes: S, cap: Int = WordTable.bookCap) where S.Element == [WordCount] {
+        var order: [String: [(String, Int)]] = [:]
+        var totals: [String: Int] = [:]
+        for note in notes {
+            for w in note {
+                let g = w.spelling.lowercased()
+                if totals[g] == nil {
+                    guard totals.count < cap else { continue }
+                    totals[g] = 0
+                }
+                totals[g, default: 0] += w.count
+                if let i = order[g]?.firstIndex(where: { $0.0 == w.spelling }) {
+                    order[g]![i].1 += w.count
+                } else {
+                    order[g, default: []].append((w.spelling, w.count))
+                }
+            }
         }
         var stats: [String: WordStat] = [:]
-        stats.reserveCapacity(byKey.count)
-        for (k, spellings) in byKey {
-            let total = spellings.values.reduce(0, +)
-            let best = spellings.max { a, b in a.value != b.value ? a.value < b.value : a.key > b.key }!.key
-            stats[k] = WordStat(count: total, spelling: best)
-        }
-        if stats.count > cap {
-            let kept = stats.sorted { $0.value.count != $1.value.count ? $0.value.count > $1.value.count : $0.key < $1.key }.prefix(cap)
-            stats = Dictionary(uniqueKeysWithValues: kept.map { ($0.key, $0.value) })
+        for (g, total) in totals {
+            var best = order[g]![0]
+            for s in order[g]! where s.1 > best.1 { best = s }
+            stats[g] = WordStat(count: total, spelling: best.0)
         }
         self.stats = stats
-        self.keys = stats.keys.map { Array($0.utf8) }.sorted { $0.lexicographicallyPrecedes($1) }
+        let pairs = stats.keys.map { (Array(SuggestProviders.vfold($0).utf8), $0) }
+            .sorted { $0.0 != $1.0 ? $0.0.lexicographicallyPrecedes($1.0) : $0.1 < $1.1 }
+        self.keys = pairs.map(\.0)
+        self.groups = pairs.map(\.1)
     }
 
     public var count: Int { stats.count }
 
-    /// Entries whose key starts with `prefix` (a key).
-    public func withPrefix(_ prefix: String) -> [(key: String, stat: WordStat)] {
-        let p = Array(prefix.utf8)
+    /// Groups whose folded word starts with `foldedPrefix`.
+    public func withPrefix(_ foldedPrefix: String) -> [(group: String, stat: WordStat)] {
+        let p = Array(foldedPrefix.utf8)
         var lo = 0, hi = keys.count
         while lo < hi {
             let mid = (lo + hi) / 2
@@ -61,57 +85,46 @@ public struct WordTable: Sendable, Hashable {
         var out: [(String, WordStat)] = []
         var i = lo
         while i < keys.count, keys[i].starts(with: p) {
-            let k = String(decoding: keys[i], as: UTF8.self)
-            if let s = stats[k] { out.append((k, s)) }
+            if let s = stats[groups[i]] { out.append((groups[i], s)) }
             i += 1
         }
         return out
     }
 }
 
-/// Word scan of a note's prose (background only): fences, code spans,
-/// URLs, link destinations, autolinks and frontmatter keys left out.
+/// Word scan of a note (background only): frontmatter, fenced code, code
+/// spans, URLs, link destinations and `<…>` left out.
 public enum SuggestWordScan {
-    /// Shortest word indexed (the trigger needs 3 typed + 2 more).
-    public static let minLength = SuggestWordsProvider.minPrefix + 2
+    public static let minLength = 5
     public static let maxLength = 40
-    /// Distinct words kept per note.
+    /// Distinct spellings kept per note.
     public static let noteCap = 4_000
 
-    private static let wordRE = try! NSRegularExpression(pattern: #"[\p{L}\p{N}\p{M}](?:[\p{L}\p{N}\p{M}_-]*[\p{L}\p{N}\p{M}])?"#)
-    /// Code spans, link destinations, autolinks / HTML, URLs.
+    private static let wordRE = try! NSRegularExpression(pattern: #"[\p{L}\p{N}][\p{L}\p{M}\p{N}_-]*"#)
     private static let skipRE = try! NSRegularExpression(
-        pattern: #"`+[^`\n]*`+|\]\([^)\n]*\)|<[^>\n]*>|(?:[a-z][a-z0-9+.-]*://|www\.)\S+"#, options: .caseInsensitive)
+        pattern: #"`+[^`\n]*?`+|[A-Za-z][A-Za-z0-9+.-]*://\S+|\]\([^)\n]*\)|<[^>\n]*>"#)
     private static let fenceRE = try! NSRegularExpression(pattern: #"^\s{0,3}(`{3,}|~{3,})"#)
-    private static let fmKeyRE = try! NSRegularExpression(pattern: #"^\s*-?\s*[A-Za-z_][\w-]*\s*:"#)
 
-    public static func words(_ text: String, skipLine: Int = -1) -> [String: Int] {
+    public static func words(_ text: String, skipLine: Int = -1) -> [WordCount] {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
             $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
         }
         return words(lines: lines, skipLine: skipLine)
     }
 
-    static func words(lines: [String], skipLine: Int = -1) -> [String: Int] {
-        var out: [String: Int] = [:]
-        var fmEnd = 0
+    static func words(lines: [String], skipLine: Int = -1) -> [WordCount] {
+        var out: [WordCount] = []
+        var index: [String: Int] = [:]
+        var start = 0
         if lines.first.map({ $0.trimmingCharacters(in: .whitespaces) == "---" }) == true {
             for i in 1..<max(1, lines.count) {
                 let l = lines[i].trimmingCharacters(in: .whitespaces)
-                if l == "---" || l == "..." { fmEnd = i + 1; break }
+                if l == "---" || l == "..." { start = i + 1; break }
             }
         }
         var fence: String?
-        for (i, raw) in lines.enumerated() {
-            if i == 0, fmEnd > 0 { continue }
-            if i < fmEnd {
-                // Frontmatter: values only, never the keys.
-                if i == fmEnd - 1 || i == skipLine { continue }
-                let ns = raw as NSString
-                let m = fmKeyRE.firstMatch(in: raw, range: NSRange(location: 0, length: ns.length))
-                add(m.map { ns.substring(from: NSMaxRange($0.range)) } ?? raw, to: &out)
-                continue
-            }
+        for i in start..<max(start, lines.count) {
+            let raw = lines[i]
             let ns = raw as NSString
             if let m = fenceRE.firstMatch(in: raw, range: NSRange(location: 0, length: ns.length)) {
                 let f = ns.substring(with: m.range(at: 1))
@@ -122,119 +135,111 @@ public enum SuggestWordScan {
                 }
                 continue
             }
-            if fence != nil || i == skipLine { continue }
-            add(raw, to: &out)
-            if out.count >= noteCap { break }
+            if fence != nil || i == skipLine || raw.isEmpty { continue }
+            let clean = NSMutableString(string: raw)
+            for m in skipRE.matches(in: raw, range: NSRange(location: 0, length: ns.length)).reversed() {
+                clean.replaceCharacters(in: m.range, with: " ")
+            }
+            let cs = clean as String
+            for m in wordRE.matches(in: cs, range: NSRange(location: 0, length: clean.length)) {
+                var w = clean.substring(with: m.range)
+                while let l = w.last, l == "-" || l == "_" { w.removeLast() }
+                w = w.precomposedStringWithCanonicalMapping
+                let n = w.unicodeScalars.count
+                guard n >= minLength, n <= maxLength, w.unicodeScalars.contains(where: { $0.properties.isAlphabetic }) else { continue }
+                if let k = index[w] {
+                    out[k].count += 1
+                } else if out.count < noteCap {
+                    index[w] = out.count
+                    out.append(WordCount(w, 1))
+                }
+            }
         }
         return out
     }
-
-    private static func add(_ line: String, to out: inout [String: Int]) {
-        guard !line.isEmpty else { return }
-        let ns = NSMutableString(string: line)
-        for m in skipRE.matches(in: line, range: NSRange(location: 0, length: ns.length)).reversed() {
-            ns.replaceCharacters(in: m.range, with: " ")
-        }
-        let clean = ns as String
-        let cns = ns as NSString
-        for m in wordRE.matches(in: clean, range: NSRange(location: 0, length: cns.length)) {
-            guard m.range.length >= minLength else { continue }
-            let w = cns.substring(with: m.range)
-            let n = w.count
-            guard n >= minLength, n <= maxLength, w.unicodeScalars.contains(where: { $0.properties.isAlphabetic }) else { continue }
-            if out[w] == nil, out.count >= noteCap { continue }
-            out[w, default: 0] += 1
-        }
-    }
 }
 
-/// §B: the word under the caret completed from words already used.
+/// The word ending at the caret, completed from words already used.
 public enum SuggestWordsProvider {
-    /// Characters typed before words open.
     public static let minPrefix = 3
     public static let maxItems = 8
 
-    /// Case- and accent-insensitive comparison key (NFC).
-    public static func key(_ s: String) -> String {
-        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil).precomposedStringWithCanonicalMapping
+    static func isRunScalar(_ u: Unicode.Scalar) -> Bool {
+        u == "_" || u == "-" || SuggestProviders.isLMN(u)
     }
 
-    static func isWordScalar(_ u: Unicode.Scalar) -> Bool {
-        let p = u.properties
-        return p.isAlphabetic || p.numericType != nil || p.generalCategory == .nonspacingMark
-            || p.generalCategory == .spacingMark || p.generalCategory == .enclosingMark
-    }
-
-    /// The word ending at the caret (letters / digits, `-` `_` inside);
-    /// nil when the caret is inside a word or none is there.
-    public static func prefix(_ before: String, after: String) -> String? {
-        if let next = after.unicodeScalars.first, isWordScalar(next) || next == "_" { return nil }
+    /// The prefix at the caret (the run of letters / marks / digits /
+    /// `-` `_` ending there, leading `-` `_` removed) and the character
+    /// before the run; nil when the caret is inside a word.
+    static func prefix(_ before: String, after: String) -> (prefix: String, preceding: Unicode.Scalar?, runStart: Int)? {
+        if let next = after.unicodeScalars.first, isRunScalar(next) { return nil }
         let scalars = Array(before.unicodeScalars)
         var i = scalars.count
-        while i > 0, isWordScalar(scalars[i - 1]) || scalars[i - 1] == "-" || scalars[i - 1] == "_" { i -= 1 }
-        // `-` / `_` only inside a word.
+        while i > 0, isRunScalar(scalars[i - 1]) { i -= 1 }
+        guard i < scalars.count else { return nil }
+        let preceding = i > 0 ? scalars[i - 1] : nil
+        let runStart = i
         while i < scalars.count, scalars[i] == "-" || scalars[i] == "_" { i += 1 }
-        guard i < scalars.count, isWordScalar(scalars[scalars.count - 1]) else { return nil }
         var s = String.UnicodeScalarView()
         s.append(contentsOf: scalars[i...])
-        return String(s)
+        return (String(s), preceding, runStart)
     }
 
-    /// Characters of the word ending at the caret (the input gate).
+    /// Cheap gate for `SuggestInput.make`.
     static func prefixLength(_ before: String, after: String) -> Int {
-        prefix(before, after: after)?.count ?? 0
-    }
-
-    static func capitalizedFirst(_ s: String) -> String {
-        guard let f = s.first else { return s }
-        return f.uppercased() + s.dropFirst()
+        prefix(before, after: after)?.prefix.precomposedStringWithCanonicalMapping.unicodeScalars.count ?? 0
     }
 }
 
 extension SuggestProviders {
-    /// Words (§B): ≥ 3 characters typed, caret at the word's end, no other
-    /// provider took it. Open-note frequency, then book, then shorter.
-    static func words(_ inp: SuggestInput, _ idx: SuggestIndexView, opener: SuggestOpeners.Opener?) -> SuggestResult? {
-        if let o = opener, o.kind == .wiki || o.kind == .dest || o.kind == .code { return nil }
-        guard let typed = SuggestWordsProvider.prefix(inp.before, after: inp.after),
-              typed.count >= SuggestWordsProvider.minPrefix else { return nil }
-        let bns = inp.before as NSString
-        let start = bns.substring(to: bns.length - u16(typed))
-        // Tags, paths, escapes, footnotes and block ids are not prose words.
-        if let c = start.last, "#/\\^@".contains(c) { return nil }
-        // The non-space run holding the word: never a URL.
-        let token = start.reversed().prefix { !$0.isWhitespace }
-        let run = String(token.reversed())
-        if run.contains("://") || run.lowercased().hasPrefix("www.") { return nil }
+    /// Words: ≥ 3 characters typed at the caret, not after `# / \ @ : .`,
+    /// not in a URL token. Open-note count, then book count, then
+    /// shorter, then folded order; max 8; detail = book count.
+    static func words(_ inp: SuggestInput, _ idx: SuggestIndexView) -> SuggestResult? {
+        guard let p = SuggestWordsProvider.prefix(inp.before, after: inp.after) else { return nil }
+        let typed = p.prefix
+        let typedLen = typed.precomposedStringWithCanonicalMapping.unicodeScalars.count
+        guard typedLen >= SuggestWordsProvider.minPrefix else { return nil }
+        if let c = p.preceding, "#/\\@:.".unicodeScalars.contains(c) { return nil }
+        // The whitespace-delimited token holding it: never a URL.
+        let scalars = Array(inp.before.unicodeScalars)
+        var t = p.runStart
+        while t > 0, !scalars[t - 1].properties.isWhitespace { t -= 1 }
+        var token = String.UnicodeScalarView()
+        token.append(contentsOf: scalars[t...])
+        if String(token).contains("://") { return nil }
 
-        let p = SuggestWordsProvider.key(typed)
-        let minLen = typed.count + 2
-        struct Cand { var key: String; var open: Int; var book: Int; var spelling: String; var spellingCount: Int; var length: Int }
+        let fp = vfold(typed)
+        struct Cand { var group: String; var open: Int; var book: Int; var spelling: String; var length: Int; var folded: String }
         var cands: [String: Cand] = [:]
-        for (k, s) in idx.openWords.withPrefix(p) where s.spelling.count >= minLen {
-            cands[k] = Cand(key: k, open: s.count, book: 0, spelling: s.spelling, spellingCount: s.count, length: s.spelling.count)
+        for (g, s) in idx.openWords.withPrefix(fp) {
+            let len = s.spelling.unicodeScalars.count
+            guard len >= typedLen + 2 else { continue }
+            cands[g] = Cand(group: g, open: s.count, book: s.count, spelling: s.spelling, length: len, folded: vfold(g))
         }
-        for (k, s) in idx.index.words.withPrefix(p) where s.spelling.count >= minLen {
-            if var c = cands[k] {
-                c.book = s.count
-                if s.count > c.spellingCount { c.spelling = s.spelling; c.spellingCount = s.count }
-                cands[k] = c
+        for (g, s) in idx.index.words.withPrefix(fp) {
+            let len = s.spelling.unicodeScalars.count
+            guard len >= typedLen + 2 else { continue }
+            if var c = cands[g] {
+                // The book count includes the open note; its spelling wins.
+                c.book = max(c.open, s.count)
+                c.spelling = s.spelling
+                cands[g] = c
             } else {
-                cands[k] = Cand(key: k, open: 0, book: s.count, spelling: s.spelling, spellingCount: s.count, length: s.spelling.count)
+                cands[g] = Cand(group: g, open: 0, book: s.count, spelling: s.spelling, length: len, folded: vfold(g))
             }
         }
-        cands[p] = nil
         guard !cands.isEmpty else { return nil }
         let ranked = cands.values.sorted { a, b in
             if a.open != b.open { return a.open > b.open }
             if a.book != b.book { return a.book > b.book }
             if a.length != b.length { return a.length < b.length }
-            return a.key < b.key
+            return Array(a.folded.unicodeScalars.map(\.value)).lexicographicallyPrecedes(b.folded.unicodeScalars.map(\.value))
         }.prefix(SuggestWordsProvider.maxItems)
         let upper = typed.first?.isUppercase == true
         let items = ranked.map { c -> SuggestItem in
-            let word = upper ? SuggestWordsProvider.capitalizedFirst(c.spelling) : c.spelling
-            return SuggestItem(kind: .word, label: word, detail: "\(max(c.open, c.book))×", insert: word)
+            let insert = upper ? (c.spelling.first.map { $0.uppercased() + c.spelling.dropFirst() } ?? c.spelling) : c.spelling
+            return SuggestItem(kind: .word, label: c.spelling, detail: "\(c.book)×", insert: insert)
         }
         return SuggestResult(from: inp.pos - u16(typed), to: inp.pos, items: items)
     }

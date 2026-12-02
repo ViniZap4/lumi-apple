@@ -254,7 +254,7 @@ final class EditorSuggest {
         wordsTask?.cancel()
         wordsTask = Task.detached(priority: .utility) { [weak self] in
             let line = EditorSuggest.lineNumber(of: caret, in: text as NSString)
-            let table = WordTable(counts: SuggestWordScan.words(text, skipLine: line), cap: SuggestWordScan.noteCap)
+            let table = WordTable(notes: [SuggestWordScan.words(text, skipLine: line)])
             guard !Task.isCancelled else { return }
             await self?.setOpenWords(table)
         }
@@ -270,8 +270,7 @@ final class EditorSuggest {
         guard let tv = textView else { return }
         let ns = tv.string as NSString
         wordsStale = false
-        setOpenWords(WordTable(counts: SuggestWordScan.words(tv.string, skipLine: Self.lineNumber(of: tv.selectedRange().location, in: ns)),
-                               cap: SuggestWordScan.noteCap))
+        setOpenWords(WordTable(notes: [SuggestWordScan.words(tv.string, skipLine: Self.lineNumber(of: tv.selectedRange().location, in: ns))]))
     }
 
     var isOpen: Bool { host?.isHidden == false && result != nil }
@@ -412,11 +411,18 @@ final class EditorSuggest {
         case .enter:
             // Soft items never take Enter: the popup closes, the key
             // makes the new line as usual.
-            if result?.isSoft == true { close(); return false }
+            if selected < items.count, items[selected].kind.isSoft { close(); return false }
             accept(selected)
         case .dismiss:
-            // First Esc closes the popup only; the next reaches vim.
-            if let r = result, r.isSoft { suppressedFrom = r.from }
+            // A soft popup (words, closers) is passive: Esc closes it AND
+            // reaches vim, leaving INSERT in one press. Otherwise the first
+            // Esc closes the popup only; the next reaches vim.
+            if let r = result, r.isSoft {
+                suppressedFrom = r.from
+                close()
+                // Without vim, Esc would start AppKit's own completion.
+                return textView?.controller?.vimEnabled != true
+            }
             close()
         }
         return true

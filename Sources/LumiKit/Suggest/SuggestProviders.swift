@@ -24,6 +24,10 @@ public struct SuggestItem: Sendable, Hashable, Identifiable {
     /// After accept the providers run again at the new caret (a `[[`
     /// snippet, a closed link label hands over to the destination picker).
     public var reopen: Bool
+    /// This row's own span when it differs from the result's (the
+    /// "Fechar )" row under the destination picker).
+    public var spanFrom: Int?
+    public var spanTo: Int?
 
     public var id: String { "\(kind.rawValue)\u{1}\(label)\u{1}\(insert)" }
 
@@ -54,6 +58,11 @@ public struct SuggestResult: Sendable, Hashable {
 
     /// Every row is soft (words, closers): Enter passes through.
     public var isSoft: Bool { !items.isEmpty && items.allSatisfy(\.kind.isSoft) }
+
+    /// The span `item` replaces.
+    public func span(of item: SuggestItem) -> (from: Int, to: Int) {
+        (item.spanFrom ?? from, item.spanTo ?? to)
+    }
 }
 
 /// Which v2 provider families may open (settings "Palavras usadas",
@@ -127,17 +136,35 @@ public enum SuggestProviders {
     public static func suggest(_ inp: SuggestInput, _ idx: SuggestIndexView, options: SuggestOptions = .all) -> SuggestResult? {
         if inp.fmAbove != nil { return frontmatter(inp, idx) }
         if inp.inCode {
-            // A code span may still be closed; nothing else opens in code.
-            guard !inp.inFence, !inp.closingFence, options.closers else { return nil }
+            // An unclosed backtick run reads as code here (the line has an
+            // odd count) but is still an opener the closer may finish; a
+            // real span (closed after the caret) or a fence opens nothing.
+            guard !inp.inFence, !inp.closingFence, options.closers, !inp.after.contains("`") else { return nil }
             return closers(inp, SuggestOpeners.innermost(inp.before))
         }
-        if let r = wikiHeading(inp, idx) ?? wikiEmbed(inp, idx) ?? wikiLink(inp, idx) ?? linkDestination(inp, idx)
-            ?? callouts(inp) ?? fences(inp) ?? tags(inp, idx) { return r }
-        if options.snippets, let r = snippets(inp, now: options.now ?? Date()) { return r }
-        guard options.closers || options.words, !inp.closingFence else { return nil }
+        if let r = wikiHeading(inp, idx) ?? wikiEmbed(inp, idx) ?? wikiLink(inp, idx) { return r }
+        if var r = linkDestination(inp, idx) {
+            // `[label](dest`: the note picker plus "Fechar )", soft row last.
+            if options.closers, var c = closerItem(inp, SuggestOpeners.innermost(inp.before)) {
+                c.spanFrom = inp.pos
+                c.spanTo = inp.pos
+                r.items.append(c)
+            }
+            return r
+        }
+        if let r = callouts(inp) ?? fences(inp) ?? tags(inp, idx) { return r }
+        return suggestV2(inp, idx, options: options)
+    }
+
+    /// The v2 providers alone (the shared vectors): snippets, closers,
+    /// words — never in code, never while a `[[` is open.
+    public static func suggestV2(_ inp: SuggestInput, _ idx: SuggestIndexView, options: SuggestOptions = .all) -> SuggestResult? {
+        guard !inp.inCode, !inp.closingFence, options.snippets || options.closers || options.words else { return nil }
         let opener = SuggestOpeners.innermost(inp.before)
+        if opener?.kind == .wiki { return nil }
+        if options.snippets, let r = snippets(inp, now: options.now ?? Date()) { return r }
         if options.closers, let r = closers(inp, opener) { return r }
-        if options.words { return words(inp, idx, opener: opener) }
+        if options.words { return words(inp, idx) }
         return nil
     }
 
@@ -474,11 +501,12 @@ public struct SuggestAcceptPlan: Sendable, Equatable {
     public var caret: Int
 
     public static func make(_ item: SuggestItem, result: SuggestResult, in text: NSString) -> SuggestAcceptPlan? {
-        guard result.from >= 0, result.from <= result.to, result.to <= text.length else { return nil }
-        let old = text.substring(with: NSRange(location: result.from, length: result.to - result.from))
+        let (from, to) = result.span(of: item)
+        guard from >= 0, from <= to, to <= text.length else { return nil }
+        let old = text.substring(with: NSRange(location: from, length: to - from))
         let caret = min(max(0, item.caret ?? item.insert.utf16.count), item.insert.utf16.count)
-        return SuggestAcceptPlan(edit: minimalChange(old: old, from: result.from, insert: item.insert),
-                                 caret: result.from + caret)
+        return SuggestAcceptPlan(edit: minimalChange(old: old, from: from, insert: item.insert),
+                                 caret: from + caret)
     }
 
     public static func minimalChange(old: String, from: Int, insert: String) -> TextEdit? {

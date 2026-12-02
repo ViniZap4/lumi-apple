@@ -44,11 +44,11 @@ public struct NoteFacts: Sendable, Hashable {
     public var blocks: [String] = []
     /// Book-relative media paths (as a `![[…]]` target names them).
     public var media: [String] = []
-    /// Prose words (≥ 5 characters, as written) → occurrences.
-    public var words: [String: Int] = [:]
+    /// Prose words (5–40 characters, as written), first-seen order.
+    public var words: [WordCount] = []
 
     public init(tags: [String] = [], fmKeys: [String] = [], headings: [String] = [], blocks: [String] = [], media: [String] = [],
-                words: [String: Int] = [:]) {
+                words: [WordCount] = []) {
         self.tags = tags
         self.fmKeys = fmKeys
         self.headings = headings
@@ -86,17 +86,14 @@ public struct SuggestIndex: Sendable {
     /// Book words (capped), rebuilt with the facts off the typing path;
     /// `setting(_:for:)` leaves it alone (the open note's words come from
     /// the editor's own scan).
-    public private(set) var words: WordTable = .empty
+    public internal(set) var words: WordTable = .empty
 
     /// Recount tags, keys, media and — unless `words` is false — the
     /// book's word table (the costly part; background builds only).
     mutating func recount(words: Bool = true) {
         if words {
-            var counts: [String: Int] = [:]
-            for f in facts.values {
-                for (w, n) in f.words { counts[w, default: 0] += n }
-            }
-            self.words = WordTable(counts: counts, cap: WordTable.bookCap)
+            // Notes in path order: ties keep the first spelling seen.
+            self.words = WordTable(notes: facts.sorted { $0.key < $1.key }.lazy.map(\.value.words))
         }
         var tags: [String: Int] = [:]
         var spelling: [String: String] = [:]
@@ -318,6 +315,6 @@ public enum SuggestScan {
             }
         }
         return NoteFacts(tags: tags, fmKeys: keys, headings: headings, blocks: blocks, media: media,
-                         words: words ? SuggestWordScan.words(lines: lines, skipLine: skipLine) : [:])
+                         words: words ? SuggestWordScan.words(lines: lines, skipLine: skipLine) : [])
     }
 }
