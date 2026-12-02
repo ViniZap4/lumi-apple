@@ -17,6 +17,14 @@ public final class KanbanBoardModel {
     public struct CardVM: Identifiable, Equatable, Sendable {
         public let id: String
         public let card: KanbanCard
+        /// Display metadata (title without tokens, chips, body).
+        public let meta: KanbanCardMeta
+
+        public init(id: String, card: KanbanCard, meta: KanbanCardMeta? = nil) {
+            self.id = id
+            self.card = card
+            self.meta = meta ?? KanbanCardMeta.parse(card.text)
+        }
     }
 
     public struct LaneVM: Identifiable, Equatable, Sendable {
@@ -24,6 +32,8 @@ public final class KanbanBoardModel {
         public let lane: KanbanLane
         public let cards: [CardVM]
         public let total: Int
+        /// WIP limit (`lumi-wip`), nil when none.
+        public let wip: Int?
     }
 
     public enum Editing: Equatable {
@@ -93,7 +103,20 @@ public final class KanbanBoardModel {
     public private(set) var confirmKey: String?
     public private(set) var notice: String?
     public private(set) var pending: String?
-    public var drag: Drag?
+    /// The drag's drop target. Changes only when the target slot
+    /// changes: the per-frame pointer lives in `pointer`, so a drag frame
+    /// re-renders the ghost alone, never the board (#21).
+    public private(set) var drag: Drag?
+    /// The live pointer of a drag (ghost position + lean), observed by the
+    /// ghost view only.
+    @ObservationIgnored public let pointer = KanbanDragPointer()
+    /// The card whose detail panel is open (by key).
+    public private(set) var detailKey: String?
+    /// Lane index whose delete confirmation is showing.
+    public private(set) var confirmLane: Int?
+    /// WIP limits from the note's frontmatter (local files carry it in
+    /// the text; hosts of server notes may set it).
+    public var wipLimits: [String: Int]? { didSet { if wipLimits != oldValue { rebuild() } } }
     /// The last text change came from a peer.
     public private(set) var lastChangeRemote = false
     /// Bumped when the view should move keyboard focus back to the board.
@@ -102,10 +125,12 @@ public final class KanbanBoardModel {
     @ObservationIgnored private var keys = KanbanKeys()
     @ObservationIgnored private var subscription: LiveTextSubscription?
     @ObservationIgnored private var editAnchor: LiveTextAnchor?
+    @ObservationIgnored private var detailAnchor: LiveTextAnchor?
     @ObservationIgnored private var noticeTask: Task<Void, Never>?
     /// Measured frames (board coordinate space), set by the view.
     @ObservationIgnored public var cardFrames: [String: CGRect] = [:]
     @ObservationIgnored public var laneFrames: [String: CGRect] = [:]
+    @ObservationIgnored public var laneHeaderFrames: [String: CGRect] = [:]
 
     public init(doc: any LiveText) {
         self.doc = doc
@@ -162,14 +187,26 @@ public final class KanbanBoardModel {
     private func rebuild() {
         let ks = Self.keys(of: board)
         let needle = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let wip = wipLimits ?? (board.frontmatter != nil ? KanbanCardMeta.wipLimits(board.text) : [:])
+        // Metadata is parsed once per distinct card text, not per render.
+        var metas: [String: KanbanCardMeta] = [:]
+        for l in lanes { for c in l.cards { metas[c.card.text] = c.meta } }
         lanes = board.lanes.enumerated().map { li, lane in
             LaneVM(
                 id: ks.lanes[li], lane: lane,
                 cards: lane.cards.enumerated()
-                    .map { ci, c in CardVM(id: ks.cards[li][ci], card: c) }
+                    .map { ci, c in CardVM(id: ks.cards[li][ci], card: c, meta: metas[c.text]) }
                     .filter { needle.isEmpty || $0.card.text.lowercased().contains(needle) },
-                total: lane.cards.count
+                total: lane.cards.count,
+                wip: wip[lane.title]
             )
+        }
+        if let k = detailKey, !lanes.contains(where: { $0.cards.contains { $0.id == k } }) {
+            // The card's raw changed (edited here or by a peer): follow
+            // it through the sticky anchor on its first character.
+            let at = detailAnchor?.position
+            detailKey = lanes.flatMap(\.cards).first { $0.card.start == at }?.id
+            if detailKey == nil { detailAnchor = nil }
         }
     }
 
@@ -203,6 +240,8 @@ public final class KanbanBoardModel {
         let cl = clampKanbanCursor(c, shape)
         cursor = cl
         focusKey = cl.card >= 0 ? lanes[cl.lane].cards[cl.card].id : nil
+        // An open detail panel follows the keyboard cursor.
+        if detailKey != nil, let k = focusKey, k != detailKey, let vm = focusedCard { openDetail(vm) }
     }
 
     // MARK: - Operations
@@ -346,10 +385,12 @@ public final class KanbanBoardModel {
         return b.lanes.first { $0.start == at } ?? (b.lanes.indices.contains(fallback) ? b.lanes[fallback] : nil)
     }
 
-    public func commitEdit() {
+    /// `keepAdding`: Enter in the quick-add field adds and keeps the
+    /// field open for the next card (Esc closes it).
+    public func commitEdit(keepAdding: Bool = false) {
         guard let e = editing else { return }
         editing = nil
-        defer { editAnchor = nil; focusRequest += 1 }
+        defer { if editing == nil { editAnchor = nil; focusRequest += 1 } }
         let text = draft
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
         switch e {
@@ -365,6 +406,7 @@ public final class KanbanBoardModel {
             if lane >= 0 { focusAfter(lane, index) }
         case let .new(laneIdx, _, index):
             var li = -1
+            let anchor = editAnchor
             exec { b in
                 guard let l = laneByAnchor(b, laneIdx) else { return nil }
                 li = l.index
@@ -373,6 +415,14 @@ public final class KanbanBoardModel {
             if li >= 0 {
                 let n = Kanban.parse(doc.read()).lanes[li].cards.count
                 focusAfter(li, min(index, max(0, n - 1)))
+                if keepAdding {
+                    // Quick add: the field stays open for the next card.
+                    let b = Kanban.parse(doc.read())
+                    editAnchor = anchor ?? doc.anchor(b.lanes[li].start)
+                    editing = .new(lane: li, laneStart: b.lanes[li].start, index: min(index + 1, n))
+                    draft = ""
+                    return
+                }
             }
         case let .lane(laneIdx, _):
             exec { b in
@@ -396,6 +446,175 @@ public final class KanbanBoardModel {
         focusRequest += 1
     }
 
+    // MARK: - Card detail (one op per field change)
+
+    public var detailCard: CardVM? {
+        guard let k = detailKey else { return nil }
+        return lanes.flatMap(\.cards).first { $0.id == k }
+    }
+
+    public func openDetail(_ vm: CardVM) {
+        focusKey = vm.id
+        detailKey = vm.id
+        detailAnchor = doc.anchor(vm.card.start)
+    }
+
+    public func closeDetail() {
+        detailKey = nil
+        detailAnchor = nil
+        focusRequest += 1
+    }
+
+    /// Run one card op on the detail card (or `vm`), addressed by key,
+    /// and keep the panel and the focus on it.
+    @discardableResult
+    private func cardOp(_ vm: CardVM, _ build: (KanbanCard) -> OpRequest?) -> Bool {
+        guard isEditable else {
+            flash(readOnlyNotice)
+            return false
+        }
+        let text = doc.read()
+        let b = Kanban.parse(text)
+        guard let c = findByKey(b, vm.id), let req = build(c) else { return false }
+        let keepDetail = detailKey == vm.id
+        do {
+            let r = try OpsLive.apply([req], to: doc, kind: "board")
+            guard r.changed else { return false }
+        } catch let e as OpError {
+            flash(e.messagePT)
+            return false
+        } catch {
+            return false
+        }
+        focusAfter(c.lane, c.index)
+        if keepDetail, let k = focusKey { detailKey = k }
+        return true
+    }
+
+    private func address(_ c: KanbanCard) -> JV? { OpsLive.cardAddress(doc.read(), lane: c.lane, index: c.index) }
+
+    /// `card.setMeta`: due, time, priority, estimate, tags, assignees.
+    @discardableResult
+    public func setMeta(_ vm: CardVM, _ change: KanbanMetaChange) -> Bool {
+        guard !change.isEmpty else { return false }
+        return cardOp(vm) { c in
+            guard let a = address(c) else { return nil }
+            var pairs: [(GS, JV)] = [("card", a)]
+            pairs += change.args
+            return OpRequest("card.setMeta", .obj(pairs: pairs))
+        }
+    }
+
+    /// `card.edit` of the title: the first line's text before its
+    /// trailing tokens; the tokens and the body stay as they are.
+    @discardableResult
+    public func setTitle(_ vm: CardVM, _ title: String) -> Bool {
+        let t = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty, t != vm.meta.editableTitle else { return false }
+        let first = t + vm.meta.tokenSuffix
+        let rest = vm.card.text.components(separatedBy: "\n").dropFirst()
+        return editText(vm, ([first] + rest).joined(separator: "\n"))
+    }
+
+    /// `card.edit` of the body (the continuation lines).
+    @discardableResult
+    public func setBody(_ vm: CardVM, _ body: String) -> Bool {
+        let first = vm.card.text.components(separatedBy: "\n").first ?? ""
+        let b = body.trimmingCharacters(in: .newlines)
+        let next = b.isEmpty ? first : first + "\n" + b
+        guard next != vm.card.text else { return false }
+        return editText(vm, next)
+    }
+
+    /// Toggle subtask `n` (the n-th `- [ ]` line of the body): one
+    /// `card.edit` that changes one character.
+    @discardableResult
+    public func toggleSubtask(_ vm: CardVM, _ n: Int) -> Bool {
+        var lines = vm.card.text.components(separatedBy: "\n")
+        var seen = 0
+        for i in lines.indices.dropFirst() {
+            let l = lines[i]
+            let lead = l.prefix { $0 == " " || $0 == "\t" }.count
+            let t = Array(l.dropFirst(lead))
+            guard t.count >= 5, "-*+".contains(t[0]), t[1] == " ", t[2] == "[", t[4] == "]" else { continue }
+            if seen == n {
+                var chars = Array(l)
+                chars[lead + 3] = t[3] == " " ? "x" : " "
+                lines[i] = String(chars)
+                return editText(vm, lines.joined(separator: "\n"))
+            }
+            seen += 1
+        }
+        return false
+    }
+
+    @discardableResult
+    func editText(_ vm: CardVM, _ text: String) -> Bool {
+        cardOp(vm) { c in address(c).map { OpRequest("card.edit", .obj(["card": $0, "text": .str(GS(text))])) } }
+    }
+
+    /// `card.toggle` from the panel / the card's checkbox.
+    @discardableResult
+    public func toggleDone(_ vm: CardVM) -> Bool {
+        cardOp(vm) { c in address(c).map { OpRequest("card.toggle", .obj(["card": $0])) } }
+    }
+
+    /// `card.archive`: under `## Archive` after `***` (Obsidian Kanban).
+    public func archive(_ vm: CardVM) {
+        if cardOp(vm, { c in address(c).map { OpRequest("card.archive", .obj(["card": $0])) } }) {
+            if detailKey != nil { detailKey = nil; detailAnchor = nil }
+            focusKey = nil
+            flash("Cartão arquivado")
+        }
+    }
+
+    /// Delete from the panel (its own confirmation already happened).
+    public func delete(_ vm: CardVM) {
+        if cardOp(vm, { c in address(c).map { OpRequest("card.delete", .obj(["card": $0])) } }) {
+            detailKey = nil
+            detailAnchor = nil
+            focusKey = nil
+        }
+    }
+
+    // MARK: - Lanes (header menu)
+
+    public func requestDeleteLane(_ li: Int) {
+        guard isEditable else { return flash(readOnlyNotice) }
+        confirmLane = li
+    }
+
+    public func confirmDeleteLane(_ yes: Bool) {
+        guard let li = confirmLane else { return }
+        confirmLane = nil
+        guard yes else { return }
+        exec { b in b.lanes.indices.contains(li) ? .deleteLane(lane: li) : nil }
+        cursor = KanbanCursor(lane: max(0, li - 1), card: 0)
+        focusKey = nil
+    }
+
+    /// `lane.setWip` (nil clears). Local files write the YAML inline; a
+    /// server note's frontmatter needs a meta PATCH the board has no path
+    /// for yet, so it says so instead.
+    public func setWip(lane li: Int, limit: Int?) {
+        guard isEditable else { return flash(readOnlyNotice) }
+        guard doc.opsFrontmatter == "inline" else { return flash("Limite WIP: edite o frontmatter (lumi-wip) por enquanto") }
+        guard let ref = OpsLive.laneRef(doc.read(), lane: li) else { return }
+        do {
+            try OpsLive.apply([OpRequest("lane.setWip", .obj(["lane": ref, "limit": limit.map { JV.int($0) } ?? .null]))], to: doc, kind: "board")
+        } catch let e as OpError {
+            flash(e.messagePT)
+        } catch {}
+    }
+
+    /// The WIP state of a lane: nil without a limit.
+    public enum WipLevel: Sendable, Equatable { case under, at, over }
+
+    public static func wipLevel(count: Int, limit: Int?) -> WipLevel? {
+        guard let limit else { return nil }
+        return count < limit ? .under : count == limit ? .at : .over
+    }
+
     // MARK: - Keyboard
 
     /// Feed a key; true when the board consumed it (so the shell must not).
@@ -404,6 +623,14 @@ public final class KanbanBoardModel {
         if editing != nil { return false }
         if confirmKey != nil {
             confirmDelete(e.key == "y" || e.key == "Y" || e.key == "Enter")
+            return true
+        }
+        if confirmLane != nil {
+            confirmDeleteLane(e.key == "y" || e.key == "Y" || e.key == "Enter")
+            return true
+        }
+        if detailKey != nil, e.key == "Escape" {
+            closeDetail()
             return true
         }
         let had = keys.pending
@@ -417,7 +644,9 @@ public final class KanbanBoardModel {
             if let vm { moveCard(key: vm.id, toLane: toLane, toIndex: toIndex) }
         case let .newCard(lane, index): startNew(lane: lane, index: index)
         case .newLane: startNewLane()
-        case .edit: if let vm { startEdit(vm) }
+        case .edit:
+            // Enter opens the card's detail panel; `i` edits inline.
+            if let vm { if e.key == "Enter" && isEditable { openDetail(vm) } else { startEdit(vm) } }
         case .toggle:
             if !isEditable { flash(readOnlyNotice) } else if let vm { toggle(vm) }
         case .delete:
@@ -458,14 +687,35 @@ public final class KanbanBoardModel {
 
     public func beginDrag(_ d: Drag) {
         guard canDrag() else { return }
+        pointer.location = d.location
+        pointer.lean = 0
         drag = d
     }
 
-    /// Pointer moved: recompute the drop target from the measured frames
-    /// (the web's `dropTarget`).
-    public func updateDrag(to p: CGPoint) {
-        guard var d = drag else { return }
-        d.location = p
+    /// What a press at `p` (board space) would drag: a card, else a lane
+    /// header. The board owns the drag gesture (#21: a gesture on the
+    /// card dies with the card's view when the card leaves its slot), so
+    /// it finds its target from the measured frames.
+    public func dragTarget(at p: CGPoint) -> Drag? {
+        for (li, l) in lanes.enumerated() {
+            for (ci, c) in l.cards.enumerated() {
+                guard let f = cardFrames[c.id], f.contains(p) else { continue }
+                return Drag(kind: .card, key: c.id, fromLane: li, fromIndex: ci, size: f.size,
+                            grab: CGPoint(x: p.x - f.minX, y: p.y - f.minY), location: p)
+            }
+        }
+        for (li, l) in lanes.enumerated() {
+            guard let h = laneHeaderFrames[l.id], h.contains(p) else { continue }
+            let f = laneFrames[l.id] ?? h
+            return Drag(kind: .lane, key: l.id, fromLane: li, fromIndex: li, size: f.size,
+                        grab: CGPoint(x: p.x - f.minX, y: p.y - f.minY), location: p)
+        }
+        return nil
+    }
+
+    /// The drop slot for pointer `p` (the web's `dropTarget`), from the
+    /// measured frames.
+    func dropSlot(_ d: Drag, _ p: CGPoint) -> (lane: Int, index: Int) {
         let laneList = lanes.enumerated().filter { $0.element.id != d.key }
         if d.kind == .lane {
             var index = 0
@@ -473,33 +723,52 @@ public final class KanbanBoardModel {
                 guard let r = laneFrames[l.id] else { continue }
                 if r.midX < p.x { index += 1 }
             }
-            d.toLane = index
-            d.toIndex = index
-        } else {
-            var best = -1
-            var bestDist = Double.infinity
-            for (li, l) in laneList {
-                guard let r = laneFrames[l.id] else { continue }
-                let dist = p.x < r.minX ? r.minX - p.x : p.x > r.maxX ? p.x - r.maxX : 0
-                if dist < bestDist { best = li; bestDist = dist }
-            }
-            if best >= 0 {
-                var index = 0
-                for c in lanes[best].cards where c.id != d.key {
-                    guard let r = cardFrames[c.id] else { continue }
-                    if r.midY < p.y { index += 1 }
-                }
-                d.toLane = best
-                d.toIndex = index
-            }
+            return (index, index)
         }
+        var best = -1
+        var bestDist = Double.infinity
+        for (li, l) in laneList {
+            guard let r = laneFrames[l.id] else { continue }
+            let dist = p.x < r.minX ? r.minX - p.x : p.x > r.maxX ? p.x - r.maxX : 0
+            if dist < bestDist { best = li; bestDist = dist }
+        }
+        guard best >= 0 else { return (d.toLane, d.toIndex) }
+        var index = 0
+        for c in lanes[best].cards where c.id != d.key {
+            guard let r = cardFrames[c.id] else { continue }
+            if r.midY < p.y { index += 1 }
+        }
+        return (best, index)
+    }
+
+    /// The drop slot under `p` differs from the current one.
+    public func needsRetarget(_ p: CGPoint) -> Bool {
+        guard let d = drag else { return false }
+        let slot = dropSlot(d, p)
+        return slot.lane != d.toLane || slot.index != d.toIndex
+    }
+
+    /// Pointer moved: the ghost follows (`pointer`, no board render);
+    /// the observed `drag` changes only when the drop slot does. True
+    /// when the slot changed (the view animates only then).
+    @discardableResult
+    public func updateDrag(to p: CGPoint) -> Bool {
+        guard var d = drag else { return false }
+        pointer.location = p
+        let slot = dropSlot(d, p)
+        guard slot.lane != d.toLane || slot.index != d.toIndex else { return false }
+        d.toLane = slot.lane
+        d.toIndex = slot.index
+        d.location = p
         drag = d
+        return true
     }
 
     /// Drop: one move (delete + insert in one transaction) when the slot changed.
     public func endDrag(cancelled: Bool = false) {
         guard let d = drag else { return }
         drag = nil
+        pointer.lean = 0
         guard !cancelled else { return }
         switch d.kind {
         case .card:
@@ -529,4 +798,15 @@ public final class KanbanBoardModel {
         out.insert(nil, at: min(d.toIndex, out.count))
         return out
     }
+}
+
+/// The live pointer of a board drag: the ghost reads it, nothing else, so
+/// a drag frame costs one small view update (#21).
+@MainActor
+@Observable
+public final class KanbanDragPointer {
+    public var location: CGPoint = .zero
+    /// Lean with horizontal velocity, degrees (≤ 7).
+    public var lean: Double = 0
+    public init() {}
 }

@@ -76,6 +76,7 @@ enum StructuredStyle {
     }
 
     static let presetNames = ["red", "orange", "yellow", "green", "cyan", "purple"]
+    static let presetNamesPT = ["Vermelho", "Laranja", "Amarelo", "Verde", "Ciano", "Roxo"]
 
     static func color(_ c: CanvasColor?) -> Color? {
         switch c {
