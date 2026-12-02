@@ -326,6 +326,11 @@ final class AppState {
     @ObservationIgnored var hoverPendingCtrlW = false
     /// The heading / block the shown hover card's link names.
     @ObservationIgnored var hoverAnchor: String?
+    /// The hovered note's full text (links inside the card resolve
+    /// against it).
+    @ObservationIgnored var hoverRawText: String?
+    /// Size of the shell the card is placed in (the overlay reports it).
+    @ObservationIgnored var hoverShellSize: CGSize = CGSize(width: 1200, height: 800)
 
     // MARK: Offline
 

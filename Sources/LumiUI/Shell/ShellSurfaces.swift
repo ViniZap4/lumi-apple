@@ -507,9 +507,11 @@ public struct FloatingPanel<Content: View, Footer: View>: View {
 
 // MARK: - Hover card
 
-/// The hover link preview card (SPEC-PARTE2 §4): a note's title, folder
-/// and updated time over a compact rendering of its first ~40 lines, or
-/// a URL card for external links (no fetch). Open / Split / close.
+/// The hover link preview card (SPEC-PARTE2 §4, DESIGN 1202): theme
+/// surface, hairline border, radius 10, compact prose. A header with the
+/// note's title, its path as a breadcrumb and two quiet actions ("abrir",
+/// "abrir ao lado"), then the note (or the linked section) — scrollable,
+/// its links clickable. External links get a URL card (no fetch).
 public struct HoverCardView: View {
     public enum Kind {
         case note(title: String, folder: String, updated: String, body: String?, truncated: Bool, error: String?)
@@ -525,6 +527,8 @@ public struct HoverCardView: View {
     let onSplit: (() -> Void)?
     let onClose: () -> Void
     var onScrollView: ((MarkdownPlatformScrollView) -> Void)?
+    /// A link clicked inside the card. True = handled in-app.
+    public var onLink: ((URL) -> Bool)?
     /// Test seam: render the excerpt with another view (offscreen PNGs).
     var excerptOverride: ((String) -> AnyView)?
     /// A canvas / board target: drawn as a mini canvas / board instead of
@@ -532,7 +536,7 @@ public struct HoverCardView: View {
     public var structured: StructuredMini?
     @Environment(\.theme) private var theme
 
-    public static let size = CGSize(width: 460, height: 360)
+    public static let size = HoverPreview.cardSize
 
     public init(kind: Kind, keyboard: Bool, scale: Double = 1, fontFamily: MarkdownFontFamily = .system,
                 onOpen: @escaping () -> Void, onSplit: (() -> Void)?, onClose: @escaping () -> Void,
@@ -550,22 +554,21 @@ public struct HoverCardView: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             header
-                .padding(.horizontal, 14)
-                .padding(.top, 11)
-                .padding(.bottom, 9)
+                .padding(.leading, 14)
+                .padding(.trailing, 8)
+                .padding(.top, 10)
+                .padding(.bottom, 8)
             Hairline()
             content
-            Hairline()
-            actions
-                .padding(.horizontal, 10)
-                .frame(height: 32)
+            if keyboard { keyHints }
         }
         .frame(width: Self.size.width)
         .frame(maxHeight: isNote ? Self.size.height : nil)
         .background(ElevatedSurface(radius: 10))
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.text.opacity(0.10), lineWidth: 0.5))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Link preview")
+        .accessibilityLabel("Prévia do link")
     }
 
     private var isNote: Bool {
@@ -573,53 +576,64 @@ public struct HoverCardView: View {
         return false
     }
 
+    /// `a/b/c` → `a › b › c`; the root reads "livro".
+    static func breadcrumb(_ folder: String) -> String {
+        let parts = folder.split(separator: "/").map(String.init)
+        return parts.isEmpty ? "livro" : parts.joined(separator: " › ")
+    }
+
     @ViewBuilder
     private var header: some View {
         switch kind {
         case let .note(title, folder, updated, _, _, _):
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(spacing: 5) {
-                    if let structured {
-                        Image(systemName: structured.kind.symbol)
-                            .font(.system(size: 11))
-                            .foregroundStyle(theme.textDim)
+            HStack(alignment: .top, spacing: 8) {
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 5) {
+                        if let structured {
+                            Image(systemName: structured.kind.symbol)
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.textDim)
+                        }
+                        Text(title)
+                            .font(.system(size: 13, weight: .semibold))
+                            .foregroundStyle(theme.text)
+                            .lineLimit(1)
                     }
-                    Text(title)
-                        .font(.system(size: 13.5, weight: .semibold))
-                        .foregroundStyle(theme.text)
-                        .lineLimit(1)
-                }
-                HStack(spacing: 6) {
-                    Image(systemName: "folder").font(.system(size: 9))
-                    Text(folder.isEmpty ? "/" : folder)
-                        .lineLimit(1)
-                        .truncationMode(.head)
-                    if !updated.isEmpty {
-                        Text("·").opacity(0.5)
-                        Text("updated \(updated)").lineLimit(1)
+                    HStack(spacing: 5) {
+                        Text(Self.breadcrumb(folder))
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                        if !updated.isEmpty {
+                            Text("·").opacity(0.5)
+                            Text(updated).lineLimit(1)
+                        }
                     }
+                    .font(ShellFont.small)
+                    .foregroundStyle(theme.textDim)
                 }
-                .font(ShellFont.small)
-                .foregroundStyle(theme.textDim)
+                Spacer(minLength: 6)
+                quiet("abrir", keys: keyboard ? "⏎" : nil, action: onOpen)
+                if let onSplit { quiet("abrir ao lado", keys: keyboard ? "⌃w f" : nil, action: onSplit) }
             }
         case let .missing(path):
-            VStack(alignment: .leading, spacing: 3) {
+            VStack(alignment: .leading, spacing: 2) {
                 Text(NoteTree.stem(path))
-                    .font(.system(size: 13.5, weight: .semibold))
+                    .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.textDim)
-                Text("no note at \(path) yet")
+                Text("Nenhuma nota em \(path) ainda")
                     .font(ShellFont.small)
                     .foregroundStyle(theme.warning)
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
         case let .external(card, _):
             HStack(spacing: 10) {
                 Image(systemName: card.mail ? "envelope" : (card.secure ? "lock" : "globe"))
-                    .font(.system(size: 14))
+                    .font(.system(size: 13))
                     .foregroundStyle(card.secure || card.mail ? theme.info : theme.warning)
-                    .frame(width: 22)
+                    .frame(width: 20)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(card.host)
-                        .font(.system(size: 13.5, weight: .semibold))
+                        .font(.system(size: 13, weight: .semibold))
                         .foregroundStyle(theme.text)
                         .lineLimit(1)
                     if !card.path.isEmpty {
@@ -630,6 +644,8 @@ public struct HoverCardView: View {
                             .truncationMode(.middle)
                     }
                 }
+                Spacer(minLength: 6)
+                quiet(card.mail ? "escrever" : "abrir no navegador", keys: keyboard ? "⏎" : nil, action: onOpen)
             }
         }
     }
@@ -647,8 +663,8 @@ public struct HoverCardView: View {
                         if let excerptOverride {
                             excerptOverride(body)
                         } else {
-                            MarkdownReader(title: title, text: body, scale: 0.84 * scale, fontFamily: fontFamily,
-                                           readingWidth: 420, showsHeader: false)
+                            MarkdownReader(title: title, text: body, scale: 0.82 * scale, fontFamily: fontFamily,
+                                           readingWidth: Self.size.width - 28, onInAppLink: onLink, showsHeader: false)
                                 .environment(\.markdownLite, true)
                                 .environment(\.markdownScrollViewSink, onScrollView.map { f in MarkdownScrollViewSink { f($0) } })
                         }
@@ -672,16 +688,17 @@ public struct HoverCardView: View {
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("loading…").font(ShellFont.chrome).foregroundStyle(theme.textDim)
+                    Text("carregando…").font(ShellFont.chrome).foregroundStyle(theme.textDim)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
             }
         case .missing:
-            Text("Open creates nothing — follow the link from the note to create it.")
+            Text("Siga o link na nota para criá-la.")
                 .font(ShellFont.small)
                 .foregroundStyle(theme.textDim)
-                .padding(14)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
         case let .external(_, href):
             Text(href)
@@ -690,45 +707,58 @@ public struct HoverCardView: View {
                 .lineLimit(3)
                 .truncationMode(.middle)
                 .textSelection(.enabled)
-                .padding(14)
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var actions: some View {
-        HStack(spacing: 6) {
-            if case .external = kind {
-                cardButton("Open in browser", keys: keyboard ? "⏎" : nil, prominent: true, action: onOpen)
-            } else if case .note = kind {
-                cardButton("Open", keys: keyboard ? "⏎" : nil, prominent: true, action: onOpen)
-                if let onSplit { cardButton("Split", keys: keyboard ? "⌃w f" : nil, prominent: false, action: onSplit) }
-            }
+    /// Keyboard card (`K`): the keys, one quiet line.
+    private var keyHints: some View {
+        HStack(spacing: 10) {
+            if isNote { hint("j k", "rolar") }
             Spacer(minLength: 6)
-            if keyboard, isNote {
-                HStack(spacing: 4) {
-                    KeyCap("j k")
-                    Text("scroll").font(ShellFont.small).foregroundStyle(theme.textDim)
-                }
-            }
-            cardButton("Close", keys: keyboard ? "esc" : nil, prominent: false, action: onClose)
+            hint("esc", "fechar")
+        }
+        .padding(.horizontal, 12)
+        .frame(height: 26)
+        .overlay(alignment: .top) { Hairline() }
+    }
+
+    private func hint(_ keys: String, _ label: String) -> some View {
+        HStack(spacing: 4) {
+            KeyCap(keys)
+            Text(label).font(ShellFont.small).foregroundStyle(theme.textDim)
         }
     }
 
-    private func cardButton(_ label: String, keys: String?, prominent: Bool, action: @escaping () -> Void) -> some View {
+    /// A quiet text action (no fill until hovered).
+    private func quiet(_ label: String, keys: String?, action: @escaping () -> Void) -> some View {
+        QuietCardButton(label: label, keys: keys, action: action)
+    }
+}
+
+private struct QuietCardButton: View {
+    let label: String
+    let keys: String?
+    let action: () -> Void
+    @State private var hover = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
         Button(action: action) {
-            HStack(spacing: 5) {
-                Text(label)
-                    .font(.system(size: 11.5, weight: prominent ? .semibold : .medium))
-                if let keys {
-                    Text(keys).font(ShellFont.small).opacity(0.7)
-                }
+            HStack(spacing: 4) {
+                Text(label).font(.system(size: 11.5, weight: .medium))
+                if let keys { Text(keys).font(ShellFont.small).opacity(0.65) }
             }
-            .foregroundStyle(prominent ? theme.primary : theme.textDim)
-            .padding(.horizontal, 8)
+            .foregroundStyle(hover ? theme.primary : theme.textDim)
+            .padding(.horizontal, 7)
             .frame(height: 22)
-            .background(RoundedRectangle(cornerRadius: 5).fill(prominent ? theme.primary.opacity(0.12) : theme.text.opacity(0.05)))
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.text.opacity(hover ? 0.07 : 0)))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hover = $0 }
+        .accessibilityLabel(label)
     }
 }

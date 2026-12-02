@@ -49,6 +49,13 @@ struct HoverCardState: Equatable, Identifiable {
     var structured: StructuredMini?
 }
 
+/// The note a link is written in, when it is not the pane's own (a link
+/// inside the hover card is relative to the hovered note).
+struct LinkContext {
+    var path: String
+    var text: String
+}
+
 extension AppState {
     /// Notes of the open book, for link resolution.
     var linkNotes: [ExplorerNote] { explorer.tree.allNotes.compactMap(\.note) }
@@ -83,15 +90,15 @@ extension AppState {
         }
     }
 
-    func classifyLink(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> LinkTarget {
-        let fromPath = panePath(leaf) ?? ""
+    func classifyLink(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> LinkTarget {
+        let fromPath = context?.path ?? panePath(leaf) ?? ""
         // `[[#Título]]` / `[[#^id]]`: this note.
         if wiki == true, href.trimmingCharacters(in: .whitespaces).hasPrefix("#") {
             let anchor = String(href.trimmingCharacters(in: .whitespaces).dropFirst())
             return .anchor(String(anchor.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""))
         }
         if wiki == true { return LinkRouting.classify(linkNotes, from: fromPath, href: href, wiki: true) }
-        if wiki == nil, let target = wikiTarget(for: href, in: paneText(leaf)) {
+        if wiki == nil, let target = wikiTarget(for: href, in: context?.text ?? paneText(leaf)) {
             let w = LinkRouting.classify(linkNotes, from: fromPath, href: target, wiki: true)
             if case .note = w { return w }
         }
@@ -101,14 +108,15 @@ extension AppState {
     /// Follow `href` written in pane `leaf`'s note. External links open in
     /// the browser only here — an explicit action (click, Enter, `gf`).
     @discardableResult
-    func openLink(_ href: String, where target: LinkOpenWhere, from leaf: PaneLeafID?, wiki: Bool? = nil) -> Bool {
-        switch classifyLink(href, from: leaf, wiki: wiki) {
+    func openLink(_ href: String, where target: LinkOpenWhere, from leaf: PaneLeafID?, wiki: Bool? = nil,
+                  context: LinkContext? = nil) -> Bool {
+        switch classifyLink(href, from: leaf, wiki: wiki, context: context) {
         case let .note(n):
             let path = n.path.isEmpty ? n.id : n.path
             let anchor = LinkRouting.anchor(of: href, wiki: wiki ?? false)
             // `[[nota#Título]]` / `[x](nota.md#titulo)` to the note already
             // here: just scroll.
-            if let anchor, target == .current, path == panePath(leaf) {
+            if let anchor, target == .current, path == panePath(leaf), context == nil {
                 revealAnchor(anchor, path: path, leaf: leaf)
                 return true
             }
@@ -121,7 +129,12 @@ extension AppState {
         case let .anchor(name):
             // `[[#Título]]`, `[[#^id]]`, `#slug`: the note in this pane.
             let sub = name.removingPercentEncoding ?? name
-            guard let path = panePath(leaf), !sub.isEmpty else { return false }
+            guard let path = context?.path ?? panePath(leaf), !sub.isEmpty else { return false }
+            if context != nil, path != panePath(leaf) {
+                openNoteIn(path, where: target, from: leaf)
+                revealAnchor(sub, path: path, leaf: target == .current ? leaf : nil)
+                return true
+            }
             revealAnchor(sub, path: path, leaf: leaf)
         case .unsafe:
             showToast("link not followed (unsupported or unsafe)", tone: .warning)
@@ -171,20 +184,63 @@ extension AppState {
 
     /// A link clicked (or hint-clicked, or followed with Enter) in a
     /// rendered note of pane `leaf`. True = handled (no system fallback).
-    func routeReaderURL(_ url: URL, where target: LinkOpenWhere? = nil, from leaf: PaneLeafID?) -> Bool {
+    func routeReaderURL(_ url: URL, where target: LinkOpenWhere? = nil, from leaf: PaneLeafID?,
+                        context: LinkContext? = nil) -> Bool {
         guard let href = readerHref(url) else { return false }
         if url.scheme == nil || url.isFileURL {
-            return openLink(href, where: target ?? clickWhere, from: leaf)
+            return openLink(href, where: target ?? clickWhere, from: leaf, context: context)
         }
-        switch classifyLink(href, from: leaf) {
+        switch classifyLink(href, from: leaf, context: context) {
         case .external:
             // The system opens http(s) / mailto from a click.
             if (target ?? clickWhere) == .current { return false }
             openExternal(href)
             return true
         default:
-            return openLink(href, where: target ?? clickWhere, from: leaf)
+            return openLink(href, where: target ?? clickWhere, from: leaf, context: context)
         }
+    }
+
+    /// A link clicked inside the hover card: resolved from the hovered
+    /// note, opened like a reader click (⌘ → beside); the card closes.
+    func hoverCardLink(_ url: URL) -> Bool {
+        guard let card = hoverCard else { return false }
+        var context: LinkContext?
+        if let path = card.notePath { context = LinkContext(path: path, text: hoverRawText ?? card.body ?? "") }
+        if url.scheme == nil || url.isFileURL, readerHref(url) == nil { return false }
+        let w = clickWhere
+        closeHoverCard(restoreFocus: false)
+        return routeReaderURL(url, where: w, from: card.fromLeaf, context: context)
+    }
+
+    // MARK: Hover corridor
+
+    /// The pointer in shell coordinates (the hover card's space).
+    var hoverPointer: CGPoint? {
+        #if canImport(AppKit)
+        guard let window = NSApp.keyWindow ?? NSApp.mainWindow, let content = window.contentView else { return nil }
+        let p = window.mouseLocationOutsideOfEventStream
+        return CGPoint(x: p.x - hintRegistry.globalOrigin.x, y: content.bounds.height - p.y - hintRegistry.globalOrigin.y)
+        #else
+        return nil
+        #endif
+    }
+
+    /// The shown card's frame (shell coordinates).
+    var hoverCardFrame: CGRect? {
+        guard let card = hoverCard else { return nil }
+        let size = CGSize(width: HoverCardView.size.width, height: card.isNote ? HoverCardView.size.height : 150)
+        return HoverPreview.place(anchor: card.anchor, size: size, container: hoverShellSize)
+    }
+
+    /// A link surface reports "no link here": start the grace, unless the
+    /// pointer is crossing the gap / safe triangle towards the card.
+    func hoverLinkLeft() {
+        if let card = hoverCard, !card.keyboard, let frame = hoverCardFrame, let p = hoverPointer,
+           HoverPreview.inCorridor(p, link: card.anchor, card: frame) {
+            return
+        }
+        hoverIntentStore?.leave()
     }
 
     /// ⌘-click (split) / ⇧⌘-click (stacked) on a Live Preview link.
@@ -255,7 +311,7 @@ extension AppState {
             guard let self else { return false }
             guard let url, self.preferences.hoverPreviews, self.hoverCard?.keyboard != true,
                   let href = self.readerHref(url), let target = self.hoverTarget(href: href, from: leaf) else {
-                self.hoverIntentStore?.leave()
+                self.hoverLinkLeft()
                 return false
             }
             self.hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false), key: target.key)
@@ -266,7 +322,7 @@ extension AppState {
     /// Live Preview links (the editor).
     func liveLinkHovered(_ link: LiveLink?, rect: CGRect, from leaf: PaneLeafID?) {
         guard preferences.hoverPreviews, hoverCard?.keyboard != true, let link else {
-            hoverIntentStore?.leave()
+            hoverLinkLeft()
             return
         }
         let target: HoverTarget?
@@ -275,7 +331,7 @@ extension AppState {
         case let .external(href): target = .external(href)
         case .inert: target = nil
         }
-        guard let target else { hoverIntentStore?.leave(); return }
+        guard let target else { hoverLinkLeft(); return }
         hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false), key: target.key)
     }
 
@@ -385,6 +441,7 @@ extension AppState {
 
     private func applyHoverBody(_ id: UUID, _ raw: String?, error: String?, path: String) {
         guard hoverCard?.id == id else { return }
+        hoverRawText = raw
         // `[[nota#Título]]`: the card shows that section / block.
         if let anchor = hoverAnchor, let raw, let fragment = Transclusion.fragment(raw, subpath: anchor) {
             hoverCard?.structured = nil

@@ -254,8 +254,15 @@ struct PanesPart2Tests {
         intent.hold()
         timers.advance(1)
         #expect(hides == 0, "the pointer reached the card")
+        // The text under the card keeps reporting moves: ignored.
         intent.leave()
-        timers.advance(0.3)
+        intent.enter("under", key: "under")
+        timers.advance(1)
+        #expect(hides == 0 && shown == ["a"], "links under the card never close or replace it")
+        intent.cardLeave()
+        timers.advance(0.25)
+        #expect(hides == 0, "300 ms grace")
+        timers.advance(0.1)
         #expect(hides == 1 && intent.shownKey == nil)
         intent.enter("b", key: "b")
         intent.leave()
@@ -263,6 +270,22 @@ struct PanesPart2Tests {
         #expect(shown == ["a"], "left before the delay")
         intent.showNow("k", key: "k")
         #expect(shown == ["a", "k"])
+    }
+
+    @Test("hover corridor: gap band and safe triangle keep the card; elsewhere does not")
+    func corridor() {
+        let link = CGRect(x: 100, y: 100, width: 80, height: 18)
+        let card = HoverPreview.place(anchor: link, size: HoverPreview.cardSize, container: CGSize(width: 1200, height: 900))
+        #expect(card.minY == link.maxY + HoverPreview.cardGap && card.width == 420 && card.height == 360)
+        #expect(HoverPreview.inCorridor(CGPoint(x: 140, y: 121), link: link, card: card))     // the gap
+        #expect(HoverPreview.inCorridor(CGPoint(x: 300, y: 122), link: link, card: card))     // gap band, diagonal
+        #expect(HoverPreview.inCorridor(CGPoint(x: 400, y: 200), link: link, card: card))     // on the card
+        #expect(!HoverPreview.inCorridor(CGPoint(x: 140, y: 80), link: link, card: card))     // above the link
+        #expect(!HoverPreview.inCorridor(CGPoint(x: 700, y: 110), link: link, card: card))    // off to the side
+        // No room below: the card goes above.
+        let up = HoverPreview.place(anchor: CGRect(x: 100, y: 800, width: 80, height: 18), size: HoverPreview.cardSize,
+                                    container: CGSize(width: 1200, height: 900))
+        #expect(up.maxY == 800 - HoverPreview.cardGap)
     }
 
     // MARK: Session pool

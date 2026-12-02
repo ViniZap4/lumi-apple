@@ -9,8 +9,50 @@ public enum HoverPreview {
     /// A link must be hovered this long before the card shows.
     public static let delay: TimeInterval = 0.35
     /// Leaving the link and the card hides it after this grace (so the
-    /// pointer can travel from the link onto the card).
-    public static let hideGrace: TimeInterval = 0.22
+    /// pointer can travel from the link onto the card; DESIGN 1202: 300 ms).
+    public static let hideGrace: TimeInterval = 0.30
+    /// The card's largest size (DESIGN 1202: max 420×360).
+    public static let cardSize = CGSize(width: 420, height: 360)
+    /// Gap between the link and the card.
+    public static let cardGap: CGFloat = 6
+
+    /// Where the card goes for a link at `anchor` in a container of
+    /// `container` size (top-left origin): below the link, or above when
+    /// it does not fit; kept 8 pt inside the container.
+    public static func place(anchor: CGRect, size: CGSize, container: CGSize) -> CGRect {
+        let x = min(max(8, anchor.minX - 12), max(8, container.width - size.width - 8))
+        let below = anchor.maxY + cardGap
+        let y = below + size.height <= container.height - 8 ? below : max(8, anchor.minY - size.height - cardGap)
+        return CGRect(x: x, y: y, width: size.width, height: size.height)
+    }
+
+    /// The "safe corridor" from a link to its card: the triangle from the
+    /// pointer's exit point to the card's near edge, plus the gap band
+    /// between them. A pointer inside it is travelling to the card, so
+    /// leaving the link there must not close the card.
+    public static func inCorridor(_ p: CGPoint, link: CGRect, card: CGRect, from exit: CGPoint? = nil) -> Bool {
+        if link.insetBy(dx: -2, dy: -2).contains(p) || card.contains(p) { return true }
+        let cardBelow = card.minY >= link.midY
+        let nearY = cardBelow ? card.minY : card.maxY
+        // The gap band between link and card, as wide as both.
+        let lo = min(link.minX, card.minX), hi = max(link.maxX, card.maxX)
+        let bandTop = cardBelow ? link.maxY : nearY
+        let bandBottom = cardBelow ? nearY : link.minY
+        if p.x >= lo, p.x <= hi, p.y >= bandTop - 1, p.y <= bandBottom + 1 { return true }
+        // Safe triangle: apex at the exit point, base on the card's edge.
+        let apex = exit ?? CGPoint(x: link.midX, y: cardBelow ? link.maxY : link.minY)
+        return pointInTriangle(p, apex, CGPoint(x: card.minX, y: nearY), CGPoint(x: card.maxX, y: nearY))
+    }
+
+    static func pointInTriangle(_ p: CGPoint, _ a: CGPoint, _ b: CGPoint, _ c: CGPoint) -> Bool {
+        func sign(_ p1: CGPoint, _ p2: CGPoint, _ p3: CGPoint) -> CGFloat {
+            (p1.x - p3.x) * (p2.y - p3.y) - (p2.x - p3.x) * (p1.y - p3.y)
+        }
+        let d1 = sign(p, a, b), d2 = sign(p, b, c), d3 = sign(p, c, a)
+        let neg = d1 < 0 || d2 < 0 || d3 < 0
+        let pos = d1 > 0 || d2 > 0 || d3 > 0
+        return !(neg && pos)
+    }
     public static let excerptLines = 40
 
     /// Strip a leading YAML frontmatter block.
@@ -112,7 +154,9 @@ public final class MainQueueHoverTimers: HoverTimers {
 }
 
 /// Hover timing: show after `delay` on one link, keep while the pointer
-/// is on the card, hide after `grace` once it left both.
+/// is on the link OR the card, hide after `grace` once it left both.
+/// While the pointer is on the card, link events from the text under it
+/// (its tracking areas still see the moves) are ignored.
 @MainActor
 public final class HoverIntent<Target> {
     private var showTimer: AnyObject?
@@ -120,6 +164,8 @@ public final class HoverIntent<Target> {
     private var pendingKey: String?
     /// Key of the target whose card is showing.
     public private(set) var shownKey: String?
+    /// The pointer is over the card.
+    public private(set) var pointerOnCard = false
 
     private let onShow: (Target) -> Void
     private let onHide: () -> Void
@@ -139,6 +185,8 @@ public final class HoverIntent<Target> {
 
     /// The pointer entered a link.
     public func enter(_ target: Target, key: String) {
+        // The text under the card still reports its links: not ours.
+        if pointerOnCard, shownKey != nil { return }
         clearHide()
         if key == shownKey || key == pendingKey { return }
         clearShow()
@@ -156,7 +204,7 @@ public final class HoverIntent<Target> {
     public func leave() {
         clearShow()
         pendingKey = nil
-        guard shownKey != nil, hideTimer == nil else { return }
+        guard !pointerOnCard, shownKey != nil, hideTimer == nil else { return }
         hideTimer = timers.schedule(grace) { [weak self] in
             self?.hideTimer = nil
             self?.hide()
@@ -164,7 +212,21 @@ public final class HoverIntent<Target> {
     }
 
     /// The pointer is over the card: keep it.
-    public func hold() { clearHide() }
+    public func hold() { cardEnter() }
+
+    /// The pointer entered the card.
+    public func cardEnter() {
+        pointerOnCard = true
+        clearHide()
+        clearShow()
+        pendingKey = nil
+    }
+
+    /// The pointer left the card: the grace starts.
+    public func cardLeave() {
+        pointerOnCard = false
+        leave()
+    }
 
     /// Shown without hovering (`K`): no delay.
     public func showNow(_ target: Target, key: String) {
@@ -175,6 +237,7 @@ public final class HoverIntent<Target> {
 
     public func hide() {
         cancel()
+        pointerOnCard = false
         if shownKey != nil {
             shownKey = nil
             onHide()

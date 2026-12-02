@@ -3,8 +3,11 @@ import LumiKit
 import LumiUI
 
 /// Places the hover card next to its link (below it, or above when there
-/// is no room) and morphs it out of the link (scale from the link's
-/// position + fade; instant under Reduce Motion).
+/// is no room; `HoverPreview.place`) and brings it in with a short fade +
+/// scale on the popover spring (instant under Reduce Motion). The card
+/// stays while the pointer is on the link or the card; leaving both
+/// starts the 300 ms grace, and the gap / safe triangle between them
+/// does not count as leaving (DESIGN 1202).
 struct HoverCardOverlay: View {
     @Environment(AppState.self) private var appState
 
@@ -12,11 +15,9 @@ struct HoverCardOverlay: View {
         GeometryReader { geo in
             if let card = appState.hoverCard {
                 let size = CGSize(width: HoverCardView.size.width, height: card.isNote ? HoverCardView.size.height : 150)
-                let x = min(max(8, card.anchor.minX - 12), max(8, geo.size.width - size.width - 8))
-                let below = card.anchor.maxY + 6
-                let y = below + size.height <= geo.size.height - 8 ? below : max(8, card.anchor.minY - size.height - 6)
-                let anchorPoint = UnitPoint(x: max(0, min(1, (card.anchor.midX - x) / size.width)),
-                                            y: y >= below ? 0 : 1)
+                let frame = HoverPreview.place(anchor: card.anchor, size: size, container: geo.size)
+                let anchorPoint = UnitPoint(x: max(0, min(1, (card.anchor.midX - frame.minX) / size.width)),
+                                            y: frame.minY >= card.anchor.maxY ? 0 : 1)
                 Self.card(HoverCardView(
                     kind: card.kind(appState),
                     keyboard: card.keyboard,
@@ -26,31 +27,27 @@ struct HoverCardOverlay: View {
                     onSplit: card.isNote ? { appState.hoverOpen(.vsplit) } : nil,
                     onClose: { appState.closeHoverCard() },
                     onScrollView: { appState.hoverCoordinator.attach(scrollView: $0) }
-                ), structured: card.structured)
+                ), structured: card.structured, onLink: { appState.hoverCardLink($0) })
                 .environment(\.markdownEmbedHost, card.notePath)
                 .onHover { inside in
-                    if inside { appState.hoverIntentStore?.hold() } else if !card.keyboard { appState.hoverIntentStore?.leave() }
+                    guard !card.keyboard else { return }
+                    if inside { appState.hoverIntentStore?.cardEnter() } else { appState.hoverIntentStore?.cardLeave() }
                 }
-                .offset(x: x, y: y)
+                .offset(x: frame.minX, y: frame.minY)
                 .id(card.id)
-                // Grows out of the link (bouncy), leaves at exit speed.
                 .transition(appState.transition(.asymmetric(
-                    insertion: .scale(scale: 0.4, anchor: anchorPoint).combined(with: .opacity),
+                    insertion: .scale(scale: 0.96, anchor: anchorPoint).combined(with: .opacity),
                     removal: .opacity.animation(appState.motionPolicy.exit))))
-                // The tether: a hairline of light from the link to the
-                // card, drawn as the card arrives.
-                HoverTether(from: CGPoint(x: card.anchor.midX, y: y >= below ? card.anchor.maxY : card.anchor.minY),
-                            to: CGPoint(x: x + anchorPoint.x * size.width, y: y >= below ? y : y + size.height))
-                    .id("tether-\(card.id)")
-                    .transition(.opacity.animation(appState.motionPolicy.exit))
             }
         }
-        .animation(appState.animation(.settle), value: appState.hoverCard?.id)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { appState.hoverShellSize = $0 }
+        .animation(appState.animation(.fast), value: appState.hoverCard?.id)
     }
 
-    static func card(_ v: HoverCardView, structured: StructuredMini?) -> HoverCardView {
+    static func card(_ v: HoverCardView, structured: StructuredMini?, onLink: ((URL) -> Bool)? = nil) -> HoverCardView {
         var v = v
         v.structured = structured
+        v.onLink = onLink
         return v
     }
 }
@@ -81,33 +78,5 @@ extension HoverCardState {
             if let card = LinkRouting.urlCard(u) { return .external(card, href: u) }
             return .missing(path: u)
         }
-    }
-}
-
-/// The link → card tether (drawn with trim on the soft spring).
-struct HoverTether: View {
-    let from: CGPoint
-    let to: CGPoint
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        Path { p in
-            p.move(to: from)
-            p.addLine(to: to)
-        }
-        .stroke(theme.ramp.accentLine, style: StrokeStyle(lineWidth: 1, lineCap: .round, dash: [2, 3]))
-        .modifier(TetherDraw())
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
-    }
-}
-
-private struct TetherDraw: ViewModifier {
-    @Environment(\.lumiMotionPolicy) private var motion
-    @State private var p: Double = 0
-    func body(content: Content) -> some View {
-        content
-            .mask(Rectangle().scaleEffect(x: 1, y: max(0.001, motion.allowed ? p : 1), anchor: .top))
-            .onAppear { if let a = motion.animation(.soft) { withAnimation(a) { p = 1 } } else { p = 1 } }
     }
 }
