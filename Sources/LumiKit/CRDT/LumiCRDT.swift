@@ -50,9 +50,13 @@ public final class LumiCRDT {
     /// the web client (`doc.getText('content')`).
     public static let textName = "content"
 
-    /// Origin of local editor transactions — the only origin the undo
-    /// manager tracks (§6, §8).
+    /// Origin of local editor transactions — tracked by the undo
+    /// manager (§6, §8).
     static let editorOrigin = makeOrigin("lumi:editor")
+    /// Origin of a planned structured op applied locally (SPEC-OPS §11,
+    /// protocol §14): one transaction per op, tracked like editor edits,
+    /// so `u` / ⌘Z undoes one op as one step and never a peer's.
+    static let opOrigin = makeOrigin("lumi:op")
     static let remoteOrigin = makeOrigin("lumi:remote")
     static let initOrigin = makeOrigin("lumi:init-from-file")
 
@@ -77,6 +81,7 @@ public final class LumiCRDT {
         self.ytext = ytext
         self.undoManager = doc.undoManager(trackedRefs: [ytext])
         undoManager.addOrigin(Self.editorOrigin)
+        undoManager.addOrigin(Self.opOrigin)
         let collector = self.collector
         textSubscription = ytext.observe { changes in
             collector.record(changes)
@@ -232,16 +237,25 @@ public final class LumiCRDT {
 
     // MARK: - Local
 
+    /// Who authored a local transaction.
+    public enum LocalOrigin: Sendable {
+        /// The editor's own keystrokes (`lumi:editor`).
+        case editor
+        /// A planned structured op (`lumi:op`, SPEC-OPS §11).
+        case op
+    }
+
     /// Apply sequential ranged edits from the editor in **one**
-    /// transaction tagged `lumi:editor` and return the update to send.
+    /// transaction tagged `lumi:editor` (or `lumi:op` for a planned op)
+    /// and return the update to send.
     @discardableResult
-    public func applyLocal(_ edits: [TextEdit]) -> LocalEditResult {
+    public func applyLocal(_ edits: [TextEdit], origin: LocalOrigin = .editor) -> LocalEditResult {
         let live = edits.filter { !$0.isNoOp }
         guard !live.isEmpty else { return LocalEditResult(update: Data(), applied: true) }
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
-        return doc.transactSync(origin: Self.editorOrigin) { txn in
+        return doc.transactSync(origin: origin == .op ? Self.opOrigin : Self.editorOrigin) { txn in
             var length = Int(ytext.length(in: txn))
             for e in live {
                 guard e.location >= 0, e.length >= 0, e.location + e.length <= length else {

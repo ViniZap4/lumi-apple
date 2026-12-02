@@ -14,6 +14,11 @@ private final class CountingText: LiveText {
         applies += 1
         inner.apply(edits)
     }
+    func applySequential(_ edits: [TextEdit]) {
+        applies += 1
+        inner.applySequential(edits)
+    }
+    var opsFrontmatter: String { inner.opsFrontmatter }
     func subscribe(_ fn: @escaping (Bool) -> Void) -> LiveTextSubscription { inner.subscribe(fn) }
     var isEditable: Bool { true }
     func anchor(_ index: Int) -> LiveTextAnchor { inner.anchor(index) }

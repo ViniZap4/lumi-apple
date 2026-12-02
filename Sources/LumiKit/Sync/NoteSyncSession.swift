@@ -240,8 +240,17 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     }
 
     public func applyLocal(_ edits: [TextEdit]) {
+        applyLocal(edits, origin: .editor)
+    }
+
+    /// A planned op (SPEC-OPS §11): one `lumi:op` transaction.
+    public func applyOp(_ edits: [TextEdit]) {
+        applyLocal(edits, origin: .op)
+    }
+
+    private func applyLocal(_ edits: [TextEdit], origin: LumiCRDT.LocalOrigin) {
         guard isEditable else { return }
-        let result = crdt.applyLocal(edits)
+        let result = crdt.applyLocal(edits, origin: origin)
         if !result.applied {
             changed()
             changeHandler?(.resync(crdt.text))

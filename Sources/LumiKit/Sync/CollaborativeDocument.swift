@@ -29,12 +29,21 @@ public protocol CollaborativeDocument: AnyObject {
     var changeHandler: ((DocumentChange) -> Void)? { get set }
     /// Apply local ranged edits (UTF-16, sequential) in one transaction.
     func applyLocal(_ edits: [TextEdit])
+    /// Apply a planned structured op (SPEC-OPS §11): sequential edits in
+    /// ONE transaction with the tracked local origin `lumi:op`, so undo
+    /// reverts the whole op as one step. Documents without an op origin
+    /// fall back to `applyLocal`.
+    func applyOp(_ edits: [TextEdit])
     /// CRDT undo/redo of this user's own change groups (§8). The edits
     /// come back through `changeHandler` as `.undo`.
     @discardableResult func undo() -> Bool
     @discardableResult func redo() -> Bool
     /// Close the current undo group (vim change boundary).
     func breakUndoGroup()
+}
+
+public extension CollaborativeDocument {
+    func applyOp(_ edits: [TextEdit]) { applyLocal(edits) }
 }
 
 /// Why a session stopped for good (§5 fatal closes).

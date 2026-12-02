@@ -509,8 +509,9 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             let fragStart = tcm.offset(from: tcm.documentRange.location, to: fragment.rangeInElement.location)
             guard let box = fragment.taskBoxRect(forLocation: run.location, fragmentLocation: fragStart), box.contains(local) else { continue }
             if let controller, controller.isEditable,
-               let edit = LivePreview.taskToggle(storage.string as NSString, at: run.location) {
-                controller.applyProgrammaticEdit(edit)
+               let edits = LivePreview.taskToggleOp(storage.string, at: run.location) {
+                // The `task.toggle` planner, one `lumi:op` transaction.
+                controller.applyOpEdits(edits)
             }
             return true
         }

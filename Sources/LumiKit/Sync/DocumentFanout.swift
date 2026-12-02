@@ -34,14 +34,15 @@ public final class DocumentFanout {
 
     /// Apply edits that come from outside every editor (a task toggled
     /// in a reader pane): into the document, and to every editor.
-    public func applyExternal(_ edits: [TextEdit]) {
+    /// `asOp`: a planned structured op (one `lumi:op` transaction).
+    public func applyExternal(_ edits: [TextEdit], asOp: Bool = false) {
         guard !edits.isEmpty else { return }
-        document.applyLocal(edits)
+        if asOp { document.applyOp(edits) } else { document.applyLocal(edits) }
         for w in views { w.view?.changeHandler?(.remote(edits)) }
     }
 
-    fileprivate func local(_ edits: [TextEdit], from origin: View) {
-        document.applyLocal(edits)
+    fileprivate func local(_ edits: [TextEdit], from origin: View, asOp: Bool = false) {
+        if asOp { document.applyOp(edits) } else { document.applyLocal(edits) }
         for w in views where w.view !== origin { w.view?.changeHandler?(.remote(edits)) }
     }
 
@@ -80,6 +81,10 @@ public final class DocumentFanout {
 
         public func applyLocal(_ edits: [TextEdit]) {
             if let hub { hub.local(edits, from: self) } else { document.applyLocal(edits) }
+        }
+
+        public func applyOp(_ edits: [TextEdit]) {
+            if let hub { hub.local(edits, from: self, asOp: true) } else { document.applyOp(edits) }
         }
 
         @discardableResult public func undo() -> Bool { hub?.undo(false, from: self) ?? document.undo() }

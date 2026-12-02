@@ -244,13 +244,14 @@ public final class SplitScrollSync {
         editor.scrollViewport(toLine: ScrollSync.line(forOffset: Double(y), anchors: anchors))
     }
 
-    /// Toggle task `index` through the open editor (one ranged edit on
-    /// its buffer, its text view and its CRDT). False when no editor is
+    /// Toggle task `index` through the open editor: the `task.toggle`
+    /// planner's edits on its buffer, its text view and its CRDT (one
+    /// `lumi:op` transaction, SPEC-OPS §11). False when no editor is
     /// attached or there is no such task.
     @discardableResult
     public func toggleTask(_ index: Int) -> Bool {
-        guard let editor, editor.isEditable, let edit = MarkdownTasks.toggle(in: editor.buffer.text, index: index) else { return false }
-        editor.applyProgrammaticEdit(edit)
+        guard let editor, editor.isEditable, let edits = MarkdownTasks.toggleEdits(in: editor.buffer.text, index: index) else { return false }
+        editor.applyOpEdits(edits)
         return true
     }
 }

@@ -183,6 +183,60 @@ public final class CanvasBoardModel {
         }
     }
 
+    /// Run lumi-ops/1 canvas ops (SPEC-OPS §7.6, §11): planned in order
+    /// against the CURRENT text (each against the text the previous one
+    /// left) and applied as ONE `lumi:op` transaction — one undo step.
+    @discardableResult
+    public func run(_ ops: [OpRequest]) -> Bool {
+        guard isEditable else {
+            flash(readOnly ? "Reading — e to edit" : (invalid != nil ? "Invalid JSON: fix it in Source" : "Read-only"))
+            return false
+        }
+        guard !ops.isEmpty else { return false }
+        let cur = doc.read()
+        let r: OpsLiveResult
+        do {
+            r = try OpsLive.plan(ops, text: cur, ctx: OpsLive.context(kind: "canvas", frontmatter: doc.opsFrontmatter))
+        } catch let e as OpError {
+            flash(e.messagePT)
+            return false
+        } catch {
+            return false
+        }
+        guard r.changed else { return false }
+        guard r.text.utf8.count <= Canvas.maxBytes else {
+            flash("Canvas too large (4 MiB limit)")
+            return false
+        }
+        doc.applySequential(r.sequential)
+        return true
+    }
+
+    /// `canvas.node.update` per patched node (ids sorted, so a batch is
+    /// deterministic); geometry is rounded by the planner.
+    static func updateOps(_ patches: [String: CanvasPatch]) -> [OpRequest] {
+        patches.keys.sorted().compactMap { id in
+            guard let p = patches[id], !p.isEmpty else { return nil }
+            let set = JV.emptyObj()
+            for (k, v) in p { set.set(GS(k), v.map(Self.jv) ?? .null) }
+            return OpRequest("canvas.node.update", .obj(["id": .str(id), "set": set]))
+        }
+    }
+
+    static func jv(_ v: JSONValue) -> JV {
+        switch v {
+        case .null: return .null
+        case let .bool(b): return .bool(b)
+        case let .number(n): return .num(n)
+        case let .string(s): return .str(s)
+        case let .array(a): return .arr(a.map(jv))
+        case let .object(o): return .obj(pairs: o.keys.map { (GS($0), jv(o[$0] ?? .null)) })
+        }
+    }
+
+    /// Legacy whole-model transform (kept for edge patches — label and
+    /// colour of an edge have no lumi-ops/1 op): same serializer, one
+    /// `lumi:op` transaction.
     @discardableResult
     public func commit(_ op: @escaping CanvasOp) -> Bool {
         guard isEditable else {
@@ -362,7 +416,7 @@ public final class CanvasBoardModel {
         typingTask = nil
         if case let .text(id, _) = editing {
             let t = draft
-            commit(Canvas.patchNodes([id: [("text", .string(t))]]))
+            run(Self.updateOps([id: [("text", .string(t))]]))
         }
     }
 
@@ -375,10 +429,10 @@ public final class CanvasBoardModel {
         let trimmed = t.trimmingCharacters(in: .whitespacesAndNewlines)
         switch e {
         case let .text(id, isNew):
-            if isNew && trimmed.isEmpty { commit(Canvas.removeItems([id])) }
-            else { commit(Canvas.patchNodes([id: [("text", .string(t))]])) }
+            if isNew && trimmed.isEmpty { run([OpRequest("canvas.node.remove", .obj(["ids": .strs([GS(id)])]))]) }
+            else { run(Self.updateOps([id: [("text", .string(t))]])) }
         case let .label(id):
-            commit(Canvas.patchNodes([id: [("label", trimmed.isEmpty ? nil : .string(trimmed))]]))
+            run(Self.updateOps([id: [("label", trimmed.isEmpty ? nil : .string(trimmed))]]))
         case let .edge(id):
             commit(Canvas.patchEdge(id, [("label", trimmed.isEmpty ? nil : .string(trimmed))]))
         }
@@ -390,8 +444,11 @@ public final class CanvasBoardModel {
     public func addText(at p: CGPoint) {
         guard isEditable else { return flash(readOnly ? "Reading — e to edit" : (invalid != nil ? "Invalid JSON: fix it in Source" : "Read-only")) }
         let id = newID()
-        let node = Canvas.textNode(id: id, text: "", x: JSNumber.round(p.x - 125), y: JSNumber.round(p.y - 30))
-        if commit(Canvas.addNode(node)) {
+        let add = OpRequest("canvas.node.add", .obj([
+            "id": .str(id), "type": .str("text"), "text": .str(""), "x": .num(JSNumber.round(p.x - 125)), "y": .num(JSNumber.round(p.y - 30)),
+            "width": .int(250), "height": .int(60),
+        ]))
+        if run([add]) {
             select([id])
             editing = .text(id: id, isNew: true)
             draft = ""
@@ -418,7 +475,11 @@ public final class CanvasBoardModel {
         let at = picker?.at ?? centerWorld
         picker = nil
         let id = newID()
-        if commit(Canvas.addNode(Canvas.fileNode(id: id, file: n.path, x: JSNumber.round(at.x - 200), y: JSNumber.round(at.y - 150)))) {
+        let add = OpRequest("canvas.node.add", .obj([
+            "id": .str(id), "type": .str("file"), "file": .str(n.path), "x": .num(JSNumber.round(at.x - 200)),
+            "y": .num(JSNumber.round(at.y - 150)), "width": .int(400), "height": .int(300),
+        ]))
+        if run([add]) {
             select([id])
         }
         focusRequest += 1
@@ -480,13 +541,21 @@ public final class CanvasBoardModel {
         else if !selection.isEmpty {
             var patches: [String: CanvasPatch] = [:]
             for id in selection { patches[id] = [("color", v)] }
-            commit(Canvas.patchNodes(patches))
+            run(Self.updateOps(patches))
         }
     }
 
     public func deleteSelection() {
         guard hasSelection else { return }
-        if commit(Canvas.removeItems(selection, edges: selectedEdge.map { [$0] } ?? [])) { select([]) }
+        // `canvas.node.remove` also drops every edge touching the nodes;
+        // a selected edge goes with `canvas.edge.remove` when it survives.
+        var ops: [OpRequest] = []
+        if !selection.isEmpty { ops.append(OpRequest("canvas.node.remove", .obj(["ids": .strs(selection.map { GS($0) })]))) }
+        if let e = selectedEdge {
+            let touching = edges.first { $0.id == e }.map { selection.contains($0.fromNode) || selection.contains($0.toNode) } ?? false
+            if !touching { ops.append(OpRequest("canvas.edge.remove", .obj(["ids": .strs([GS(e)])]))) }
+        }
+        if run(ops) { select([]) }
     }
 
     // MARK: - File previews
@@ -654,18 +723,19 @@ public final class CanvasBoardModel {
             if moved {
                 var patches: [String: CanvasPatch] = [:]
                 for (id, r) in d { patches[id] = [("x", .number(r.minX)), ("y", .number(r.minY))] }
-                commit(Canvas.patchNodes(patches))
+                run(Self.updateOps(patches))
             }
         case .resize:
             drafts = [:]
             var patches: [String: CanvasPatch] = [:]
             for (id, r) in d { patches[id] = [("width", .number(r.width)), ("height", .number(r.height))] }
-            commit(Canvas.patchNodes(patches))
+            run(Self.updateOps(patches))
         case let .connect(from, side, to):
             if let target = CanvasGeometry.hitNode(nodes.filter { $0.id != from }, to) {
                 let id = newID()
-                if commit(Canvas.addEdge(Canvas.edge(id: id, from: from, fromSide: side, to: target.id,
-                                                     toSide: CanvasGeometry.nearestSide(target.rect, to)))) {
+                let args = JV.obj(["id": .str(id), "from": .str(from), "to": .str(target.id), "from_side": .str(side.rawValue),
+                                   "to_side": .str(CanvasGeometry.nearestSide(target.rect, to).rawValue)])
+                if run([OpRequest("canvas.edge.add", args)]) {
                     select([], edge: id)
                 }
             }
@@ -738,7 +808,7 @@ public final class CanvasBoardModel {
                 guard let n = node(id) else { continue }
                 patches[id] = [("x", .number(n.x + dx)), ("y", .number(n.y + dy))]
             }
-            if !patches.isEmpty { commit(Canvas.patchNodes(patches)) }
+            if !patches.isEmpty { run(Self.updateOps(patches)) }
         case let .zoom(factor): zoom(by: factor)
         case .fit: fitAll()
         case .addText: addText(at: nextSlot(250))

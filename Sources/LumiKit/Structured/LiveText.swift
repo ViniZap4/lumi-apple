@@ -39,6 +39,13 @@ public protocol LiveText: AnyObject {
     /// Disjoint edits in the coordinates of the last `read()`, applied in
     /// one transaction. Ignored when not editable or overlapping.
     func apply(_ edits: [TextEdit])
+    /// A *sequential* edit list (each edit in the coordinates left by the
+    /// previous one: a batch of planned ops) in one transaction.
+    func applySequential(_ edits: [TextEdit])
+    /// Frontmatter mode for op planning (SPEC-OPS §4.3): `external` when
+    /// the text is a server note body (no frontmatter), `inline` when it
+    /// is a whole local file.
+    var opsFrontmatter: String { get }
     func subscribe(_ fn: @escaping (_ remote: Bool) -> Void) -> LiveTextSubscription
     var isEditable: Bool { get }
     func anchor(_ index: Int) -> LiveTextAnchor
@@ -115,6 +122,21 @@ public final class MemoryLiveText: LiveTextBase, LiveText {
         run(edits, remote: false)
     }
 
+    /// Frontmatter mode for planned ops; local files carry their YAML.
+    public var opsFrontmatter = "inline"
+
+    public func applySequential(_ edits: [TextEdit]) {
+        guard isEditable else { return }
+        let live = edits.filter { !$0.isNoOp }
+        guard !live.isEmpty else { return }
+        history.append(text)
+        future.removeAll()
+        text = TextEdit.apply(live, to: text)
+        mapAnchors(sequential: live)
+        onWrite?(text)
+        notify(remote: false)
+    }
+
     /// Simulate a remote change (disjoint edits in current coordinates).
     public func remote(_ edits: [TextEdit]) {
         run(edits, remote: true)
@@ -172,9 +194,9 @@ public final class MemoryLiveText: LiveTextBase, LiveText {
 /// LiveText over a note's live CRDT session (`NoteSyncSession`, or any
 /// `CollaborativeDocument`).
 ///
-/// - Every `apply` is ONE `applyLocal` call: the disjoint edits, right to
+/// - Every `apply` is ONE `applyOp` call: the disjoint edits, right to
 ///   left, as one sequential list → one Yjs transaction tagged
-///   `lumi:editor` → one Sync Update frame (a kanban move = delete +
+///   `lumi:op` (SPEC-OPS §11) → one Sync Update frame (a kanban move = delete +
 ///   insert in the same transaction).
 /// - Each apply is its own undo group, so `u` / `⌃r` undo board/canvas
 ///   operations through the session's own-edits undo manager (never a
@@ -225,12 +247,21 @@ public final class DocumentLiveText: LiveTextBase, LiveText {
 
     public func read() -> String { document.text }
 
+    /// Server note bodies carry no frontmatter (protocol §1).
+    public var opsFrontmatter: String { "external" }
+
     public func apply(_ edits: [TextEdit]) {
         let live = edits.filter { !$0.isNoOp }
-        guard !live.isEmpty, isEditable, RangedEdits.isDisjoint(live) else { return }
-        let sequential = RangedEdits.sortedDescending(live)
+        guard !live.isEmpty, RangedEdits.isDisjoint(live) else { return }
+        applySequential(RangedEdits.sortedDescending(live))
+    }
+
+    /// One `lumi:op` transaction (SPEC-OPS §11), its own undo group.
+    public func applySequential(_ edits: [TextEdit]) {
+        let sequential = edits.filter { !$0.isNoOp }
+        guard !sequential.isEmpty, isEditable else { return }
         document.breakUndoGroup()
-        document.applyLocal(sequential)
+        document.applyOp(sequential)
         document.breakUndoGroup()
         mapAnchors(sequential: sequential)
         lastText = document.text

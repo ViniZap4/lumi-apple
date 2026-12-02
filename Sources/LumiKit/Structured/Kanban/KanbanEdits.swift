@@ -1,14 +1,15 @@
 import Foundation
 
-// Kanban edit planner: board operations → minimal ranged text edits.
-// Port of web-client `lib/kanban/kanban-edits.ts`.
-//
-// Pure: takes a parsed board and an operation, returns disjoint
-// `TextEdit`s in the coordinates of `board.text`. The caller applies them
-// right to left in ONE transaction (`LiveText.apply`), so a move is a
-// delete plus an insert in the same Yjs transaction (SPEC-PARTE2 §5).
-// Nothing outside the touched card/lane changes, so the settings block
-// and unknown content survive byte for byte.
+// Kanban board operations → lumi-ops/1 planner calls (SPEC-OPS §7.3,
+// §7.4, §11). The ad-hoc port of `kanban-edits.ts` that lived here is
+// replaced by the shared planners (`Ops.planCard*`, `Ops.planLane*`): the
+// board addresses cards by live position, `KanbanEdits.request` turns the
+// position into the planner's content address (the hinted slot resolves
+// to exactly that card), and the planner returns the minimal disjoint
+// edits in the coordinates of `board.text`. The caller applies them in
+// ONE `lumi:op` transaction (`LiveText.apply…`), so a move is a delete
+// plus an insert in one Yjs transaction (SPEC-PARTE2 §5). Nothing outside
+// the touched card/lane changes.
 
 public enum KanbanOp: Sendable, Equatable {
     case addCard(lane: Int, index: Int, text: String, checked: Bool = false)
@@ -39,172 +40,52 @@ public enum KanbanOp: Sendable, Equatable {
 }
 
 public enum KanbanEdits {
-    static let lineBreaks = Rx("[\\r\\n]+")
-    static let trailingWS = Rx("\\s+$")
-
-    static func oneLine(_ s: String) -> String {
-        lineBreaks.replace(s, with: " ").trimmingCharacters(in: .whitespacesAndNewlines)
-    }
-
-    static func u16(_ s: String, _ i: Int) -> UInt16? {
-        let ns = s as NSString
-        return i >= 0 && i < ns.length ? ns.character(at: i) : nil
-    }
-
-    /// Card lines without their trailing line break.
-    static func cardBody(_ b: KanbanBoard, _ c: KanbanCard) -> String { b.slice(c.start, c.textEnd) }
-
-    /// Range that removes a card, line break included (EOF cards eat the previous break).
-    static func cardDeleteRange(_ b: KanbanBoard, _ c: KanbanCard) -> (from: Int, to: Int) {
-        if c.end > c.textEnd { return (c.start, c.end) }
-        var from = c.start
-        if from > 0, u16(b.text, from - 1) == 10 {
-            from -= (from > 1 && u16(b.text, from - 2) == 13) ? 2 : 1
-        }
-        return (from, c.end)
-    }
-
-    /// Where a card line goes for (lane, index), ignoring `skip`.
-    static func cardInsertion(_ b: KanbanBoard, _ lane: KanbanLane, _ index: Int, skip: KanbanCard?) -> (at: Int, before: String, after: String) {
-        let eol = b.eol
-        let t = b.text as NSString
-        let n = t.length
-        let list = lane.cards.filter { c in skip.map { !($0.start == c.start && $0.end == c.end) } ?? true }
-        let i = max(0, min(index, list.count))
-        if i < list.count { return (list[i].start, "", eol) }
-        if let last = list.last {
-            if last.end > last.textEnd { return (last.end, "", eol) }
-            return (last.end, eol, "")
-        }
-        // Empty lane: after the heading, one blank line and the **Complete** flag.
-        var at = lane.headingEnd
-        let endsWithNL = n > 0 && t.character(at: n - 1) == 10
-        if at == lane.start || (at == n && !endsWithNL) {
-            return (n, eol + eol, "")
-        }
-        func lineAt(_ p: Int) -> (s: String, end: Int) {
-            let r = t.range(of: "\n", options: .literal, range: NSRange(location: p, length: n - p))
-            let nl = r.location == NSNotFound ? -1 : r.location
-            let end = nl < 0 ? n : nl + 1
-            var s = t.substring(with: NSRange(location: p, length: (nl < 0 ? n : nl) - p))
-            if s.hasSuffix("\r") { s.removeLast() }
-            return (s, end)
-        }
-        var blank = false
-        if at < lane.end {
-            let l = lineAt(at)
-            if Kanban.blank.test(l.s) {
-                blank = true
-                at = l.end
-            }
-        }
-        if at < lane.end {
-            let l = lineAt(at)
-            if Kanban.complete.test(l.s) { at = l.end }
-        }
-        let atEOFNoBreak = at == n && n > 0 && !endsWithNL
-        return (at, (atEOFNoBreak ? eol : "") + (blank ? "" : eol), atEOFNoBreak ? "" : eol)
-    }
-
-    /// Where a lane goes for `index` (with `skip` removed).
-    static func laneInsertion(_ b: KanbanBoard, _ index: Int, skip: KanbanLane?) -> (at: Int, prefix: String) {
-        let list = b.lanes.filter { l in skip.map { $0.start != l.start } ?? true }
-        let i = max(0, min(index, list.count))
-        if i < list.count { return (list[i].start, "") }
-        let at = list.last?.end ?? b.preambleEnd
-        let before = b.slice(0, at)
-        let eol = b.eol
-        let prefix = before.isEmpty || before.hasSuffix(eol + eol) ? "" : before.hasSuffix("\n") ? eol : eol + eol
-        return (at, prefix)
-    }
-
-    /// Lane text normalized to end with a blank line (for re-insertion).
-    static func laneBlock(_ b: KanbanBoard, _ lane: KanbanLane) -> String {
-        let eol = b.eol
-        var raw = b.slice(lane.start, lane.end)
-        if !raw.hasSuffix("\n") { raw += eol }
-        if !raw.hasSuffix(eol + eol) { raw += eol }
-        return raw
-    }
-
-    public static func plan(_ b: KanbanBoard, _ op: KanbanOp) -> [TextEdit] {
-        let eol = b.eol
-        func lane(_ i: Int) -> KanbanLane? { b.lanes.indices.contains(i) ? b.lanes[i] : nil }
-        func card(_ l: Int, _ c: Int) -> KanbanCard? {
-            guard let ln = lane(l), ln.cards.indices.contains(c) else { return nil }
-            return ln.cards[c]
-        }
-
+    /// The registry op for `op` on `text`, with addresses resolved from
+    /// live positions. Nil when a position does not exist.
+    public static func request(_ text: String, _ op: KanbanOp) -> OpRequest? {
+        func card(_ l: Int, _ c: Int) -> JV? { OpsLive.cardAddress(text, lane: l, index: c) }
+        func lane(_ l: Int) -> JV? { OpsLive.laneRef(text, lane: l) }
         switch op {
         case let .addCard(l, index, text, checked):
-            guard let ln = lane(l) else { return [] }
-            let ins = cardInsertion(b, ln, index, skip: nil)
-            let trimmed = text.replacingOccurrences(of: "\\s+$", with: "", options: .regularExpression)
-            let body = Kanban.cardLines(trimmed, checked: checked, marker: b.marker, indent: b.indent, eol: eol)
-            return [TextEdit(from: ins.at, to: ins.at, insert: ins.before + body + ins.after)]
-
+            guard let ref = lane(l) else { return nil }
+            let args = JV.obj(["lane": ref, "text": .str(text), "index": .int(max(0, index))])
+            if checked { args.set("checked", .bool(true)) }
+            return OpRequest("card.add", args)
         case let .editCard(l, c, text):
-            guard let cd = card(l, c) else { return [] }
-            let norm = trailingWS.replace(text.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n"), with: "")
-            let parts = norm.components(separatedBy: "\n")
-            let ind = cd.indent.isEmpty ? b.indent : cd.indent
-            let next = ([parts[0]] + parts.dropFirst().map { $0.isEmpty ? ind : ind + $0 }).joined(separator: eol)
-            guard let e = RangedEdits.diff(b.slice(cd.textStart, cd.textEnd), next, offset: cd.textStart) else { return [] }
-            return [e]
-
+            guard let a = card(l, c) else { return nil }
+            return OpRequest("card.edit", .obj(["card": a, "text": .str(text)]))
         case let .toggleCard(l, c):
-            guard let cd = card(l, c) else { return [] }
-            if cd.hasCheckbox {
-                return [TextEdit(from: cd.checkOffset, to: cd.checkOffset + 1, insert: cd.checked ? " " : "x")]
-            }
-            return [TextEdit(from: cd.textStart, to: cd.textStart, insert: "[x] ")]
-
+            guard let a = card(l, c) else { return nil }
+            return OpRequest("card.toggle", .obj(["card": a]))
         case let .deleteCard(l, c):
-            guard let cd = card(l, c) else { return [] }
-            let r = cardDeleteRange(b, cd)
-            return [TextEdit(from: r.from, to: r.to, insert: "")]
-
+            guard let a = card(l, c) else { return nil }
+            return OpRequest("card.delete", .obj(["card": a]))
         case let .moveCard(l, c, toLane, toIndex):
-            guard let cd = card(l, c), let from = lane(l), let to = lane(toLane) else { return [] }
-            if toLane == l && toIndex == c { return [] }
-            let ins = cardInsertion(b, to, toIndex, skip: cd)
-            let del = cardDeleteRange(b, cd)
-            // Same place after all (adjacent slot in the same lane).
-            if to.start == from.start, ins.at >= del.from, ins.at <= del.to { return [] }
-            return [
-                TextEdit(from: del.from, to: del.to, insert: ""),
-                TextEdit(from: ins.at, to: ins.at, insert: ins.before + cardBody(b, cd) + ins.after),
-            ]
-
+            guard let a = card(l, c), let to = lane(toLane) else { return nil }
+            return OpRequest("card.move", .obj(["card": a, "to_lane": to, "to_index": .int(max(0, toIndex))]))
         case let .addLane(index, title):
-            let t = oneLine(title)
-            let ins = laneInsertion(b, index, skip: nil)
-            let tail = ins.at < (b.text as NSString).length ? eol + eol + eol : eol + eol
-            return [TextEdit(from: ins.at, to: ins.at, insert: ins.prefix + "## \(t)" + tail)]
-
+            return OpRequest("lane.add", .obj(["title": .str(title), "index": .int(max(0, index))]))
         case let .renameLane(l, title):
-            guard let ln = lane(l) else { return [] }
-            let t = oneLine(title)
-            if ln.title.isEmpty && ln.titleStart == ln.titleEnd {
-                // `##` with no text: add the separating space too.
-                return [TextEdit(from: ln.titleStart, to: ln.titleEnd, insert: t.isEmpty ? "" : " " + t)]
-            }
-            guard let e = RangedEdits.diff(ln.title, t, offset: ln.titleStart) else { return [] }
-            return [e]
-
+            guard let ref = lane(l) else { return nil }
+            return OpRequest("lane.rename", .obj(["lane": ref, "title": .str(title)]))
         case let .deleteLane(l):
-            guard let ln = lane(l) else { return [] }
-            return [TextEdit(from: ln.start, to: ln.end, insert: "")]
-
+            guard let ref = lane(l) else { return nil }
+            return OpRequest("lane.delete", .obj(["lane": ref]))
         case let .moveLane(l, toIndex):
-            guard let ln = lane(l) else { return [] }
-            if toIndex == l { return [] }
-            let ins = laneInsertion(b, toIndex, skip: ln)
-            if ins.at == ln.start { return [] }
-            return [
-                TextEdit(from: ln.start, to: ln.end, insert: ""),
-                TextEdit(from: ins.at, to: ins.at, insert: ins.prefix + laneBlock(b, ln)),
-            ]
+            guard let ref = lane(l) else { return nil }
+            return OpRequest("lane.move", .obj(["lane": ref, "to_index": .int(max(0, toIndex))]))
         }
+    }
+
+    /// Disjoint edits in the coordinates of `b.text` ([] when the op is a
+    /// no-op, invalid or the position is gone). `frontmatter` is the
+    /// text's mode (SPEC-OPS §4.3): a WIP limit that follows a lane
+    /// rename is an edit of the YAML block inline, a dropped meta patch
+    /// externally (the board view has no PATCH meta path).
+    public static func plan(_ b: KanbanBoard, _ op: KanbanOp, frontmatter: String = "external") -> [TextEdit] {
+        guard let req = request(b.text, op) else { return [] }
+        let ctx = OpsLive.context(kind: "board", frontmatter: frontmatter)
+        guard let r = try? OpsLive.plan([req], text: b.text, ctx: ctx), let out = r.outputs.first else { return [] }
+        return out.edits.map(\.textEdit)
     }
 }

@@ -217,18 +217,27 @@ public final class KanbanBoardModel {
         }
     }
 
-    /// Plan against the CURRENT text and apply in one transaction.
+    /// Plan against the CURRENT text with the lumi-ops/1 planner and apply
+    /// in one `lumi:op` transaction.
     @discardableResult
     func exec(_ build: (KanbanBoard) -> KanbanOp?) -> Bool {
         guard isEditable else {
             flash(readOnlyNotice)
             return false
         }
-        let b = Kanban.parse(doc.read())
-        guard let op = build(b) else { return false }
-        let edits = KanbanEdits.plan(b, op)
-        if !edits.isEmpty { doc.apply(edits) }
-        return !edits.isEmpty
+        let text = doc.read()
+        let b = Kanban.parse(text)
+        guard let op = build(b), let req = KanbanEdits.request(text, op) else { return false }
+        // The shared planner (SPEC-OPS §11): one `lumi:op` transaction.
+        do {
+            let r = try OpsLive.apply([req], to: doc, kind: "board")
+            return r.changed
+        } catch let e as OpError {
+            flash(e.messagePT)
+            return false
+        } catch {
+            return false
+        }
     }
 
     func findByKey(_ b: KanbanBoard, _ key: String) -> KanbanCard? {

@@ -483,9 +483,24 @@ public final class VimController {
     /// view and — for server notes — the CRDT as one ranged op, with
     /// the cursor and marks mapped through it.
     public func applyProgrammaticEdit(_ edit: TextEdit) {
-        guard isEditable, !edit.isNoOp else { return }
+        applyProgrammaticEdits([edit], asOp: false)
+    }
+
+    /// A planned structured op (SPEC-OPS §11: a task toggle through the
+    /// `task.toggle` planner): a *sequential* edit list applied to the
+    /// buffer and the text view, and to the CRDT as ONE `lumi:op`
+    /// transaction — its own undo step (`u` / ⌘Z undo the whole op).
+    public func applyOpEdits(_ edits: [TextEdit]) {
+        applyProgrammaticEdits(edits, asOp: true)
+    }
+
+    private func applyProgrammaticEdits(_ edits: [TextEdit], asOp: Bool) {
+        let edits = edits.filter { !$0.isNoOp }
+        guard isEditable, !edits.isEmpty else { return }
         let ns = NSMutableString(string: buffer.text)
-        guard edit.apply(to: ns) else { return }
+        for e in edits {
+            guard e.apply(to: ns) else { return }
+        }
         if document == nil, vimEnabled {
             state.history.push(.init(buffer: buffer))
         } else {
@@ -494,14 +509,14 @@ public final class VimController {
         let oldText = buffer.text
         let newText = ns as String
         func map(_ char: Int) -> Int {
-            Self.charOffset(utf16: PositionMapper.map(Self.utf16Offset(char: char, in: oldText), through: [edit]), in: newText)
+            Self.charOffset(utf16: PositionMapper.map(Self.utf16Offset(char: char, in: oldText), through: edits), in: newText)
         }
         state.marks = state.marks.mapValues(map)
         if case let .visual(kind, anchor) = state.mode { state.mode = .visual(kind, anchor: map(anchor)) }
-        let plainSelection = vimEnabled ? nil : surface.map { PositionMapper.map($0.currentSelection, through: [edit]) }
+        let plainSelection = vimEnabled ? nil : surface.map { PositionMapper.map($0.currentSelection, through: edits) }
         buffer = TextBuffer(text: newText, cursor: map(buffer.cursor))
         buffer.cursor = buffer.clampedCursor(allowPastEnd: !vimEnabled || state.mode.isTyping)
-        commitLocal([edit], applyToSurface: true)
+        commitLocal(edits, applyToSurface: true, asOp: asOp)
         document?.breakUndoGroup()
         if let plainSelection {
             surface?.showSelection(plainSelection, scroll: false)
@@ -573,10 +588,10 @@ public final class VimController {
         showEngineSelection()
     }
 
-    func commitLocal(_ edits: [TextEdit], applyToSurface: Bool) {
+    func commitLocal(_ edits: [TextEdit], applyToSurface: Bool, asOp: Bool = false) {
         localEditSeq &+= 1
         if applyToSurface { surface?.applyEdits(edits) }
-        document?.applyLocal(edits)
+        if asOp { document?.applyOp(edits) } else { document?.applyLocal(edits) }
         onTextChange?(buffer.text)
     }
 
