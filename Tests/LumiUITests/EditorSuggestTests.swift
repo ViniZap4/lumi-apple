@@ -69,6 +69,8 @@ struct EditorSuggestTests {
     static let tab = key(48, "\t")
     static let down = key(125, "\u{F701}")
     static let ctrlP = key(35, "p", .control)
+    static let ctrlY = key(16, "y", .control)
+    static let enter = key(36, "\r")
 
     @Test("opens in INSERT after a trigger; first Esc closes only the popup, second leaves INSERT")
     func escape() {
@@ -196,6 +198,98 @@ struct EditorSuggestTests {
         if let dir = ProcessInfo.processInfo.environment["LUMI_RENDER_DIR"], let data = Snapshot.png(rep) {
             try data.write(to: URL(fileURLWithPath: dir).appendingPathComponent("suggest-popup-\(theme.rawValue).png"))
         }
+    }
+
+    // MARK: Suggestions v2
+
+    @Test("words are soft: Enter closes the popup and makes the new line; Tab accepts as one ranged op")
+    func softWords() {
+        let doc = FakeDocument("projeto projeto\n")
+        let (view, c, _) = Self.make(doc.text, doc: doc)
+        view.suggest.scanWordsNow()
+        Self.type(c, view, "GApro")
+        #expect(view.suggest.isOpen)
+        #expect(view.suggest.items.first?.kind == .word)
+        #expect(view.suggest.items.first?.label == "projeto")
+        view.keyDown(with: Self.enter)
+        #expect(!view.suggest.isOpen)
+        #expect(doc.text == "projeto projeto\npro\n")
+        #expect(c.state.mode == .insert)
+
+        Self.type(c, view, "pro")
+        #expect(view.suggest.isOpen)
+        let before = doc.localOps.count
+        view.keyDown(with: Self.tab)
+        #expect(doc.text == "projeto projeto\npro\nprojeto")
+        #expect(doc.localOps.count == before + 1)
+        #expect(doc.localOps.last?.count == 1)
+    }
+
+    @Test("Esc on a soft popup keeps it closed for that word until the caret leaves it")
+    func softEscape() {
+        let (view, c, _) = Self.make("projeto e programa\n")
+        view.suggest.scanWordsNow()
+        Self.type(c, view, "GApro")
+        #expect(view.suggest.isOpen)
+        view.keyDown(with: Self.esc)
+        #expect(!view.suggest.isOpen)
+        #expect(c.state.mode == .insert)
+        Self.type(c, view, "j")
+        #expect(!view.suggest.isOpen)
+        Self.type(c, view, " pro")
+        #expect(view.suggest.isOpen)
+    }
+
+    @Test("closers: Ctrl-y closes **; a manual link label becomes [x]() and the note picker opens inside")
+    func closers() {
+        let (view, c, _) = Self.make("")
+        Self.type(c, view, "i**negrito")
+        #expect(view.suggest.items.map(\.label) == ["Fechar **"])
+        view.keyDown(with: Self.ctrlY)
+        #expect(c.buffer.text == "**negrito**")
+        #expect(c.cursorUTF16Offset == 11)
+
+        let doc = FakeDocument("")
+        let (lv, lc, _) = Self.make(doc.text, doc: doc)
+        Self.type(lc, lv, "iver [texto")
+        #expect(lv.suggest.items.first?.insert == "]()")
+        let before = doc.localOps.count
+        lv.keyDown(with: Self.tab)
+        #expect(doc.text == "ver [texto]()")
+        #expect(doc.localOps.count == before + 1)
+        #expect(lc.cursorUTF16Offset == 12)              // between ( and )
+        lv.suggest.refresh(mayOpen: true)            // the scheduled re-run
+        #expect(lv.suggest.isOpen)
+        #expect(lv.suggest.items.first?.kind == .note)
+        lv.keyDown(with: Self.tab)
+        #expect(doc.text == "ver [texto](../inbox.md)")
+    }
+
+    @Test("snippets are hard items: Enter accepts; caret lands on $0")
+    func snippets() {
+        let (view, c, _) = Self.make("")
+        Self.type(c, view, "i/tab")
+        #expect(view.suggest.items.first?.label == "Tabela")
+        view.keyDown(with: Self.enter)
+        #expect(c.buffer.text == "| Coluna 1 | Coluna 2 |\n| --- | --- |\n|  |  |")
+        #expect(c.cursorUTF16Offset == ("| Coluna 1 | Coluna 2 |\n| --- | --- |\n| " as NSString).length)
+        #expect(c.state.mode == .insert)
+    }
+
+    @Test("settings sub-toggles: words / snippets / closers off never open")
+    func subToggles() {
+        let (view, c, _) = Self.make("projeto\n")
+        view.suggest.configure(enabled: true, store: Self.store(), theme: LumiTheme.tokyoNight.tokens,
+                               options: SuggestOptions(words: false, snippets: false, closers: false))
+        view.suggest.scanWordsNow()
+        Self.type(c, view, "GA/tab")
+        #expect(!view.suggest.isOpen)
+        Self.type(c, view, " **neg")
+        #expect(!view.suggest.isOpen)
+        Self.type(c, view, " pro")
+        #expect(!view.suggest.isOpen)
+        Self.type(c, view, " [[")
+        #expect(view.suggest.isOpen)                 // the §13 providers stay on
     }
 }
 #endif

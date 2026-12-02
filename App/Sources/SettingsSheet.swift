@@ -273,13 +273,28 @@ struct SettingsSheet: View {
             )
             toggleRow(
                 title: "Sugestões no Source",
-                detail: "Completa links [[, tags #, callouts > [!, linguagens ``` e o frontmatter enquanto você digita no Source.",
+                detail: "Completa links [[, tags #, callouts > [!, linguagens ```, snippets /, palavras, fechamentos e o frontmatter enquanto você digita no Source.",
                 isOn: $prefs.suggestInSource
             )
             toggleRow(
                 title: "Sugestões no Live",
                 detail: "As mesmas sugestões enquanto você digita no Live Preview.",
                 isOn: $prefs.suggestInLive
+            )
+            toggleRow(
+                title: "Palavras usadas",
+                detail: "Completa palavras que já aparecem nesta nota e no livro (Tab aceita; Enter faz a nova linha).",
+                isOn: $prefs.suggestWords
+            )
+            toggleRow(
+                title: "Snippets (/)",
+                detail: "Digite / no começo da linha ou após um espaço: tabela, callout, bloco de código, tarefa, data…",
+                isOn: $prefs.suggestSnippets
+            )
+            toggleRow(
+                title: "Fechar marcações",
+                detail: "Oferece o fechamento de **, *, ==, ~~, `, $ e links digitados à mão (Tab aceita).",
+                isOn: $prefs.suggestClosers
             )
             toggleRow(
                 title: "Markdown syntax color",

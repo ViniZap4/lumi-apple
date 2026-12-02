@@ -97,6 +97,7 @@ struct VimTextViewBridge: NSViewRepresentable {
     /// Editor suggestions for this presentation (preferences).
     var suggestEnabled: Bool = false
     var suggestStore: SuggestIndexStore?
+    var suggestOptions: SuggestOptions = .all
     /// ⌘-click on a Live Preview link.
     var onOpenLink: ((LiveLink) -> Void)?
     /// Pointer over / off a Live Preview link (window-content rect).
@@ -167,7 +168,8 @@ struct VimTextViewBridge: NSViewRepresentable {
         let visual = controller.vimEnabled && mode.isVisual
         textView.selectedTextAttributes = [.backgroundColor: visual ? NSColor.clear : NSColor(theme.editorSelection)]
         textView.isEditable = controller.isEditable
-        textView.suggest.configure(enabled: suggestEnabled && controller.isEditable, store: suggestStore, theme: theme)
+        textView.suggest.configure(enabled: suggestEnabled && controller.isEditable, store: suggestStore, theme: theme,
+                                   options: suggestOptions)
         textView.applyRenderingHighlights(
             search: highlights, searchColor: NSColor(theme.warning).withAlphaComponent(0.35),
             block: blockRanges, blockColor: NSColor(theme.editorSelection)
@@ -1376,6 +1378,7 @@ struct VimTextViewBridge: UIViewRepresentable {
     /// Editor suggestions: macOS only for now.
     var suggestEnabled: Bool = false
     var suggestStore: SuggestIndexStore?
+    var suggestOptions: SuggestOptions = .all
     var onOpenLink: ((LiveLink) -> Void)?
     var onHoverLink: ((LiveLink?, CGRect) -> Void)?
 

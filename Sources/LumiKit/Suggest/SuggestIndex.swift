@@ -44,13 +44,17 @@ public struct NoteFacts: Sendable, Hashable {
     public var blocks: [String] = []
     /// Book-relative media paths (as a `![[…]]` target names them).
     public var media: [String] = []
+    /// Prose words (≥ 5 characters, as written) → occurrences.
+    public var words: [String: Int] = [:]
 
-    public init(tags: [String] = [], fmKeys: [String] = [], headings: [String] = [], blocks: [String] = [], media: [String] = []) {
+    public init(tags: [String] = [], fmKeys: [String] = [], headings: [String] = [], blocks: [String] = [], media: [String] = [],
+                words: [String: Int] = [:]) {
         self.tags = tags
         self.fmKeys = fmKeys
         self.headings = headings
         self.blocks = blocks
         self.media = media
+        self.words = words
     }
 }
 
@@ -79,8 +83,21 @@ public struct SuggestIndex: Sendable {
     public private(set) var fmKeys: [String: Int] = [:]
     /// Sorted media targets.
     public private(set) var media: [String] = []
+    /// Book words (capped), rebuilt with the facts off the typing path;
+    /// `setting(_:for:)` leaves it alone (the open note's words come from
+    /// the editor's own scan).
+    public private(set) var words: WordTable = .empty
 
-    mutating func recount() {
+    /// Recount tags, keys, media and — unless `words` is false — the
+    /// book's word table (the costly part; background builds only).
+    mutating func recount(words: Bool = true) {
+        if words {
+            var counts: [String: Int] = [:]
+            for f in facts.values {
+                for (w, n) in f.words { counts[w, default: 0] += n }
+            }
+            self.words = WordTable(counts: counts, cap: WordTable.bookCap)
+        }
         var tags: [String: Int] = [:]
         var spelling: [String: String] = [:]
         var keys: [String: Int] = [:]
@@ -127,7 +144,7 @@ public struct SuggestIndex: Sendable {
     public func setting(_ f: NoteFacts?, for path: String) -> SuggestIndex {
         var copy = self
         copy.facts[Self.key(path)] = f
-        copy.recount()
+        copy.recount(words: false)
         return copy
     }
 
@@ -236,7 +253,7 @@ public enum SuggestScan {
     /// Scan a note. `path` (book-relative) resolves relative markdown
     /// image destinations; `skipLine` (0-based) is left out — the line
     /// being typed, so a half-typed `#ta` never suggests itself.
-    public static func scan(_ text: String, path: String = "", skipLine: Int = -1) -> NoteFacts {
+    public static func scan(_ text: String, path: String = "", skipLine: Int = -1, words: Bool = true) -> NoteFacts {
         let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
             $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
         }
@@ -300,6 +317,7 @@ public enum SuggestScan {
                 }
             }
         }
-        return NoteFacts(tags: tags, fmKeys: keys, headings: headings, blocks: blocks, media: media)
+        return NoteFacts(tags: tags, fmKeys: keys, headings: headings, blocks: blocks, media: media,
+                         words: words ? SuggestWordScan.words(lines: lines, skipLine: skipLine) : [:])
     }
 }

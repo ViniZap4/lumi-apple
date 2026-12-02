@@ -103,8 +103,9 @@ struct SuggestTests {
 
     @Test("escaped \\[[ and code are not triggers")
     func escapes() {
-        #expect(Self.run("\\[[ro|").0 == nil)
-        #expect(Self.run("`[[ro|").0 == nil)
+        // No note picker; the v2 closers may still offer `]()` / `` ` ``.
+        #expect(Self.run("\\[[ro|").0?.items.allSatisfy { $0.kind == .closer } ?? true)
+        #expect(Self.run("`[[ro|").0?.items.map(\.insert) == ["`"])
         #expect(Self.run("```\n[[ro|\n```").0 == nil)
     }
 
@@ -142,7 +143,7 @@ struct SuggestTests {
         #expect(Self.run("a#pro|").0 == nil)       // mid-word
         #expect(Self.run("text #|").0 == nil)      // ≥ 1 character
         #expect(Self.run("text #12|").0 == nil)    // digits only
-        #expect(Self.run("[x](#pr|").0 == nil)     // link anchor
+        #expect(Self.run("[x](#pr|").0?.items.map(\.kind) == [.closer]) // link anchor: no tags, only `)`
         #expect(Self.run("(#pro|").0 != nil)       // after `(`
     }
 

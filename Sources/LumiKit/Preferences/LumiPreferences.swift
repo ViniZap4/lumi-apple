@@ -122,6 +122,20 @@ public final class LumiPreferences {
         didSet { store.set(Keys.suggestInLive, suggestInLive) }
     }
 
+    /// Suggestions v2 sub-toggles (both presentations): words already
+    /// used, `/` snippets, closing an opened marker.
+    public var suggestWords: Bool {
+        didSet { store.set(Keys.suggestWords, suggestWords) }
+    }
+
+    public var suggestSnippets: Bool {
+        didSet { store.set(Keys.suggestSnippets, suggestSnippets) }
+    }
+
+    public var suggestClosers: Bool {
+        didSet { store.set(Keys.suggestClosers, suggestClosers) }
+    }
+
     /// Font size for the editor and read pane, in points. Clamped 11…22.
     public var editorFontSize: Double {
         didSet {
@@ -365,6 +379,9 @@ public final class LumiPreferences {
         self.lineNumbersInLive = store.bool(Keys.lineNumbersInLive) ?? true
         self.suggestInSource = store.bool(Keys.suggestInSource) ?? true
         self.suggestInLive = store.bool(Keys.suggestInLive) ?? true
+        self.suggestWords = store.bool(Keys.suggestWords) ?? true
+        self.suggestSnippets = store.bool(Keys.suggestSnippets) ?? true
+        self.suggestClosers = store.bool(Keys.suggestClosers) ?? true
         self.editorFontSize = store.double(Keys.editorFontSize) ?? 14
         self.previewLines = store.int(Keys.previewLines) ?? 20
         self.vimBlockCursor = store.bool(Keys.vimBlockCursor) ?? true
@@ -443,6 +460,9 @@ public final class LumiPreferences {
         static let lineNumbersInLive = "line_numbers_in_live"
         static let suggestInSource = "suggest_in_source"
         static let suggestInLive = "suggest_in_live"
+        static let suggestWords = "suggest_words"
+        static let suggestSnippets = "suggest_snippets"
+        static let suggestClosers = "suggest_closers"
         static let editorFontSize = "editor_font_size"
         static let previewLines = "preview_lines"
         static let vimBlockCursor = "vim_block_cursor"

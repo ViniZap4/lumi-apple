@@ -103,6 +103,7 @@ public struct VimEditor: View {
     @Environment(\.lumiSuggestInSource) private var suggestInSource
     @Environment(\.lumiSuggestInLive) private var suggestInLive
     @Environment(\.lumiSuggestStore) private var suggestStore
+    @Environment(\.lumiSuggestOptions) private var suggestOptions
 
     public var body: some View {
         let opts = controller.state.options
@@ -122,6 +123,7 @@ public struct VimEditor: View {
                 lineNumbersInLive: lineNumbersInLive,
                 suggestEnabled: SuggestGate.enabled(presentation, inSource: suggestInSource, inLive: suggestInLive),
                 suggestStore: suggestStore,
+                suggestOptions: suggestOptions,
                 onOpenLink: onOpenLink,
                 onHoverLink: onHoverLink
             )

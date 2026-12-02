@@ -14,6 +14,9 @@ public struct SuggestInput: Sendable, Hashable {
     public var inCode: Bool
     /// This line closes a fence (no language there).
     public var closingFence: Bool
+    /// Caret inside a fenced block (`inCode` is also set); false for a
+    /// code span, which a closer may still finish.
+    public var inFence: Bool = false
     /// Inside the leading frontmatter: the block's lines above the caret
     /// line (after the opening `---`); nil outside.
     public var fmAbove: [String]?
@@ -36,7 +39,11 @@ public struct SuggestInput: Sendable, Hashable {
 
     /// The context at `caret` (UTF-16) in `text`; nil when no provider
     /// could claim it (no trigger character on the line).
-    public static func make(text: NSString, caret: Int, explicit: Bool = false) -> SuggestInput? {
+    /// `openFence` answers "which fence is open above this line start"
+    /// (the editor caches it between edits above the caret line); nil →
+    /// scanned from the top.
+    public static func make(text: NSString, caret: Int, explicit: Bool = false,
+                            openFence fenceAt: ((Int) -> (UInt16, Int)?)? = nil) -> SuggestInput? {
         guard caret >= 0, caret <= text.length else { return nil }
         let line = text.lineRange(for: NSRange(location: caret, length: 0))
         var contentsEnd = 0
@@ -57,15 +64,17 @@ public struct SuggestInput: Sendable, Hashable {
         // Cheap gate: a provider needs one of these on the line.
         let hasTrigger = explicit || before.contains("[") || before.contains("#")
             || before.contains("`") || before.contains("~") || before.contains("(")
+            || before.contains("/") || before.contains("*") || before.contains("_") || before.contains("=")
+            || before.contains("$") || SuggestWordsProvider.prefixLength(before, after: after) >= SuggestWordsProvider.minPrefix
         guard hasTrigger else { return nil }
         if before.utf16.filter({ $0 == 0x60 }).count % 2 == 1, !isFenceLine(before) { input.inCode = true }
-        if openFence(in: text, before: line.location) != nil {
-            if isFenceLine(before) { input.closingFence = true } else { input.inCode = true }
+        if (fenceAt?(line.location) ?? openFence(in: text, before: line.location)) != nil {
+            if isFenceLine(before) { input.closingFence = true } else { input.inCode = true; input.inFence = true }
         }
         return input
     }
 
-    private static func isFenceLine(_ before: String) -> Bool {
+    static func isFenceLine(_ before: String) -> Bool {
         let t = before.drop { $0 == " " }
         guard before.count - t.count < 4, let c = t.first, c == "`" || c == "~" else { return false }
         return t.prefix { $0 == c }.count >= 3
@@ -89,7 +98,7 @@ public struct SuggestInput: Sendable, Hashable {
     }
 
     /// The fence (char, length) still open at `offset` (a line start).
-    static func openFence(in text: NSString, before offset: Int) -> (UInt16, Int)? {
+    public static func openFence(in text: NSString, before offset: Int) -> (UInt16, Int)? {
         var open: (UInt16, Int)?
         var pos = frontmatter(in: text).map { $0.end } ?? 0
         while pos < offset {

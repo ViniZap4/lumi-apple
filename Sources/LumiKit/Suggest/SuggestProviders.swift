@@ -4,6 +4,12 @@ import Foundation
 public struct SuggestItem: Sendable, Hashable, Identifiable {
     public enum Kind: String, Sendable, Hashable {
         case note, heading, block, media, tag, callout, lang, key
+        /// Suggestions v2: `/query` snippets, words already used, closers.
+        case snippet, word, closer
+
+        /// Soft items (words, closers): only Tab / Ctrl-y accept them;
+        /// Enter keeps making a new line (prose safety).
+        public var isSoft: Bool { self == .word || self == .closer }
     }
 
     public var kind: Kind
@@ -12,14 +18,22 @@ public struct SuggestItem: Sendable, Hashable, Identifiable {
     public var detail: String?
     /// Replaces the result's `from…to` span.
     public var insert: String
+    /// Caret after accept, as a UTF-16 offset into `insert` (a snippet's
+    /// `$0`, the `(` of a closed link); nil → the end of `insert`.
+    public var caret: Int?
+    /// After accept the providers run again at the new caret (a `[[`
+    /// snippet, a closed link label hands over to the destination picker).
+    public var reopen: Bool
 
     public var id: String { "\(kind.rawValue)\u{1}\(label)\u{1}\(insert)" }
 
-    public init(kind: Kind, label: String, detail: String? = nil, insert: String) {
+    public init(kind: Kind, label: String, detail: String? = nil, insert: String, caret: Int? = nil, reopen: Bool = false) {
         self.kind = kind
         self.label = label
         self.detail = detail
         self.insert = insert
+        self.caret = caret
+        self.reopen = reopen
     }
 }
 
@@ -37,6 +51,28 @@ public struct SuggestResult: Sendable, Hashable {
         self.items = items
         self.section = section
     }
+
+    /// Every row is soft (words, closers): Enter passes through.
+    public var isSoft: Bool { !items.isEmpty && items.allSatisfy(\.kind.isSoft) }
+}
+
+/// Which v2 provider families may open (settings "Palavras usadas",
+/// "Snippets (/)", "Fechar marcações"; all on by default).
+public struct SuggestOptions: Sendable, Hashable {
+    public var words: Bool
+    public var snippets: Bool
+    public var closers: Bool
+    /// Clock for the date / time snippets (tests); nil → now.
+    public var now: Date?
+
+    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil) {
+        self.words = words
+        self.snippets = snippets
+        self.closers = closers
+        self.now = now
+    }
+
+    public static let all = SuggestOptions()
 }
 
 /// What the providers read from the book (SPEC-PARTE2 §13).
@@ -47,17 +83,20 @@ public struct SuggestIndexView: Sendable {
     public var selfPath: String?
     /// Facts of the note being edited (its caret line left out).
     public var selfFacts: NoteFacts?
+    /// Words of the open note (scanned off the typing path).
+    public var openWords: WordTable
 
-    public init(index: SuggestIndex, selfPath: String? = nil, selfFacts: NoteFacts? = nil) {
+    public init(index: SuggestIndex, selfPath: String? = nil, selfFacts: NoteFacts? = nil, openWords: WordTable = .empty) {
         self.index = index
         self.selfPath = selfPath
         self.selfFacts = selfFacts
+        self.openWords = openWords
     }
 
     /// The index with the edited note's facts taken from its live text
     /// (caret line left out, so a half-typed `#ta` never suggests itself).
     public static func editing(_ index: SuggestIndex, selfPath: String?, text: String, caretLine: Int) -> SuggestIndexView {
-        let facts = SuggestScan.scan(text, path: selfPath ?? "", skipLine: caretLine)
+        let facts = SuggestScan.scan(text, path: selfPath ?? "", skipLine: caretLine, words: false)
         let merged = selfPath.map { index.setting(facts, for: $0) } ?? index.setting(facts, for: "\u{1}self")
         return SuggestIndexView(index: merged, selfPath: selfPath, selfFacts: facts)
     }
@@ -85,11 +124,21 @@ public enum SuggestProviders {
     /// Most items a result carries (the popup shows 8 at a time).
     public static let maxItems = 40
 
-    public static func suggest(_ inp: SuggestInput, _ idx: SuggestIndexView) -> SuggestResult? {
+    public static func suggest(_ inp: SuggestInput, _ idx: SuggestIndexView, options: SuggestOptions = .all) -> SuggestResult? {
         if inp.fmAbove != nil { return frontmatter(inp, idx) }
-        if inp.inCode { return nil }
-        return wikiHeading(inp, idx) ?? wikiEmbed(inp, idx) ?? wikiLink(inp, idx) ?? linkDestination(inp, idx)
-            ?? callouts(inp) ?? fences(inp) ?? tags(inp, idx)
+        if inp.inCode {
+            // A code span may still be closed; nothing else opens in code.
+            guard !inp.inFence, !inp.closingFence, options.closers else { return nil }
+            return closers(inp, SuggestOpeners.innermost(inp.before))
+        }
+        if let r = wikiHeading(inp, idx) ?? wikiEmbed(inp, idx) ?? wikiLink(inp, idx) ?? linkDestination(inp, idx)
+            ?? callouts(inp) ?? fences(inp) ?? tags(inp, idx) { return r }
+        if options.snippets, let r = snippets(inp, now: options.now ?? Date()) { return r }
+        guard options.closers || options.words, !inp.closingFence else { return nil }
+        let opener = SuggestOpeners.innermost(inp.before)
+        if options.closers, let r = closers(inp, opener) { return r }
+        if options.words { return words(inp, idx, opener: opener) }
+        return nil
     }
 
     // MARK: Ranking
@@ -113,7 +162,7 @@ public enum SuggestProviders {
         s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
     }
 
-    private static func match(_ re: NSRegularExpression, _ s: String) -> [String?]? {
+    static func match(_ re: NSRegularExpression, _ s: String) -> [String?]? {
         let ns = s as NSString
         guard let m = re.firstMatch(in: s, range: NSRange(location: 0, length: ns.length)) else { return nil }
         return (0..<m.numberOfRanges).map { i in
@@ -122,7 +171,7 @@ public enum SuggestProviders {
         }
     }
 
-    private static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
+    static func re(_ p: String) -> NSRegularExpression { try! NSRegularExpression(pattern: p) }
 
     static func u16(_ s: String) -> Int { s.utf16.count }
 
@@ -427,8 +476,9 @@ public struct SuggestAcceptPlan: Sendable, Equatable {
     public static func make(_ item: SuggestItem, result: SuggestResult, in text: NSString) -> SuggestAcceptPlan? {
         guard result.from >= 0, result.from <= result.to, result.to <= text.length else { return nil }
         let old = text.substring(with: NSRange(location: result.from, length: result.to - result.from))
+        let caret = min(max(0, item.caret ?? item.insert.utf16.count), item.insert.utf16.count)
         return SuggestAcceptPlan(edit: minimalChange(old: old, from: result.from, insert: item.insert),
-                                 caret: result.from + item.insert.utf16.count)
+                                 caret: result.from + caret)
     }
 
     public static func minimalChange(old: String, from: Int, insert: String) -> TextEdit? {

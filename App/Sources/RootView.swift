@@ -272,6 +272,9 @@ struct ShellMain: View {
         .environment(\.lumiSuggestInSource, appState.preferences.suggestInSource)
         .environment(\.lumiSuggestInLive, appState.preferences.suggestInLive)
         .environment(\.lumiSuggestStore, appState.configuredSuggestStore)
+        .environment(\.lumiSuggestOptions, SuggestOptions(words: appState.preferences.suggestWords,
+                                                         snippets: appState.preferences.suggestSnippets,
+                                                         closers: appState.preferences.suggestClosers))
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in

@@ -9,6 +9,9 @@ public extension EnvironmentValues {
     /// The open book's suggestion index; nil → only the book-independent
     /// providers (callouts, fences, frontmatter keys, this note's tags).
     @Entry var lumiSuggestStore: SuggestIndexStore? = nil
+    /// Which v2 providers may open: words, `/` snippets, closers (app
+    /// preferences `suggest_words` / `suggest_snippets` / `suggest_closers`).
+    @Entry var lumiSuggestOptions: SuggestOptions = .all
 }
 
 extension SuggestItem.Kind {
@@ -23,6 +26,9 @@ extension SuggestItem.Kind {
         case .callout: return "quote.bubble"
         case .lang: return "chevron.left.forwardslash.chevron.right"
         case .key: return "key"
+        case .snippet: return "slash.circle"
+        case .word: return "textformat.abc"
+        case .closer: return "arrow.right.to.line"
         }
     }
 }
@@ -116,14 +122,16 @@ public enum SuggestGate {
 
 /// Keys the popup understands while it is open.
 enum SuggestKey: Equatable {
-    case next, previous, accept, dismiss
+    /// `accept` is Tab / Ctrl-y (every item); `enter` accepts only hard
+    /// items — on soft ones (words, closers) Enter makes the new line.
+    case next, previous, accept, enter, dismiss
 }
 
 #if canImport(AppKit)
 import AppKit
 
 extension SuggestKey {
-    /// ↑/↓, Ctrl-n/Ctrl-p, Tab/Enter, Esc (also Ctrl-[ and Ctrl-c).
+    /// ↑/↓, Ctrl-n/Ctrl-p, Tab/Ctrl-y/Enter, Esc (also Ctrl-[ and Ctrl-c).
     /// Anything else is not the popup's.
     init?(event: NSEvent) {
         let flags = event.modifierFlags.intersection([.command, .control, .option, .shift])
@@ -131,6 +139,7 @@ extension SuggestKey {
             switch event.charactersIgnoringModifiers?.lowercased() {
             case "n": self = .next
             case "p": self = .previous
+            case "y": self = .accept
             case "[", "c": self = .dismiss
             default: return nil
             }
@@ -140,7 +149,8 @@ extension SuggestKey {
         switch event.keyCode {
         case 125: self = .next
         case 126: self = .previous
-        case 48, 36, 76: self = .accept
+        case 48: self = .accept
+        case 36, 76: self = .enter
         case 53: self = .dismiss
         default: return nil
         }
@@ -160,6 +170,10 @@ final class EditorSuggest {
     }
     var store: SuggestIndexStore?
     var theme: ThemeTokens = .tokyoNight
+    /// v2 provider families (settings sub-toggles).
+    var options: SuggestOptions = .all {
+        didSet { if options.words != oldValue.words { wordsStale = true } }
+    }
 
     private(set) var result: SuggestResult?
     var items: [SuggestItem] { result?.items ?? [] }
@@ -173,17 +187,100 @@ final class EditorSuggest {
     private var sessionVersion = -1
     private var sessionLine = -1
     private var sessionExplicit = false
+    /// The session view carries this note's own facts (full rescan).
+    private var sessionFull = false
+    private var lastPrepare = Date.distantPast
+    static let wordsPrepareInterval: TimeInterval = 10
+    /// Esc on a soft popup: it stays closed while the result starts here.
+    private var suppressedFrom: Int?
+    /// Open-note words, rescanned in the background after edits settle.
+    private(set) var openWords: WordTable = .empty
+    private var wordsStale = true
+    private var wordsWork: DispatchWorkItem?
+    private var wordsTask: Task<Void, Never>?
+    /// Fence state above the caret line, kept until an edit lands above it.
+    private var fenceCache: (line: Int, value: (UInt16, Int)?)?
+    private weak var observedStorage: NSTextStorage?
+    nonisolated(unsafe) private var editObserver: NSObjectProtocol?
 
     init(textView: VimAppKitTextView) {
         self.textView = textView
+    }
+
+    deinit {
+        if let editObserver { NotificationCenter.default.removeObserver(editObserver) }
+    }
+
+    /// Track edits (local and remote) to invalidate the fence cache and
+    /// schedule the open-note word scan.
+    private func observeEdits() {
+        guard let ts = textView?.textStorage, observedStorage !== ts else { return }
+        if let editObserver { NotificationCenter.default.removeObserver(editObserver) }
+        observedStorage = ts
+        fenceCache = nil
+        wordsStale = true
+        editObserver = NotificationCenter.default.addObserver(
+            forName: NSTextStorage.didProcessEditingNotification, object: ts, queue: nil
+        ) { [weak self] note in
+            guard let storage = note.object as? NSTextStorage, storage.editedMask.contains(.editedCharacters) else { return }
+            let loc = storage.editedRange.location
+            MainActor.assumeIsolated { self?.textEdited(at: loc) }
+        }
+    }
+
+    private func textEdited(at location: Int) {
+        if let fc = fenceCache, location < fc.line { fenceCache = nil }
+        wordsStale = true
+        scheduleWordsScan()
+    }
+
+    /// Debounced, off the main thread: the open note's words (caret
+    /// line left out, so a half-typed word never suggests itself).
+    private func scheduleWordsScan(delay: TimeInterval = 0.6) {
+        guard enabled, options.words, wordsStale else { return }
+        wordsWork?.cancel()
+        let work = DispatchWorkItem { [weak self] in
+            MainActor.assumeIsolated { self?.startWordsScan() }
+        }
+        wordsWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func startWordsScan() {
+        guard let tv = textView, wordsStale else { return }
+        wordsStale = false
+        let text = tv.string
+        let caret = tv.selectedRange().location
+        wordsTask?.cancel()
+        wordsTask = Task.detached(priority: .utility) { [weak self] in
+            let line = EditorSuggest.lineNumber(of: caret, in: text as NSString)
+            let table = WordTable(counts: SuggestWordScan.words(text, skipLine: line), cap: SuggestWordScan.noteCap)
+            guard !Task.isCancelled else { return }
+            await self?.setOpenWords(table)
+        }
+    }
+
+    private func setOpenWords(_ table: WordTable) {
+        openWords = table
+        sessionView?.openWords = table
+    }
+
+    /// Scan the open note's words now (tests).
+    func scanWordsNow() {
+        guard let tv = textView else { return }
+        let ns = tv.string as NSString
+        wordsStale = false
+        setOpenWords(WordTable(counts: SuggestWordScan.words(tv.string, skipLine: Self.lineNumber(of: tv.selectedRange().location, in: ns)),
+                               cap: SuggestWordScan.noteCap))
     }
 
     var isOpen: Bool { host?.isHidden == false && result != nil }
     /// The popup view (tests, offscreen renders).
     var popupView: NSView? { host }
 
-    func configure(enabled: Bool, store: SuggestIndexStore?, theme: ThemeTokens) {
+    func configure(enabled: Bool, store: SuggestIndexStore?, theme: ThemeTokens, options: SuggestOptions = .all) {
         self.store = store
+        if self.options != options { self.options = options }
         if self.theme != theme {
             self.theme = theme
             if isOpen { render() }
@@ -224,20 +321,47 @@ final class EditorSuggest {
         guard enabled || explicit || isOpen, isTyping, let tv = textView else { close(); return }
         let sel = tv.selectedRange()
         let text = tv.string as NSString
-        guard sel.length == 0, let input = SuggestInput.make(text: text, caret: sel.location, explicit: explicit) else { close(); return }
+        observeEdits()
+        if wordsStale, wordsWork == nil || wordsWork?.isCancelled == true { scheduleWordsScan(delay: 0) }
+        let fenceAt: (Int) -> (UInt16, Int)? = { [weak self] lineStart in
+            if let fc = self?.fenceCache, fc.line == lineStart { return fc.value }
+            let v = SuggestInput.openFence(in: text, before: lineStart)
+            self?.fenceCache = (lineStart, v)
+            return v
+        }
+        guard sel.length == 0, let input = SuggestInput.make(text: text, caret: sel.location, explicit: explicit, openFence: fenceAt)
+        else { suppressedFrom = nil; close(); return }
         guard mayOpen || explicit || isOpen else { return }
-        if !isOpen { store?.prepare() }
         // The note's own facts are rescanned once per session (and when
-        // the caret changes line or the book index lands), not per key.
+        // the caret changes line or the book index lands), not per key —
+        // and only when a provider that reads them could open (links,
+        // tags, frontmatter): words, snippets and closers never need it.
+        let full = input.explicit || input.fmAbove != nil || input.before.contains("[") || input.before.contains("#")
+        // Words open on almost any word: their sessions only refresh the
+        // book index every few seconds (`prepare` hashes the note list).
+        if !isOpen, full || Date().timeIntervalSince(lastPrepare) > Self.wordsPrepareInterval {
+            lastPrepare = Date()
+            store?.prepare()
+        }
         let lineStart = text.lineRange(for: NSRange(location: sel.location, length: 0)).location
         let version = store?.version ?? 0
-        if sessionView == nil || sessionVersion != version || sessionLine != lineStart {
-            sessionView = SuggestIndexView.editing(store?.index ?? .empty, selfPath: tv.controller?.state.fileName,
-                                                   text: tv.string, caretLine: Self.lineNumber(of: sel.location, in: text))
+        if sessionView == nil || sessionVersion != version || sessionLine != lineStart || (full && !sessionFull) {
+            if full {
+                sessionView = SuggestIndexView.editing(store?.index ?? .empty, selfPath: tv.controller?.state.fileName,
+                                                       text: tv.string, caretLine: Self.lineNumber(of: sel.location, in: text))
+            } else {
+                sessionView = SuggestIndexView(index: store?.index ?? .empty, selfPath: tv.controller?.state.fileName)
+            }
+            sessionView?.openWords = openWords
             sessionVersion = version
             sessionLine = lineStart
+            sessionFull = full
         }
-        guard let view = sessionView, let r = SuggestProviders.suggest(input, view), !r.items.isEmpty else { close(); return }
+        guard let view = sessionView, let r = SuggestProviders.suggest(input, view, options: options), !r.items.isEmpty
+        else { suppressedFrom = nil; close(); return }
+        // Esc on a soft popup holds until the caret leaves that word / opener.
+        if r.isSoft, !explicit, suppressedFrom == r.from { close(); return }
+        suppressedFrom = nil
         let keep = selected < items.count ? items[selected].id : nil
         if !isOpen { sessionExplicit = requested }
         result = r
@@ -245,7 +369,7 @@ final class EditorSuggest {
         render()
     }
 
-    static func lineNumber(of offset: Int, in text: NSString) -> Int {
+    nonisolated static func lineNumber(of offset: Int, in text: NSString) -> Int {
         var n = 0
         var pos = 0
         let end = min(offset, text.length)
@@ -285,8 +409,14 @@ final class EditorSuggest {
             render()
         case .accept:
             accept(selected)
+        case .enter:
+            // Soft items never take Enter: the popup closes, the key
+            // makes the new line as usual.
+            if result?.isSoft == true { close(); return false }
+            accept(selected)
         case .dismiss:
             // First Esc closes the popup only; the next reaches vim.
+            if let r = result, r.isSoft { suppressedFrom = r.from }
             close()
         }
         return true
@@ -302,12 +432,15 @@ final class EditorSuggest {
         let plan = SuggestAcceptPlan.make(item, result: r, in: tv.string as NSString)
         close()
         if let plan { c.applyCompletion(plan) }
+        // A `[[` snippet or a closed link label hands over to the pickers.
+        if item.reopen { scheduleRefresh(mayOpen: true) }
     }
 
     func close() {
         result = nil
         selected = 0
         sessionView = nil
+        sessionFull = false
         sessionExplicit = false
         host?.isHidden = true
     }
