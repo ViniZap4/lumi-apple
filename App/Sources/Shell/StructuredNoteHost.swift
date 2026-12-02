@@ -146,9 +146,16 @@ struct StructuredPane: View {
                     keySink: { [host] h in context.registerKeys(host, h) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest,
-                    canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported)
+                    canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
+                    // A server board's WIP limits live in the note's
+                    // frontmatter, outside the CRDT body.
+                    meta: appState.remoteVaultsStore.frontmatters[context.noteID],
+                    onMetaPatch: { [noteID = context.noteID] in appState.writeServerNoteMeta(noteID: noteID, $0) }
                 )
                 .id(context.noteID)
+                .task(id: context.noteID) {
+                    if context.kind == .kanban { await appState.remoteVaultsStore.refreshFrontmatter(noteID: context.noteID) }
+                }
             } else if let localText {
                 StructuredNoteView(
                     kind: kind, title: context.title, body: localText.read(),

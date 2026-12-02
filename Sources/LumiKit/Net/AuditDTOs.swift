@@ -114,3 +114,30 @@ public struct AuditListResponse: Decodable, Sendable {
     public let limit: Int
     public let offset: Int
 }
+
+public extension AuditJSONValue {
+    /// As a lumi-ops/1 value (object keys sorted: a decoded map has no
+    /// order), e.g. a server note's frontmatter as the planners' meta.
+    var jv: JV {
+        switch self {
+        case .null: return .null
+        case let .bool(b): return .bool(b)
+        case let .number(n): return .num(n)
+        case let .string(s): return .str(s)
+        case let .array(a): return .arr(a.map(\.jv))
+        case let .object(o): return .obj(pairs: o.keys.sorted().map { (GS($0), o[$0]!.jv) })
+        }
+    }
+
+    /// From a lumi-ops/1 value (a `MetaPatch`'s `set`).
+    init(jv v: JV) {
+        switch v.kind {
+        case .null: self = .null
+        case .bool: self = .bool(v.b)
+        case .num: self = .number(v.n)
+        case .str: self = .string(v.s.str)
+        case .arr: self = .array(v.arr.map(AuditJSONValue.init(jv:)))
+        case .obj: self = .object(Dictionary(v.obj.map { ($0.k.str, AuditJSONValue(jv: $0.v)) }, uniquingKeysWith: { _, b in b }))
+        }
+    }
+}

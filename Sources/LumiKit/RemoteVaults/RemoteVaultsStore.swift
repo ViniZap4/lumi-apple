@@ -674,9 +674,31 @@ public final class RemoteVaultsStore {
         recordFrontmatter(content)
     }
 
+    /// The parsed frontmatter per note id, learned from `/content` (a
+    /// server board's `lumi-wip` lives here, not in the CRDT body).
+    public private(set) var frontmatters: [String: AuditJSONValue] = [:]
+
+    /// Fetch `/content` again for the note's current frontmatter.
+    public func refreshFrontmatter(noteID: String) async {
+        guard let vaultID = selectedVaultID,
+              let content = try? await client.getNoteContent(vaultID: vaultID, noteID: noteID) else { return }
+        recordFrontmatter(content)
+    }
+
+    /// Apply a `note.meta.set` patch to the cached frontmatter (optimistic;
+    /// `refreshFrontmatter` brings the server's truth back).
+    public func patchFrontmatter(noteID: String, set: [String: AuditJSONValue], unset: [String]) {
+        var o: [String: AuditJSONValue] = [:]
+        if case let .object(cur)? = frontmatters[noteID] { o = cur }
+        for k in unset { o[k] = nil }
+        for (k, v) in set { o[k] = v }
+        frontmatters[noteID] = .object(o)
+    }
+
     private func recordFrontmatter(_ content: RemoteNoteContent) {
         let v = content.kanbanPlugin ?? ""
         if kanbanFormats[content.id] != v { kanbanFormats[content.id] = v }
+        if let fm = content.frontmatter, frontmatters[content.id] != fm { frontmatters[content.id] = fm }
         if publishFlags[content.id] != content.publish { publishFlags[content.id] = content.publish }
     }
 

@@ -85,6 +85,31 @@ extension AppState {
         runHeadlessOps(vaultID: vaultID, [call], done: "Tarefa atualizada")
     }
 
+    /// A server note's frontmatter change from a live view (a board's
+    /// WIP limit): `note.meta.set` on the executor (per-key
+    /// last-writer-wins, outside the CRDT; SPEC-OPS §4.3). The cached
+    /// frontmatter changes at once and is re-read from the server after
+    /// the write (or its failure, which also toasts the reason).
+    func writeServerNoteMeta(noteID: String, _ patch: MetaPatch) {
+        guard case let .remote(vaultID) = explorer.source, !patch.isEmpty else { return }
+        let store = remoteVaultsStore
+        store.patchFrontmatter(noteID: noteID,
+                               set: Dictionary(patch.sets.obj.map { ($0.k.str, AuditJSONValue(jv: $0.v)) }, uniquingKeysWith: { _, b in b }),
+                               unset: patch.unset.map(\.str))
+        let call = OpCall(op: "note.meta.set", note: noteID, args: patch.jv)
+        let executor = opsExecutor
+        let key = ULID.make()
+        Task { @MainActor [weak self] in
+            do {
+                let r = try await executor.run(vaultID: vaultID, ops: [call], idempotencyKey: key)
+                if let e = r.firstError { self?.showToast(e.messagePT, tone: .warning) }
+            } catch {
+                self?.showToast(Self.opsTransportMessage(error), tone: .warning)
+            }
+            await store.refreshFrontmatter(noteID: noteID)
+        }
+    }
+
     static func opsTransportMessage(_ error: any Error) -> String {
         switch error as? LumiAPIError {
         case .unauthorized: return "Sessão expirada — entre de novo."

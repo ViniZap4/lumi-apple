@@ -244,8 +244,13 @@ public struct KanbanCardMeta: Sendable, Equatable {
     /// WIP limits (`lumi-wip: {lane: n}`) from a text that carries its
     /// own frontmatter (local files). Server bodies have none: empty.
     public static func wipLimits(_ text: String) -> [String: Int] {
+        wipLimits(meta: Ops.readFrontmatter(GS(text)))
+    }
+
+    /// WIP limits from a parsed frontmatter (a server note's meta).
+    public static func wipLimits(meta: JV?) -> [String: Int] {
         var out: [String: Int] = [:]
-        for (k, v) in Ops.wipMap(Ops.readFrontmatter(GS(text))) { out[k.str] = v }
+        for (k, v) in Ops.wipMap(meta) { out[k.str] = v }
         return out
     }
 }

@@ -117,6 +117,15 @@ public final class KanbanBoardModel {
     /// WIP limits from the note's frontmatter (local files carry it in
     /// the text; hosts of server notes may set it).
     public var wipLimits: [String: Int]? { didSet { if wipLimits != oldValue { rebuild() } } }
+    /// The note's frontmatter when it lives outside the text (a server
+    /// note: its CRDT body has none). The planners read it as their meta
+    /// (`lumi-wip`, `lumi: sprint`); a meta change they return goes to
+    /// `onMetaPatch` (the host writes it with `note.meta.set` semantics)
+    /// and is applied here at once.
+    public var externalMeta: JV? { didSet { rebuild() } }
+    /// Writes a frontmatter change of an external-meta note. Without it
+    /// such a note's WIP limits cannot change here.
+    @ObservationIgnored public var onMetaPatch: ((MetaPatch) -> Void)?
     /// The last text change came from a peer.
     public private(set) var lastChangeRemote = false
     /// Bumped when the view should move keyboard focus back to the board.
@@ -187,7 +196,8 @@ public final class KanbanBoardModel {
     private func rebuild() {
         let ks = Self.keys(of: board)
         let needle = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        let wip = wipLimits ?? (board.frontmatter != nil ? KanbanCardMeta.wipLimits(board.text) : [:])
+        let wip = wipLimits ?? externalMeta.map(KanbanCardMeta.wipLimits(meta:))
+            ?? (board.frontmatter != nil ? KanbanCardMeta.wipLimits(board.text) : [:])
         // Metadata is parsed once per distinct card text, not per render.
         var metas: [String: KanbanCardMeta] = [:]
         for l in lanes { for c in l.cards { metas[c.card.text] = c.meta } }
@@ -269,7 +279,7 @@ public final class KanbanBoardModel {
         guard let op = build(b), let req = KanbanEdits.request(text, op) else { return false }
         // The shared planner (SPEC-OPS §11): one `lumi:op` transaction.
         do {
-            let r = try OpsLive.apply([req], to: doc, kind: "board")
+            let r = try applyOps([req])
             return r.changed
         } catch let e as OpError {
             flash(e.messagePT)
@@ -478,7 +488,7 @@ public final class KanbanBoardModel {
         guard let c = findByKey(b, vm.id), let req = build(c) else { return false }
         let keepDetail = detailKey == vm.id
         do {
-            let r = try OpsLive.apply([req], to: doc, kind: "board")
+            let r = try applyOps([req])
             guard r.changed else { return false }
         } catch let e as OpError {
             flash(e.messagePT)
@@ -596,15 +606,43 @@ public final class KanbanBoardModel {
         focusKey = nil
     }
 
-    /// `lane.setWip` (nil clears). Local files write the YAML inline; a
-    /// server note's frontmatter needs a meta PATCH the board has no path
-    /// for yet, so it says so instead.
+    /// Plan + apply board ops in one `lumi:op` transaction. An
+    /// external-meta note (server) plans with `externalMeta`; the meta
+    /// patches the plan returns (`lane.setWip`, a rename that carries a
+    /// WIP limit) are applied to `externalMeta` and handed to
+    /// `onMetaPatch` — a local file's planner writes its YAML inline.
+    @discardableResult
+    func applyOps(_ reqs: [OpRequest]) throws -> OpsLiveResult {
+        let external = doc.opsFrontmatter != "inline"
+        let r = try OpsLive.apply(reqs, to: doc, kind: "board", meta: external ? externalMeta : nil)
+        if external, let write = onMetaPatch {
+            for m in r.metas where !m.isEmpty {
+                externalMeta = Self.patched(externalMeta, m)
+                write(m)
+            }
+        }
+        return r
+    }
+
+    /// `meta` with `p` applied (a copy; keys keep their order).
+    static func patched(_ meta: JV?, _ p: MetaPatch) -> JV {
+        let out = meta?.clone() ?? .emptyObj()
+        for k in p.unset { out.del(k) }
+        for kv in p.sets.obj { out.set(kv.k, kv.v.clone()) }
+        return out
+    }
+
+    /// `lane.setWip` (nil clears). A local file's planner writes the YAML
+    /// inline; a server note's frontmatter changes through the host's
+    /// meta path (`onMetaPatch`, `note.meta.set` semantics).
     public func setWip(lane li: Int, limit: Int?) {
         guard isEditable else { return flash(readOnlyNotice) }
-        guard doc.opsFrontmatter == "inline" else { return flash("Limite WIP: edite o frontmatter (lumi-wip) por enquanto") }
+        guard doc.opsFrontmatter == "inline" || onMetaPatch != nil else {
+            return flash("Limite WIP: edite o frontmatter (lumi-wip) por enquanto")
+        }
         guard let ref = OpsLive.laneRef(doc.read(), lane: li) else { return }
         do {
-            try OpsLive.apply([OpRequest("lane.setWip", .obj(["lane": ref, "limit": limit.map { JV.int($0) } ?? .null]))], to: doc, kind: "board")
+            try applyOps([OpRequest("lane.setWip", .obj(["lane": ref, "limit": limit.map { JV.int($0) } ?? .null]))])
         } catch let e as OpError {
             flash(e.messagePT)
         } catch {}

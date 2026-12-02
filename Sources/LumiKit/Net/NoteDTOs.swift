@@ -125,6 +125,9 @@ public struct RemoteNoteContent: Decodable, Sendable, Equatable, Identifiable {
     /// `publish: true` in the frontmatter (M3 publish mirrors, scope
     /// "flagged").
     public let publish: Bool
+    /// The whole parsed `frontmatter` map (server bodies carry none): what
+    /// the board planners read as external meta (`lumi-wip`, `lumi`).
+    public let frontmatter: AuditJSONValue?
 
     enum CodingKeys: String, CodingKey {
         case id, path, body, frontmatter
@@ -151,15 +154,18 @@ public struct RemoteNoteContent: Decodable, Sendable, Equatable, Identifiable {
         let flags = (try? c.decodeIfPresent(FrontmatterFlags.self, forKey: .frontmatter)) ?? nil
         kanbanPlugin = flags?.kanbanPlugin
         publish = flags?.publish ?? false
+        frontmatter = (try? c.decodeIfPresent(AuditJSONValue.self, forKey: .frontmatter)) ?? nil
     }
 
-    public init(id: String, vaultID: UUID, path: String, body: String, kanbanPlugin: String? = nil, publish: Bool = false) {
+    public init(id: String, vaultID: UUID, path: String, body: String, kanbanPlugin: String? = nil, publish: Bool = false,
+                frontmatter: AuditJSONValue? = nil) {
         self.id = id
         self.vaultID = vaultID
         self.path = path
         self.body = body
         self.kanbanPlugin = kanbanPlugin
         self.publish = publish
+        self.frontmatter = frontmatter
     }
 }
 

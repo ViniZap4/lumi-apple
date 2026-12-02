@@ -161,6 +161,11 @@ public struct StructuredNoteView: View {
     /// The user may edit this note (role, platform): Reading offers Edit
     /// (canvas empty state, double-click on empty space).
     let canEdit: Bool
+    /// A server note's frontmatter (its body has none): a board's WIP
+    /// limits and sprint flag. nil for local files (inline YAML).
+    let meta: AuditJSONValue?
+    /// Writes a board's frontmatter change (`note.meta.set` semantics).
+    let onMetaPatch: ((MetaPatch) -> Void)?
 
     @State private var state: StructuredHostState
     @Environment(\.theme) private var theme
@@ -180,9 +185,13 @@ public struct StructuredNoteView: View {
         keySink: ((((StructuredKey) -> Bool)?) -> Void)? = nil,
         readOnly: Bool = false,
         onMode: ((StructuredModeKeys.Request) -> Void)? = nil,
-        canEdit: Bool = false
+        canEdit: Bool = false,
+        meta: AuditJSONValue? = nil,
+        onMetaPatch: ((MetaPatch) -> Void)? = nil
     ) {
         self.canEdit = canEdit
+        self.meta = meta
+        self.onMetaPatch = onMetaPatch
         self.keySink = keySink
         self.readOnly = readOnly
         self.onMode = onMode
@@ -258,6 +267,7 @@ public struct StructuredNoteView: View {
         // Switch preview → live when the first SyncStep2 lands.
         .onChange(of: state.isLive) { _, _ in state.adopt() }
         .onChange(of: notes) { _, n in state.canvas?.notes = n }
+        .onChange(of: meta) { _, m in state.kanban?.externalMeta = m?.jv }
     }
 
     @ViewBuilder
@@ -270,6 +280,10 @@ public struct StructuredNoteView: View {
     }
 
     private func wire() {
+        if let k = state.kanban {
+            k.externalMeta = meta?.jv
+            k.onMetaPatch = onMetaPatch
+        }
         guard let c = state.canvas else { return }
         c.notes = notes
         c.onOpenFile = { path, split in openLink(path, split ? .split : .current) }
