@@ -65,26 +65,138 @@ public struct LinkAt: Sendable, Hashable {
 public enum LinkRouting {
     // MARK: Resolution
 
-    private static func comparable(_ n: ExplorerNote) -> String {
-        var p = NoteTree.normalizePath(n.path.isEmpty ? n.id + ".md" : n.path).lowercased()
-        if p.hasSuffix(".md") { p.removeLast(3) }
-        return p
+    /// Book path of a note (`<id>.md` when the path is empty).
+    public static func notePath(_ n: ExplorerNote) -> String {
+        NoteTree.normalizePath(n.path.isEmpty ? n.id + ".md" : n.path)
     }
 
-    /// `[[Name]]`, `[[folder/Name|alias]]`, `[[Name#Heading]]` → note:
-    /// the book path first, then the title, then the file name (web
-    /// `findNoteByWiki`).
-    public static func findNoteByWiki(_ notes: [ExplorerNote], _ raw: String) -> ExplorerNote? {
-        let name = String(raw.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
+    /// Percent-decoded forms of a link target, most literal first:
+    /// `Texto%20e%20cita%C3%A7%C3%B5es` → [raw, once, twice]. A file whose
+    /// real name holds `%41` still resolves by its raw spelling.
+    public static func decodedForms(_ s: String) -> [String] {
+        var out = [s]
+        var cur = s
+        for _ in 0..<2 {
+            guard cur.contains("%"), let d = cur.removingPercentEncoding, d != cur else { break }
+            out.append(d)
+            cur = d
+        }
+        return out
+    }
+
+    /// `base/rel` with `.` / `..` applied; nil when it climbs above the root.
+    static func join(_ dir: String, _ rel: String) -> String? {
+        var parts = dir.split(separator: "/", omittingEmptySubsequences: true).map(String.init)
+        for seg in rel.split(separator: "/", omittingEmptySubsequences: true) {
+            if seg == "." { continue }
+            if seg == ".." {
+                guard !parts.isEmpty else { return nil }
+                parts.removeLast()
+                continue
+            }
+            parts.append(String(seg))
+        }
+        return parts.isEmpty ? nil : parts.joined(separator: "/")
+    }
+
+    /// Obsidian "shortest path" resolution of a link target (no `#…`, no
+    /// `|alias`) written in note `fromPath`, over the book's `paths`:
+    ///
+    ///  1. relative to the note's folder, 2. the book root, 3. a unique
+    ///  path suffix (`Nota` → `pasta/Nota.md`, `b/Nota` → `a/b/Nota.md`)
+    ///  — each case-sensitive first, then case-insensitive.
+    ///
+    /// `extensions`: tried when the target names none of them (`Nota` →
+    /// `Nota.md`, `Nota.canvas`); pass `[]` for attachments, whose names
+    /// carry their extension. Percent-encoded targets are decoded. When
+    /// several notes share a name the closest one wins (deepest common
+    /// folder with the linking note, then the shortest path, then A→Z) so
+    /// a click never lands nowhere. Shared by the reader, the editor, the
+    /// hover card, transclusion, kanban cards and canvas nodes.
+    public static func resolveLinkPath(_ rawTarget: String, from fromPath: String, paths: [String],
+                                       extensions: [String] = ["md", "canvas"]) -> String? {
+        let raw = rawTarget.trimmingCharacters(in: .whitespaces)
+        guard !raw.isEmpty, !raw.contains("\0") else { return nil }
+        var exact: [String: String] = [:]
+        var folded: [String: [String]] = [:]
+        for p in paths {
+            let n = NoteTree.normalizePath(p)
+            if exact[n] == nil { exact[n] = n }
+            folded[n.lowercased(), default: []].append(n)
+        }
+        let dir = fromPath.contains("/") ? NoteTree.dirOf(NoteTree.normalizePath(fromPath)) : ""
+        for form in decodedForms(raw) {
+            let absolute = form.hasPrefix("/")
+            let ext = (form as NSString).pathExtension.lowercased()
+            let names = extensions.isEmpty || extensions.contains(ext) ? [form] : extensions.map { form + "." + $0 } + [form]
+            // 1 + 2: relative to the note's folder, then the root.
+            var direct: [String] = []
+            for name in names {
+                if !absolute, !dir.isEmpty, let rel = join(dir, name) { direct.append(rel) }
+                if let root = join("", name) { direct.append(root) }
+            }
+            if let hit = direct.lazy.compactMap({ exact[$0] }).first { return hit }
+            for d in direct {
+                if let hits = folded[d.lowercased()], let hit = closest(hits, to: fromPath) { return hit }
+            }
+            // 3: a path suffix anywhere in the book.
+            guard !absolute else { continue }
+            for name in names {
+                guard let tail = join("", name) else { continue }
+                let suffix = "/" + tail
+                let cs = exact.keys.filter { $0.hasSuffix(suffix) }
+                if let hit = closest(cs, to: fromPath) { return hit }
+            }
+            for name in names {
+                guard let tail = join("", name) else { continue }
+                let suffix = "/" + tail.lowercased()
+                let ci = exact.keys.filter { $0.lowercased().hasSuffix(suffix) }
+                if let hit = closest(ci, to: fromPath) { return hit }
+            }
+        }
+        return nil
+    }
+
+    /// The candidate nearest to `fromPath`: most shared leading folders,
+    /// then the shortest path, then A→Z.
+    static func closest(_ candidates: [String], to fromPath: String) -> String? {
+        guard candidates.count > 1 else { return candidates.first }
+        let from = NoteTree.normalizePath(fromPath).split(separator: "/").dropLast()
+        func shared(_ p: String) -> Int {
+            var k = 0
+            for (a, b) in zip(from, p.split(separator: "/").dropLast()) where a == b { k += 1 }
+            return k
+        }
+        return candidates.min { a, b in
+            let sa = shared(a), sb = shared(b)
+            if sa != sb { return sa > sb }
+            let da = a.split(separator: "/").count, db = b.split(separator: "/").count
+            if da != db { return da < db }
+            return a < b
+        }
+    }
+
+    /// The note part of a wikilink (`folder/Name#Heading|alias` →
+    /// `folder/Name`).
+    public static func wikiName(_ raw: String) -> String {
+        String(raw.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
             .split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first.map(String.init)?
             .trimmingCharacters(in: .whitespaces) ?? ""
+    }
+
+    /// `[[Name]]`, `[[folder/Name|alias]]`, `[[Name#Heading]]` written in
+    /// note `fromPath` → note: Obsidian shortest-path resolution
+    /// (`resolveLinkPath`), then the note title as a last resort.
+    public static func findNoteByWiki(_ notes: [ExplorerNote], _ raw: String, from fromPath: String = "") -> ExplorerNote? {
+        let name = wikiName(raw)
         guard !name.isEmpty else { return nil }
-        var lower = name.lowercased()
+        if let path = resolveLinkPath(name, from: fromPath, paths: notes.map(notePath)) {
+            return notes.first { notePath($0) == path }
+        }
+        let decoded = decodedForms(name).last ?? name
+        var lower = decoded.lowercased()
         if lower.hasSuffix(".md") { lower.removeLast(3) }
-        lower = NoteTree.normalizePath(lower)
-        return notes.first { comparable($0) == lower }
-            ?? notes.first { $0.title.trimmingCharacters(in: .whitespaces).lowercased() == lower }
-            ?? notes.first { NoteTree.baseName(comparable($0)) == lower }
+        return notes.first { $0.title.trimmingCharacters(in: .whitespaces).lowercased() == lower }
     }
 
     /// Book-relative target of a relative note href written in note
@@ -98,11 +210,20 @@ public enum LinkRouting {
         return path + ".md"
     }
 
-    /// The note an href points at: exact path, then case-insensitive.
+    /// The note an href points at: the exact path (case-sensitive, then
+    /// not), then the shortest-path rules (an Obsidian markdown link
+    /// `[x](Nota.md)` written by basename).
     public static func findNoteByHref(_ notes: [ExplorerNote], from fromPath: String, _ href: String) -> ExplorerNote? {
         guard let target = resolveNoteHref(href, from: fromPath) else { return nil }
-        let norm: (ExplorerNote) -> String = { NoteTree.normalizePath($0.path.isEmpty ? $0.id + ".md" : $0.path) }
-        return notes.first { norm($0) == target } ?? notes.first { norm($0).lowercased() == target.lowercased() }
+        if let n = notes.first(where: { notePath($0) == target })
+            ?? notes.first(where: { notePath($0).lowercased() == target.lowercased() }) {
+            return n
+        }
+        guard var s = LivePreview.noteHref(href) else { return nil }
+        if let i = s.firstIndex(where: { $0 == "#" || $0 == "?" }) { s = String(s[..<i]) }
+        guard !s.contains("..") else { return nil }
+        guard let path = resolveLinkPath(s, from: fromPath, paths: notes.map(notePath)) else { return nil }
+        return notes.first { notePath($0) == path }
     }
 
     /// Classify an href found in note `fromPath`. `wiki` = the `[[…]]`
@@ -111,10 +232,9 @@ public enum LinkRouting {
     public static func classify(_ notes: [ExplorerNote], from fromPath: String, href raw: String, wiki: Bool = false) -> LinkTarget {
         let h = raw.trimmingCharacters(in: .whitespaces)
         if wiki {
-            if let n = findNoteByWiki(notes, h) { return .note(n) }
-            let name = String(h.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
-                .trimmingCharacters(in: .whitespaces)
-            return .missing(name)
+            if let n = findNoteByWiki(notes, h, from: fromPath) { return .note(n) }
+            let name = wikiName(h)
+            return .missing(decodedForms(name).last ?? name)
         }
         if h.hasPrefix("#") { return .anchor(String(h.dropFirst())) }
         if h.hasPrefix("//") { return .unsafe }
@@ -143,7 +263,12 @@ public enum LinkRouting {
     /// Wiki targets written in `text` (`[[a]]`, `[[b|B]]` → `a`, `b`),
     /// for telling the reader's rewritten `[x](x.md)` links apart.
     public static func wikiTargets(in text: String) -> Set<String> {
-        var out = Set<String>()
+        Set(wikiTargetList(in: text).map { $0.lowercased() })
+    }
+
+    /// Wiki targets written in `text`, as written (case kept), in order.
+    public static func wikiTargetList(in text: String) -> [String] {
+        var out: [String] = []
         var rest = text[...]
         while let open = rest.range(of: "[[") {
             let after = rest[open.upperBound...]
@@ -153,7 +278,7 @@ public enum LinkRouting {
                 let target = inner.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
                 let name = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""
                 let t = name.trimmingCharacters(in: .whitespaces)
-                if !t.isEmpty { out.insert(t.lowercased()) }
+                if !t.isEmpty, !out.contains(t) { out.append(t) }
             }
             rest = after[close.upperBound...]
         }

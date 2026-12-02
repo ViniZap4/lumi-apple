@@ -68,13 +68,19 @@ extension AppState {
     /// The reader rewrites `[[x]]` to `[x](x.md)`; tell those apart by
     /// the wiki targets written in the note.
     func wikiTarget(for href: String, in text: String) -> String? {
-        let targets = LinkRouting.wikiTargets(in: text)
+        let targets = LinkRouting.wikiTargetList(in: text)
         guard !targets.isEmpty else { return nil }
         let file = String(href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
-        var h = (file.removingPercentEncoding ?? file).lowercased()
+        // The rendered href may arrive encoded once or twice
+        // (`Texto%2520e…`); the last decoded form is the written name.
+        var h = (LinkRouting.decodedForms(file).last ?? file).lowercased()
+        if h.hasPrefix("/") { h.removeFirst() }
         if h.hasSuffix(".md") { h.removeLast(3) }
         let base = NoteTree.baseName(h)
-        return targets.first { $0 == h || $0 == base || NoteTree.baseName($0) == base && h.hasSuffix($0) }
+        return targets.first {
+            let t = $0.lowercased()
+            return t == h || t == base || NoteTree.baseName(t) == base && h.hasSuffix(t)
+        }
     }
 
     func classifyLink(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> LinkTarget {

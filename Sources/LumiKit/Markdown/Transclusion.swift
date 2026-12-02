@@ -741,7 +741,7 @@ public enum Transclusion {
             for (line, target) in blockEmbeds(in: body) {
                 let note = target.note.isEmpty
                     ? notes.first { key($0) == current }
-                    : LinkRouting.findNoteByWiki(notes, target.note)
+                    : LinkRouting.findNoteByWiki(notes, target.note, from: current)
                 let path = note.map(key)
                 if depth > maxDepth {
                     steps.append(WalkStep(depth: depth, embed: line, status: .depth, note: path))

@@ -40,7 +40,7 @@ extension AppState {
             guard let host else { return nil }
             found = notes.first { transclusionKey($0) == host || $0.id == host }
         } else {
-            found = LinkRouting.findNoteByWiki(notes, trimmed)
+            found = LinkRouting.findNoteByWiki(notes, trimmed, from: host ?? "")
                 ?? LinkRouting.findNoteByHref(notes, from: host ?? "", trimmed)
         }
         guard let n = found else { return nil }

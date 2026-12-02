@@ -1008,19 +1008,45 @@ public enum MarkdownParser {
     public static func resolve(source: String, baseURL: URL?) -> URL? {
         let trimmed = source.trimmingCharacters(in: .whitespacesAndNewlines)
         // In-document anchors (`#h-intro`, footnotes) stay fragments.
-        if trimmed.hasPrefix("#") { return URL(string: trimmed) }
-        if let direct = URL(string: trimmed), direct.scheme != nil {
+        if trimmed.hasPrefix("#") { return URL(string: encodedRelative("", fragment: String(trimmed.dropFirst()))) }
+        if trimmed.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) != nil,
+           let direct = URL(string: trimmed), direct.scheme != nil {
             return direct
         }
-        guard let baseURL else { return URL(string: trimmed) }
-        // `nota.md#Título`: resolve the path, keep the fragment.
+        // Destinations are percent-encoded (`Texto%20e%20citações.md`):
+        // decode once for the file path. `URL(string:)` would encode the
+        // `%` again (`%2520`) because of the raw `ç`.
+        let path: String, fragment: String?
         if let hash = trimmed.firstIndex(of: "#") {
-            let path = String(trimmed[..<hash])
-            let fragment = String(trimmed[trimmed.index(after: hash)...])
-            let file = URL(fileURLWithPath: path, relativeTo: baseURL).standardized
-            return URL(string: file.absoluteString + "#" + fragment) ?? file
+            path = String(trimmed[..<hash])
+            fragment = String(trimmed[trimmed.index(after: hash)...])
+        } else {
+            path = trimmed
+            fragment = nil
         }
-        return URL(fileURLWithPath: trimmed, relativeTo: baseURL).standardized
+        let filePath = path.removingPercentEncoding ?? path
+        guard let baseURL else { return URL(string: encodedRelative(filePath, fragment: fragment)) }
+        let file = URL(fileURLWithPath: filePath, relativeTo: baseURL).standardized
+        guard let fragment else { return file }
+        // `nota.md#Título`: resolve the path, keep the fragment.
+        return URL(string: file.absoluteString + "#" + encodeURLFragment(fragment)) ?? file
+    }
+
+    /// `path#fragment` as a relative URL string: the decoded path encoded
+    /// exactly once, the fragment kept encoded once.
+    static func encodedRelative(_ path: String, fragment: String?) -> String {
+        let p = path.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed.subtracting(CharacterSet(charactersIn: ":?#"))) ?? path
+        guard let fragment else { return p }
+        return p + "#" + encodeURLFragment(fragment)
+    }
+
+    /// A fragment encoded once: existing `%XX` escapes stay (`A%23B` is a
+    /// heading holding `#`), raw non-ASCII / spaces get encoded.
+    static func encodeURLFragment(_ f: String) -> String {
+        var allowed = CharacterSet.urlFragmentAllowed
+        allowed.remove(charactersIn: "#")
+        allowed.insert("%")
+        return f.addingPercentEncoding(withAllowedCharacters: allowed) ?? f
     }
 }
 
