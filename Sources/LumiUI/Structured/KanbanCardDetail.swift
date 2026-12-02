@@ -1,0 +1,414 @@
+import SwiftUI
+import LumiKit
+
+/// The card detail panel (batch 2026-12-02 DESIGN, Kanban): title,
+/// metadata fields, the continuation lines as a markdown body, subtasks
+/// and actions. Every committed field is ONE card op (`card.edit`,
+/// `card.setMeta`, `card.toggle`, `card.archive`, `card.delete`) planned
+/// against the current text and applied as one `lumi:op` transaction, so
+/// each change is one undo step. The raw text keeps its tokens: the
+/// planners own the format (SPEC-OPS §5.4).
+struct KanbanCardDetail: View {
+    static let width: CGFloat = 360
+
+    let model: KanbanBoardModel
+    let vm: KanbanBoardModel.CardVM
+    let today: String
+    @Environment(\.theme) private var theme
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    @State private var title = ""
+    @State private var body_ = ""
+    @State private var time = ""
+    @State private var estimate = ""
+    @State private var newTag = ""
+    @State private var newAssignee = ""
+    @State private var confirmDelete = false
+    @FocusState private var field: Field?
+
+    enum Field: Hashable { case title, body, time, estimate, tag, assignee }
+
+    /// The live card (its key changes with every edit; the model follows it).
+    private var cur: KanbanBoardModel.CardVM { model.detailCard ?? vm }
+    private var meta: KanbanCardMeta { cur.meta }
+    private var editable: Bool { model.isEditable }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            header
+            Divider().overlay(theme.separator)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    titleField
+                    fields
+                    bodyField
+                    if meta.subtasks.total > 0 { subtasks }
+                    stamps
+                    actions
+                }
+                .padding(16)
+                .disabled(!editable)
+            }
+        }
+        .frame(width: Self.width)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(theme.overlayBackground)
+        .overlay(alignment: .leading) { Rectangle().fill(theme.border.opacity(0.7)).frame(width: 0.5) }
+        .shadow(color: .black.opacity(theme.isDark ? 0.35 : 0.10), radius: 14, x: -4)
+        .onAppear(perform: load)
+        .onChange(of: meta) { _, _ in load(keepFocused: true) }
+        .onChange(of: field) { old, _ in commit(old) }
+        .onKeyPress(.escape) {
+            if field != nil { field = nil; return .handled }
+            model.closeDetail()
+            return .handled
+        }
+    }
+
+    // MARK: - Sections
+
+    private var header: some View {
+        HStack(spacing: 8) {
+            if cur.card.hasCheckbox {
+                Button { model.toggleDone(cur) } label: {
+                    Label(cur.card.checked ? "Concluído" : "Concluir",
+                          systemImage: cur.card.checked ? "checkmark.circle.fill" : "circle")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(cur.card.checked ? StructuredStyle.preset(4) : theme.textDim)
+                }
+                .buttonStyle(.plain)
+                .help("Concluir / reabrir (x)")
+            }
+            Spacer()
+            if model.lanes.indices.contains(cur.card.lane) {
+                Text(model.lanes[cur.card.lane].lane.title)
+                    .font(.caption)
+                    .foregroundStyle(theme.textDim)
+                    .lineLimit(1)
+            }
+            Button { model.closeDetail() } label: {
+                Image(systemName: "xmark")
+                    .font(.system(size: 11, weight: .semibold))
+                    .foregroundStyle(theme.textDim)
+                    .frame(width: 22, height: 22)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .help("Fechar (Esc)")
+        }
+        .padding(.horizontal, 16)
+        .frame(height: 44)
+    }
+
+    private var titleField: some View {
+        TextField("Título", text: $title, axis: .vertical)
+            .textFieldStyle(.plain)
+            .font(.system(size: 17, weight: .semibold))
+            .foregroundStyle(theme.text)
+            .lineLimit(1...5)
+            .focused($field, equals: .title)
+            .onSubmit { commit(.title) }
+    }
+
+    private var fields: some View {
+        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
+            GridRow {
+                label("Prazo", "calendar")
+                HStack(spacing: 6) {
+                    if let due = meta.due, let d = Self.date(due) {
+                        DatePicker("", selection: Binding(get: { d }, set: { setDue(Self.iso($0)) }), displayedComponents: .date)
+                            .labelsHidden()
+                            .datePickerStyle(.field)
+                            .environment(\.locale, Locale(identifier: "pt_BR"))
+                        let level = KanbanCardMeta.dueLevel(due, today: today)
+                        Text(KanbanCardMeta.dueLabel(due, today: today))
+                            .font(.caption)
+                            .foregroundStyle(level == .overdue ? theme.error : level == .soon ? theme.warning : theme.textDim)
+                        clearButton { setDue(nil) }
+                    } else {
+                        quiet("Hoje") { setDue(today) }
+                        quiet("Amanhã") { setDue(Self.iso(Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())) }
+                        quiet("Escolher…") { setDue(Self.iso(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())) }
+                    }
+                }
+            }
+            GridRow {
+                label("Hora", "clock")
+                HStack(spacing: 6) {
+                    TextField("14:00", text: $time)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 70)
+                        .focused($field, equals: .time)
+                        .onSubmit { commit(.time) }
+                    if meta.time != nil { clearButton { model.setMeta(cur, KanbanMetaChange(time: .some(nil))) } }
+                }
+            }
+            GridRow {
+                label("Prioridade", "flag")
+                Picker("", selection: Binding(get: { meta.priority ?? "" }, set: { p in
+                    model.setMeta(cur, KanbanMetaChange(priority: .some(p.isEmpty ? nil : p)))
+                })) {
+                    Text("—").tag("")
+                    Text("P1").tag("p1")
+                    Text("P2").tag("p2")
+                    Text("P3").tag("p3")
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 200)
+            }
+            GridRow {
+                label("Etiquetas", "number")
+                tokenList(meta.tags, prefix: "#", draft: $newTag, field: .tag, placeholder: "nova etiqueta") { t in
+                    model.setMeta(cur, KanbanMetaChange(removeTags: [t]))
+                }
+            }
+            GridRow {
+                label("Pessoas", "person")
+                tokenList(meta.assignees, prefix: "@", draft: $newAssignee, field: .assignee, placeholder: "usuário") { u in
+                    model.setMeta(cur, KanbanMetaChange(removeAssignees: [u]))
+                }
+            }
+            GridRow {
+                label("Estimativa", "gauge.with.dots.needle.33percent")
+                HStack(spacing: 6) {
+                    TextField("pts", text: $estimate)
+                        .textFieldStyle(.roundedBorder)
+                        .frame(width: 70)
+                        .focused($field, equals: .estimate)
+                        .onSubmit { commit(.estimate) }
+                    if meta.estimate != nil { clearButton { model.setMeta(cur, KanbanMetaChange(estimate: .some(nil))) } }
+                }
+            }
+        }
+        .font(.callout)
+    }
+
+    private var bodyField: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            label("Descrição", "text.alignleft")
+            TextEditor(text: $body_)
+                .font(.system(size: 13))
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 72, maxHeight: 220)
+                .focused($field, equals: .body)
+                .overlay(alignment: .topLeading) {
+                    if body_.isEmpty {
+                        Text("Markdown: detalhes, - [ ] subtarefas…")
+                            .font(.system(size: 13))
+                            .foregroundStyle(theme.textDim.opacity(0.7))
+                            .padding(.leading, 5)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .padding(6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(theme.background))
+                .overlay(RoundedRectangle(cornerRadius: 7).stroke(field == .body ? theme.accent : theme.border.opacity(0.7),
+                                                                  lineWidth: field == .body ? 1.2 : 0.5))
+                .onKeyPress(.return, phases: .down) { press in
+                    // ⌘↩ saves; plain ↩ is a new line (TextEditor's own).
+                    guard press.modifiers.contains(.command) else { return .ignored }
+                    commit(.body)
+                    return .handled
+                }
+            Text("⌘↩ ou clique fora para salvar")
+                .font(.caption2)
+                .foregroundStyle(theme.textDim)
+        }
+    }
+
+    private var subtasks: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            let s = meta.subtasks
+            label("Subtarefas \(s.done)/\(s.total)", "checklist")
+            ForEach(Array(Self.subtaskLines(meta.body).enumerated()), id: \.offset) { i, t in
+                Button { model.toggleSubtask(cur, i) } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 6) {
+                        Image(systemName: t.done ? "checkmark.square.fill" : "square")
+                            .foregroundStyle(t.done ? StructuredStyle.preset(4) : theme.textDim)
+                        Text(t.text)
+                            .foregroundStyle(t.done ? theme.textDim : theme.text)
+                            .strikethrough(t.done, color: theme.textDim)
+                            .multilineTextAlignment(.leading)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .font(.callout)
+    }
+
+    @ViewBuilder
+    private var stamps: some View {
+        if meta.created != nil || meta.done != nil {
+            HStack(spacing: 10) {
+                if let c = meta.created { Text("Criado \(KanbanCardMeta.dueLabel(c, today: today))") }
+                if let d = meta.done { Text("Concluído \(KanbanCardMeta.dueLabel(d, today: today))") }
+            }
+            .font(.caption)
+            .foregroundStyle(theme.textDim)
+        }
+    }
+
+    private var actions: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Divider().overlay(theme.separator)
+            if confirmDelete {
+                HStack(spacing: 8) {
+                    Text("Excluir este cartão?")
+                        .font(.callout.weight(.medium))
+                        .foregroundStyle(theme.error)
+                    Spacer()
+                    Button("Cancelar") { confirmDelete = false }
+                        .controlSize(.small)
+                    Button("Excluir", role: .destructive) { model.delete(cur) }
+                        .controlSize(.small)
+                }
+            } else {
+                HStack(spacing: 14) {
+                    Button { model.archive(cur) } label: { Label("Arquivar", systemImage: "archivebox") }
+                        .help("Move para ## Archive (desfaz com u)")
+                    Spacer()
+                    Button(role: .destructive) { confirmDelete = true } label: { Label("Excluir", systemImage: "trash") }
+                        .foregroundStyle(theme.error)
+                }
+                .buttonStyle(.plain)
+                .font(.callout)
+                .foregroundStyle(theme.textDim)
+            }
+        }
+    }
+
+    // MARK: - Pieces
+
+    private func label(_ s: String, _ icon: String) -> some View {
+        Label(s, systemImage: icon)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(theme.textDim)
+            .labelStyle(.titleAndIcon)
+            .gridColumnAlignment(.leading)
+    }
+
+    private func clearButton(_ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: "xmark.circle.fill").foregroundStyle(theme.textDim.opacity(0.7))
+        }
+        .buttonStyle(.plain)
+        .help("Remover")
+    }
+
+    private func quiet(_ s: String, _ action: @escaping () -> Void) -> some View {
+        Button(s, action: action)
+            .buttonStyle(.plain)
+            .font(.caption.weight(.medium))
+            .foregroundStyle(theme.accent)
+            .padding(.horizontal, 7).padding(.vertical, 2)
+            .background(Capsule().fill(theme.accent.opacity(0.10)))
+    }
+
+    private func tokenList(_ items: [String], prefix: String, draft: Binding<String>, field f: Field, placeholder: String,
+                           remove: @escaping (String) -> Void) -> some View {
+        FlowRow(spacing: 5, lineSpacing: 5) {
+            ForEach(items, id: \.self) { t in
+                HStack(spacing: 3) {
+                    Text(prefix + t)
+                    Button { remove(t) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
+                        .buttonStyle(.plain)
+                        .help("Remover")
+                }
+                .font(.caption.weight(.medium))
+                .foregroundStyle(theme.accent)
+                .padding(.horizontal, 7).padding(.vertical, 3)
+                .background(Capsule().fill(theme.accent.opacity(0.12)))
+            }
+            TextField(placeholder, text: draft)
+                .textFieldStyle(.plain)
+                .font(.caption)
+                .frame(width: 96)
+                .focused($field, equals: f)
+                .onSubmit { commit(f) }
+        }
+    }
+
+    // MARK: - Commit
+
+    private func load() { load(keepFocused: false) }
+
+    /// Drafts follow the card (a peer's edit too), except the field being
+    /// typed in.
+    private func load(keepFocused: Bool) {
+        let m = meta
+        if !(keepFocused && field == .title) { title = m.editableTitle.trimmingCharacters(in: .whitespaces) }
+        if !(keepFocused && field == .body) { body_ = m.body }
+        if !(keepFocused && field == .time) { time = m.time ?? "" }
+        if !(keepFocused && field == .estimate) { estimate = m.estimate.map { KanbanCardMeta.estimateLabel($0).components(separatedBy: " ")[0] } ?? "" }
+    }
+
+    /// Commit one field (on submit or when focus leaves it): one op.
+    private func commit(_ f: Field?) {
+        guard let f, editable else { return }
+        switch f {
+        case .title:
+            model.setTitle(cur, title)
+        case .body:
+            model.setBody(cur, body_)
+        case .time:
+            let t = time.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty {
+                if meta.time != nil { model.setMeta(cur, KanbanMetaChange(time: .some(nil))) }
+            } else if t != meta.time {
+                if t.range(of: #"^\d{1,2}:\d{2}$"#, options: .regularExpression) != nil {
+                    model.setMeta(cur, KanbanMetaChange(time: .some(t)))
+                } else {
+                    model.flash("Hora no formato 14:00")
+                    time = meta.time ?? ""
+                }
+            }
+        case .estimate:
+            let t = estimate.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+            if t.isEmpty {
+                if meta.estimate != nil { model.setMeta(cur, KanbanMetaChange(estimate: .some(nil))) }
+            } else if let v = Double(t), v >= 0 {
+                if v != meta.estimate { model.setMeta(cur, KanbanMetaChange(estimate: .some(t))) }
+            } else {
+                model.flash("Estimativa: um número")
+                load(keepFocused: false)
+            }
+        case .tag:
+            let tags = Self.words(newTag, strip: "#").filter { !meta.tags.contains($0) }
+            newTag = ""
+            if !tags.isEmpty { model.setMeta(cur, KanbanMetaChange(addTags: tags)) }
+        case .assignee:
+            let users = Self.words(newAssignee, strip: "@").filter { !meta.assignees.contains($0) }
+            newAssignee = ""
+            if !users.isEmpty { model.setMeta(cur, KanbanMetaChange(addAssignees: users)) }
+        }
+    }
+
+    private func setDue(_ iso: String?) {
+        model.setMeta(cur, KanbanMetaChange(due: .some(iso)))
+    }
+
+    static func words(_ s: String, strip: Character) -> [String] {
+        s.split(whereSeparator: { $0 == " " || $0 == "," })
+            .map { String($0.drop { $0 == strip }) }
+            .filter { !$0.isEmpty }
+    }
+
+    static func subtaskLines(_ body: String) -> [(done: Bool, text: String)] {
+        body.split(separator: "\n").compactMap { l in
+            let t = Array(l.drop { $0 == " " || $0 == "\t" })
+            guard t.count >= 5, "-*+".contains(t[0]), t[1] == " ", t[2] == "[", t[4] == "]" else { return nil }
+            return (t[3] != " ", String(t.dropFirst(5)).trimmingCharacters(in: .whitespaces))
+        }
+    }
+
+    static func date(_ iso: String) -> Date? {
+        let p = iso.split(separator: "-").compactMap { Int($0) }
+        guard p.count == 3 else { return nil }
+        return Calendar.current.date(from: DateComponents(year: p[0], month: p[1], day: p[2], hour: 12))
+    }
+
+    static func iso(_ d: Date) -> String { KanbanCardMeta.today(d) }
+}

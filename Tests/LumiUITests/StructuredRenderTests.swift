@@ -76,6 +76,70 @@ struct StructuredRenderTests {
         try Self.png(h, "board-confirm-\(mode)")
     }
 
+    static let metaBoard = """
+    ---
+    kanban-plugin: board
+    lumi-wip:
+      Fazendo: 1
+    ---
+
+    ## A fazer
+
+    - [ ] Revisar #design tokens @{2026-12-01} @@{14:00} #p1 [est:: 3] @ana.souza ➕ 2026-11-28
+    \t- [ ] primeiro passo
+    \t- [x] segundo passo
+    - [ ] Escrever a [[Comece aqui|introdução]] @{2026-12-03} #p2 @bruno
+    - [ ] Card sem metadados
+
+    ## Fazendo
+
+    - [ ] Kanban parser @{2026-12-20} #p3 [est:: 2]
+    - [ ] Acima do limite WIP #docs
+
+    ## Feito
+
+    **Complete**
+    - [x] Ship v0.1.0 ✅ 2026-11-30
+
+    """
+
+    @Test("board: metadata chips, quiet checkbox, WIP, detail panel (batch 1202)", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func boardChips(theme: LumiTheme) throws {
+        let lt = MemoryLiveText(Self.metaBoard)
+        let m = KanbanBoardModel(doc: lt)
+        m.setCursor(KanbanCursor(lane: 0, card: 1))
+        let size = NSSize(width: 1180, height: 620)
+        let h = Self.host(KanbanBoardView(model: m, title: "Sprint", motion: false, embedded: true)
+                              .environment(\.lumiMotionClock, 30), theme: theme, size: size)
+        Self.settle(h)
+        #expect(m.cardFrames.count == 6)
+        #expect(m.laneHeaderFrames.count == 3)
+        let mode = theme.tokens.isDark ? "dark" : "light"
+        try Self.png(h, "mac-board-chips-\(mode)")
+        m.openDetail(m.lanes[0].cards[0])
+        Self.settle(h)
+        try Self.png(h, "mac-board-detail-\(mode)")
+        m.closeDetail()
+        // Mid-drag through the board-level gesture path: target from the
+        // frames, the ghost under the pointer, the slot in lane 2.
+        let d = try #require(m.dragTarget(at: CGPoint(x: (m.cardFrames[m.lanes[0].cards[2].id]?.midX ?? 0), y: (m.cardFrames[m.lanes[0].cards[2].id]?.midY ?? 0))))
+        m.beginDrag(d)
+        let lane1 = try #require(m.laneFrames[m.lanes[1].id])
+        m.updateDrag(to: CGPoint(x: lane1.midX + 20, y: lane1.minY + 60))
+        Self.settle(h)
+        try Self.png(h, "mac-board-drag-\(mode)")
+        #expect(m.drag?.toLane == 1 && m.drag?.toIndex == 0)
+        m.endDrag()
+        #expect(m.board.lanes[1].cards.first?.text == "Card sem metadados")
+        m.startNew(lane: 0, index: m.lanes[0].total)
+        Self.settle(h)
+        try Self.png(h, "mac-board-quickadd-\(mode)")
+        m.cancelEdit()
+        m.requestDeleteLane(2)
+        Self.settle(h)
+        try Self.png(h, "mac-board-lane-delete-\(mode)")
+    }
+
     @Test("canvas: groups, cards, edges, selection (dark + light)", arguments: [LumiTheme.tokyoNight, .tokyoDay])
     func canvas(theme: LumiTheme) throws {
         let lt = MemoryLiveText(Self.fixture("canvas/obsidian.canvas"))

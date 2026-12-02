@@ -58,7 +58,7 @@ struct KanbanBoardModelTests {
         m.commitEdit()
         #expect(m.board.lanes[0].cards.last?.text == "Brand new")
         #expect(m.focusedCard?.card.text == "Brand new")
-        _ = m.handleKey(StructuredKey("Enter"))
+        _ = m.handleKey(StructuredKey("i"))
         m.draft = "Renamed\nsecond line"
         m.commitEdit()
         #expect(m.board.lanes[0].cards.last?.text == "Renamed\nsecond line")

@@ -3,10 +3,19 @@ import LumiKit
 
 /// Kanban Board view (SPEC-PARTE2 §5) over a `KanbanBoardModel`.
 ///
-/// Columns side by side, cards rendered with the shared prose renderer
-/// (compact). Keys: h/l j/k, H/L J/K, a/o/O, A, Enter/i, x, dd (inline
-/// confirm), /, r, < >, u / ⌃r. Mouse: drag cards and columns (animated
-/// reordering, Reduce Motion aware), double-click edits.
+/// Columns side by side; cards show their title (compact prose, tokens
+/// removed), metadata chips and a quiet done box. Keys: h/l j/k, H/L J/K,
+/// a/o/O, A, Enter (detail) / i (inline), x, dd (inline confirm), /, r,
+/// < >, u / ⌃r. Mouse: click opens the card's detail panel, double-click
+/// edits inline, drag moves cards and columns.
+///
+/// Drag (#21): the BOARD owns the drag gesture and finds the card under
+/// the press from the measured frames. A gesture attached to the card
+/// died with the card's view the moment the card left its slot, which
+/// stranded the drag (the ghost froze, nothing dropped). The pointer
+/// lives in `model.pointer`, read by the ghost alone, so a drag frame
+/// re-renders the ghost, not the board; the board re-renders only when
+/// the drop slot changes, and the move commits once, on drop.
 public struct KanbanBoardView: View {
     @Bindable var model: KanbanBoardModel
     let title: String
@@ -26,12 +35,20 @@ public struct KanbanBoardView: View {
     static let laneWidth: CGFloat = 272
     /// Lane width: fills the board's width (space pass) between 260 and 400.
     @State private var laneW: CGFloat = 272
-    /// Horizontal drag velocity → the dragged card leans (≤ 7°).
-    @State private var lean: Double = 0
     /// Bumped per card when it lands: the drop bounce.
     @State private var landed: [String: Int] = [:]
+    /// The press did not start on a draggable thing: ignore the rest.
+    @State private var dragRejected = false
+    @State private var scroll = ScrollPosition()
+    @State private var scrollGeo = ScrollMetrics()
     @Environment(\.lumiMotionPolicy) private var policy
     static let space = "kanban-board"
+
+    struct ScrollMetrics: Equatable {
+        var offset: CGPoint = .zero
+        var content: CGSize = .zero
+        var container: CGSize = .zero
+    }
 
     public init(model: KanbanBoardModel, title: String = "", status: String? = nil, motion: Bool = true, onSource: (() -> Void)? = nil,
                 embedded: Bool = false) {
@@ -44,6 +61,7 @@ public struct KanbanBoardView: View {
     }
 
     private var animates: Bool { motion && !systemReduceMotion }
+    private var today: String { KanbanCardMeta.today() }
 
     public var body: some View {
         VStack(spacing: 0) {
@@ -52,7 +70,7 @@ public struct KanbanBoardView: View {
                 Divider().overlay(theme.separator)
             }
             ScrollViewReader { proxy in
-                ScrollView(.horizontal) {
+                ScrollView([.horizontal, .vertical]) {
                     HStack(alignment: .top, spacing: 12) {
                         ForEach(Array(model.laneOrder.enumerated()), id: \.element?.id) { _, lane in
                             if let lane, let li = model.lanes.firstIndex(where: { $0.id == lane.id }) {
@@ -65,8 +83,15 @@ public struct KanbanBoardView: View {
                         addLaneColumn
                     }
                     .padding(16)
+                    .padding(.trailing, model.detailCard != nil ? KanbanCardDetail.width : 0)
                     .animation(StructuredStyle.animation(animates), value: model.laneOrder.map { $0?.id })
+                    .contentShape(Rectangle())
+                    .simultaneousGesture(boardDrag)
                 }
+                .scrollPosition($scroll)
+                .onScrollGeometryChange(for: ScrollMetrics.self) { g in
+                    ScrollMetrics(offset: g.contentOffset, content: g.contentSize, container: g.containerSize)
+                } action: { _, m in scrollGeo = m }
                 .scrollIndicators(.automatic)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
                     // Columns fill the width: n lanes + the add column.
@@ -75,16 +100,17 @@ public struct KanbanBoardView: View {
                     laneW = max(260, min(400, room / n))
                 }
                 .onChange(of: model.cur) { _, c in
-                    guard model.lanes.indices.contains(c.lane) else { return }
+                    guard model.drag == nil, model.lanes.indices.contains(c.lane) else { return }
                     withAnimation(StructuredStyle.animation(animates)) { proxy.scrollTo(model.lanes[c.lane].id) }
                 }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(name: Self.space)
-        .overlay(alignment: .topLeading) { ghost }
+        .overlay(alignment: .topLeading) { KanbanDragGhost(model: model, animates: animates) }
+        .overlay(alignment: .trailing) { detailPanel }
         .overlay(alignment: .bottom) { noticeView }
-        .overlay(alignment: .bottomTrailing) { if embedded { floatingTools } }
+        .overlay(alignment: .bottomTrailing) { if embedded && model.detailCard == nil { floatingTools } }
         .background(theme.background)
         .focusable()
         .focusEffectDisabled()
@@ -97,6 +123,7 @@ public struct KanbanBoardView: View {
         .onChange(of: model.focusRequest) { _, _ in focused = true }
         .onChange(of: model.filterOpen) { _, open in if open { filterFocused = true } }
         .onChange(of: model.editing) { _, e in if e != nil { fieldFocused = true } }
+        .task(id: model.drag != nil) { await autoScroll() }
     }
 
     // MARK: - Toolbar
@@ -105,7 +132,7 @@ public struct KanbanBoardView: View {
         HStack(spacing: 10) {
             Image(systemName: "rectangle.split.3x1")
                 .foregroundStyle(theme.accent)
-            Text(title.isEmpty ? "Board" : title)
+            Text(title.isEmpty ? "Quadro" : title)
                 .font(.headline)
                 .foregroundStyle(theme.text)
                 .lineLimit(1)
@@ -149,7 +176,7 @@ public struct KanbanBoardView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "line.3.horizontal.decrease")
                         .foregroundStyle(theme.textDim)
-                    TextField("Filter cards", text: $model.filter)
+                    TextField("Filtrar cartões", text: $model.filter)
                         .textFieldStyle(.plain)
                         .frame(width: 160)
                         .focused($filterFocused)
@@ -173,10 +200,12 @@ public struct KanbanBoardView: View {
 
     private func laneColumn(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some View {
         let focusedLane = model.cur.lane == li
+        let slots = model.slots(lane: li)
         return VStack(alignment: .leading, spacing: 8) {
             laneHeader(lane, index: li, focused: focusedLane)
+            if model.confirmLane == li { laneDeleteConfirm(lane, index: li) }
             VStack(spacing: 8) {
-                ForEach(Array(model.slots(lane: li).enumerated()), id: \.element.id) { pos, slot in
+                ForEach(Array(slots.enumerated()), id: \.element.id) { pos, slot in
                     if case let .new(nl, _, idx) = model.editing, nl == li, idx == pos { newCardField }
                     switch slot {
                     case let .card(vm):
@@ -186,31 +215,35 @@ public struct KanbanBoardView: View {
                         RoundedRectangle(cornerRadius: 8)
                             .strokeBorder(theme.ramp.accentLine, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4]))
                             .background(RoundedRectangle(cornerRadius: 8).fill(theme.ramp.accentWash))
-                            .shadow(color: theme.ramp.accentGlow, radius: 10)
-                            .lumiBreathing(low: 0.6, period: LumiDuration.breath)
+                            .lumiBreathing(low: 0.6, period: LumiDuration.breath, active: animates)
                             .frame(height: h)
                             .transition(.opacity)
                     }
                 }
-                if case let .new(nl, _, idx) = model.editing, nl == li, idx >= model.slots(lane: li).count { newCardField }
+                if case let .new(nl, _, idx) = model.editing, nl == li, idx >= slots.count { newCardField }
                 if lane.cards.isEmpty && model.drag == nil && model.editing == nil {
-                    Text(model.isFiltering ? "No matches" : "No cards")
+                    Text(model.isFiltering ? "Nada encontrado" : "Sem cartões")
                         .font(.caption)
                         .foregroundStyle(theme.textDim)
                         .frame(maxWidth: .infinity, minHeight: 36)
                 }
             }
-            .animation(StructuredStyle.animation(animates), value: model.slots(lane: li).map(\.id))
-            Button {
-                model.startNew(lane: li, index: lane.total)
-            } label: {
-                Label("Add card", systemImage: "plus")
-                    .font(.callout)
-                    .foregroundStyle(theme.textDim)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            .animation(StructuredStyle.animation(animates), value: slots.map(\.id))
+            if model.isEditable, !isAddingHere(li) {
+                Button {
+                    model.startNew(lane: li, index: lane.total)
+                } label: {
+                    Label("Adicionar cartão", systemImage: "plus")
+                        .font(.callout)
+                        .foregroundStyle(theme.textDim)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .padding(.horizontal, 4)
+                .padding(.vertical, 2)
+                .help("Adicionar cartão (a)")
             }
-            .buttonStyle(.plain)
-            .padding(.horizontal, 4)
         }
         .padding(10)
         .frame(width: laneW, alignment: .top)
@@ -226,17 +259,31 @@ public struct KanbanBoardView: View {
         .opacity(model.drag?.kind == .lane && model.drag?.key == lane.id ? 0 : 1)
     }
 
+    private func isAddingHere(_ li: Int) -> Bool {
+        if case let .new(nl, _, _) = model.editing { return nl == li }
+        return false
+    }
+
+    private func wipColor(_ level: KanbanBoardModel.WipLevel?) -> Color {
+        switch level {
+        case .at?: return theme.warning
+        case .over?: return theme.error
+        default: return theme.textDim
+        }
+    }
+
     private func laneHeader(_ lane: KanbanBoardModel.LaneVM, index li: Int, focused: Bool) -> some View {
-        HStack(spacing: 6) {
+        let level = KanbanBoardModel.wipLevel(count: lane.total, limit: lane.wip)
+        return HStack(spacing: 6) {
             if case let .lane(el, _) = model.editing, el == li {
-                TextField("Column title", text: $model.draft)
+                TextField("Título da coluna", text: $model.draft)
                     .textFieldStyle(.plain)
                     .font(.system(.subheadline, weight: .semibold))
                     .focused($fieldFocused)
                     .onSubmit { model.commitEdit() }
                     .onKeyPress(.escape) { model.cancelEdit(); return .handled }
             } else {
-                Text(lane.lane.title.isEmpty ? "Untitled" : lane.lane.title)
+                Text(lane.lane.title.isEmpty ? "Sem título" : lane.lane.title)
                     .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(focused ? theme.text : theme.text.opacity(0.85))
                     .lineLimit(1)
@@ -245,20 +292,78 @@ public struct KanbanBoardView: View {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.caption)
                     .foregroundStyle(StructuredStyle.preset(4))
-                    .help("Cards moved here are marked done")
+                    .help("Cartões movidos para cá ficam concluídos")
             }
             Spacer(minLength: 4)
-            Text(model.isFiltering ? "\(lane.cards.count)/\(lane.total)" : "\(lane.total)")
-                .font(.caption.monospacedDigit())
-                .foregroundStyle(theme.textDim)
-                .padding(.horizontal, 6).padding(.vertical, 1)
-                .background(Capsule().fill(theme.muted.opacity(0.18)))
+            Group {
+                if let wip = lane.wip {
+                    Text(model.isFiltering ? "\(lane.cards.count) · \(lane.total)/\(wip)" : "\(lane.total)/\(wip)")
+                        .help(level == .over ? "Acima do limite WIP (\(wip))" : level == .at ? "No limite WIP (\(wip))" : "Limite WIP \(wip)")
+                } else {
+                    Text(model.isFiltering ? "\(lane.cards.count)/\(lane.total)" : "\(lane.total)")
+                }
+            }
+            .font(.caption.monospacedDigit().weight(level == nil || level == .under ? .regular : .semibold))
+            .foregroundStyle(wipColor(level))
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Capsule().fill((level == nil || level == .under ? theme.muted : wipColor(level)).opacity(0.18)))
+            if model.isEditable { laneMenu(lane, index: li) }
         }
         .padding(.horizontal, 4)
         .frame(height: 24)
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { model.startRename(lane: li) }
-        .gesture(laneDrag(lane, index: li))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.laneHeaderFrames[lane.id] = $0 }
+    }
+
+    private func laneMenu(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some View {
+        Menu {
+            Button("Renomear") { model.startRename(lane: li) }
+            Menu("Limite WIP") {
+                Button(lane.wip == nil ? "✓ Sem limite" : "Sem limite") { model.setWip(lane: li, limit: nil) }
+                Divider()
+                ForEach(1...10, id: \.self) { n in
+                    Button(lane.wip == n ? "✓ \(n)" : "\(n)") { model.setWip(lane: li, limit: n) }
+                }
+            }
+            Divider()
+            Button("Mover para a esquerda") { model.moveLane(from: li, toIndex: li - 1) }
+                .disabled(li == 0)
+            Button("Mover para a direita") { model.moveLane(from: li, toIndex: li + 1) }
+                .disabled(li >= model.lanes.count - 1)
+            Button("Nova coluna") { model.startNewLane() }
+            Divider()
+            Button("Excluir coluna…", role: .destructive) { model.requestDeleteLane(li) }
+        } label: {
+            Image(systemName: "ellipsis")
+                .font(.system(size: 11, weight: .semibold))
+                .foregroundStyle(theme.textDim)
+                .frame(width: 18, height: 18)
+                .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .help("Ações da coluna")
+    }
+
+    private func laneDeleteConfirm(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(lane.total == 0 ? "Excluir a coluna?" : "Excluir a coluna e \(lane.total) \(lane.total == 1 ? "cartão" : "cartões")?")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(theme.error)
+            HStack(spacing: 8) {
+                Button("Excluir", role: .destructive) { model.confirmDeleteLane(true) }
+                    .controlSize(.small)
+                Button("Cancelar") { model.confirmDeleteLane(false) }
+                    .controlSize(.small)
+                Text("y / n").font(.caption2.monospaced()).foregroundStyle(theme.textDim)
+            }
+        }
+        .padding(8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8).fill(theme.error.opacity(0.10)))
     }
 
     private var lanePlaceholder: some View {
@@ -270,7 +375,7 @@ public struct KanbanBoardView: View {
     private var addLaneColumn: some View {
         Group {
             if model.editing == .newLane {
-                TextField("New column", text: $model.draft)
+                TextField("Nova coluna", text: $model.draft)
                     .textFieldStyle(.plain)
                     .font(.system(.subheadline, weight: .semibold))
                     .focused($fieldFocused)
@@ -279,29 +384,53 @@ public struct KanbanBoardView: View {
                     .padding(12)
                     .frame(width: laneW, alignment: .leading)
                     .background(RoundedRectangle(cornerRadius: 12).fill(theme.overlayBackground))
-            } else {
+                    .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.accent, lineWidth: 1))
+            } else if model.isEditable {
                 Button { model.startNewLane() } label: {
-                    Label("Add column", systemImage: "plus")
+                    Label("Nova coluna", systemImage: "plus")
                         .font(.callout)
                         .foregroundStyle(theme.textDim)
                         .padding(12)
                         .frame(width: 160, alignment: .leading)
                         .background(RoundedRectangle(cornerRadius: 12).strokeBorder(theme.border.opacity(0.6), style: StrokeStyle(lineWidth: 1, dash: [4, 4])))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .help("Nova coluna (A)")
             }
         }
     }
 
     // MARK: - Cards
 
+    /// Quick add / inline edit: Enter commits (quick add stays open for
+    /// the next card), Shift-Enter is a new line, Esc closes.
     private var newCardField: some View {
-        TextField("Card text", text: $model.draft, axis: .vertical)
+        let adding: Bool = { if case .new = model.editing { return true }; return false }()
+        return TextField(adding ? "Título do cartão — @{data} #tag @pessoa" : "Texto do cartão", text: $model.draft, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...8)
             .focused($fieldFocused)
-            .onSubmit { model.commitEdit() }
-            .onKeyPress(.escape) { model.cancelEdit(); return .handled }
+            .onKeyPress(phases: .down) { press in
+                switch press.key {
+                case .return:
+                    if press.modifiers.contains(.shift) {
+                        model.draft += "\n"
+                    } else {
+                        model.commitEdit(keepAdding: adding)
+                    }
+                    return .handled
+                case .escape:
+                    if adding && !model.draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+                        model.commitEdit()
+                    } else {
+                        model.cancelEdit()
+                    }
+                    return .handled
+                default:
+                    return .ignored
+                }
+            }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(theme.background))
             .overlay(RoundedRectangle(cornerRadius: 8).stroke(theme.accent, lineWidth: 1.5))
@@ -313,13 +442,19 @@ public struct KanbanBoardView: View {
         if case let .card(key, _) = model.editing, key == vm.id {
             newCardField
         } else {
-            KanbanCardView(card: vm.card, focused: isFocused, confirming: model.confirmKey == vm.id,
+            KanbanCardView(card: vm.card, meta: vm.meta, today: today, focused: isFocused,
+                           selected: model.detailCard?.id == vm.id,
+                           confirming: model.confirmKey == vm.id, editable: model.isEditable,
                            onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) })
+                .equatable()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.cardFrames[vm.id] = $0 }
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.setCursor(KanbanCursor(lane: li, card: ci)); model.startEdit(vm) }
-                .onTapGesture { model.setCursor(KanbanCursor(lane: li, card: ci)); focused = true }
-                .gesture(cardDrag(vm, lane: li, index: ci))
+                .onTapGesture {
+                    model.setCursor(KanbanCursor(lane: li, card: ci))
+                    if model.isEditable { model.openDetail(vm) }
+                    focused = true
+                }
                 .lumiHoverLift(1)
                 // Cards pop in on open (a ripple) and bounce when they land.
                 .lumiEnter(MotionFrom(scale: 1.04, y: -3, opacity: landed[vm.id] == nil ? 0 : 1), spring: .bouncy,
@@ -328,76 +463,81 @@ public struct KanbanBoardView: View {
         }
     }
 
-    private func cardDrag(_ vm: KanbanBoardModel.CardVM, lane li: Int, index ci: Int) -> some Gesture {
+    /// One drag gesture for the whole board (see the type comment).
+    private var boardDrag: some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.space))
             .onChanged { v in
                 if model.drag == nil {
-                    model.setCursor(KanbanCursor(lane: li, card: ci))
-                    let f = model.cardFrames[vm.id] ?? CGRect(origin: v.startLocation, size: CGSize(width: laneW - 20, height: 48))
-                    model.beginDrag(.init(kind: .card, key: vm.id, fromLane: li, fromIndex: ci, size: f.size,
-                                          grab: CGPoint(x: v.startLocation.x - f.minX, y: v.startLocation.y - f.minY),
-                                          location: v.location))
+                    guard !dragRejected, model.canDrag(), var d = model.dragTarget(at: v.startLocation) else {
+                        dragRejected = true
+                        return
+                    }
+                    if d.kind == .card {
+                        model.setCursor(KanbanCursor(lane: d.fromLane, card: d.fromIndex))
+                    } else {
+                        model.setCursor(KanbanCursor(lane: d.fromLane, card: model.cur.lane == d.fromLane ? model.cur.card : 0))
+                    }
+                    d.location = v.location
+                    withAnimation(StructuredStyle.animation(animates)) { model.beginDrag(d) }
                 }
-                withAnimation(StructuredStyle.animation(animates)) { model.updateDrag(to: v.location) }
-                // Lean with horizontal velocity (≤ 7°), settle upright.
-                let vx = Double(v.velocity.width)
-                withAnimation(policy.animation(.glide)) { lean = max(-7, min(7, vx / 260)) }
+                // The ghost follows the pointer with no animation; the
+                // board animates only when the drop slot changes.
+                model.pointer.location = v.location
+                if model.needsRetarget(v.location) {
+                    withAnimation(StructuredStyle.animation(animates)) { model.updateDrag(to: v.location) }
+                }
+                if animates, model.drag?.kind == .card {
+                    // Lean with horizontal velocity (≤ 7°), settle upright.
+                    let lean = max(-7, min(7, Double(v.velocity.width) / 260))
+                    if abs(lean - model.pointer.lean) > 0.25 {
+                        withAnimation(policy.animation(.glide)) { model.pointer.lean = lean }
+                    }
+                }
             }
             .onEnded { _ in
-                let key = model.drag?.key
+                dragRejected = false
+                guard let d = model.drag else { return }
                 withAnimation(StructuredStyle.animation(animates)) { model.endDrag() }
-                withAnimation(policy.animation(.glide)) { lean = 0 }
-                if let key { landed[key, default: 0] += 1 }
+                if d.kind == .card { landed[d.key, default: 0] += 1 }
                 focused = true
             }
     }
 
-    private func laneDrag(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some Gesture {
-        DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.space))
-            .onChanged { v in
-                if model.drag == nil {
-                    model.setCursor(KanbanCursor(lane: li, card: model.cur.lane == li ? model.cur.card : 0))
-                    let f = model.laneFrames[lane.id] ?? CGRect(origin: v.startLocation, size: CGSize(width: laneW, height: 200))
-                    model.beginDrag(.init(kind: .lane, key: lane.id, fromLane: li, fromIndex: li, size: f.size,
-                                          grab: CGPoint(x: v.startLocation.x - f.minX, y: v.startLocation.y - f.minY),
-                                          location: v.location))
-                }
-                withAnimation(StructuredStyle.animation(animates)) { model.updateDrag(to: v.location) }
+    /// Near an edge of the visible board while dragging: scroll that way,
+    /// re-aiming the drop slot as the columns pass under the pointer.
+    private func autoScroll() async {
+        guard model.drag != nil else { return }
+        let edge = 56.0, maxStep = 18.0
+        let top = embedded ? 0.0 : 45.0
+        while !Task.isCancelled, model.drag != nil {
+            try? await Task.sleep(for: .milliseconds(16))
+            let p = model.pointer.location
+            let g = scrollGeo
+            var dx = 0.0, dy = 0.0
+            if p.x < edge { dx = -maxStep * (edge - max(0, p.x)) / edge }
+            else if p.x > g.container.width - edge { dx = maxStep * (p.x - (g.container.width - edge)) / edge }
+            let y = p.y - top
+            if y < edge { dy = -maxStep * (edge - max(0, y)) / edge }
+            else if y > g.container.height - edge { dy = maxStep * (y - (g.container.height - edge)) / edge }
+            let maxX = max(0, g.content.width - g.container.width), maxY = max(0, g.content.height - g.container.height)
+            let nx = max(0, min(maxX, g.offset.x + dx)), ny = max(0, min(maxY, g.offset.y + dy))
+            if abs(nx - g.offset.x) >= 0.5 || abs(ny - g.offset.y) >= 0.5 {
+                scroll.scrollTo(point: CGPoint(x: nx, y: ny))
             }
-            .onEnded { _ in
-                withAnimation(StructuredStyle.animation(animates)) { model.endDrag() }
-                focused = true
+            if model.needsRetarget(p) {
+                withAnimation(StructuredStyle.animation(animates)) { model.updateDrag(to: p) }
             }
+        }
     }
 
-    // MARK: - Ghost + notices
+    // MARK: - Detail panel + notices
 
     @ViewBuilder
-    private var ghost: some View {
-        if let d = model.drag {
-            Group {
-                if d.kind == .card, let vm = model.lanes.flatMap(\.cards).first(where: { $0.id == d.key }) {
-                    KanbanCardView(card: vm.card, focused: true, confirming: false, onToggle: {})
-                        .frame(width: d.size.width)
-                } else if d.kind == .lane, let lane = model.lanes.first(where: { $0.id == d.key }) {
-                    Text(lane.lane.title)
-                        .font(.system(.subheadline, weight: .semibold))
-                        .foregroundStyle(theme.text)
-                        .padding(12)
-                        .frame(width: d.size.width, alignment: .leading)
-                        .background(RoundedRectangle(cornerRadius: 12).fill(theme.overlayBackground))
-                }
-            }
-            // Lifted: scale 1.035, elevation 4, accent rim + under-glow,
-            // leaning with the pointer's velocity.
-            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(theme.ramp.accentLine, lineWidth: 1))
-            .shadow(color: theme.ramp.accentGlow, radius: 16, y: 2)
-            .lumiElevation(.floating, radius: 9, ramp: theme.ramp)
-            .rotationEffect(.degrees(animates ? lean + 1 : 0), anchor: UnitPoint(x: d.grab.x / max(1, d.size.width), y: 0.2))
-            .scaleEffect(animates ? 1.035 : 1)
-            .lumiEnter(MotionFrom(scale: 0.98), spring: .bouncy, trigger: d.key)
-            .offset(x: d.location.x - d.grab.x, y: d.location.y - d.grab.y)
-            .allowsHitTesting(false)
+    private var detailPanel: some View {
+        if let vm = model.detailCard {
+            KanbanCardDetail(model: model, vm: vm, today: today)
+                .id(vm.id)
+                .transition(animates ? .move(edge: .trailing).combined(with: .opacity) : .identity)
         }
     }
 
@@ -416,33 +556,93 @@ public struct KanbanBoardView: View {
     }
 }
 
-/// One card: checkbox + compact prose, focus ring, inline delete confirm.
-struct KanbanCardView: View {
-    let card: KanbanCard
-    let focused: Bool
-    let confirming: Bool
-    let onToggle: () -> Void
+/// The lifted card / lane under the pointer. Reads `model.pointer`, so a
+/// drag frame updates this view alone.
+struct KanbanDragGhost: View {
+    let model: KanbanBoardModel
+    let animates: Bool
     @Environment(\.theme) private var theme
 
     var body: some View {
+        if let d = model.drag {
+            let p = model.pointer
+            Group {
+                if d.kind == .card, let vm = model.lanes.lazy.flatMap(\.cards).first(where: { $0.id == d.key }) {
+                    KanbanCardView(card: vm.card, meta: vm.meta, today: KanbanCardMeta.today(), focused: true, selected: false,
+                                   confirming: false, editable: false, onToggle: {})
+                        .frame(width: d.size.width)
+                } else if d.kind == .lane, let lane = model.lanes.first(where: { $0.id == d.key }) {
+                    Text(lane.lane.title)
+                        .font(.system(.subheadline, weight: .semibold))
+                        .foregroundStyle(theme.text)
+                        .padding(12)
+                        .frame(width: d.size.width, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 12).fill(theme.overlayBackground))
+                }
+            }
+            // Lifted: scale 1.035, elevation, accent rim, leaning with the
+            // pointer's velocity.
+            .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous).strokeBorder(theme.ramp.accentLine, lineWidth: 1))
+            .lumiElevation(.floating, radius: 9, ramp: theme.ramp)
+            .rotationEffect(.degrees(animates ? p.lean + 1 : 0), anchor: UnitPoint(x: d.grab.x / max(1, d.size.width), y: 0.2))
+            .scaleEffect(animates ? 1.035 : 1)
+            .offset(x: p.location.x - d.grab.x, y: p.location.y - d.grab.y)
+            .allowsHitTesting(false)
+        }
+    }
+}
+
+/// One card: quiet done box, title (tokens removed), metadata chips,
+/// body / subtask hints, focus ring, inline delete confirm.
+struct KanbanCardView: View, Equatable {
+    let card: KanbanCard
+    let meta: KanbanCardMeta
+    let today: String
+    let focused: Bool
+    var selected: Bool = false
+    let confirming: Bool
+    var editable: Bool = true
+    let onToggle: () -> Void
+    @Environment(\.theme) private var theme
+    @State private var hovering = false
+
+    nonisolated static func == (l: KanbanCardView, r: KanbanCardView) -> Bool {
+        l.card == r.card && l.meta == r.meta && l.today == r.today && l.focused == r.focused && l.selected == r.selected
+            && l.confirming == r.confirming && l.editable == r.editable
+    }
+
+    /// The done box shows when it means something: checked, or the card
+    /// is under the pointer / focused (it was noise on every card, #20).
+    private var showBox: Bool { card.checked || ((hovering || focused) && editable) }
+
+    var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(alignment: .top, spacing: 8) {
+            HStack(alignment: .top, spacing: 6) {
                 if card.hasCheckbox {
                     Button(action: onToggle) {
                         Image(systemName: card.checked ? "checkmark.circle.fill" : "circle")
-                            .foregroundStyle(card.checked ? StructuredStyle.preset(4) : theme.textDim)
+                            .font(.system(size: 13))
+                            .foregroundStyle(card.checked ? StructuredStyle.preset(4) : theme.textDim.opacity(0.8))
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 1)
+                    .opacity(showBox ? 1 : 0)
+                    .allowsHitTesting(showBox && editable)
+                    .help(card.checked ? "Reabrir (x)" : "Concluir (x)")
+                    .accessibilityLabel(card.checked ? "Concluído" : "Concluir")
                 }
-                CompactProse(text: card.text)
+                CompactProse(text: meta.title.isEmpty ? card.text.components(separatedBy: "\n").first ?? "" : meta.title)
                     .opacity(card.checked ? 0.55 : 1)
                     .strikethrough(card.checked, color: theme.textDim)
+            }
+            if meta.hasChips || !meta.body.isEmpty {
+                KanbanChips(meta: meta, today: today, done: card.checked)
+                    .padding(.leading, card.hasCheckbox ? 19 : 0)
             }
             if confirming {
                 HStack(spacing: 6) {
                     Image(systemName: "trash")
-                    Text("Delete card?  y / n")
+                    Text("Excluir cartão?  y / n")
                         .font(.caption.weight(.medium))
                 }
                 .foregroundStyle(theme.error)
@@ -460,8 +660,130 @@ struct KanbanCardView: View {
         )
         .overlay(
             RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .stroke(confirming ? theme.error : focused ? theme.accent : theme.border.opacity(0.7), lineWidth: focused || confirming ? 1.5 : 0.5)
+                .stroke(confirming ? theme.error : focused || selected ? theme.accent : theme.border.opacity(0.7),
+                        lineWidth: focused || selected || confirming ? 1.5 : 0.5)
         )
+        .onHover { hovering = $0 }
+    }
+}
+
+/// The metadata row: due (+ time), priority flag, tags, estimate,
+/// assignees, body / subtask hints. Never raw tokens (#20).
+struct KanbanChips: View {
+    let meta: KanbanCardMeta
+    let today: String
+    var done = false
+    @Environment(\.theme) private var theme
+
+    static func priorityColor(_ p: String) -> Color {
+        switch p {
+        case "p1": return StructuredStyle.preset(1)
+        case "p2": return StructuredStyle.preset(2)
+        default: return Color(hex: "#4f8ff7")
+        }
+    }
+
+    static func avatarColor(_ user: String) -> Color {
+        let h = user.unicodeScalars.reduce(UInt32(5381)) { ($0 &* 33) &+ $1.value }
+        return StructuredStyle.preset(Int(h % 6) + 1)
+    }
+
+    var body: some View {
+        FlowRow(spacing: 5, lineSpacing: 5) {
+            if let due = meta.due {
+                let level = done ? KanbanCardMeta.DueLevel.later : KanbanCardMeta.dueLevel(due, today: today)
+                let tint: Color = level == .overdue ? theme.error : level == .soon ? theme.warning : theme.textDim
+                chip(tint: tint, strong: level != .later) {
+                    Image(systemName: "calendar")
+                    Text(KanbanCardMeta.dueLabel(due, today: today) + (meta.time.map { " · \($0)" } ?? ""))
+                }
+                .help(due + (meta.time.map { " \($0)" } ?? ""))
+            } else if let time = meta.time {
+                chip(tint: theme.textDim) { Image(systemName: "clock"); Text(time) }
+            }
+            if let p = meta.priority {
+                chip(tint: Self.priorityColor(p), strong: true) {
+                    Image(systemName: "flag.fill")
+                    Text(p.uppercased())
+                }
+                .help("Prioridade \(p.dropFirst())")
+            }
+            ForEach(meta.tags, id: \.self) { t in
+                Text("#" + t)
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(theme.accent)
+                    .padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(Capsule().fill(theme.accent.opacity(0.13)))
+            }
+            if let e = meta.estimate {
+                chip(tint: theme.textDim) { Text(KanbanCardMeta.estimateLabel(e)) }
+                    .help("Estimativa")
+            }
+            let sub = meta.subtasks
+            if sub.total > 0 {
+                chip(tint: sub.done == sub.total ? StructuredStyle.preset(4) : theme.textDim) {
+                    Image(systemName: "checklist")
+                    Text("\(sub.done)/\(sub.total)")
+                }
+            } else if !meta.body.isEmpty {
+                Image(systemName: "text.alignleft")
+                    .font(.system(size: 10))
+                    .foregroundStyle(theme.textDim)
+                    .help("Tem descrição")
+            }
+            if !meta.assignees.isEmpty {
+                HStack(spacing: -5) {
+                    ForEach(meta.assignees.prefix(4), id: \.self) { u in
+                        Text(KanbanCardMeta.initials(u))
+                            .font(.system(size: 8.5, weight: .bold))
+                            .foregroundStyle(.white)
+                            .frame(width: 18, height: 18)
+                            .background(Circle().fill(Self.avatarColor(u)))
+                            .overlay(Circle().stroke(theme.background, lineWidth: 1.5))
+                            .help("@" + u)
+                    }
+                }
+            }
+        }
+        .opacity(done ? 0.6 : 1)
+    }
+
+    private func chip<C: View>(tint: Color, strong: Bool = false, @ViewBuilder _ content: () -> C) -> some View {
+        HStack(spacing: 3) { content() }
+            .font(.system(size: 10.5, weight: strong ? .semibold : .medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6).padding(.vertical, 2)
+            .background(Capsule().fill(tint.opacity(strong ? 0.16 : 0.10)))
+    }
+}
+
+/// Wraps its children onto as many lines as needed.
+struct FlowRow: Layout {
+    var spacing: CGFloat = 4
+    var lineSpacing: CGFloat = 4
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, line: CGFloat = 0, widest: CGFloat = 0
+        for s in subviews {
+            let z = s.sizeThatFits(.unspecified)
+            if x > 0 && x + z.width > w { y += line + lineSpacing; x = 0; line = 0 }
+            x += z.width + spacing
+            line = max(line, z.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: proposal.width ?? widest, height: y + line)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, line: CGFloat = 0
+        for s in subviews {
+            let z = s.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + z.width > bounds.maxX { y += line + lineSpacing; x = bounds.minX; line = 0 }
+            s.place(at: CGPoint(x: x, y: y + 0), anchor: .topLeading, proposal: ProposedViewSize(z))
+            x += z.width + spacing
+            line = max(line, z.height)
+        }
     }
 }
 

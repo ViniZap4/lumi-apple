@@ -390,7 +390,7 @@ struct MotionFrameRenderTests {
                     // A lifted card at three pointer velocities (0, 900, -1800 pt/s).
                     HStack(spacing: 40) {
                         ForEach([0.0, 900, -1800], id: \.self) { vx in
-                            KanbanCardView(card: model.lanes[0].cards[0].card, focused: true, confirming: false, onToggle: {})
+                            KanbanCardView(card: model.lanes[0].cards[0].card, meta: model.lanes[0].cards[0].meta, today: "2026-12-02", focused: true, confirming: false, onToggle: {})
                                 .frame(width: 240)
                                 .overlay(RoundedRectangle(cornerRadius: 9).strokeBorder(t.tokens.ramp.accentLine))
                                 .shadow(color: t.tokens.ramp.accentGlow, radius: 16, y: 2)
