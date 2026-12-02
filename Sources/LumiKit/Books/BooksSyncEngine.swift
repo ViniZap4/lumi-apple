@@ -36,6 +36,15 @@ public final class BooksSyncEngine {
     /// Called after a catch-up for a book; `nil` outcome = "refetch the
     /// list" (server without `/changes`).
     @ObservationIgnored public var onNotesChanged: ((String, CatchUpOutcome?) -> Void)?
+    /// Every `hello` (first connect and each reconnect): the host fetches
+    /// the pending AI confirmations it may have missed (SPEC-AI §6.3).
+    @ObservationIgnored public var onFeedHello: ((AccountKey) -> Void)?
+    /// `ai.confirm` for this account's user.
+    @ObservationIgnored public var onAIConfirm: ((AccountKey, AIConfirmEvent) -> Void)?
+    /// `ai.changeset` on a book this account reads.
+    @ObservationIgnored public var onAIChangeset: ((AccountKey, AIChangesetEvent) -> Void)?
+    /// `vault.updated` with `ai_policy` in `fields`: the banner refreshes.
+    @ObservationIgnored public var onAIPolicyChanged: ((Book) -> Void)?
 
     @ObservationIgnored public let accounts: AccountsStore
     @ObservationIgnored public let registry: BooksRegistry
@@ -217,6 +226,7 @@ public final class BooksSyncEngine {
                     onAccessRevoked?(b)
                 }
             }
+            onFeedHello?(key)
             if unknown { await refreshListings() }
             for b in registry.books where b.accountKey == key { await runCatchUpIfBehind(b.id) }
         case .vaultHead(let vid, let seq):
@@ -230,7 +240,8 @@ public final class BooksSyncEngine {
             } else if registry.book(vaultID: vid) == nil {
                 await refreshListings()
             }
-        case .vaultUpdated(let vid, _):
+        case .vaultUpdated(let vid, let fields):
+            if fields.contains("ai_policy"), let b = boundBook(vid, via: key) { onAIPolicyChanged?(b) }
             guard let b = boundBook(vid, via: key), let uuid = b.vaultUUID,
                   let client = accounts.client(for: key) else { return }
             if let detail = try? await client.vaultDetail(id: uuid) {
@@ -245,6 +256,10 @@ public final class BooksSyncEngine {
         case .sessionEnded:
             accounts.markNeedsSignIn(key, reason: "session ended")
             onSessionEnded?(key)
+        case .aiConfirm(let ev):
+            onAIConfirm?(key, ev)
+        case .aiChangeset(let ev):
+            onAIChangeset?(key, ev)
         case .reconnect, .unknown:
             break
         }

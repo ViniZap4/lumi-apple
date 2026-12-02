@@ -68,6 +68,10 @@ public enum FeedEvent: Sendable, Equatable {
     case vaultRevoked(vaultID: String, reason: String)
     case sessionEnded(reason: String)
     case reconnect(afterMs: Int)
+    /// `ai.changeset` (SPEC-AI §7): an agent applied or reverted a changeset.
+    case aiChangeset(AIChangesetEvent)
+    /// `ai.confirm` (SPEC-AI §6.3): an agent write waits for this user.
+    case aiConfirm(AIConfirmEvent)
     /// Unknown event name (forward compatibility): ignored by consumers.
     case unknown(name: String)
 
@@ -97,6 +101,10 @@ public enum FeedEvent: Sendable, Equatable {
             return .sessionEnded(reason: obj?["reason"] as? String ?? "ended")
         case "reconnect":
             return .reconnect(afterMs: Int(int64("after_ms") ?? 0))
+        case "ai.changeset":
+            return (try? JSONDecoder().decode(AIChangesetEvent.self, from: data)).map(FeedEvent.aiChangeset)
+        case "ai.confirm":
+            return (try? JSONDecoder().decode(AIConfirmEvent.self, from: data)).map(FeedEvent.aiConfirm)
         default:
             return .unknown(name: e.event)
         }

@@ -83,4 +83,26 @@ struct BooksSyncEngineTests {
         if case .needsSignIn = engine.status(for: book) {} else { Issue.record("expected needsSignIn, got \(engine.status(for: book))") }
         await engine.stopAll()
     }
+
+    @Test("AI events route to the host: ai.confirm, ai.changeset, vault.updated ai_policy, hello")
+    func aiEvents() async throws {
+        let (engine, key, _) = try setup(feed: [])
+        await engine.syncAccounts()
+        await engine.stopAll()
+        let book = try #require(engine.registry.book(vaultID: vid))
+        var confirms: [String] = [], changesets: [String] = [], policies: [String] = [], hellos: [AccountKey] = []
+        engine.onAIConfirm = { k, e in if k == key { confirms.append(e.confirmationID) } }
+        engine.onAIChangeset = { _, e in changesets.append(e.changesetID) }
+        engine.onAIPolicyChanged = { policies.append($0.id) }
+        engine.onFeedHello = { hellos.append($0) }
+        await engine.handle(.event(.aiConfirm(AIConfirmEvent(confirmationID: "lcf_1", vaultID: vid, tokenName: "t", ops: [], notes: [], reasons: ["destructive"], expiresAt: nil))), from: key)
+        await engine.handle(.event(.aiChangeset(AIChangesetEvent(vaultID: vid, changesetID: "cs_1", origin: "ai:mcp", userID: "1", tokenName: "t", ops: [], notes: []))), from: key)
+        await engine.handle(.event(.vaultUpdated(vaultID: vid, fields: ["name"])), from: key)
+        await engine.handle(.event(.vaultUpdated(vaultID: vid, fields: ["ai_policy"])), from: key)
+        await engine.handle(.event(.hello(FeedHello(protocolVersion: 1, serverTime: nil, userID: "1", vaults: [FeedVaultHead(vaultID: vid, seq: 5, role: "Admin", canEdit: true)]))), from: key)
+        #expect(confirms == ["lcf_1"])
+        #expect(changesets == ["cs_1"])
+        #expect(policies == [book.id])
+        #expect(hellos == [key])
+    }
 }

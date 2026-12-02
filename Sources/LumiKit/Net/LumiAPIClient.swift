@@ -484,7 +484,7 @@ public actor LumiAPIClient {
         return try await request(method: "PATCH", path: urlPath, body: body, requireToken: true)
     }
 
-    private func request<Body: Encodable & Sendable, Response: Decodable & Sendable>(
+    func request<Body: Encodable & Sendable, Response: Decodable & Sendable>(
         method: String,
         path: String,
         body: Body?,
