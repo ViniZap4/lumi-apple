@@ -329,6 +329,9 @@ final class AppState {
     /// The hovered note's full text (links inside the card resolve
     /// against it).
     @ObservationIgnored var hoverRawText: String?
+    /// The hover card whose heading / block target was already scrolled
+    /// to (once per card).
+    @ObservationIgnored var hoverRevealed: UUID?
     /// Size of the shell the card is placed in (the overlay reports it).
     @ObservationIgnored var hoverShellSize: CGSize = CGSize(width: 1200, height: 800)
 

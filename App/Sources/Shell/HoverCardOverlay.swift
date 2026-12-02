@@ -26,7 +26,7 @@ struct HoverCardOverlay: View {
                     onOpen: { appState.hoverOpen(.current) },
                     onSplit: card.isNote ? { appState.hoverOpen(.vsplit) } : nil,
                     onClose: { appState.closeHoverCard() },
-                    onScrollView: { appState.hoverCoordinator.attach(scrollView: $0) }
+                    onScrollView: { appState.hoverCardScrollView($0) }
                 ), structured: card.structured, onLink: { appState.hoverCardLink($0) })
                 .environment(\.markdownEmbedHost, card.notePath)
                 .onHover { inside in

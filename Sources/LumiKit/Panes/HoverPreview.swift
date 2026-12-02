@@ -75,10 +75,36 @@ public enum HoverPreview {
     /// leading blank lines skipped). A fence left open at the cut is
     /// closed so the rest of the card does not turn into code.
     public static func excerpt(_ body: String, lines: Int = excerptLines) -> (text: String, truncated: Bool) {
+        cut(trimmedBody(body), lines: lines)
+    }
+
+    /// Lines a heading / block card keeps (the whole note, short of a
+    /// pathological one; always past the target).
+    public static let anchoredLines = 1_500
+
+    /// A `[[nota#Título]]` / `[[nota#^id]]` card (DESIGN 1202): the WHOLE
+    /// note (frontmatter dropped, leading blank lines skipped), and the
+    /// line of the heading / block in that text — the card scrolls there
+    /// and flashes it. `line` is nil when the target is missing (the card
+    /// shows the note from the top).
+    public static func anchored(_ body: String, subpath: String) -> (text: String, line: Int?, truncated: Bool) {
+        let text = trimmedBody(body)
+        let line = Transclusion.anchorLine(in: text, subpath: subpath)
+        let c = cut(text, lines: max(anchoredLines, (line ?? 0) + 80))
+        return (c.text, line, c.truncated)
+    }
+
+    /// Frontmatter dropped, leading blank lines skipped.
+    static func trimmedBody(_ body: String) -> String {
         var text = stripFrontmatter(body)
         while let first = text.firstIndex(of: "\n"), text[..<first].allSatisfy({ $0.isWhitespace }) {
             text = String(text[text.index(after: first)...])
         }
+        return text
+    }
+
+    /// The first `lines` lines; a fence left open at the cut is closed.
+    static func cut(_ text: String, lines: Int) -> (text: String, truncated: Bool) {
         let all = text.split(separator: "\n", omittingEmptySubsequences: false)
         let truncated = all.count > lines
         var cut = all.prefix(lines).map(String.init)

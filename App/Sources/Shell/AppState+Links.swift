@@ -47,6 +47,9 @@ struct HoverCardState: Equatable, Identifiable {
     var error: String?
     /// A board / canvas target: drawn as a mini board / canvas.
     var structured: StructuredMini?
+    /// `[[nota#Título]]` / `#^id`: the source line of the target in
+    /// `body` — the card shows the whole note scrolled there, flashed.
+    var revealLine: Int?
 }
 
 /// The note a link is written in, when it is not the pane's own (a link
@@ -361,6 +364,23 @@ extension AppState {
         hoverIntent.showNow(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: true), key: target.key)
     }
 
+    /// The card's reader attached its scroll view: a heading / block
+    /// card scrolls to its target and flashes it (once; the layout may
+    /// need a few frames).
+    func hoverCardScrollView(_ scroll: MarkdownPlatformScrollView) {
+        hoverCoordinator.attach(scrollView: scroll)
+        guard let card = hoverCard, let line = card.revealLine, hoverRevealed != card.id else { return }
+        hoverRevealed = card.id
+        let id = card.id
+        Task { @MainActor [weak self, weak scroll] in
+            for _ in 0..<30 {
+                guard let self, let scroll, self.hoverCard?.id == id else { return }
+                if MarkdownReading.revealSourceLine(line, in: scroll) { return }
+                try? await Task.sleep(nanoseconds: 50_000_000)
+            }
+        }
+    }
+
     private func showHoverCard(_ req: HoverRequest) {
         let anchor = req.rect.offsetBy(dx: -hintRegistry.globalOrigin.x, dy: -hintRegistry.globalOrigin.y)
         let card = HoverCardState(target: req.target, anchor: anchor, fromLeaf: req.fromLeaf, keyboard: req.keyboard)
@@ -442,12 +462,16 @@ extension AppState {
     private func applyHoverBody(_ id: UUID, _ raw: String?, error: String?, path: String) {
         guard hoverCard?.id == id else { return }
         hoverRawText = raw
-        // `[[nota#Título]]`: the card shows that section / block.
-        if let anchor = hoverAnchor, let raw, let fragment = Transclusion.fragment(raw, subpath: anchor) {
+        // `[[nota#Título]]` / `[[nota#^id]]`: the whole note, scrolled to
+        // the heading / block with a soft flash (DESIGN 1202), not only
+        // the section.
+        if let anchor = hoverAnchor, let raw, StructuredMini.make(path: path, text: raw) == nil {
+            let a = HoverPreview.anchored(raw, subpath: anchor)
             hoverCard?.structured = nil
-            let ex = HoverPreview.excerpt(fragment)
-            hoverCard?.body = ex.text
-            hoverCard?.truncated = ex.truncated
+            hoverCard?.body = a.text
+            hoverCard?.truncated = a.truncated
+            hoverCard?.revealLine = a.line
+            noteKindLearned(path, text: raw)
             return
         }
         if let raw {
