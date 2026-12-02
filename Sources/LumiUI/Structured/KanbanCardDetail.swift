@@ -339,7 +339,7 @@ struct KanbanCardDetail: View {
     /// typed in.
     private func load(keepFocused: Bool) {
         let m = meta
-        if !(keepFocused && field == .title) { title = m.editableTitle.trimmingCharacters(in: .whitespaces) }
+        if !(keepFocused && field == .title) { title = m.title }
         if !(keepFocused && field == .body) { body_ = m.body }
         if !(keepFocused && field == .time) { time = m.time ?? "" }
         if !(keepFocused && field == .estimate) { estimate = m.estimate.map { KanbanCardMeta.estimateLabel($0).components(separatedBy: " ")[0] } ?? "" }

@@ -505,14 +505,17 @@ public final class KanbanBoardModel {
         }
     }
 
-    /// `card.edit` of the title: the first line's text before its
-    /// trailing tokens; the tokens and the body stay as they are.
+    /// `card.edit` of the title: `title` is the displayed title (every
+    /// token removed, as the card shows it); the raw first line changes
+    /// only where the words changed, so every token stays in place
+    /// (`KanbanCardMeta.retitle`), and the body is untouched.
     @discardableResult
     public func setTitle(_ vm: CardVM, _ title: String) -> Bool {
         let t = title.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
-        guard !t.isEmpty, t != vm.meta.editableTitle else { return false }
-        let first = t + vm.meta.tokenSuffix
-        let rest = vm.card.text.components(separatedBy: "\n").dropFirst()
+        guard !t.isEmpty, t != vm.meta.title else { return false }
+        let lines = vm.card.text.components(separatedBy: "\n")
+        guard let first = KanbanCardMeta.retitle(lines.first ?? "", to: t) else { return false }
+        let rest = lines.dropFirst()
         return editText(vm, ([first] + rest).joined(separator: "\n"))
     }
 

@@ -23,8 +23,9 @@ public struct KanbanCardMeta: Sendable, Equatable {
     public var done: String?
     /// The persistent `^id`, never shown.
     public var id: String?
-    /// The first line without its trailing run of tokens (what the
-    /// detail panel's title field edits; tokens mid-sentence stay).
+    /// The first line without its trailing run of tokens (tokens
+    /// mid-sentence stay). The detail panel edits `title` through
+    /// `retitle` instead, so it never shows a raw token.
     public var editableTitle: String = ""
     /// That trailing run, raw (leading space included): appended back
     /// when the title changes, so no token moves.
@@ -109,6 +110,67 @@ public struct KanbanCardMeta: Sendable, Equatable {
                 .joined(separator: "\n").trimmingCharacters(in: .newlines)
         }
         return m
+    }
+
+    // MARK: - Title edits
+
+    /// The card's first line with its displayed title (`title`: every
+    /// token removed) replaced by `newTitle`, every token kept in place
+    /// (#6: the detail panel shows "Revisar tokens" for
+    /// "Revisar #design tokens @{…}", like the card).
+    ///
+    /// The displayed title and the new one are compared (common prefix and
+    /// suffix); only the changed span of the raw line is rewritten. Tokens
+    /// that sat inside that span stay, after the new words. nil when
+    /// nothing changes.
+    public static func retitle(_ firstLine: String, to newTitle: String) -> String? {
+        let first = GS(firstLine)
+        let b = first.b
+        let toks = Ops.parseTokens(first)
+        var inToken = [Bool](repeating: false, count: b.count)
+        for t in toks { for i in t.start..<min(t.end, b.count) { inToken[i] = true } }
+        func isWS(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 }
+        // The displayed title, byte by byte, with each byte's raw offset
+        // (a collapsed whitespace run maps to its first byte).
+        var disp: [UInt8] = []
+        var pos: [Int] = []
+        var space: Int?
+        for i in 0..<b.count where !inToken[i] {
+            if isWS(b[i]) {
+                if !disp.isEmpty, space == nil { space = i }
+                continue
+            }
+            if let s = space { disp.append(0x20); pos.append(s); space = nil }
+            disp.append(b[i])
+            pos.append(i)
+        }
+        let new = Array(newTitle.split(whereSeparator: { $0 == " " || $0 == "\t" || $0 == "\n" }).joined(separator: " ").utf8)
+        guard new != disp else { return nil }
+        if disp.isEmpty {
+            // Only tokens: the words go first.
+            let rest = firstLine.trimmingCharacters(in: .whitespaces)
+            return String(decoding: new, as: UTF8.self) + (rest.isEmpty ? "" : " " + rest)
+        }
+        func isCont(_ c: UInt8) -> Bool { c & 0xC0 == 0x80 }
+        var p = 0
+        while p < disp.count, p < new.count, disp[p] == new[p] { p += 1 }
+        while p > 0, (p < disp.count && isCont(disp[p])) || (p < new.count && isCont(new[p])) { p -= 1 }
+        var s = 0
+        while s < disp.count - p, s < new.count - p, disp[disp.count - 1 - s] == new[new.count - 1 - s] { s += 1 }
+        while s > 0, isCont(disp[disp.count - s]) { s -= 1 }
+        let rawStart = p < pos.count ? pos[p] : pos[pos.count - 1] + 1
+        let rawEnd = disp.count - s > p ? pos[disp.count - s - 1] + 1 : rawStart
+        let mid = String(decoding: new[p..<(new.count - s)], as: UTF8.self)
+        let kept = toks.filter { $0.start >= rawStart && $0.end <= rawEnd }
+            .map { String(decoding: b[$0.start..<$0.end], as: UTF8.self) }
+        var piece = ([mid] + kept).filter { !$0.isEmpty }.joined(separator: mid.hasSuffix(" ") ? "" : " ")
+        let before = b[..<rawStart], after = b[rawEnd...]
+        if !kept.isEmpty {
+            // Keep a word gap around the tokens that stayed.
+            if mid.isEmpty, let l = before.last, !isWS(l) { piece = " " + piece }
+            if let f = after.first, !isWS(f) { piece += " " }
+        }
+        return String(decoding: before, as: UTF8.self) + piece + String(decoding: after, as: UTF8.self)
     }
 
     // MARK: - Chip formatting (pt-BR)
