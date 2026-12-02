@@ -42,6 +42,8 @@ final class StructuredHostState {
     @ObservationIgnored private var task: Task<Void, Never>?
     let kanban: KanbanBoardModel?
     let canvas: CanvasBoardModel?
+    /// Links in cards / text nodes.
+    let links = StructuredLinks()
     /// Reading mode: navigation only (SPEC-PARTE2 §5a).
     var readOnly = false {
         didSet {
@@ -166,6 +168,12 @@ public struct StructuredNoteView: View {
     let meta: AuditJSONValue?
     /// Writes a board's frontmatter change (`note.meta.set` semantics).
     let onMetaPatch: ((MetaPatch) -> Void)?
+    /// Follow a link written in a card / text node (resolved by the host
+    /// from this note's path: shortest path, heading / block fragments).
+    /// nil: links in cards stay plain SwiftUI links.
+    let onLinkURL: ((URL) -> Void)?
+    /// The host's hover card for those links.
+    let linkHover: MarkdownLinkHover?
 
     @State private var state: StructuredHostState
     @Environment(\.theme) private var theme
@@ -187,8 +195,12 @@ public struct StructuredNoteView: View {
         onMode: ((StructuredModeKeys.Request) -> Void)? = nil,
         canEdit: Bool = false,
         meta: AuditJSONValue? = nil,
-        onMetaPatch: ((MetaPatch) -> Void)? = nil
+        onMetaPatch: ((MetaPatch) -> Void)? = nil,
+        onLinkURL: ((URL) -> Void)? = nil,
+        linkHover: MarkdownLinkHover? = nil
     ) {
+        self.onLinkURL = onLinkURL
+        self.linkHover = linkHover
         self.canEdit = canEdit
         self.meta = meta
         self.onMetaPatch = onMetaPatch
@@ -272,6 +284,17 @@ public struct StructuredNoteView: View {
 
     @ViewBuilder
     private var content: some View {
+        if onLinkURL != nil {
+            board
+                .environment(\.structuredLinks, state.links)
+                .environment(\.markdownTrackedLinkHover, state.links.tracker)
+        } else {
+            board
+        }
+    }
+
+    @ViewBuilder
+    private var board: some View {
         if let k = state.kanban {
             KanbanBoardView(model: k, title: title, status: status, motion: motion, onSource: onSource, embedded: embedded)
         } else if let c = state.canvas {
@@ -280,6 +303,8 @@ public struct StructuredNoteView: View {
     }
 
     private func wire() {
+        state.links.open = onLinkURL
+        state.links.hover = linkHover
         if let k = state.kanban {
             k.externalMeta = meta?.jv
             k.onMetaPatch = onMetaPatch

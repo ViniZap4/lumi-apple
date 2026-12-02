@@ -261,6 +261,7 @@ struct BlockView: View {
     @Environment(\.markdownScale) private var scale
     @Environment(\.markdownFontFamily) private var fontFamily
     @Environment(\.markdownHrStyle) private var hrStyle
+    @Environment(\.markdownTrackedLinkHover) private var trackedLinks
 
     var body: some View {
         switch block {
@@ -349,14 +350,34 @@ struct BlockView: View {
     /// macOS when the heading contains a link.
     @ViewBuilder
     private func headingView(level: Int, inline: [InlineNode]) -> some View {
-        plainHeading(level: level, attributed: InlineRenderer.cachedRender(inline, theme: theme))
-            .pointingHandIfContainsLink(inline)
+        if let trackedLinks, InlineRenderer.containsLink(inline) {
+            LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks)
+                .font(headingFont(level))
+                .foregroundStyle(Color(MarkdownPalette.shared(theme).heading(level)))
+                .padding(.top, (level <= 2 ? 8 : 4) * scale)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            plainHeading(level: level, attributed: InlineRenderer.cachedRender(inline, theme: theme))
+                .pointingHandIfContainsLink(inline)
+        }
     }
 
     @ViewBuilder
     private func paragraphView(inline: [InlineNode]) -> some View {
-        plainParagraph(attributed: InlineRenderer.cachedRender(inline, theme: theme))
-            .pointingHandIfContainsLink(inline)
+        if let trackedLinks, InlineRenderer.containsLink(inline) {
+            // The host follows these links (board cards, canvas nodes):
+            // hover reports them; no text selection over its gestures.
+            LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks)
+                .font(markdownBodyFont(size: 15 * scale, weight: .regular, family: fontFamily))
+                .foregroundStyle(theme.text)
+                .lineSpacing(3 * scale)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            plainParagraph(attributed: InlineRenderer.cachedRender(inline, theme: theme))
+                .pointingHandIfContainsLink(inline)
+        }
     }
 
     @ViewBuilder

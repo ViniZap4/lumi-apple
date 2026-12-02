@@ -28,6 +28,8 @@ public struct KanbanBoardView: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
+    /// Links inside cards (the host follows them).
+    @Environment(\.structuredLinks) private var links
     @FocusState private var focused: Bool
     @FocusState private var fieldFocused: Bool
     @FocusState private var filterFocused: Bool
@@ -452,6 +454,8 @@ public struct KanbanBoardView: View {
                 .onTapGesture(count: 2) { model.setCursor(KanbanCursor(lane: li, card: ci)); model.startEdit(vm) }
                 .onTapGesture {
                     model.setCursor(KanbanCursor(lane: li, card: ci))
+                    // A click on a link in the card follows it.
+                    if links?.click() == true { return }
                     if model.isEditable { model.openDetail(vm) }
                     focused = true
                 }

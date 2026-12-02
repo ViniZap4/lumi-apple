@@ -12,6 +12,48 @@ public enum StructuredOpenTarget: Sendable, Equatable {
     case external
 }
 
+/// Links written inside a board's cards / a canvas's text nodes
+/// (batch 2026-12-02 follow-up #1). Their prose reports the link under
+/// the pointer (`markdownTrackedLinkHover`); the host's hover card gets
+/// it too, and a click on the card / node follows the hovered link with
+/// the shared resolver, from the board's own path (the host's `open`).
+@MainActor
+public final class StructuredLinks {
+    /// The link under the pointer, nil when none.
+    public private(set) var hovered: URL?
+    /// Follow a link (the host resolves it from the note's path; ⌘ /
+    /// ⇧⌘ come from the click event).
+    public var open: ((URL) -> Void)?
+    /// The host's hover card hook.
+    public var hover: MarkdownLinkHover?
+
+    public init() {}
+
+    /// What the prose calls.
+    public var tracker: MarkdownLinkHover {
+        MarkdownLinkHover { [weak self] url, rect in
+            guard let self else { return false }
+            self.hovered = url
+            _ = self.hover?.handle(url, rect)
+            return true
+        }
+    }
+
+    /// A click landed on the card / node: follow the hovered link. True
+    /// = followed (the click does nothing else).
+    @discardableResult
+    public func click() -> Bool {
+        guard let url = hovered, let open else { return false }
+        open(url)
+        return true
+    }
+}
+
+public extension EnvironmentValues {
+    /// The structured host's link router (nil outside one).
+    @Entry var structuredLinks: StructuredLinks? = nil
+}
+
 /// The key handler of the structured view on screen, for hosts that
 /// route keys themselves (the macOS shell's `NSEvent` monitor sees keys
 /// before SwiftUI). Set while a board / canvas is visible.

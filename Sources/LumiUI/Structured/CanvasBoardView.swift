@@ -33,6 +33,10 @@ public struct CanvasBoardView: View {
     @FocusState private var fieldFocused: Bool
     @State private var pinchOrigin: CanvasViewport?
     @State private var dragging = false
+    /// Links inside text nodes (the host follows them).
+    @Environment(\.structuredLinks) private var links
+    /// The press started on a link (a click, not a drag, follows it).
+    @State private var linkPress = false
 
     public init(model: CanvasBoardModel, title: String = "", status: String? = nil, motion: Bool = true,
                 onSource: (() -> Void)? = nil, onSourceAt: ((Int) -> Void)? = nil, embedded: Bool = false) {
@@ -632,7 +636,9 @@ public struct CanvasBoardView: View {
                 if !dragging && (g.startLocation.y < model.topInset || model.picker != nil) { return }
                 if !dragging {
                     dragging = true
-                    model.pointerDown(at: g.startLocation, shift: Self.shiftDown, panning: Self.spaceHeld || model.spaceDown)
+                    let panning = Self.spaceHeld || model.spaceDown
+                    linkPress = !panning && model.editing == nil && links?.hovered != nil
+                    model.pointerDown(at: g.startLocation, shift: Self.shiftDown, panning: panning)
                 }
                 // Moves and resizes snap to the grid; Alt frees them.
                 model.pointerMove(to: g.location, snap: !Self.optionDown)
@@ -640,7 +646,11 @@ public struct CanvasBoardView: View {
             .onEnded { g in
                 guard dragging else { return }
                 dragging = false
+                let click = linkPress && hypot(g.translation.width, g.translation.height) < 4
+                linkPress = false
                 model.pointerUp(velocity: CGVector(dx: g.velocity.width, dy: g.velocity.height), inertia: animates && policy.allowed)
+                // A click on a link in a text node follows it.
+                if click { links?.click() }
                 focused = model.editing == nil && model.picker == nil
             }
     }
@@ -833,7 +843,10 @@ struct CanvasNodeCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 switch preview {
                 case let .ok(md)?:
+                    // Links here are written in the previewed note, not
+                    // in the canvas: not followed from the canvas's path.
                     CompactProse(text: md, scale: 0.8).padding(12)
+                        .environment(\.markdownTrackedLinkHover, nil)
                 case .loading?:
                     ProgressView().controlSize(.small).padding(12)
                 default:

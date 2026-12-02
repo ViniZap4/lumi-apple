@@ -150,7 +150,9 @@ struct StructuredPane: View {
                     // A server board's WIP limits live in the note's
                     // frontmatter, outside the CRDT body.
                     meta: appState.remoteVaultsStore.frontmatters[context.noteID],
-                    onMetaPatch: { [noteID = context.noteID] in appState.writeServerNoteMeta(noteID: noteID, $0) }
+                    onMetaPatch: { [noteID = context.noteID] in appState.writeServerNoteMeta(noteID: noteID, $0) },
+                    onLinkURL: { context.routeURL($0) },
+                    linkHover: context.linkHover
                 )
                 .id(context.noteID)
                 .task(id: context.noteID) {
@@ -173,7 +175,9 @@ struct StructuredPane: View {
                     keySink: { [host] h in context.registerKeys(host, h) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest,
-                    canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported)
+                    canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
+                    onLinkURL: { context.routeURL($0) },
+                    linkHover: context.linkHover
                 )
             } else {
                 NoteSkeleton()

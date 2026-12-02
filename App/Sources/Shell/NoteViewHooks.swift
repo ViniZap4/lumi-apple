@@ -36,6 +36,13 @@ struct NoteViewContext {
     let isRemote: Bool
     /// Follow a link written in this note (same table as the reader).
     let openLink: @MainActor (String, LinkOpenWhere) -> Void
+    /// A rendered link clicked in this note's board cards / canvas text
+    /// nodes: the reader's routing from this note's path (shortest path,
+    /// `#Título` / `#^id`; ⌘ / ⇧⌘ from the click), external links to the
+    /// browser.
+    let routeURL: @MainActor (URL) -> Void
+    /// The hover card for those links.
+    let linkHover: MarkdownLinkHover
     /// Join (or share) the note's document for one host (a token unique
     /// to the mounted view: its fan-out view and retained handle are its
     /// own). Edits MUST go through it as minimal ranged edits (CRDT-safe).
@@ -155,6 +162,11 @@ extension AppState {
             view: view, kind: kind, notePath: path, noteID: noteID, title: title, text: text,
             isFocused: focusedLeaf == leaf, isReadOnly: !canWritePane(path), isRemote: !explorer.isLocal,
             openLink: { [weak self] href, target in self?.openLink(href, where: target, from: leaf) },
+            routeURL: { [weak self] url in
+                guard let self else { return }
+                if !self.routeReaderURL(url, from: leaf) { self.openExternal(url.absoluteString) }
+            },
+            linkHover: linkHover(from: leaf),
             acquireSession: { [weak self] host in self?.acquireNoteViewSession(path: path, owner: owner(host)) },
             releaseSession: { $0.release() },
             switchView: { [weak self] v in self?.setPaneView(leaf, v) },
