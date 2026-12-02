@@ -108,16 +108,18 @@ struct MarkdownTableGridView: View {
                 }
                 .background(Color(palette.tableHeader))
                 ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
+                    TableRule(color: Color(palette.rule))
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
                             cellView(cell, at: TablePosition(row: index + 1, col: col), model: model, header: header,
-                                     palette: palette, last: index == table.rows.count - 1)
+                                     palette: palette)
                         }
                     }
                     .background(index % 2 == 1 ? Color(palette.tableZebra) : Color.clear)
                 }
             }
-            .frame(minWidth: max(0, width - 2), alignment: .leading)
+            .frame(width: TableLayout.contentWidth(columns: table.header.count, available: width, em: em), alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.automatic)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -158,7 +160,7 @@ struct MarkdownTableGridView: View {
 
     @ViewBuilder
     private func cellView(_ cell: [InlineNode], at pos: TablePosition, model: TableModel, header: [String],
-                          palette: MarkdownPalette, last: Bool = false) -> some View {
+                          palette: MarkdownPalette) -> some View {
         let (frameAlign, textAlign, nsAlign) = alignment(pos.col)
         let size = 0.92 * em
         let isHeader = pos.row == 0
@@ -171,7 +173,7 @@ struct MarkdownTableGridView: View {
                 .foregroundStyle(color)
                 .multilineTextAlignment(textAlign)
                 .lineSpacing(size * 0.25)
-                .fixedSize(horizontal: isHeader, vertical: true)
+                .fixedSize(horizontal: false, vertical: true)
                 .opacity(editing ? 0 : 1)
             if editing, let active {
                 TableCellField(
@@ -189,14 +191,11 @@ struct MarkdownTableGridView: View {
                 )
             }
         }
-        .frame(minWidth: 40, maxWidth: isHeader ? nil : 420, alignment: frameAlign)
         .padding(.horizontal, 0.95 * size)
         .padding(.vertical, 0.55 * size)
-        .frame(maxWidth: .infinity, alignment: frameAlign)
+        // Fill the row so borders / zebra line up with wrapped neighbours (#13).
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
         .background(editing ? Color(palette.rule).opacity(0.35) : Color.clear)
-        .overlay(alignment: .bottom) {
-            if !last { Rectangle().fill(Color(palette.rule)).frame(height: 1) }
-        }
         .contentShape(Rectangle())
         .onTapGesture {
             if !editing { host.begin(anchor, pos) }

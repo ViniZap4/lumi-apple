@@ -203,15 +203,17 @@ struct MarkdownTableView: View {
                 }
                 .background(Color(palette.tableHeader))
                 ForEach(Array(table.rows.enumerated()), id: \.offset) { index, row in
+                    TableRule(color: Color(palette.rule))
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
-                            cellView(cell, col: col, header: false, palette: palette, last: index == table.rows.count - 1)
+                            cellView(cell, col: col, header: false, palette: palette)
                         }
                     }
                     .background(index % 2 == 1 ? Color(palette.tableZebra) : Color.clear)
                 }
             }
-            .frame(minWidth: max(0, width - 2), alignment: .leading)
+            .frame(width: TableLayout.contentWidth(columns: table.header.count, available: width, em: em), alignment: .leading)
+            .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.automatic)
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -228,7 +230,7 @@ struct MarkdownTableView: View {
         }
     }
 
-    private func cellView(_ cell: [InlineNode], col: Int, header: Bool, palette: MarkdownPalette, last: Bool = false) -> some View {
+    private func cellView(_ cell: [InlineNode], col: Int, header: Bool, palette: MarkdownPalette) -> some View {
         let (frameAlign, textAlign) = alignment(col)
         let size = 0.92 * em
         return Text(InlineRenderer.render(cell, theme: theme))
@@ -236,15 +238,34 @@ struct MarkdownTableView: View {
             .foregroundStyle(header ? Color(palette.heading(1)) : theme.text)
             .multilineTextAlignment(textAlign)
             .lineSpacing(size * 0.25)
-            .fixedSize(horizontal: header, vertical: true)
-            .frame(minWidth: 40, maxWidth: header ? nil : 420, alignment: frameAlign)
+            .fixedSize(horizontal: false, vertical: true)
             .padding(.horizontal, 0.95 * size)
             .padding(.vertical, 0.55 * size)
-            .frame(maxWidth: .infinity, alignment: frameAlign)
-            .overlay(alignment: .bottom) {
-                if !last { Rectangle().fill(Color(palette.rule)).frame(height: 1) }
-            }
+            // Fill the row: zebra / header backgrounds span the tallest
+            // cell, so short cells line up with wrapped neighbours (#13).
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
             .textSelection(.enabled)
+    }
+}
+
+/// A full-width hairline between table rows: one view spanning the grid,
+/// so every column's border sits at the same height.
+struct TableRule: View {
+    let color: Color
+    var body: some View {
+        color.frame(height: 1).gridCellUnsizedAxes(.horizontal)
+    }
+}
+
+/// Table width: the attachment width, or more when the columns need it
+/// (a horizontal scroll). The grid always gets a concrete width so cells
+/// wrap and the measured height is the drawn height (#13: a nil width
+/// made each cell measure as one line, then wrap, and the box clipped
+/// the header and the last rows).
+enum TableLayout {
+    static func contentWidth(columns: Int, available: CGFloat, em: CGFloat) -> CGFloat {
+        let minColumn = 7 * em
+        return max(max(1, available - 2), CGFloat(max(1, columns)) * minColumn)
     }
 }
 
