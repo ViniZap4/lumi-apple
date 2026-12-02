@@ -58,7 +58,10 @@ final class MarkdownDocumentInteraction {
     /// Character range of the first run anchored `name` (also tries the
     /// web's `h-` heading prefix, so `[x](#intro)` finds `## Intro`).
     static func anchorRange(_ name: String, in storage: NSAttributedString) -> NSRange? {
-        let wanted = [name, name.hasPrefix("h-") ? name : "h-" + name, MarkdownText.slug(name)]
+        let decoded = name.removingPercentEncoding ?? name
+        let last = decoded.split(separator: "#").last.map(String.init) ?? decoded
+        guard !last.hasPrefix("^") else { return nil }
+        let wanted = [name, last, last.hasPrefix("h-") ? last : "h-" + last, MarkdownText.slug(last)]
         var found: NSRange?
         storage.enumerateAttribute(.lumiAnchor, in: NSRange(location: 0, length: storage.length), options: []) { value, range, stop in
             if let v = value as? String, wanted.contains(v) {

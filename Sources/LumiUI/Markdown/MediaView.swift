@@ -31,7 +31,7 @@ public struct MediaView: View {
         // the dispatch keeps both cases readable.
         switch reference.kind {
         case .markdown:
-            EmbeddedMarkdownView(url: reference.url, alt: reference.alt)
+            EmbeddedMarkdownView(url: reference.url, alt: reference.alt, embed: reference.embed)
                 .frame(maxWidth: .infinity)
         case .image:
             // Figure (`.md-figure`): rounded image with a hairline ring,

@@ -18,18 +18,31 @@ import LumiKit
 public struct EmbeddedMarkdownView: View {
     public let url: URL
     public let alt: String
+    /// A note transclusion (`![[nota#Título]]`): rendered by
+    /// `TransclusionView` through the book's `TransclusionCenter`.
+    public let embed: NoteEmbedTarget?
     @Environment(\.theme) private var theme
     @Environment(\.markdownEmbedDepth) private var depth
     @Environment(\.markdownLite) private var lite
     @State private var parsed: MarkdownDocument?
     @State private var loadError: String?
 
-    public init(url: URL, alt: String) {
+    public init(url: URL, alt: String, embed: NoteEmbedTarget? = nil) {
         self.url = url
         self.alt = alt
+        self.embed = embed
     }
 
     public var body: some View {
+        if let embed {
+            TransclusionView(embed: embed, url: url, alt: alt)
+        } else {
+            legacyBody
+        }
+    }
+
+    @ViewBuilder
+    private var legacyBody: some View {
         // Lite mode (preview pane) — never load the target file. The
         // disk read alone can cost 10s of ms per item on a busy folder
         // and the recursive parse blows up worst-case (long embed chains

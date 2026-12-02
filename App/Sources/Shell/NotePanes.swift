@@ -88,6 +88,17 @@ struct PrimaryNoteContent: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
+        content
+            // Transclusions resolve `![[#x]]` against this note; headings
+            // offer the `#` copy-link affordance.
+            .environment(\.markdownEmbedHost, appState.openNotePath)
+            .environment(\.markdownHeadingLink, appState.headingLink(for: appState.primaryLeaf))
+            // An edit here may change what other panes transclude.
+            .onChange(of: appState.openNoteText) { _, _ in appState.transclusionsMayHaveChanged() }
+    }
+
+    @ViewBuilder
+    private var content: some View {
         if let entry = appState.selectedEntry, let session = appState.session {
             NoteDetailView(entry: entry, baseURL: entry.url.deletingLastPathComponent(), vaultRoot: session.rootURL)
                 .transition(appState.transition(.opacity.combined(with: .offset(y: 8))))
@@ -228,6 +239,9 @@ struct SecondaryNotePane: View {
                 .transition(appState.transition(.opacity))
         }
         .background(theme.background)
+        .environment(\.markdownEmbedHost, path)
+        .environment(\.markdownHeadingLink, appState.headingLink(for: leaf))
+        .onChange(of: text) { _, _ in appState.transclusionsMayHaveChanged() }
         .task(id: "\(path)#\(generation)") { bind() }
         .onDisappear { unbind() }
         .onChange(of: session.map { $0.isDestroyed || $0.termination == .lineageChanged } ?? false) { _, dead in
@@ -303,7 +317,8 @@ struct SecondaryNotePane: View {
                     onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
                 )
                 .presentation(live ? appState.livePresentation(baseURL: localURL?.deletingLastPathComponent(),
-                                                               vaultRoot: appState.session?.rootURL, live: true) : .source,
+                                                               vaultRoot: appState.session?.rootURL, live: true,
+                                                               noteKey: path) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: leaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
                 .readableEditorWidth(!live)
@@ -326,7 +341,7 @@ struct SecondaryNotePane: View {
                 fileName: path,
                 onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
             )
-            .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true) : .source,
+            .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true, noteKey: path) : .source,
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })
             .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
             .readableEditorWidth(!live)

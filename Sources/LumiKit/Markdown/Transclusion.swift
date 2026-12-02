@@ -193,6 +193,11 @@ public enum Transclusion {
         return out
     }
 
+    /// The text of an ATX heading line (`## Título ^id` → `Título`).
+    public static func headingText(_ line: String) -> String? {
+        atx(line)?.text
+    }
+
     static func atx(_ line: String) -> (level: Int, text: String)? {
         var s = Substring(line)
         var indent = 0

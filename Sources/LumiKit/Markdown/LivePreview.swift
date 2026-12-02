@@ -601,8 +601,17 @@ public extension LivePreview {
                 let parts = body.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
                 let target = parts[0].trimmingCharacters(in: .whitespaces)
                 if !target.isEmpty {
-                    let href = target.lowercased().hasSuffix(".md") ? target : target + ".md"
-                    let link: LiveLink = noteHref(href).map { .note($0) } ?? .inert
+                    // `[[nota#Título]]` / `[[#^id]]`: the subpath rides as the fragment.
+                    let split = target.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).map(String.init)
+                    let file = split[0].trimmingCharacters(in: .whitespaces)
+                    let anchor = split.count > 1 ? "#" + split[1].trimmingCharacters(in: .whitespaces) : ""
+                    let link: LiveLink
+                    if file.isEmpty {
+                        link = anchor.count > 1 ? .note(anchor) : .inert
+                    } else {
+                        let href = (file.lowercased().hasSuffix(".md") ? file : file + ".md") + anchor
+                        link = noteHref(href).map { .note($0) } ?? .inert
+                    }
                     if parts.count == 2 {
                         let aliasStart = i + 2 + (parts[0] as NSString).length + 1
                         mark(i, aliasStart - i)
@@ -858,14 +867,13 @@ extension LivePreview {
             let s = String(utf16CodeUnits: Array(t), count: t.count)
             if s.range(of: "^!\\[[^\\]]*\\]\\([^)\\s]+(\\s+\"[^\"]*\")?\\)$", options: .regularExpression) != nil { return .image }
         }
-        // `![[foto.png|400|center]]`: a media-file wikilink embed.
+        // `![[foto.png|400|center]]` (a media file) or `![[nota#Título]]`
+        // (a note transclusion, LFM 1.2): a block embed widget.
         if t.first == 33, t.last == 93 {
             let s = String(utf16CodeUnits: Array(t), count: t.count)
             if s.hasPrefix("![["), s.hasSuffix("]]"), s.count > 5, !s.dropFirst(3).dropLast(2).contains("]") {
                 let target = s.dropFirst(3).dropLast(2).split(separator: "|", omittingEmptySubsequences: false).first ?? ""
-                let file = target.split(separator: "#", omittingEmptySubsequences: false).first ?? ""
-                let ext = (String(file).trimmingCharacters(in: .whitespaces) as NSString).pathExtension.lowercased()
-                if MediaKind.embedMediaExtensions.contains(ext) { return .image }
+                if !target.trimmingCharacters(in: .whitespaces).isEmpty { return .image }
             }
         }
         return .text

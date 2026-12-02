@@ -539,6 +539,12 @@ public final class VimController {
     }
     public func scrollViewport(toLine line: Double) { surface?.scrollViewport(toLine: line) }
 
+    /// Gently highlight ranges (heading / block link arrival). Purely
+    /// visual.
+    public func flash(_ ranges: [NSRange]) {
+        surface?.flashRemote(ranges)
+    }
+
     /// Put the caret at a UTF-16 offset and scroll it into view (Source
     /// opened on a canvas JSON error).
     public func revealUTF16Offset(_ offset: Int) {

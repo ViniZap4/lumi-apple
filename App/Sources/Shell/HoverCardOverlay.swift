@@ -63,7 +63,7 @@ extension HoverCardState {
     @MainActor
     func kind(_ appState: AppState) -> HoverCardView.Kind {
         switch target {
-        case let .note(n):
+        case let .note(n, _):
             let path = n.path.isEmpty ? n.id : n.path
             let title = n.title.isEmpty ? NoteTree.stem(path) : n.title
             return .note(title: title, folder: NoteTree.dirOf(path), updated: HoverPreview.updatedLabel(n.updatedAt),

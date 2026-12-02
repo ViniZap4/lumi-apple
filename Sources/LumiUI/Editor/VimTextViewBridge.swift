@@ -146,6 +146,7 @@ struct VimTextViewBridge: NSViewRepresentable {
         textView.updateTheme(EditorStyler(theme: theme, fontSize: fontSize))
         textView.onOpenLink = onOpenLink
         textView.onHoverLink = onHoverLink
+        textView.headingAffordance.action = context.environment.markdownHeadingLink
         textView.applyPresentation(presentation, theme: theme)
         textView.applyWrapping(lineWrapping, in: scrollView)
         textView.caretColor = NSColor(mode == .insert || !controller.vimEnabled ? theme.primary : theme.accent)
@@ -240,6 +241,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         remoteCaretsIfLoaded?.hover(at: convert(event.locationInWindow, from: nil))
+        updateHeadingAffordance(at: convert(event.locationInWindow, from: nil))
         guard live != nil, let onHoverLink, let storage = textStorage, storage.length > 0 else { return }
         let point = convert(event.locationInWindow, from: nil)
         let idx = characterIndexForInsertion(at: point)
@@ -262,8 +264,42 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         }
     }
 
+    /// Live: the `#` beside the heading under the pointer.
+    let headingAffordance = HeadingLinkAffordance()
+
+    private func updateHeadingAffordance(at point: CGPoint) {
+        guard live != nil, headingAffordance.action != nil, let storage = textStorage, storage.length > 0,
+              let tlm = textLayoutManager, let content = tlm.textContentManager else {
+            headingAffordance.hide()
+            return
+        }
+        if headingAffordance.contains(point, in: self) { return }
+        let ns = storage.string as NSString
+        let idx = min(max(0, characterIndexForInsertion(at: point)), ns.length)
+        let lineRange = ns.lineRange(for: NSRange(location: min(idx, max(0, ns.length - 1)), length: 0))
+        let lineText = ns.substring(with: lineRange).trimmingCharacters(in: .newlines)
+        guard let heading = Transclusion.headingText(lineText),
+              let loc = content.location(content.documentRange.location, offsetBy: lineRange.location),
+              let frag = tlm.textLayoutFragment(for: loc) else {
+            headingAffordance.hide()
+            return
+        }
+        let origin = textContainerOrigin
+        let f = frag.layoutFragmentFrame
+        guard point.y >= f.minY + origin.y - 2, point.y <= f.maxY + origin.y + 2 else {
+            headingAffordance.hide()
+            return
+        }
+        let line = frag.textLineFragments.first?.typographicBounds ?? CGRect(x: 0, y: 0, width: f.width, height: f.height)
+        let rect = CGRect(x: f.minX + origin.x, y: f.minY + line.minY + origin.y, width: line.width, height: line.height)
+        let gutter = origin.x + (textContainer?.lineFragmentPadding ?? 5)
+        headingAffordance.show(heading, lineRect: rect, gutterX: gutter, in: self,
+                               color: live.map { NSColor($0.theme.textDim) } ?? .secondaryLabelColor)
+    }
+
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        headingAffordance.hide()
         if lastHoverLinkRange != nil {
             lastHoverLinkRange = nil
             onHoverLink?(nil, .zero)
@@ -328,7 +364,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             let style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
                                             hrStyle: options.hrStyle)
             let env = MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot,
-                                                embedDepth: 0, tableHost: tableGridHost)
+                                                embedDepth: 0, tableHost: tableGridHost, embedHost: options.noteKey)
             if let overlays = liveOverlays {
                 overlays.environment = env
                 overlays.removeAll()

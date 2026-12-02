@@ -324,6 +324,8 @@ final class AppState {
     @ObservationIgnored let hoverCoordinator = ReadModeCoordinator()
     @ObservationIgnored var hoverReturnSlot: FocusSlot?
     @ObservationIgnored var hoverPendingCtrlW = false
+    /// The heading / block the shown hover card's link names.
+    @ObservationIgnored var hoverAnchor: String?
 
     // MARK: Offline
 
@@ -374,9 +376,13 @@ final class AppState {
         books.importIfNeeded(records: legacyRecords)
         books.reload()
         wireOfflineHooks()
+        installTransclusionSource()
         sync.onNotesChanged = { [weak self] bookID, outcome in
             guard let self, let book = self.books.book(bookID), let vault = book.vaultUUID else { return }
-            if bookID == self.openBook?.id { self.remotePulse &+= 1 }
+            if bookID == self.openBook?.id {
+                self.remotePulse &+= 1
+                self.transclusionsMayHaveChanged()
+            }
             Task { await self.remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
         }
         if let active = books.activeBook {

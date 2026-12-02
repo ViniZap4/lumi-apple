@@ -558,6 +558,9 @@ public extension VimState {
         // The leader tree's create commands (SPEC-KEYMAP §3.1), same rule.
         VimrcMap(mode: .normal, lhs: "<Space>nn", rhs: ":lumi nn<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>nk", rhs: ":lumi nk<CR>", noremap: true, line: 0, leader: false),
+        // `Space y` (copy link, SPEC-KEYMAP §3.1): heading / block links.
+        VimrcMap(mode: .normal, lhs: "<Space>yh", rhs: ":lumi yh<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>yb", rhs: ":lumi yb<CR>", noremap: true, line: 0, leader: false),
     ] + tableMaps
 
     /// `Space |` table group (SPEC-KEYMAP §4.2). Outside a table the
