@@ -9,6 +9,8 @@ public struct MediaView: View {
     @Environment(\.theme) private var theme
     /// Measure the hosted attachment is laid out at (0 outside one).
     @Environment(\.markdownAttachmentWidth) private var measure
+    /// The note this is written in (the zoom resolves from it too).
+    @Environment(\.markdownEmbedHost) private var notePath
 
     public init(reference: MediaReference) {
         self.reference = reference
@@ -45,7 +47,7 @@ public struct MediaView: View {
                             .strokeBorder(theme.text.opacity(0.13), lineWidth: 1)
                     )
                     .contentShape(Rectangle())
-                    .onTapGesture { MarkdownZoom.shared.present(reference.url, caption: reference.title) }
+                    .onTapGesture { MarkdownZoom.shared.present(reference.url, caption: reference.title, notePath: notePath) }
                     #if os(macOS)
                     .onHover { inside in if inside { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() } }
                     #endif

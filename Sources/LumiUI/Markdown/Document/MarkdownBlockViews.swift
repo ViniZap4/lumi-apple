@@ -281,11 +281,22 @@ public final class MarkdownZoom {
     public struct Item: Equatable {
         public var url: URL
         public var caption: String?
+        /// The note the image is written in (a relative reference
+        /// resolves from its folder).
+        public var notePath: String?
+
+        /// A book attachment loads through the open book's source (disk,
+        /// or the files API with the account token on a server book);
+        /// anything else (https, no source) by URL.
+        @MainActor
+        public var throughAttachments: Bool { isBookAttachment(url) && AttachmentCenter.shared.source != nil }
     }
 
     public var item: Item?
 
-    public func present(_ url: URL, caption: String?) { item = Item(url: url, caption: caption) }
+    public func present(_ url: URL, caption: String?, notePath: String? = nil) {
+        item = Item(url: url, caption: caption, notePath: notePath)
+    }
     public func dismiss() { item = nil }
 }
 
@@ -299,14 +310,8 @@ struct MarkdownZoomOverlay: View {
             Color.black.opacity(0.72)
                 .ignoresSafeArea()
             VStack(spacing: 10) {
-                AsyncImage(url: item.url) { phase in
-                    if case let .success(image) = phase {
-                        image.resizable().scaledToFit()
-                    } else {
-                        ProgressView()
-                    }
-                }
-                .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
+                image
+                    .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
                 if let caption = item.caption {
                     Text(caption)
                         .font(.callout)
@@ -322,5 +327,31 @@ struct MarkdownZoomOverlay: View {
         #if os(macOS)
         .onHover { inside in if inside { NSCursor.pointingHand.set() } }
         #endif
+    }
+
+    /// A server book's image is a relative reference the system cannot
+    /// fetch (it needs the token): the same attachment path as the reader.
+    @ViewBuilder
+    private var image: some View {
+        if item.throughAttachments {
+            AttachmentGate(url: item.url, alt: item.caption ?? "", image: true) { file, img in
+                if let img {
+                    Image(platformImage: img).resizable().scaledToFit()
+                } else if let file {
+                    AsyncImage(url: file) { phase in
+                        if case let .success(image) = phase { image.resizable().scaledToFit() } else { ProgressView() }
+                    }
+                }
+            }
+            .environment(\.markdownEmbedHost, item.notePath)
+        } else {
+            AsyncImage(url: item.url) { phase in
+                if case let .success(image) = phase {
+                    image.resizable().scaledToFit()
+                } else {
+                    ProgressView()
+                }
+            }
+        }
     }
 }
