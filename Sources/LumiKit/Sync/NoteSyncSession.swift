@@ -118,6 +118,9 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     @ObservationIgnored public var probeAfterFailures = 2
     /// Test seam: the reconnect delay for an attempt.
     @ObservationIgnored public var backoff: @Sendable (Int) -> Double = { SyncBackoff.delay(attempt: $0) }
+    /// Delay after a 1008 policy close (per-user socket cap): 30–60 s.
+    @ObservationIgnored public var policyBackoff: @Sendable (Int) -> Double = { _ in Double.random(in: 30...60) }
+    @ObservationIgnored private var policyDrops = 0
     @ObservationIgnored public var tickInterval: Double = 3
     /// Remote carets (awareness `cursor`), resolved against the replica.
     @ObservationIgnored private let cursorFeed = RemoteCursorBroadcaster()
@@ -443,6 +446,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     private func didOpen(_ transport: any SyncTransport) {
         transportOpen = true
         failedOpens = 0
+        policyDrops = 0
         attempt = 0
         reconnectStatus = nil
         connectionNotice = nil
@@ -483,7 +487,21 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
             // again and resync the view on the next SyncStep2.
             resetForRebuild()
         case 4404: noteGone(); return
-        case 1008: terminate(.policy); return
+        case 1008:
+            // Policy close: the server's per-user socket cap. Not final —
+            // another window / device closing frees a slot. Retry slowly
+            // (30–60 s) and say why instead of a silently dead view.
+            policyDrops += 1
+            phase = hasSynced ? .offline : .connecting
+            connectionNotice = "Muitas conexões abertas: tentando de novo em instantes."
+            let delay = policyBackoff(policyDrops)
+            reconnectStatus = ReconnectStatus(attempt: attempt + 1, delaySeconds: delay, scheduledAt: Date())
+            connectTask = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+                guard let self, !Task.isCancelled, !self.destroyed else { return }
+                await self.connect()
+            }
+            return
         default: break
         }
         phase = hasSynced ? .offline : .connecting

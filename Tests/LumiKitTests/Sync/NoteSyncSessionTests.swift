@@ -259,9 +259,35 @@ extension YrsSerial {
             s.destroy()
         }
 
-        @Test("fatal close codes stop reconnecting: 4401 unauthorized, 4403 forbidden, 4404 not found, 1008 policy")
+        @Test("1008 (per-user socket cap) is not final: a calm notice, a long backoff, then it joins")
+        func policyCloseRetries() async throws {
+            let room = FakeRoom(text: "x")
+            let connector = FakeConnector(room: room)
+            connector.modes = [.closeBeforeOpen(1008)]
+            let s = makeSession(connector)
+            s.policyBackoff = { n in n == 1 ? 0.05 : 999 }
+            s.backoff = { _ in 30 }
+            s.start()
+            #expect(await eventually { s.connectionNotice?.contains("Muitas conexões") == true })
+            #expect(s.termination == nil)
+            #expect(await eventually { s.phase == .live })
+            #expect(connector.transports.count == 2)
+            #expect(s.connectionNotice == nil)
+            s.destroy()
+        }
+
+        @Test("the server keepalive (an empty awareness update [1,1,0]) is ignored")
+        func keepaliveFrame() throws {
+            let msg = try YProtocol.decode(Data([1, 1, 0]))
+            #expect(msg.type == YProtocol.messageAwareness)
+            var a = AwarenessState(clientID: 7)
+            let r = a.apply(msg.body)
+            #expect(!r.changed && r.reply == nil)
+        }
+
+        @Test("fatal close codes stop reconnecting: 4401 unauthorized, 4403 forbidden, 4404 not found")
         func fatalCloses() async throws {
-            for (code, expected) in [(4401, SessionTermination.unauthorized), (4403, .forbidden), (4404, .notFound), (1008, .policy)] {
+            for (code, expected) in [(4401, SessionTermination.unauthorized), (4403, .forbidden), (4404, .notFound)] {
                 let room = FakeRoom(text: "x")
                 let connector = FakeConnector(room: room)
                 connector.modes = [.closeBeforeOpen(code)]
