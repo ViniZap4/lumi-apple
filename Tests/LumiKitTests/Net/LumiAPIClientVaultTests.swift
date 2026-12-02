@@ -223,6 +223,38 @@ struct LumiAPIClientVaultTests {
         }
     }
 
+    @Test("sign-ins declare client \"apple\" (SPEC-OPS §10.5): login, register, device-link redeem")
+    func signInsDeclareClientKind() async throws {
+        let seen = LockedBox<[String]>([])
+        MockURLProtocol.setHandler { request in
+            var sent = Data()
+            if let stream = request.httpBodyStream {
+                stream.open()
+                var buffer = [UInt8](repeating: 0, count: 4096)
+                while stream.hasBytesAvailable {
+                    let n = stream.read(&buffer, maxLength: buffer.count)
+                    if n <= 0 { break }
+                    sent.append(buffer, count: n)
+                }
+                stream.close()
+            }
+            let json = (try? JSONSerialization.jsonObject(with: sent)) as? [String: Any]
+            seen.set(seen.get() + ["\(request.url?.path ?? "")=\(json?["client"] as? String ?? "-")"])
+            let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+            return (response, Data(#"{"token":"t","user":{"id":"u","username":"ana","display_name":"Ana"}}"#.utf8))
+        }
+        let client = makeClient()
+        await client.setBaseURL(baseURL)
+        _ = try await client.login(username: "ana", password: "pw")
+        _ = try await client.register(username: "ana", password: "pw", displayName: "Ana", tosVersion: "", privacyVersion: "")
+        _ = try await client.redeemDeviceLink(code: "c", verifier: "v", label: "Lumi.app")
+        #expect(seen.get() == [
+            "/api/auth/login=apple",
+            "/api/auth/register=apple",
+            "/api/auth/device-links/redeem=apple",
+        ])
+    }
+
     @Test("register success returns session (201)")
     func registerSuccess() async throws {
         MockURLProtocol.setHandler { request in
