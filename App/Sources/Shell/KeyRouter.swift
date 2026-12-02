@@ -61,6 +61,24 @@ final class KeyRouter {
               window.attachedSheet == nil, !(window is NSPanel),
               window.className.contains("Popover") == false
         else { return event }
+        // An AI confirmation on screen (SPEC-AI §6.3): no key approves.
+        // Return / Enter / Space are swallowed everywhere (editor
+        // included); Escape is "Recusar".
+        if let pending = appState.aiConfirmations.current {
+            let key: AIConfirmationQueue.Key? = switch event.keyCode {
+            case 36: .return
+            case 76: .enter
+            case 49: .space
+            case 53: .escape
+            default: nil
+            }
+            if let key {
+                if appState.aiConfirmations.handleKey(key) == .deny {
+                    Task { await appState.aiConfirmations.deny(pending.id) }
+                }
+                return nil
+            }
+        }
         if let text = window.firstResponder as? NSText, text.isEditable { return event }
 
         // ⌘C in the reader also flashes the yank highlight; the copy

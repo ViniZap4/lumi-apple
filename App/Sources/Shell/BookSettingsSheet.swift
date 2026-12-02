@@ -27,6 +27,7 @@ struct BookSettingsSheet: View {
         }
         .frame(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 680)
         .background(theme.background)
+        .overlay { AIConfirmationOverlay() }
     }
 
     @ViewBuilder

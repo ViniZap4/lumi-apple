@@ -144,6 +144,10 @@ struct ShellMain: View {
                 NoteBar().zenHidden()
             }
             #endif
+            // Shared book with AI on: a persistent, calm notice (SPEC-AI §4.1).
+            if let aiBanner = appState.aiBannerText {
+                AIBookBanner(text: aiBanner)
+            }
             content
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .overlay(alignment: .top) { mainPaneMarker }
@@ -236,6 +240,8 @@ struct ShellMain: View {
         }
         #endif
         .overlay(alignment: .bottomTrailing) { ShellToastOverlay() }
+        // An agent write waiting for this person: above everything else.
+        .overlay { AIConfirmationOverlay() }
         .overlay {
             ZStack(alignment: .top) {
                 if appState.showPalette || appState.showHelp {

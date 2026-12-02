@@ -335,6 +335,14 @@ final class AppState {
     /// export or discard.
     var recoveryPrompt: RecoveryPrompt?
 
+    // MARK: AI agents (SPEC-AI: confirmations, book policy banner)
+
+    /// Agent writes waiting for this person (`ai.confirm`).
+    let aiConfirmations: AIConfirmationQueue
+    /// Book policy per book id (bound books), for the banner.
+    var aiPolicies: [String: AIPolicyView] = [:]
+    @ObservationIgnored var aiTicker: Task<Void, Never>?
+
     init() {
         let accounts = AccountsStore()
         let books = BooksRegistry(bookmarks: SwiftDataBookmarkStore(context: LumiApp.sharedContainer.mainContext))
@@ -342,6 +350,12 @@ final class AppState {
         self.linkBroker = DeviceLinkBroker(store: accounts)
         self.books = books
         self.sync = BooksSyncEngine(accounts: accounts, registry: books)
+        // Decisions go out with the account's own session (client kind
+        // apple), never with an agent token.
+        self.aiConfirmations = AIConfirmationQueue { key, id, approve in
+            guard let client = accounts.client(for: key) else { throw LumiAPIError.unauthorized }
+            return try await client.decideAIConfirmation(id: id, approve: approve)
+        }
         // Placeholder client until a bound book selects its account's.
         self.remoteVaultsStore = RemoteVaultsStore(client: LumiAPIClient())
         // Offline editing of server books: per-note replicas on disk
@@ -376,6 +390,7 @@ final class AppState {
         books.importIfNeeded(records: legacyRecords)
         books.reload()
         wireOfflineHooks()
+        wireAI()
         installTransclusionSource()
         sync.onNotesChanged = { [weak self] bookID, outcome in
             guard let self, let book = self.books.book(bookID), let vault = book.vaultUUID else { return }
@@ -452,6 +467,7 @@ final class AppState {
             }
             defer { if openBook?.id == book.id, !isNoteOpen { showLastNoteOrHome(book) } }
             explorer.openRemote(vaultID: vault)
+            Task { [weak self] in await self?.refreshAIPolicy(book) }
             remoteVaultsStore.setClient(client, account: key)
             await remoteVaultsStore.refresh()
             await remoteVaultsStore.selectVault(vault)

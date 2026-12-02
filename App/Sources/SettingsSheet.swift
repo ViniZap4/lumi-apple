@@ -11,7 +11,7 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Section: String, CaseIterable, Identifiable {
-        case appearance, editor, vim, navigation, chrome
+        case appearance, editor, vim, navigation, chrome, ai
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -20,6 +20,7 @@ struct SettingsSheet: View {
             case .vim: return "Vim"
             case .navigation: return "Navigation"
             case .chrome: return "Chrome"
+            case .ai: return "IA e agentes"
             }
         }
         var icon: String {
@@ -29,6 +30,7 @@ struct SettingsSheet: View {
             case .vim: return "command"
             case .navigation: return "rectangle.3.group"
             case .chrome: return "macwindow"
+            case .ai: return "sparkles"
             }
         }
     }
@@ -56,6 +58,8 @@ struct SettingsSheet: View {
             .keyboardShortcut(.cancelAction)
             .padding(12)
         }
+        // An agent may ask while settings are open (sheet over the shell).
+        .overlay { AIConfirmationOverlay() }
     }
 
     // MARK: - Sidebar
@@ -128,6 +132,7 @@ struct SettingsSheet: View {
                 case .vim: vimSection
                 case .navigation: navigationSection
                 case .chrome: chromeSection
+                case .ai: AIAgentsSettingsView()
                 }
             }
             .padding(28)
@@ -157,6 +162,7 @@ struct SettingsSheet: View {
         case .vim: return "vim-style key bindings throughout the app"
         case .navigation: return "tree browser preview density"
         case .chrome: return "what's shown around the content — bars, badges"
+        case .ai: return "tokens de agente (lumi mcp), consentimentos"
         }
     }
 

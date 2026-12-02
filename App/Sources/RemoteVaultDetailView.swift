@@ -27,6 +27,7 @@ struct RemoteVaultDetailView: View {
             VStack(alignment: .leading, spacing: 24) {
                 header
                 memberSection
+                AIBookPolicySection(vault: currentVault)
                 if canManageMembers { roleSection }
                 if canCreateInvites { inviteSection }
                 if canReadAudit { auditSection }
