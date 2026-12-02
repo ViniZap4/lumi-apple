@@ -8,6 +8,19 @@ import LumiKit
 /// Attachments (#18): images load through the book's source (token +
 /// cache on a server book), a missing file is a calm chip; a pasted image
 /// uploads and lands as ONE ranged insert of `![[attachments/…]]`.
+/// Suites that swap the shared `AttachmentCenter.shared.source` run their
+/// source-dependent tests one at a time (suites run in parallel).
+@MainActor
+enum AttachmentSourceGate {
+    private static var busy = false
+    static func run(_ body: () async throws -> Void) async rethrows {
+        while busy { try? await Task.sleep(nanoseconds: 10_000_000) }
+        busy = true
+        defer { busy = false }
+        try await body()
+    }
+}
+
 @Suite("Attachments in the reader and the editor", .serialized)
 @MainActor
 struct AttachmentRenderTests {
@@ -93,7 +106,9 @@ struct AttachmentRenderTests {
     }
 
     @Test("reader: image from the source, missing chip, dark + light")
-    func render() async throws {
+    func render() async throws { try await AttachmentSourceGate.run { try await renderGated() } }
+
+    func renderGated() async throws {
         let data = Self.png(NSSize(width: 640, height: 260))
         AttachmentCenter.shared.source = AttachmentSource(root: nil) { written, note in
             if AttachmentRef.resolve(written, notePath: note, files: ["attachments/foto.png"]) != nil { return .data(data, ext: "png") }

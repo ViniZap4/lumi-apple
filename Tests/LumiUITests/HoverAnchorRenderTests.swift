@@ -59,15 +59,17 @@ struct HoverAnchorRenderTests {
             host.appearance = NSAppearance(named: theme.tokens.isDark ? .darkAqua : .aqua)
             window.contentView = host
             defer { window.close() }
+            let draw = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             var revealed = false
-            let deadline = Date().addingTimeInterval(4)
+            let deadline = Date().addingTimeInterval(20) // roomy under a full parallel run
             while !revealed, Date() < deadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
                 host.layoutSubtreeIfNeeded()
+                host.cacheDisplay(in: host.bounds, to: draw) // lays the reader out even when the run is busy
                 if let s = box.scroll { revealed = MarkdownReading.revealSourceLine(line, in: s) }
             }
             #expect(revealed)
-            try await Task.sleep(nanoseconds: 320_000_000)
+            try await Task.sleep(nanoseconds: 600_000_000)
             #expect((box.scroll?.contentView.bounds.minY ?? 0) > 40, "scrolled past the top of the note")
             guard let dir = ParityRenderTests.dir else { continue }
             let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))

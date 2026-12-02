@@ -24,7 +24,9 @@ struct CanvasImageRenderTests {
     """
 
     @Test("image node from the source, missing chip, media card; picker with upload, dark + light")
-    func render() async throws {
+    func render() async throws { try await AttachmentSourceGate.run { try await renderGated() } }
+
+    func renderGated() async throws {
         let data = AttachmentRenderTests.png(NSSize(width: 840, height: 520))
         AttachmentCenter.shared.source = AttachmentSource(root: nil) { written, note in
             #expect(note == nil, "canvas paths are book paths")

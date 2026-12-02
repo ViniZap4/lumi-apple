@@ -19,7 +19,9 @@ struct ZoomAttachmentTests {
     }
 
     @Test("the zoom item keeps the note; book references go through the source, https does not")
-    func item() {
+    func item() async { await AttachmentSourceGate.run { itemGated() } }
+
+    func itemGated() {
         MarkdownZoom.shared.present(URL(string: "foto.png")!, caption: "Foto", notePath: "Diário/hoje.md")
         defer { MarkdownZoom.shared.dismiss() }
         let it = MarkdownZoom.shared.item
@@ -33,7 +35,9 @@ struct ZoomAttachmentTests {
     }
 
     @Test("the zoom overlay loads the server image through the source, from the note's folder")
-    func overlay() async throws {
+    func overlay() async throws { try await AttachmentSourceGate.run { try await overlayGated() } }
+
+    func overlayGated() async throws {
         let data = AttachmentRenderTests.png(NSSize(width: 900, height: 520))
         let calls = Calls()
         AttachmentCenter.shared.source = AttachmentSource(root: nil) { written, note in
