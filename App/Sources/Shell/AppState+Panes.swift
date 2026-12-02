@@ -180,11 +180,22 @@ extension AppState {
             self?.performPane(command) ?? false
         }
         controller.onFocus = { [weak self] in self?.notePaneFocus(.editor) }
+        controller.shouldAutoFocus = { [weak self] in
+            guard let self else { return false }
+            return self.editorMayTakeFocus(self.primaryLeaf)
+        }
         controller.onFollowLink = { [weak self] link in
             guard let self else { return false }
             self.openLink(link.href, where: .current, from: self.primaryLeaf, wiki: link.wiki)
             return true
         }
+    }
+
+    /// A pane's editor that just mounted may grab the keyboard only when
+    /// its pane is the focused one and no overlay is up (EditorAutoFocus).
+    func editorMayTakeFocus(_ leaf: PaneLeafID) -> Bool {
+        EditorAutoFocus.allows(owner: leaf, focused: focusedLeaf,
+                               overlayOpen: showFloatingExplorer || showPalette || showHelp || hintSession != nil)
     }
 
     func adoptSplit(_ split: SplitScrollSync) {

@@ -1881,6 +1881,46 @@ struct LumiAPIClientVaultTests {
         #expect(store.openNoteSnapshot == nil)
     }
 
+    /// Owner report 2026-12-01 ("quando troca de página ele não troca de
+    /// primeira"): A's slow snapshot landing after B opened must not
+    /// replace B's (the reader showed A; "Load file contents" offered A's
+    /// body for B).
+    @Test("loadOpenNote: only the latest call lands (a slower, older fetch is dropped)")
+    @MainActor
+    func loadOpenNoteLatestWins() async {
+        let vaultID = UUID(uuidString: "3F2504E0-4F89-11D3-9A0C-0305E82C3301")!
+        GatedSnapshotProtocol.reset()
+        let config = URLSessionConfiguration.ephemeral
+        config.protocolClasses = [GatedSnapshotProtocol.self]
+        let client = LumiAPIClient(session: URLSession(configuration: config))
+        await client.setBaseURL(baseURL)
+        await client.setToken("tok")
+        let store = RemoteVaultsStore(client: client)
+
+        func waitHeld(_ n: Int) async {
+            for _ in 0..<500 where GatedSnapshotProtocol.heldCount() < n { try? await Task.sleep(nanoseconds: 2_000_000) }
+        }
+
+        let slow = Task { @MainActor in await store.loadOpenNote(vaultID: vaultID, noteID: "slow") }
+        await waitHeld(1)
+        #expect(GatedSnapshotProtocol.heldCount() == 1)
+        await store.loadOpenNote(vaultID: vaultID, noteID: "fast")
+        #expect(store.openNoteSnapshot?.id == "fast")
+        GatedSnapshotProtocol.releaseHeld()
+        await slow.value
+        #expect(store.openNoteSnapshot?.id == "fast")
+        #expect(store.openNoteSnapshot?.text == "body of fast")
+        #expect(store.openNoteIsLoading == false)
+
+        // A fetch for a note that was closed meanwhile lands nowhere.
+        let late = Task { @MainActor in await store.loadOpenNote(vaultID: vaultID, noteID: "slow") }
+        await waitHeld(1)
+        store.closeOpenNote()
+        GatedSnapshotProtocol.releaseHeld()
+        await late.value
+        #expect(store.openNoteSnapshot == nil)
+    }
+
     @Test("createWSTicket POSTs to …/ws-ticket and decodes {ticket, expires_at}")
     func createWSTicket() async throws {
         let seen = LockedBox<String?>(nil)
@@ -2316,6 +2356,49 @@ struct LumiAPIClientVaultTests {
 
 
 /// Lock-protected box shared between the URL-loading thread and a test.
+/// Snapshot responses without blocking the loading thread: requests for
+/// note `slow` are held until `releaseHeld()`; any other note answers at
+/// once (`loadOpenNoteLatestWins`).
+final class GatedSnapshotProtocol: URLProtocol, @unchecked Sendable {
+    private static let lock = NSLock()
+    private nonisolated(unsafe) static var held: [GatedSnapshotProtocol] = []
+
+    static func reset() { lock.lock(); held = []; lock.unlock() }
+    static func heldCount() -> Int { lock.lock(); defer { lock.unlock() }; return held.count }
+    static func releaseHeld() {
+        lock.lock()
+        let all = held
+        held = []
+        lock.unlock()
+        for p in all { p.respond() }
+    }
+
+    override class func canInit(with request: URLRequest) -> Bool { true }
+    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
+
+    private var noteID: String { (request.url?.path ?? "").contains("/notes/slow/") ? "slow" : "fast" }
+
+    override func startLoading() {
+        if noteID == "slow" {
+            Self.lock.lock()
+            Self.held.append(self)
+            Self.lock.unlock()
+            return
+        }
+        respond()
+    }
+
+    private func respond() {
+        let id = noteID
+        let response = HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!
+        client?.urlProtocol(self, didReceive: response, cacheStoragePolicy: .notAllowed)
+        client?.urlProtocol(self, didLoad: Data(#"{"id":"\#(id)","path":"\#(id).md","text":"body of \#(id)","vector_clock":"AAAA"}"#.utf8))
+        client?.urlProtocolDidFinishLoading(self)
+    }
+
+    override func stopLoading() {}
+}
+
 final class LockedBox<T: Sendable>: @unchecked Sendable {
     private let lock = NSLock()
     private var value: T

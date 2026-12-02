@@ -159,6 +159,10 @@ public final class VimController {
     @ObservationIgnored public var onPaneCommand: ((PaneCommand) -> Bool)?
     /// The text view became first responder (click, pane move).
     @ObservationIgnored public var onFocus: (() -> Void)?
+    /// Asked when the freshly mounted text view would take the keyboard
+    /// by itself; false leaves focus where it is (`EditorAutoFocus`).
+    /// nil → it always does (a lone editor).
+    @ObservationIgnored public var shouldAutoFocus: (() -> Bool)?
     /// Enter in idle normal mode on a link: the host follows it in the
     /// current pane (SPEC-PARTE2 §3). False → Enter keeps its vim meaning.
     @ObservationIgnored public var onFollowLink: ((LinkAt) -> Bool)?
