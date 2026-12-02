@@ -165,6 +165,7 @@ public final class RemoteVaultsStore {
     public func setClient(_ newClient: LumiAPIClient, account: AccountKey? = nil) {
         if newClient !== client {
             clear()
+            attachmentsStore = nil
             client = newClient
         }
         if account != replicaAccount {
@@ -180,12 +181,25 @@ public final class RemoteVaultsStore {
         return isOffline ? cachedCapabilities : nil
     }
 
+    /// Attachments of the selected vault (files API with this account's
+    /// token). One per vault; reset when the selection changes.
+    @ObservationIgnored private var attachmentsStore: RemoteAttachments?
+
+    public func attachments() async -> RemoteAttachments? {
+        guard let vault = selectedVaultID, let base = await client.baseURL else { return nil }
+        if let a = attachmentsStore, a.client.vaultID == vault { return a }
+        let a = RemoteAttachments(client: AttachmentsClient(baseURL: base, token: await client.token, vaultID: vault))
+        attachmentsStore = a
+        return a
+    }
+
     /// Merge a feed catch-up into the visible note list (only when that
     /// vault is the selected one). `nil` = server lacks `/changes`, refetch.
     public func applyCatchUp(_ outcome: CatchUpOutcome?, vaultID: UUID) async {
         // Changed / deleted attachments: cached bytes are stale whether or
         // not this vault is the selected one; open views refetch.
         if let files = outcome?.files, !files.isEmpty {
+            if let a = attachmentsStore, a.client.vaultID == vaultID { await a.invalidateList() }
             AttachmentCache.shared.invalidate(vault: vaultID.uuidString.lowercased(), paths: files.map(\.path))
         }
         guard selectedVaultID == vaultID else { return }

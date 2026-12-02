@@ -278,6 +278,7 @@ struct ShellMain: View {
         .environment(\.lumiSuggestInSource, appState.preferences.suggestInSource)
         .environment(\.lumiSuggestInLive, appState.preferences.suggestInLive)
         .environment(\.lumiSuggestStore, appState.configuredSuggestStore)
+        .environment(\.lumiAttachmentUploader, appState.editorAttachmentUploader)
         .environment(\.lumiSuggestOptions, SuggestOptions(words: appState.preferences.suggestWords,
                                                          snippets: appState.preferences.suggestSnippets,
                                                          closers: appState.preferences.suggestClosers))

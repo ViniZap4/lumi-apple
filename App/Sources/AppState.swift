@@ -397,6 +397,7 @@ final class AppState {
         wireOfflineHooks()
         wireAI()
         installTransclusionSource()
+        installAttachmentSource()
         sync.onNotesChanged = { [weak self] bookID, outcome in
             guard let self, let book = self.books.book(bookID), let vault = book.vaultUUID else { return }
             if bookID == self.openBook?.id {
@@ -458,6 +459,7 @@ final class AppState {
             setSession(session)
             selectedVaultID = book.id
             explorer.openLocal(root: session.rootURL, showHidden: preferences.explorerShowHidden)
+            attachmentBookChanged()
             showLastNoteOrHome(book)
         case .bound:
             setSession(nil)
@@ -472,6 +474,7 @@ final class AppState {
             }
             defer { if openBook?.id == book.id, !isNoteOpen { showLastNoteOrHome(book) } }
             explorer.openRemote(vaultID: vault)
+            attachmentBookChanged()
             Task { [weak self] in await self?.refreshAIPolicy(book) }
             remoteVaultsStore.setClient(client, account: key)
             await remoteVaultsStore.refresh()

@@ -64,12 +64,14 @@ public struct MediaView: View {
             Group {
                 switch reference.kind {
                 case .video:
-                    VideoMediaView(url: reference.url, fixedHeight: fixedHeight != nil)
-                        .frame(height: fixedHeight)
+                    bookFile { url in
+                        VideoMediaView(url: url, fixedHeight: fixedHeight != nil)
+                            .frame(height: fixedHeight)
+                    }
                 case .audio:
-                    AudioMediaView(url: reference.url)
+                    bookFile { url in AudioMediaView(url: url) }
                 case .pdf:
-                    PDFMediaView(url: reference.url, height: fixedHeight)
+                    bookFile { url in PDFMediaView(url: url, height: fixedHeight) }
                 case let .youtube(id):
                     EmbedMediaView(embed: .youtube(id: id), fixedHeight: fixedHeight != nil)
                         .frame(height: fixedHeight)
@@ -88,6 +90,21 @@ public struct MediaView: View {
                     .stroke(theme.border, lineWidth: 1)
             )
             .frame(maxWidth: .infinity)
+        }
+    }
+}
+
+extension MediaView {
+    /// Video / audio / PDF from the book: through the open book's
+    /// attachment source (token, cache, resolution); else the URL.
+    @ViewBuilder
+    func bookFile<C: View>(@ViewBuilder _ content: @escaping (URL) -> C) -> some View {
+        if isBookAttachment(reference.url), AttachmentCenter.shared.source != nil {
+            AttachmentGate(url: reference.url, alt: reference.alt, image: false) { file, _ in
+                content(file ?? reference.url)
+            }
+        } else {
+            content(reference.url)
         }
     }
 }
@@ -132,6 +149,29 @@ private struct ImageMediaView: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
+        if isBookAttachment(url), AttachmentCenter.shared.source != nil {
+            AttachmentGate(url: url, alt: alt, image: true) { file, img in
+                if let img {
+                    sized(Image(platformImage: img))
+                } else if let file {
+                    remote(file)
+                }
+            }
+        } else {
+            remote(url)
+        }
+    }
+
+    @ViewBuilder
+    private func sized(_ image: Image) -> some View {
+        if fill {
+            image.resizable().scaledToFit().frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else {
+            image.resizable().scaledToFit()
+        }
+    }
+
+    private func remote(_ url: URL) -> some View {
         AsyncImage(url: url) { phase in
             switch phase {
             case .empty:

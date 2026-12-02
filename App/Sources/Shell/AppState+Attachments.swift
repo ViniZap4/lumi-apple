@@ -1,0 +1,124 @@
+import Foundation
+import SwiftUI
+import LumiKit
+import LumiUI
+#if canImport(AppKit)
+import AppKit
+#endif
+
+// MARK: - Attachments (batch 2026-12-02 #18, ATTACHMENTS.md)
+//
+// Reading: the open book's attachment source — files on disk for a local
+// book, the files API with this account's token (ETag cache, memory only)
+// for a server book. Writing: paste / drop into the editor uploads to
+// `attachments/<name>` and inserts `![[attachments/<name>]]` as one
+// ranged insert.
+
+/// Local file lists, cached briefly (a walk per image would be wasteful).
+private final class LocalFileList: @unchecked Sendable {
+    static let shared = LocalFileList()
+    private let lock = NSLock()
+    private var root: URL?
+    private var files: [String] = []
+    private var at = Date.distantPast
+
+    func files(_ root: URL, fresh: Bool = false) -> [String] {
+        lock.lock()
+        if !fresh, self.root == root, Date().timeIntervalSince(at) < 10 { defer { lock.unlock() }; return files }
+        lock.unlock()
+        let l = LocalAttachments.files(in: root)
+        lock.lock(); self.root = root; files = l; at = Date(); lock.unlock()
+        return l
+    }
+
+    func reset() { lock.lock(); root = nil; lock.unlock() }
+}
+
+extension AppState {
+    /// Install the open book's attachment source (once; it reads the
+    /// current book at call time).
+    func installAttachmentSource() {
+        AttachmentCenter.shared.source = makeAttachmentSource()
+    }
+
+    /// Re-point the source at the book now open (local root changes).
+    func attachmentBookChanged() {
+        LocalFileList.shared.reset()
+        AttachmentCenter.shared.source = makeAttachmentSource()
+    }
+
+    private func makeAttachmentSource() -> AttachmentSource {
+        let root: URL? = { if case let .local(r) = explorer.source { return r }; return nil }()
+        return AttachmentSource(root: root) { [weak self] written, notePath in
+            guard let self else { return .missing(written) }
+            let source = await MainActor.run { self.explorer.source }
+            switch source {
+            case let .local(root):
+                return await Task.detached(priority: .userInitiated) { () -> AttachmentLoad in
+                    var path = AttachmentRef.resolve(written, notePath: notePath, files: LocalFileList.shared.files(root))
+                    if path == nil { path = AttachmentRef.resolve(written, notePath: notePath, files: LocalFileList.shared.files(root, fresh: true)) }
+                    guard let path else { return .missing(written) }
+                    return .file(root.appendingPathComponent(path))
+                }.value
+            case .remote:
+                guard let a = await self.remoteVaultsStore.attachments() else { return .failed("sem conexão com o servidor") }
+                switch await a.load(written, notePath: notePath) {
+                case let .data(d, path, _): return .data(d, ext: (path as NSString).pathExtension)
+                case let .missing(n): return .missing(n)
+                case let .failed(m): return .failed(m)
+                }
+            case .none:
+                return .missing(written)
+            }
+        }
+    }
+
+    // MARK: Upload
+
+    /// Upload `data` named `name` into the open book's `attachments/`
+    /// (deduped " 2", " 3"…). Returns the book path, or throws with the
+    /// pt-BR reason.
+    func uploadAttachment(name: String, data: Data) async throws(AttachmentError) -> String {
+        switch explorer.source {
+        case let .local(root):
+            let clean = AttachmentNaming.sanitize(name)
+            guard AttachmentKind.isAllowed(clean) else { throw .unsupportedType }
+            guard data.count <= 25 * 1_048_576 else { throw .tooLarge(maxBytes: 25 * 1_048_576) }
+            let dir = root.appendingPathComponent(AttachmentNaming.folder, isDirectory: true)
+            let fm = FileManager.default
+            do { try fm.createDirectory(at: dir, withIntermediateDirectories: true) } catch { throw .network(error.localizedDescription) }
+            for n in 1...50 {
+                let file = AttachmentNaming.deduped(clean, n)
+                let url = dir.appendingPathComponent(file)
+                if fm.fileExists(atPath: url.path) { continue }
+                do { try data.write(to: url, options: .withoutOverwriting) } catch { continue }
+                LocalFileList.shared.reset()
+                return AttachmentNaming.folder + "/" + file
+            }
+            throw .exists
+        case .remote:
+            guard !remoteVaultsStore.selectedVaultIsMirror else { throw .forbidden("mirror_read_only") }
+            guard can(NoteCapability.create) else { throw .forbidden("capability_missing") }
+            guard let a = await remoteVaultsStore.attachments() else { throw .network("sem conta") }
+            let path = try await a.client.upload(name: name, data: data)
+            await a.invalidateList()
+            return path
+        case .none:
+            throw .invalidPath
+        }
+    }
+
+    /// The editor's upload hook: progress is the editor's placeholder;
+    /// failures toast the reason.
+    var editorAttachmentUploader: EditorAttachmentUploader {
+        EditorAttachmentUploader { [weak self] name, data in
+            guard let self else { return nil }
+            do throws(AttachmentError) {
+                return try await self.uploadAttachment(name: name, data: data)
+            } catch {
+                self.showToast("Não deu para enviar \(name): \(error.message)", tone: .warning)
+                return nil
+            }
+        }
+    }
+}

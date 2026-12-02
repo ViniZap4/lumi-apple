@@ -346,3 +346,74 @@ public enum AttachmentRef {
         LinkRouting.resolveLinkPath(written, from: notePath ?? "", paths: files, extensions: [])
     }
 }
+
+/// A server book's attachments: the file list (for resolution, refreshed
+/// after file changes or a miss) and the bytes (ETag cache).
+public actor RemoteAttachments {
+    public let client: AttachmentsClient
+    private var files: [String]?
+    private var listedAt = Date.distantPast
+    private let cache: AttachmentCache
+
+    public init(client: AttachmentsClient, cache: AttachmentCache = .shared) {
+        self.client = client
+        self.cache = cache
+    }
+
+    public enum Result: Sendable, Equatable {
+        case data(Data, path: String, mime: String?)
+        case missing(String)
+        case failed(String)
+    }
+
+    public func invalidateList() { files = nil }
+
+    private func list(force: Bool) async throws(AttachmentError) -> [String] {
+        if !force, let files { return files }
+        let l = try await client.list().map(\.path)
+        files = l
+        listedAt = Date()
+        return l
+    }
+
+    public func load(_ written: String, notePath: String?) async -> Result {
+        do {
+            var path = AttachmentRef.resolve(written, notePath: notePath, files: try await list(force: false))
+            if path == nil, Date().timeIntervalSince(listedAt) > 5 {
+                path = AttachmentRef.resolve(written, notePath: notePath, files: try await list(force: true))
+            }
+            guard let path else { return .missing(written) }
+            let e = try await cache.load(client, path: path)
+            return .data(e.data, path: path, mime: e.mime)
+        } catch .notFound {
+            return .missing(written)
+        } catch {
+            return .failed(error.message)
+        }
+    }
+}
+
+/// A local book's attachments: files under the root (allowlisted
+/// extensions, `.lumi/` and dot-folders skipped), resolved like links.
+public enum LocalAttachments {
+    public static func files(in root: URL, limit: Int = 20_000) -> [String] {
+        let fm = FileManager.default
+        let r = root.standardizedFileURL.path
+        guard let e = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey],
+                                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+        var out: [String] = []
+        for case let url as URL in e {
+            guard AttachmentKind.isAllowed(url.lastPathComponent) else { continue }
+            let p = url.standardizedFileURL.path
+            guard p.hasPrefix(r + "/") else { continue }
+            out.append(String(p.dropFirst(r.count + 1)))
+            if out.count >= limit { break }
+        }
+        return out
+    }
+
+    /// Book path of `written`, or nil.
+    public static func resolve(_ written: String, notePath: String?, root: URL) -> String? {
+        AttachmentRef.resolve(written, notePath: notePath, files: files(in: root))
+    }
+}

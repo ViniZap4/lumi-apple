@@ -1,5 +1,6 @@
 import Foundation
 import LumiKit
+import LumiUI
 
 /// Sign out / remove account with offline edits still pending.
 struct AccountActionPrompt: Identifiable, Equatable {
@@ -84,6 +85,8 @@ extension AppState {
     /// records and the user is asked to export or discard them.
     func purgeOffline(account: AccountKey, vaultID: UUID?, reason: RecoveredNote.Reason, why: String) {
         remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason)
+        // LGPD: cached attachment bytes and temp media copies go too.
+        AttachmentCenter.shared.purge()
         refreshPendingReplicas()
         let stranded = (replicas?.recovered(account: account) ?? []).filter {
             !$0.uploadable && (vaultID == nil || $0.vaultID == vaultID)

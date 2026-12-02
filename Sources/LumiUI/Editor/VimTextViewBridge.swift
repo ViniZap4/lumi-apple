@@ -171,6 +171,7 @@ struct VimTextViewBridge: NSViewRepresentable {
         textView.isEditable = controller.isEditable
         textView.suggest.configure(enabled: suggestEnabled && controller.isEditable, store: suggestStore, theme: theme,
                                    options: suggestOptions)
+        textView.attachmentUploader = context.environment.lumiAttachmentUploader
         textView.applyRenderingHighlights(
             search: highlights, searchColor: NSColor(theme.warning).withAlphaComponent(0.35),
             block: blockRanges, blockColor: NSColor(theme.editorSelection)
@@ -195,6 +196,10 @@ struct VimTextViewBridge: NSViewRepresentable {
 /// TextKit 2 text view driven by `VimController`.
 final class VimAppKitTextView: NSTextView, EditorTextSurface {
     private(set) weak var controller: VimController?
+    /// Pasted / dropped files upload through this (attachments v1).
+    var attachmentUploader: EditorAttachmentUploader?
+    /// "enviando…" chips of uploads in flight.
+    var uploadPlaceholders: [UploadPlaceholderView] = []
     var styler: EditorStyler?
     /// The vim cursor overlay (block / bar / underline / half block).
     let cursorView = VimCursorView()
@@ -674,6 +679,20 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         super.scrollWheel(with: event)
     }
 
+    // MARK: Paste / drop of files (attachments v1)
+
+    override func paste(_ sender: Any?) {
+        if handleAttachmentTransfer(.general, at: selectedRange().location) { return }
+        super.paste(sender)
+    }
+
+    override func performDragOperation(_ sender: any NSDraggingInfo) -> Bool {
+        let point = convert(sender.draggingLocation, from: nil)
+        let at = characterIndexForInsertion(at: point)
+        if handleAttachmentTransfer(sender.draggingPasteboard, at: at) { return true }
+        return super.performDragOperation(sender)
+    }
+
     override func keyDown(with event: NSEvent) {
         LumiSignposts.untilNextFrame("keystroke.layout", size: textStorage?.length)
         controller?.onUserInteraction?()
@@ -786,6 +805,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     override func didChangeText() {
         super.didChangeText()
+        if !uploadPlaceholders.isEmpty { layoutUploadPlaceholders() }
         invalidateLineStarts()
         guard let edit = pendingExternalEdit else { return }
         pendingExternalEdit = nil
