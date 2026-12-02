@@ -23,6 +23,9 @@ public struct NoteEmbedTarget: Sendable, Hashable {
     /// Alias (`|alias`), never a size / alignment field.
     public var alias: String?
     public var display: MediaDisplay
+    /// Document-order index among the note's block transclusions (set by
+    /// the parser; the renderer's per-note budget keys on it).
+    public var ordinal: Int = 0
 
     public init(note: String, subpath: String? = nil, alias: String? = nil, display: MediaDisplay = .none) {
         self.note = note
@@ -100,12 +103,12 @@ public enum Transclusion {
         return out
     }
 
-    /// Case / accent-insensitive comparison key (whitespace collapsed,
-    /// inline markers dropped).
+    /// Case / accent-insensitive comparison key: NFD with the marks
+    /// dropped, lowercased, whitespace collapsed.
     public static func fold(_ text: String) -> String {
-        text.filter { !"*_`~=".contains($0) }
-            .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            .lowercased()
+        let scalars = text.decomposedStringWithCanonicalMapping.unicodeScalars
+            .filter { !CharacterSet.nonBaseCharacters.contains($0) }
+        return String(String.UnicodeScalarView(scalars)).lowercased()
             .split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
@@ -124,7 +127,10 @@ public enum Transclusion {
 
     struct Lines {
         var lines: [String]
+        /// Inside fenced code (fence lines included; frontmatter too).
         var code: [Bool]
+        /// The fenced code block each code line belongs to.
+        var fence: [Range<Int>?]
         /// First body line (after the frontmatter).
         var bodyStart: Int
 
@@ -134,31 +140,47 @@ public enum Transclusion {
             if t.contains("\r") { t = t.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") }
             lines = t.components(separatedBy: "\n")
             bodyStart = Transclusion.frontmatterEnd(lines)
-            var c = MarkdownTasks.codeLines(Array(lines[bodyStart...]))
-            c.insert(contentsOf: Array(repeating: true, count: bodyStart), at: 0)
-            code = c
-            var groups = [Range<Int>?](repeating: nil, count: lines.count)
+            code = Array(repeating: false, count: lines.count)
+            fence = Array(repeating: nil, count: lines.count)
+            for i in 0..<bodyStart { code[i] = true }
+            // ``` / ~~~ with up to 3 spaces of indent, closed by the same
+            // character at least as long (alone on its line).
             var i = bodyStart
             while i < lines.count {
-                guard code[i] else { i += 1; continue }
+                guard let open = Transclusion.fenceRun(lines[i]) else { i += 1; continue }
                 var j = i + 1
-                let marker = lines[i].drop { $0 == " " }.prefix { $0 == "`" || $0 == "~" }
-                while j < lines.count, code[j] {
-                    let t = lines[j].drop { $0 == " " }
-                    let run = t.prefix { $0 == marker.first }
+                var closed = false
+                while j < lines.count {
+                    if let close = Transclusion.fenceRun(lines[j]), close.char == open.char, close.count >= open.count, close.bare {
+                        closed = true
+                        break
+                    }
                     j += 1
-                    if run.count >= marker.count, t.trimmingCharacters(in: .whitespaces).count == run.count { break }
                 }
-                for k in i..<j { groups[k] = i..<j }
-                i = j
+                let end = closed ? j + 1 : lines.count
+                for k in i..<end {
+                    code[k] = true
+                    fence[k] = i..<end
+                }
+                i = end
             }
-            fence = groups
         }
 
-        /// The fenced code block each code line belongs to.
-        var fence: [Range<Int>?] = []
-
         var count: Int { lines.count }
+    }
+
+    /// A fence line: its character, run length and whether nothing but
+    /// spaces follows the run (a closing fence).
+    static func fenceRun(_ line: String) -> (char: Character, count: Int, bare: Bool)? {
+        var s = Substring(line)
+        var n = 0
+        while s.first == " ", n < 4 { s = s.dropFirst(); n += 1 }
+        guard n <= 3, let c = s.first, c == "`" || c == "~" else { return nil }
+        let run = s.prefix { $0 == c }.count
+        guard run >= 3 else { return nil }
+        let rest = s.dropFirst(run)
+        if c == "`", rest.contains("`") { return nil }
+        return (c, run, rest.allSatisfy { $0 == " " || $0 == "\t" })
     }
 
     /// Index of the first body line: past a `---` … `---` frontmatter
@@ -209,7 +231,6 @@ public enum Transclusion {
         guard s.isEmpty || s.first == " " || s.first == "\t" else { return nil }
         var text = s.trimmingCharacters(in: .whitespaces)
         if let r = text.range(of: "(^|[ \\t]+)#+$", options: .regularExpression) { text.removeSubrange(r) }
-        text = stripBlockID(text).text
         return (hashes, text.trimmingCharacters(in: .whitespaces))
     }
 
@@ -221,9 +242,10 @@ public enum Transclusion {
         if let h = candidates.first(where: { $0.text == w }) { return h }
         let f = fold(w)
         if let h = candidates.first(where: { fold($0.text) == f }) { return h }
-        let s = slug(w)
+        let s = fold(slug(w))
+        if let h = candidates.first(where: { fold(slug($0.text)) == s }) { return h }
+        // The reader's own anchors (`#h-titulo`).
         let lower = w.lowercased()
-        if let h = candidates.first(where: { let hs = slug($0.text); return hs == s || hs == lower }) { return h }
         if lower.hasPrefix("h-") { return candidates.first { MarkdownText.slug($0.text) == lower } }
         return nil
     }
@@ -244,7 +266,7 @@ public enum Transclusion {
             $0.trimmingCharacters(in: .whitespaces)
         }
         if let last = parts.last, let id = blockID(last) {
-            return block(l, id: id)?.lines
+            return blockRange(l, id: id)?.lines
         }
         let all = headings(l)
         var scope = l.bodyStart..<l.count
@@ -260,31 +282,39 @@ public enum Transclusion {
     }
 
     /// The markdown `subpath` names in a note's text (the transcluded
-    /// fragment), or nil when it is missing. Frontmatter is never part
-    /// of it; trailing blank lines are dropped; a block loses its `^id`
-    /// marker; a list item is dedented to the margin.
+    /// fragment), or nil when it is missing. Frontmatter is never part of
+    /// it; trailing whitespace is dropped (and, for the whole note,
+    /// leading blank lines); a list item is dedented by its indent; block
+    /// markers stay in the text (the renderer hides them).
     public static func fragment(_ text: String, subpath: String?) -> String? {
         let l = Lines(text)
-        guard let r = range(l, subpath: subpath) else { return nil }
-        var out = Array(l.lines[r])
-        if let id = blockID(subpath?.split(separator: "#").last.map(String.init)), let b = block(l, id: id) {
+        let parts = (subpath ?? "").split(separator: "#", omittingEmptySubsequences: true)
+            .map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        var out: [String]
+        if parts.isEmpty {
+            out = Array(l.lines[l.bodyStart...])
+            while let first = out.first, isBlank(first) { out.removeFirst() }
+        } else if let id = blockID(parts.last) {
+            guard let b = blockRange(l, id: id) else { return nil }
             out = Array(l.lines[b.lines])
-            if let marker = b.markerLine {
-                let i = marker - b.lines.lowerBound
-                if i >= 0, i < out.count { out[i] = stripBlockID(out[i]).text }
-            }
-            if b.dedent > 0 {
-                out = out.map { line in
-                    var s = Substring(line)
-                    var n = 0
-                    while n < b.dedent, s.first == " " || s.first == "\t" { s = s.dropFirst(); n += s.first == "\t" ? 4 : 1 }
-                    return String(s)
-                }
-            }
+            if b.dedent > 0 { out = out.map { dedent($0, by: b.dedent) } }
+        } else {
+            guard let r = range(l, subpath: subpath) else { return nil }
+            out = Array(l.lines[r])
         }
-        while let first = out.first, first.trimmingCharacters(in: .whitespaces).isEmpty { out.removeFirst() }
-        while let last = out.last, last.trimmingCharacters(in: .whitespaces).isEmpty { out.removeLast() }
-        return out.joined(separator: "\n")
+        var joined = out.joined(separator: "\n")
+        while let last = joined.last, last == " " || last == "\t" || last == "\n" { joined.removeLast() }
+        return joined
+    }
+
+    static func dedent(_ line: String, by n: Int) -> String {
+        var s = Substring(line)
+        var removed = 0
+        while removed < n, let c = s.first, c == " " || c == "\t" {
+            removed += c == "\t" ? 4 : 1
+            s = s.dropFirst()
+        }
+        return String(s)
     }
 
     /// The line to scroll to for `subpath` (heading / block navigation).
@@ -342,20 +372,60 @@ public enum Transclusion {
         return out
     }
 
-    static func block(_ l: Lines, id: String) -> Block? {
-        for i in l.bodyStart..<l.count where !l.code[i] {
-            if standalone(l.lines[i]) == id {
-                guard i > l.bodyStart, !isBlank(l.lines[i - 1]) else { continue }
-                guard var b = blockAt(l, line: i - 1) else { continue }
-                b.id = id
-                b.idLine = i
-                return b
+    /// The id a line's block marker names (`texto ^id`, `^id`); nil for
+    /// code and heading lines.
+    static func markerID(_ l: Lines, _ i: Int) -> String? {
+        guard !l.code[i], atx(l.lines[i]) == nil, l.lines[i].contains("^") else { return nil }
+        return standalone(l.lines[i]) ?? stripBlockID(l.lines[i]).id
+    }
+
+    /// Lines of the block `^id` names (SPEC-LFM 1.2 §3.16, the rules of
+    /// `spec/vectors/transclusion`): the first marker wins; a marker alone
+    /// names the block above it (a fence whole, else the run of non-blank
+    /// lines, stopping at a heading); a quote line names its `>` run; else
+    /// the list item reached scanning up (with every more-indented line
+    /// after it, dedented) or the paragraph up to the marker.
+    static func blockRange(_ l: Lines, id: String) -> (lines: Range<Int>, dedent: Int, marker: Int)? {
+        for i in l.bodyStart..<l.count where markerID(l, i) == id {
+            let line = l.lines[i]
+            if line.trimmingCharacters(in: .whitespaces) == "^" + id {
+                var j = i - 1
+                while j >= l.bodyStart, isBlank(l.lines[j]) { j -= 1 }
+                guard j >= l.bodyStart else { return nil }
+                if l.code[j], let g = l.fence[j] { return (g, 0, i) }
+                guard atx(l.lines[j]) == nil else { return nil }
+                var a = j
+                while a - 1 >= l.bodyStart, !isBlank(l.lines[a - 1]), atx(l.lines[a - 1]) == nil, !l.code[a - 1] { a -= 1 }
+                return (a..<(j + 1), 0, i)
             }
-            if stripBlockID(l.lines[i]).id == id, var b = blockAt(l, line: i) {
-                b.id = id
-                b.markerLine = i
-                return b
+            if isQuote(line) {
+                var a = i, b = i + 1
+                while a - 1 >= l.bodyStart, !l.code[a - 1], isQuote(l.lines[a - 1]) { a -= 1 }
+                while b < l.count, !l.code[b], isQuote(l.lines[b]) { b += 1 }
+                return (a..<b, 0, i)
             }
+            var a = i
+            var item: Int? = isListItem(line) ? i : nil
+            while item == nil, a - 1 >= l.bodyStart {
+                let t = l.lines[a - 1]
+                if isBlank(t) || atx(t) != nil || l.code[a - 1] || isQuote(t) { break }
+                a -= 1
+                if isListItem(t) { item = a }
+            }
+            if let it = item {
+                let base = indent(l.lines[it])
+                var last = it
+                var k = it + 1
+                while k < l.count {
+                    let t = l.lines[k]
+                    if isBlank(t) { k += 1; continue }
+                    guard indent(t) > base else { break }
+                    last = k
+                    k += 1
+                }
+                return (it..<(last + 1), base, i)
+            }
+            return (a..<(i + 1), 0, i)
         }
         return nil
     }
@@ -386,6 +456,16 @@ public enum Transclusion {
     public static func block(in text: String, at line: Int) -> Block? {
         let l = Lines(text)
         guard line >= l.bodyStart, line < l.count else { return nil }
+        // An id whose block holds the line (the smallest such block).
+        var best: (Range<Int>, String)?
+        for i in l.bodyStart..<l.count {
+            guard let id = markerID(l, i), let r = blockRange(l, id: id), r.marker == i,
+                  r.lines.contains(line) || i == line else { continue }
+            if best == nil || r.lines.count < best!.0.count { best = (r.lines, id) }
+        }
+        if let (r, id) = best {
+            return Block(lines: r, id: id, markerLine: nil, idLine: nil, inline: false)
+        }
         // The block an existing standalone id line belongs to.
         if !l.code[line], standalone(l.lines[line]) != nil, line > l.bodyStart, !isBlank(l.lines[line - 1]) {
             guard var b = blockAt(l, line: line - 1) else { return nil }
@@ -413,12 +493,12 @@ public enum Transclusion {
             return Block(lines: g, id: nil, markerLine: nil, idLine: nil, inline: false)
         }
         if isBlank(s) { return nil }
-        if atx(s) != nil {
-            return Block(lines: i..<(i + 1), id: nil, markerLine: i, idLine: nil, inline: true)
-        }
+        // A heading is not a block (link it with `Space y h`).
+        if atx(s) != nil { return nil }
         if isQuote(s) {
+            // The id goes at the end of the run's last `>` line.
             let r = run(l, around: i) { isQuote($0) }
-            return Block(lines: r, id: nil, markerLine: r.upperBound - 1, idLine: nil, inline: false)
+            return Block(lines: r, id: nil, markerLine: r.upperBound - 1, idLine: nil, inline: true)
         }
         if isTableLine(s) {
             let r = run(l, around: i) { isTableLine($0) }
@@ -537,8 +617,10 @@ public enum Transclusion {
         }
         let last = b.lines.upperBound - 1
         let at = lineEnd(last)
+        // A table / fenced code block: on a new line after a blank line
+        // (as Obsidian writes it), kept apart from what follows.
         let nextNonBlank = b.lines.upperBound < lines.count && !isBlank(lines[b.lines.upperBound])
-        return (id, TextEdit(location: at, length: 0, replacement: "\n^" + id + (nextNonBlank ? "\n" : "")))
+        return (id, TextEdit(location: at, length: 0, replacement: "\n\n^" + id + (nextNonBlank ? "\n" : "")))
     }
 
     /// 0-based line of a UTF-16 offset.
@@ -602,5 +684,87 @@ public enum Transclusion {
         if chain.contains(chainKey(note.key, subpath: embed.subpath)) { return .cycle }
         guard let frag = fragment(note.text, subpath: embed.subpath) else { return .missing }
         return .fragment(frag)
+    }
+
+    // MARK: The reference walk (spec/vectors/transclusion/expand)
+
+    /// One decision of the walk over a book.
+    public struct WalkStep: Sendable, Hashable, CustomStringConvertible {
+        public enum Status: String, Sendable, Hashable { case ok, missing, cycle, depth, limit }
+        public var depth: Int
+        /// The embed line, trimmed.
+        public var embed: String
+        public var status: Status
+        /// Book path of the resolved note, if any.
+        public var note: String?
+
+        public init(depth: Int, embed: String, status: Status, note: String?) {
+            self.depth = depth
+            self.embed = embed
+            self.status = status
+            self.note = note
+        }
+
+        public var description: String { "\(depth) \(embed) \(status.rawValue) \(note ?? "-")" }
+    }
+
+    /// Block note embeds of a body: lines (outside fenced code) that are
+    /// only `![[…]]` and name a note, not a media file.
+    public static func blockEmbeds(in text: String) -> [(line: String, target: NoteEmbedTarget)] {
+        let l = Lines(text)
+        var out: [(String, NoteEmbedTarget)] = []
+        for i in l.bodyStart..<l.count where !l.code[i] {
+            let t = l.lines[i].trimmingCharacters(in: .whitespaces)
+            guard t.hasPrefix("![["), t.hasSuffix("]]"), t.count > 5 else { continue }
+            let inner = String(t.dropFirst(3).dropLast(2))
+            guard !inner.contains("]]"), !inner.contains("[[") else { continue }
+            let target = NoteEmbedTarget.parse(inner)
+            let ext = (target.note as NSString).pathExtension.lowercased()
+            if MediaKind.embedMediaExtensions.contains(ext) { continue }
+            if target.note.isEmpty, target.subpath == nil { continue }
+            out.append((t, target))
+        }
+        return out
+    }
+
+    /// The pre-order walk of the block note embeds reachable from `host`
+    /// (its embeds are depth 1): depth > 3 → `depth`; the same (note,
+    /// subpath) on the chain → `cycle`; 20 already resolved → `limit`;
+    /// else `missing` or `ok` (and the walk enters the fragment). The
+    /// renderer makes the same decisions; this is the reference model the
+    /// shared vectors pin.
+    public static func walk(host: String, notes: [ExplorerNote], text: (String) -> String?) -> [WalkStep] {
+        var steps: [WalkStep] = []
+        var resolved = 0
+        func key(_ n: ExplorerNote) -> String { n.path.isEmpty ? n.id : n.path }
+        func visit(_ current: String, body: String, chain: [String], depth: Int) {
+            for (line, target) in blockEmbeds(in: body) {
+                let note = target.note.isEmpty
+                    ? notes.first { key($0) == current }
+                    : LinkRouting.findNoteByWiki(notes, target.note)
+                let path = note.map(key)
+                if depth > maxDepth {
+                    steps.append(WalkStep(depth: depth, embed: line, status: .depth, note: path))
+                    continue
+                }
+                if let path, chain.contains(chainKey(path, subpath: target.subpath)) {
+                    steps.append(WalkStep(depth: depth, embed: line, status: .cycle, note: path))
+                    continue
+                }
+                if resolved >= maxPerNote {
+                    steps.append(WalkStep(depth: depth, embed: line, status: .limit, note: path))
+                    continue
+                }
+                resolved += 1
+                guard let path, let src = text(path), let frag = fragment(src, subpath: target.subpath) else {
+                    steps.append(WalkStep(depth: depth, embed: line, status: .missing, note: path))
+                    continue
+                }
+                steps.append(WalkStep(depth: depth, embed: line, status: .ok, note: path))
+                visit(path, body: frag, chain: chain + [chainKey(path, subpath: target.subpath)], depth: depth + 1)
+            }
+        }
+        if let body = text(host) { visit(host, body: body, chain: [chainKey(host, subpath: nil)], depth: 1) }
+        return steps
     }
 }

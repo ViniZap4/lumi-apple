@@ -87,11 +87,11 @@ struct TransclusionTests {
     ^cd
     """
 
-    @Test("^id blocks: paragraph, list item with children, quote, table, code")
+    @Test("^id blocks: paragraph, list item with children, quote, table, code (markers stay)")
     func blockRefs() {
-        #expect(Transclusion.fragment(Self.blocks, subpath: "^p1") == "Parágrafo um\ncontinua aqui")
-        #expect(Transclusion.fragment(Self.blocks, subpath: "^li") == "- item a\n  - filho")
-        #expect(Transclusion.fragment(Self.blocks, subpath: "^q1") == "> citação\n> segunda")
+        #expect(Transclusion.fragment(Self.blocks, subpath: "^p1") == "Parágrafo um\ncontinua aqui ^p1")
+        #expect(Transclusion.fragment(Self.blocks, subpath: "^li") == "- item a ^li\n  - filho")
+        #expect(Transclusion.fragment(Self.blocks, subpath: "^q1") == "> citação\n> segunda ^q1")
         #expect(Transclusion.fragment(Self.blocks, subpath: "^tb") == "| a | b |\n|---|---|\n| 1 | 2 |")
         #expect(Transclusion.fragment(Self.blocks, subpath: "^cd") == "```swift\nlet x = 1\n```")
         #expect(Transclusion.fragment(Self.blocks, subpath: "^nope") == nil)
@@ -127,8 +127,27 @@ struct TransclusionTests {
         // A fenced block gets a standalone id line.
         let code = "```\nx\n```\nnext"
         let c = try #require(Transclusion.blockLink(in: code, at: 1, random: { 1 }))
-        #expect(TextEdit.apply([try #require(c.edit)], to: code) == "```\nx\n```\n^baaaaa\n\nnext")
+        #expect(TextEdit.apply([try #require(c.edit)], to: code) == "```\nx\n```\n\n^baaaaa\n\nnext")
         #expect(Transclusion.blockLink(in: "a\n\nb", at: 1) == nil)
+    }
+
+    @Test("an id Space y b inserts names the caret's block")
+    func insertedIDsResolve() throws {
+        let text = "# T\n\nParágrafo\nsegunda linha\n\n- a\n  - filho\n- b\n\n> citação\n> fim\n\n| a |\n|---|\n| 1 |\n\n```\ncode\n```\ndepois"
+        let lines = text.components(separatedBy: "\n")
+        for (i, line) in lines.enumerated() where !line.trimmingCharacters(in: .whitespaces).isEmpty && !line.hasPrefix("#") {
+            guard let r = Transclusion.blockLink(in: text, at: i, random: { 7 }), let edit = r.edit else {
+                Issue.record("line \(i): no block"); continue
+            }
+            let after = TextEdit.apply([edit], to: text)
+            let frag = try #require(Transclusion.fragment(after, subpath: "^" + r.id), "line \(i)")
+            let probe = line.trimmingCharacters(in: .whitespaces)
+            #expect(frag.contains(probe), "line \(i): \(frag)")
+            // Again: the same id, no edit.
+            let again = Transclusion.blockLink(in: after, at: i)
+            #expect(again?.id == r.id && again?.edit == nil, "line \(i)")
+        }
+        #expect(Transclusion.blockLink(in: text, at: 0) == nil, "a heading is not a block")
     }
 
     @Test("new ids avoid collisions")

@@ -105,7 +105,42 @@ public final class TransclusionCenter {
     }
 }
 
+/// The per-rendered-note budget (LFM 1.2 §3.16): at most
+/// `Transclusion.maxPerNote` transclusions resolve in one rendered note,
+/// all depths together; the rest render as chips. A reader owns one and
+/// resets it when its text changes.
+@MainActor
+@Observable
+public final class TransclusionBudget {
+    public let limit: Int
+    @ObservationIgnored private var claimed = Set<String>()
+    /// Bumped by `reset`: mounted transclusions claim again.
+    public private(set) var generation = 0
+
+    public init(limit: Int = Transclusion.maxPerNote) {
+        self.limit = limit
+    }
+
+    /// Claim a slot for a transclusion (stable key); true when it may
+    /// resolve. Claiming the same key again is free.
+    public func claim(_ key: String) -> Bool {
+        if claimed.contains(key) { return true }
+        guard claimed.count < limit else { return false }
+        claimed.insert(key)
+        return true
+    }
+
+    public func reset() {
+        guard !claimed.isEmpty else { return }
+        claimed.removeAll()
+        generation += 1
+    }
+}
+
 public extension EnvironmentValues {
+    /// The rendered note's transclusion budget (nil: per-document limit
+    /// only).
+    @Entry var markdownTransclusionBudget: TransclusionBudget? = nil
     /// Key of the note being rendered (`![[#Título]]` resolves to it).
     @Entry var markdownEmbedHost: String? = nil
     /// `Transclusion.chainKey`s of the fragments rendered around this
@@ -126,6 +161,7 @@ struct TransclusionView: View {
     @Environment(\.markdownEmbedChain) private var chain
     @Environment(\.markdownLite) private var lite
     @Environment(\.markdownScale) private var scale
+    @Environment(\.markdownTransclusionBudget) private var budget
     @State private var center = TransclusionCenter.shared
     @State private var state: LoadState = .loading
     @State private var hovering = false
@@ -135,6 +171,8 @@ struct TransclusionView: View {
         case fragment(MarkdownDocument, note: TransclusionSource.Note?, chainKey: String)
         case missing
         case cycle
+        /// Over the per-note budget: a plain link chip.
+        case limit
     }
 
     private var label: String {
@@ -143,7 +181,7 @@ struct TransclusionView: View {
     }
 
     private var taskKey: String {
-        "\(embed.note)#\(embed.subpath ?? "")|\(center.revision)|\(host ?? "")|\(chain.joined(separator: "\u{1F}"))|\(depth)"
+        "\(embed.note)#\(embed.subpath ?? "")|\(center.revision)|\(host ?? "")|\(chain.joined(separator: "\u{1F}"))|\(depth)|\(budget?.generation ?? 0)"
     }
 
     var body: some View {
@@ -184,6 +222,8 @@ struct TransclusionView: View {
             chip("não encontrado: " + written, symbol: "questionmark.circle", note: nil)
         case .cycle:
             chip("⟲ " + embed.label(), symbol: nil, note: resolvedNote)
+        case .limit:
+            chip(embed.label(), symbol: "link", note: resolvedNote)
         }
     }
 
@@ -289,6 +329,10 @@ struct TransclusionView: View {
         let key = Transclusion.chainKey(note?.key ?? (embed.note.isEmpty ? (host ?? "") : url.path), subpath: embed.subpath)
         if effectiveChain.contains(key) {
             state = .cycle
+            return
+        }
+        if let budget, !budget.claim(effectiveChain.joined(separator: "\u{1F}") + "|\(embed.ordinal)") {
+            state = .limit
             return
         }
         var text: String?

@@ -129,10 +129,8 @@ extension AppState {
                 if let target = candidates.first(where: { self.panePath($0) == path }) {
                     let text = self.paneEditor(target)?.buffer.text ?? self.paneText(target)
                     if !text.isEmpty {
-                        guard let line = Transclusion.anchorLine(in: text, subpath: subpath) else {
-                            self.showToast("não encontrado: #\(subpath)", tone: .warning)
-                            return
-                        }
+                        // A missing heading / block: the note stays at the top.
+                        guard let line = Transclusion.anchorLine(in: text, subpath: subpath) else { return }
                         if let editor = self.paneEditor(target) {
                             let start = Transclusion.utf16Offset(ofLine: line, in: text)
                             editor.revealUTF16Offset(start)
@@ -238,8 +236,8 @@ extension AppState {
             }
             guard let existing = b.id else {
                 showToast(paneEditor(leaf) == nil && canWritePane(path)
-                    ? "este bloco não tem id — no Edit, Space y b cria um"
-                    : "nota somente leitura: só blocos que já têm ^id", tone: .warning)
+                    ? "Este bloco não tem ^id: no editor, Space y b cria um."
+                    : "Este livro é somente leitura: não dá para criar o ^id do bloco.", tone: .warning)
                 return
             }
             id = existing

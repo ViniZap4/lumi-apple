@@ -266,6 +266,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     /// Live: the `#` beside the heading under the pointer.
     let headingAffordance = HeadingLinkAffordance()
+    /// Live: at most 20 transclusions resolve in this note.
+    let liveTransclusionBudget = TransclusionBudget()
 
     private func updateHeadingAffordance(at point: CGPoint) {
         guard live != nil, headingAffordance.action != nil, let storage = textStorage, storage.length > 0,
@@ -364,7 +366,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             let style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
                                             hrStyle: options.hrStyle)
             let env = MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot,
-                                                embedDepth: 0, tableHost: tableGridHost, embedHost: options.noteKey)
+                                                embedDepth: 0, tableHost: tableGridHost, embedHost: options.noteKey,
+                                                transclusionBudget: liveTransclusionBudget)
             if let overlays = liveOverlays {
                 overlays.environment = env
                 overlays.removeAll()

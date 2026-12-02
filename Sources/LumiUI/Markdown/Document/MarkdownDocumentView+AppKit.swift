@@ -239,6 +239,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         let embedDepth: Int
         let embedHost: String?
         let embedChain: [String]
+        let budget: ObjectIdentifier?
     }
 
     override init() {
@@ -427,6 +428,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         embedDepth: Int,
         embedHost: String? = nil,
         embedChain: [String] = [],
+        transclusionBudget: TransclusionBudget? = nil,
         onToggleTask: ((Int) -> Void)? = nil,
         source: String = "",
         onTableEdit: ((TableRequest) -> Bool)? = nil,
@@ -452,7 +454,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         // Hosted views route links through `self`, so the (unequatable)
         // closure never forces a remount; only real inputs do.
         let envKey = HostedEnvKey(style: newStyle, vaultRoot: vaultRoot, embedDepth: embedDepth,
-                                  embedHost: embedHost, embedChain: embedChain)
+                                  embedHost: embedHost, embedChain: embedChain,
+                                  budget: transclusionBudget.map(ObjectIdentifier.init))
         if envKey != hostedEnvKey {
             hostedEnvKey = envKey
             overlays.environment = MarkdownHostedEnvironment(
@@ -462,7 +465,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
                 embedDepth: embedDepth,
                 tableHost: onTableEdit != nil ? tableHost : nil,
                 embedHost: embedHost,
-                embedChain: embedChain
+                embedChain: embedChain,
+                transclusionBudget: transclusionBudget
             )
         }
         let transformed = interaction.transform(document)
@@ -670,6 +674,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownEmbedHost) private var embedHost
     @Environment(\.markdownEmbedChain) private var embedChain
     @Environment(\.markdownHeadingLink) private var headingLink
+    @Environment(\.markdownTransclusionBudget) private var transclusionBudget
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
 
@@ -692,7 +697,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,
-            embedHost: embedHost, embedChain: embedChain,
+            embedHost: embedHost, embedChain: embedChain, transclusionBudget: transclusionBudget,
             onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
         )
         controller.linkHover = linkHover

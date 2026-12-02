@@ -27,6 +27,7 @@ struct HoverCardOverlay: View {
                     onClose: { appState.closeHoverCard() },
                     onScrollView: { appState.hoverCoordinator.attach(scrollView: $0) }
                 ), structured: card.structured)
+                .environment(\.markdownEmbedHost, card.notePath)
                 .onHover { inside in
                     if inside { appState.hoverIntentStore?.hold() } else if !card.keyboard { appState.hoverIntentStore?.leave() }
                 }
@@ -55,6 +56,12 @@ struct HoverCardOverlay: View {
 }
 
 extension HoverCardState {
+    /// The hovered note's path (`![[#x]]` in its body resolves to it).
+    var notePath: String? {
+        if case let .note(n, _) = target { return n.path.isEmpty ? n.id : n.path }
+        return nil
+    }
+
     var isNote: Bool {
         if case .note = target { return true }
         return false

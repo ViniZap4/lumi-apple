@@ -18,6 +18,7 @@ struct MarkdownHostedEnvironment {
     /// it (`TransclusionView`).
     var embedHost: String? = nil
     var embedChain: [String] = []
+    var transclusionBudget: TransclusionBudget? = nil
 }
 
 /// SwiftUI root mounted on top of a `MarkdownBlockAttachment`. Laid out
@@ -52,6 +53,7 @@ struct MarkdownAttachmentContent: View {
             .environment(\.markdownEmbedDepth, environment.embedDepth)
             .environment(\.markdownEmbedHost, environment.embedHost)
             .environment(\.markdownEmbedChain, environment.embedChain)
+            .environment(\.markdownTransclusionBudget, environment.transclusionBudget)
             .environment(\.markdownLinkAction, environment.linkAction)
             .environment(\.markdownAttachmentWidth, width)
             .environment(\.openURL, OpenURLAction { [linkAction = environment.linkAction] url in

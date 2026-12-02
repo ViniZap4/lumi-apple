@@ -750,7 +750,8 @@ public enum MarkdownParser {
 
         switch markup {
         case let heading as Heading:
-            return .heading(level: heading.level, inline: stripBlockID(convertInline(heading.children, context: context)))
+            // Headings never take a block id (LFM 1.2: `## H ^h` keeps its text).
+            return .heading(level: heading.level, inline: convertInline(heading.children, context: context))
 
         case let paragraph as Paragraph:
             // A block id (`texto ^id`, or `^id` alone) is not shown (LFM 1.2).
@@ -889,7 +890,8 @@ public enum MarkdownParser {
             return nil
         }
         var (alt, display) = imageAlt(image, context: context)
-        if let embed = noteEmbed(source: source, display: display, alt: alt) {
+        if var embed = noteEmbed(source: source, display: display, alt: alt) {
+            embed.ordinal = context.transclusions.count
             context.transclusions.count += 1
             guard context.transclusions.count <= Transclusion.maxPerNote else { return nil }
             let path = String(source.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
