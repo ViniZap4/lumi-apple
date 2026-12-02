@@ -4,8 +4,8 @@ import Testing
 
 private let vault = UUID(uuidString: "8c5a1d9f-2e3b-4c4d-9e5f-6a7b8c9d0e1f")!
 
-private func noteJSON(_ id: String) -> String {
-    #"{"id":"\#(id)","vault_id":"\#(vault.uuidString.lowercased())","path":"\#(id).md","title":"\#(id)","change_seq":1}"#
+private func noteJSON(_ id: String, seq: Int = 1) -> String {
+    #"{"id":"\#(id)","vault_id":"\#(vault.uuidString.lowercased())","path":"\#(id).md","title":"\#(id)","change_seq":\#(seq)}"#
 }
 
 @Suite("Catch-up via GET /changes, 410 → full resync")
@@ -16,7 +16,7 @@ struct CatchUpTests {
         HostRoutedURLProtocol.route(host: host) { req in
             let q = req.url?.query ?? ""
             if q.contains("after=10") {
-                return (200, Data(#"{"notes":[\#(noteJSON("a"))],"deleted":[],"head":12,"more":true}"#.utf8))
+                return (200, Data(#"{"notes":[\#(noteJSON("a", seq: 12))],"deleted":[],"head":13,"more":true}"#.utf8))
             }
             if q.contains("after=12") {
                 return (200, Data(#"{"notes":[\#(noteJSON("b"))],"deleted":[{"id":"old","seq":13}],"head":14,"more":false}"#.utf8))
@@ -32,6 +32,45 @@ struct CatchUpTests {
         let existing = [RemoteNote(id: "old", vaultID: vault, path: "old.md", title: "old", createdAt: nil, updatedAt: nil),
                         RemoteNote(id: "a", vaultID: vault, path: "x.md", title: "stale", createdAt: nil, updatedAt: nil)]
         #expect(CatchUp.apply(out, to: existing).map(\.title) == ["a", "b"])
+    }
+
+    @Test("a page holding only file entries with more=true advances to its max seq (no stall); files are reported")
+    func filesOnlyPage() async throws {
+        let host = "cf-\(UUID().uuidString.prefix(8).lowercased()).test"
+        HostRoutedURLProtocol.route(host: host) { req in
+            let q = req.url?.query ?? ""
+            if q.contains("after=5&") {
+                return (200, Data(#"{"notes":[],"deleted":[],"files":[{"kind":"file","path":"attachments/a.png","op":"put","sha256":"ab","size":3,"seq":6},{"kind":"file","path":"img/b.png","op":"delete","seq":7}],"head":9,"more":true}"#.utf8))
+            }
+            if q.contains("after=7&") {
+                return (200, Data(#"{"notes":[{"id":"n","vault_id":"\#(vault.uuidString.lowercased())","path":"n.md","title":"n","change_seq":8}],"deleted":[],"files":[],"head":9,"more":false}"#.utf8))
+            }
+            return (500, Data())
+        }
+        let client = LumiAPIClient(baseURL: URL(string: "https://\(host)")!, token: "t", session: HostRoutedURLProtocol.session)
+        let out = try await CatchUp.run(client: client, vaultID: vault, cursor: 5)
+        #expect(out.files.map(\.path) == ["attachments/a.png", "img/b.png"])
+        #expect(out.files.map(\.op) == [.put, .delete])
+        #expect(out.upserts.map(\.id) == ["n"])
+        #expect(out.newCursor == 9)
+    }
+
+    @Test("note change_seq drives the cursor on a more=true page")
+    func noteSeqCursor() throws {
+        let page = try JSONDecoder().decode(VaultChangesResponse.self, from: Data(#"{"notes":[{"id":"a","vault_id":"\#(vault.uuidString.lowercased())","path":"a.md","title":"a","change_seq":41}],"deleted":[{"id":"x","seq":40}],"head":99,"more":true}"#.utf8))
+        #expect(page.nextCursor(after: 30) == 41)
+        #expect(VaultChangesResponse(notes: [], deleted: [], head: 99, more: false).nextCursor(after: 30) == 99)
+    }
+
+    @Test("a catch-up with file entries invalidates the cached blobs")
+    @MainActor
+    func invalidates() async {
+        let v = vault.uuidString.lowercased()
+        AttachmentCache.shared.put(vault: v, path: "attachments/a.png", .init(data: Data([1, 2]), etag: "\"ab\"", mime: "image/png"))
+        let before = AttachmentCache.shared.version(vault: v, path: "attachments/a.png")
+        AttachmentCache.shared.invalidate(vault: v, paths: ["attachments/a.png"])
+        #expect(AttachmentCache.shared.get(vault: v, path: "attachments/a.png") == nil)
+        #expect(AttachmentCache.shared.version(vault: v, path: "attachments/a.png") == before + 1)
     }
 
     @Test("410 resync_required reads head first, lists everything, cursor = that head")

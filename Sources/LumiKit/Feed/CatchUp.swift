@@ -8,6 +8,9 @@ public struct CatchUpOutcome: Sendable, Equatable {
     public var deleted: [String] = []
     /// Full list after a `410 resync_required` (replaces the cache).
     public var fullList: [RemoteNote]?
+    /// Attachment paths changed or deleted since the cursor: cached
+    /// blobs for them are stale.
+    public var files: [VaultChangesResponse.FileChange] = []
     public var newCursor: Int64
 }
 
@@ -25,7 +28,11 @@ public enum CatchUp {
                 let page = try await client.vaultChanges(vaultID: vaultID, after: after, limit: pageLimit)
                 outcome.upserts.append(contentsOf: page.notes)
                 outcome.deleted.append(contentsOf: page.deleted.map(\.id))
-                after = max(after, page.head)
+                outcome.files.append(contentsOf: page.files)
+                let next = page.nextCursor(after: after)
+                // A `more` page that does not move the cursor would loop.
+                if page.more, next <= after { after = max(after, page.head); outcome.newCursor = after; break }
+                after = next
                 outcome.newCursor = after
                 if !page.more { break }
             }

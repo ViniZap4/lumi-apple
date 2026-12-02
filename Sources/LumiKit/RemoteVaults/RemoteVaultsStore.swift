@@ -183,6 +183,11 @@ public final class RemoteVaultsStore {
     /// Merge a feed catch-up into the visible note list (only when that
     /// vault is the selected one). `nil` = server lacks `/changes`, refetch.
     public func applyCatchUp(_ outcome: CatchUpOutcome?, vaultID: UUID) async {
+        // Changed / deleted attachments: cached bytes are stale whether or
+        // not this vault is the selected one; open views refetch.
+        if let files = outcome?.files, !files.isEmpty {
+            AttachmentCache.shared.invalidate(vault: vaultID.uuidString.lowercased(), paths: files.map(\.path))
+        }
         guard selectedVaultID == vaultID else { return }
         guard let outcome else {
             if let resp = try? await client.listNotes(vaultID: vaultID, limit: notesPageSize, offset: 0) {

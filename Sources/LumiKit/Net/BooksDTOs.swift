@@ -58,26 +58,66 @@ public struct VaultChangesResponse: Decodable, Sendable, Equatable {
         public let seq: Int64
     }
 
+    /// An attachment change (`{"kind":"file","path","op","sha256","size","seq"}`).
+    public struct FileChange: Decodable, Sendable, Equatable {
+        public enum Op: String, Decodable, Sendable { case put, delete }
+        public let path: String
+        public let op: Op
+        public let sha256: String?
+        public let size: Int64?
+        public let seq: Int64
+
+        public init(path: String, op: Op, sha256: String? = nil, size: Int64? = nil, seq: Int64) {
+            self.path = path
+            self.op = op
+            self.sha256 = sha256
+            self.size = size
+            self.seq = seq
+        }
+    }
+
+    private struct SeqOnly: Decodable {
+        let changeSeq: Int64?
+        enum CodingKeys: String, CodingKey { case changeSeq = "change_seq" }
+    }
+
     public let notes: [RemoteNote]
     public let deleted: [Deleted]
+    public let files: [FileChange]
     public let head: Int64
     public let more: Bool
+    /// The highest entry seq on this page (notes' `change_seq`, tombstones,
+    /// files); nil on an empty page.
+    public let maxSeq: Int64?
 
-    enum CodingKeys: String, CodingKey { case notes, deleted, head, more }
+    enum CodingKeys: String, CodingKey { case notes, deleted, files, head, more }
 
-    public init(notes: [RemoteNote], deleted: [Deleted], head: Int64, more: Bool) {
+    public init(notes: [RemoteNote], deleted: [Deleted], files: [FileChange] = [], head: Int64, more: Bool, maxSeq: Int64? = nil) {
         self.notes = notes
         self.deleted = deleted
+        self.files = files
         self.head = head
         self.more = more
+        self.maxSeq = maxSeq ?? (deleted.map(\.seq) + files.map(\.seq)).max()
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         notes = try c.decodeIfPresent([RemoteNote].self, forKey: .notes) ?? []
+        let noteSeqs = (try? c.decodeIfPresent([SeqOnly].self, forKey: .notes))??.compactMap(\.changeSeq) ?? []
         deleted = try c.decodeIfPresent([Deleted].self, forKey: .deleted) ?? []
+        files = try c.decodeIfPresent([FileChange].self, forKey: .files) ?? []
         head = try c.decode(Int64.self, forKey: .head)
         more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
+        maxSeq = (noteSeqs + deleted.map(\.seq) + files.map(\.seq)).max()
+    }
+
+    /// Where the next page starts: the highest seq received while
+    /// `more`, else the head (SPEC-LIVROS §3.5; a page holding only file
+    /// entries must still move the cursor).
+    public func nextCursor(after: Int64) -> Int64 {
+        if more { return max(after, maxSeq ?? after) }
+        return max(after, head)
     }
 }
 
