@@ -575,7 +575,13 @@ public extension VimState {
         VimrcMap(mode: .normal, lhs: "<Space>nd", rhs: ":lumi nd<CR>", noremap: true, line: 0, leader: false),
         // `Space g h`: back to Início (HOME.md); also `:inicio`.
         VimrcMap(mode: .normal, lhs: "<Space>gh", rhs: ":lumi gh<CR>", noremap: true, line: 0, leader: false),
-    ] + tableMaps
+    ] + projectMaps + tableMaps
+
+    /// The project sheet and its create flows (SPEC-PROJECTS §4,
+    /// SPEC-KEYMAP §3.1): `Space P p/b/l/s/r/i/g`, `Space n p/s/m/e/i`.
+    static let projectMaps: [VimrcMap] = ["Pp", "Pb", "Pl", "Ps", "Pr", "Pi", "Pg", "np", "ns", "nm", "ne", "ni"].map {
+        VimrcMap(mode: .normal, lhs: "<Space>" + $0, rhs: ":lumi \($0)<CR>", noremap: true, line: 0, leader: false)
+    }
 
     /// `Space |` table group (SPEC-KEYMAP §4.2). Outside a table the
     /// command does nothing.

@@ -274,6 +274,7 @@ struct SecondaryNotePane: View {
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
+                TableViewGate(leaf: leaf, path: path, revision: text.count) {
                 MarkdownReader(
                     title: title,
                     tags: local?.frontmatter.tags ?? [],
@@ -297,6 +298,7 @@ struct SecondaryNotePane: View {
                 .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })
+                }
             }
         }
     }

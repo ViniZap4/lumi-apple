@@ -265,6 +265,21 @@ struct CommandPalette: View {
                 aliases: "calendário calendar mês semana month week datas") { appState.openDates(.calendar) }
             cmd("today", "Hoje (nota diária)", LeaderCommand.today.hint,
                 aliases: "hoje today daily diário nota diária journal") { appState.openDaily() }
+            // The project sheet (SPEC-PROJECTS §4; SPEC-KEYMAP §6).
+            cmd("project", "Projeto", LeaderCommand.project.hint, aliases: "projeto project scrum gestão painel :projeto") { appState.runLeader(.project) }
+            cmd("project-backlog", "Projeto: Backlog", LeaderCommand.projectBacklog.hint, aliases: "backlog projeto :backlog") { appState.runLeader(.projectBacklog) }
+            cmd("project-plan", "Projeto: Planejar sprint", LeaderCommand.projectPlan.hint, aliases: "planejar sprint planning capacidade") { appState.runLeader(.projectPlan) }
+            cmd("project-sprint", "Projeto: Sprint atual", LeaderCommand.projectSprint.hint, aliases: "sprint burndown fechar :sprint") { appState.runLeader(.projectSprint) }
+            cmd("project-roadmap", "Projeto: Roadmap", LeaderCommand.projectRoadmap.hint, aliases: "roadmap linha do tempo marcos épicos timeline :roadmap") { appState.runLeader(.projectRoadmap) }
+            cmd("project-issues", "Projeto: Issues", LeaderCommand.projectIssues.hint, aliases: "issues tabela tarefas :issues") { appState.runLeader(.projectIssues) }
+            cmd("project-reports", "Projeto: Relatórios", LeaderCommand.projectReports.hint, aliases: "relatórios relatorios velocidade burndown burn-up reports :relatorios") { appState.runLeader(.projectReports) }
+            if appState.can("note.create") {
+                cmd("project-new", "Novo projeto…", LeaderCommand.newProject.hint, aliases: "novo projeto new project criar") { appState.runLeader(.newProject) }
+                cmd("sprint-new", "Novo sprint…", LeaderCommand.newSprint.hint, aliases: "novo sprint new sprint criar") { appState.runLeader(.newSprint) }
+                cmd("milestone-new", "Novo marco…", LeaderCommand.newMilestone.hint, aliases: "novo marco milestone criar") { appState.runLeader(.newMilestone) }
+                cmd("epic-new", "Novo épico…", LeaderCommand.newEpic.hint, aliases: "novo épico epico epic criar") { appState.runLeader(.newEpic) }
+                cmd("issue-new", "Nova issue…", LeaderCommand.newIssue.hint, aliases: "nova issue new issue tarefa criar") { appState.runLeader(.newIssue) }
+            }
             if appState.openNoteKind == .canvas {
                 cmd("canvas-timeline", "Canvas: linha do tempo", aliases: "timeline layout datas organizar por data") {
                     appState.canvasTimeline()

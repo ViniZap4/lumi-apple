@@ -528,6 +528,8 @@ extension AppState {
         case "calendario", "calendário", "calendar": openDates(.calendar)
         case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
         case "inicio": showInicio()
+        case "projeto": _ = performProjectEx(arg.isEmpty ? "projeto" : arg)
+        case "backlog", "sprint", "roadmap", "issues", "relatorios", "relatórios", "reports", "project": _ = performProjectEx(name)
         default: return false
         }
         return true

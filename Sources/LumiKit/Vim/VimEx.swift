@@ -105,6 +105,10 @@ extension VimEngine {
         // Início (HOME.md): `:inicio` (also with the accent).
         case "inicio", "início":
             fx = .host("inicio")
+        // The project sheet (SPEC-PROJECTS §4): `:projeto`, `:backlog`,
+        // `:sprint`, `:roadmap`, `:issues`, `:relatorios`.
+        case "projeto", "project", "backlog", "sprint", "roadmap", "issues", "relatorios", "relatórios", "reports":
+            fx = .host("projeto " + name)
         case "live":
             fx = .host("live")
         case "source":

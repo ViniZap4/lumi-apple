@@ -287,6 +287,19 @@ struct ShellMain: View {
             }
         }
         .overlay {
+            // The project sheet (SPEC-PROJECTS §4), like the agenda.
+            if let model = appState.projectSheet {
+                ZStack {
+                    Color.black.opacity(theme.isDark ? 0.38 : 0.16)
+                        .ignoresSafeArea()
+                        .onTapGesture { appState.closeProjects() }
+                    ProjectHost(model: model)
+                        .lumiEnter(.overlay(from: .top), spring: .bouncy)
+                }
+                .transition(appState.transition(.opacity.combined(with: .scale(scale: 0.98))))
+            }
+        }
+        .overlay {
             if appState.dates.isOpen {
                 ZStack {
                     Color.black.opacity(theme.isDark ? 0.38 : 0.16)
@@ -300,6 +313,7 @@ struct ShellMain: View {
         .animation(appState.animation(.fast), value: appState.showPalette)
         .animation(appState.animation(.fast), value: appState.templatePicker?.id)
         .animation(appState.animation(.fast), value: appState.showHelp)
+        .animation(appState.animation(.fast), value: appState.projectSheet != nil)
         .animation(appState.animation(.fast), value: appState.hintSession != nil)
         .animation(appState.animation(.standard), value: appState.preferences.showKeybindsBar)
         .lumiMotion(appState.motionPolicy)
