@@ -273,10 +273,10 @@ public enum LocalTemplateOps {
 /// the file name a rule's pattern renders (preview), and the settings
 /// check the Pastas form runs before saving.
 ///
-/// TODO(templates): once the planner port lands (`Ops.matchRule`,
-/// `Ops.renderTemplate`, `Ops.ruleFileName`, `Ops.normalizeTemplateSettings`
-/// in Sources/LumiKit/Ops/OpsTemplates.swift), delegate these to the
-/// shared functions; the planners already decide every real create.
+/// UI helpers over the shared planner functions (`Ops.matchRule`,
+/// `Ops.renderTemplate`, `Ops.ruleFileName`, `Ops.normalizeTemplateSettings`):
+/// previews, the "does a rule apply" check and the settings form. The
+/// planners decide every real create.
 public enum TemplateRules {
     static func trimFolder(_ f: String) -> String {
         f.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
@@ -288,18 +288,7 @@ public enum TemplateRules {
     /// the longest whole-segment folder prefix, the first on a tie; -1
     /// for none and inside the templates folder.
     public static func matchRule(_ rules: [FolderRule], dir: String, templatesFolder: String) -> Int {
-        let d = key(trimFolder(dir))
-        let tf = key(trimFolder(templatesFolder))
-        if !tf.isEmpty && (d == tf || d.hasPrefix(tf + "/")) { return -1 }
-        var best = -1, bestLen = -1
-        for (i, r) in rules.enumerated() {
-            let f = key(trimFolder(r.folder.str))
-            if f.isEmpty || d == f || d.hasPrefix(f + "/"), f.count > bestLen {
-                best = i
-                bestLen = f.count
-            }
-        }
-        return best
+        Ops.matchRule(rules, GS(trimFolder(dir)), GS(trimFolder(templatesFolder)))
     }
 
     /// The rule that names, fills or shapes a note created in `dir`, if
@@ -344,6 +333,11 @@ public enum TemplateRules {
             self.task = task
         }
 
+        var templateVars: TemplateVars {
+            TemplateVars(title: GS(title), date: GS(date), time: GS(time), book: GS(book), folder: GS(folder),
+                         source: GS(source), task: GS(task))
+        }
+
         /// Now in `timeZone`: date `YYYY-MM-DD`, time `HH:MM:SS`.
         public static func now(_ date: Date = Date(), timeZone: TimeZone = .current, title: String = "", book: String = "",
                                folder: String = "") -> Vars {
@@ -352,115 +346,25 @@ public enum TemplateRules {
         }
     }
 
-    static let placeholder = try! NSRegularExpression(pattern: #"\{\{([a-z]+)(?::([^{}\r\n]*))?\}\}"#)
-    static let momentToken = try! NSRegularExpression(pattern: #"\[[^\]]*\]|YYYY|YY|MMMM|MMM|MM|M|DD|D|dddd|ddd|HH|H|mm|ss"#)
-    static let months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro",
-                         "outubro", "novembro", "dezembro"]
-    static let monthsShort = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
-    static let days = ["domingo", "segunda-feira", "terça-feira", "quarta-feira", "quinta-feira", "sexta-feira", "sábado"]
-    static let daysShort = ["dom", "seg", "ter", "qua", "qui", "sex", "sáb"]
-
     /// A moment.js-subset format of `date` (YYYY-MM-DD) and `clock`
     /// (HH:MM[:SS], "" = none); nil when it needs a missing clock.
     public static func formatMoment(date: String, clock: String, _ format: String) -> String? {
-        let d = date.split(separator: "-").compactMap { Int($0) }
-        guard d.count == 3 else { return nil }
-        let t = clock.split(separator: ":").compactMap { Int($0) }
-        var cal = Calendar(identifier: .gregorian)
-        cal.timeZone = TimeZone(identifier: "UTC")!
-        let wd = cal.date(from: DateComponents(year: d[0], month: d[1], day: d[2])).map { cal.component(.weekday, from: $0) - 1 } ?? 0
-        let ns = format as NSString
-        var out = ""
-        var last = 0
-        for m in momentToken.matches(in: format, range: NSRange(location: 0, length: ns.length)) {
-            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            last = NSMaxRange(m.range)
-            let tok = ns.substring(with: m.range)
-            func two(_ n: Int) -> String { String(format: "%02d", n) }
-            switch tok {
-            case "YYYY": out += String(format: "%04d", d[0])
-            case "YY": out += two(d[0] % 100)
-            case "MMMM": out += months[(d[1] - 1 + 12) % 12]
-            case "MMM": out += monthsShort[(d[1] - 1 + 12) % 12]
-            case "MM": out += two(d[1])
-            case "M": out += String(d[1])
-            case "DD": out += two(d[2])
-            case "D": out += String(d[2])
-            case "dddd": out += days[wd]
-            case "ddd": out += daysShort[wd]
-            case "HH", "H", "mm", "ss":
-                guard t.count >= 2 else { return nil }
-                switch tok {
-                case "HH": out += two(t[0])
-                case "H": out += String(t[0])
-                case "mm": out += two(t[1])
-                default: out += two(t.count > 2 ? t[2] : 0)
-                }
-            default: out += String(tok.dropFirst().dropLast())
-            }
-        }
-        out += ns.substring(from: last)
-        return out
+        Ops.formatMoment(GS(date), GS(clock), GS(format))?.str
     }
 
-    /// Renders placeholders for a preview (one pass; unknown names and
-    /// missing context left as written; `{{cursor}}` removed).
+    /// Renders placeholders for a preview through the shared renderer
+    /// (`{{cursor}}` removed).
     public static func render(_ tpl: String, _ v: Vars) -> String {
-        let ns = tpl as NSString
-        var out = ""
-        var last = 0
-        for m in placeholder.matches(in: tpl, range: NSRange(location: 0, length: ns.length)) {
-            out += ns.substring(with: NSRange(location: last, length: m.range.location - last))
-            last = NSMaxRange(m.range)
-            let raw = ns.substring(with: m.range)
-            let name = ns.substring(with: m.range(at: 1))
-            let format: String? = m.range(at: 2).location == NSNotFound ? nil : ns.substring(with: m.range(at: 2))
-            let plain = format == nil
-            var value: String?
-            switch name {
-            case "title": value = plain ? v.title : nil
-            case "book": value = plain && !v.book.isEmpty ? v.book : nil
-            case "folder": value = plain ? v.folder : nil
-            case "source": value = plain ? v.source : nil
-            case "task": value = plain ? v.task : nil
-            case "cursor": value = plain ? "" : nil
-            case "date":
-                let f = (format ?? "").isEmpty ? "YYYY-MM-DD" : format!
-                value = formatMoment(date: v.date, clock: v.time, f)
-            case "time":
-                value = v.time.isEmpty ? nil : formatMoment(date: v.date, clock: v.time, (format ?? "").isEmpty ? "HH:mm" : format!)
-            default: value = nil
-            }
-            out += value ?? raw
-        }
-        out += ns.substring(from: last)
-        return out
+        Ops.renderTemplate(tpl, v.templateVars).text
     }
 
     /// `SanitizeFileName` (§3).
-    public static func sanitizeFileName(_ s: String) -> String {
-        var sb = ""
-        for u in s.unicodeScalars {
-            switch u {
-            case "/", "\\", ":": sb.append("-")
-            case "*", "?", "\"", "<", ">", "|", "[", "]", "#", "^": continue
-            default:
-                if u.value < 0x20 || u.value == 0x7F { continue }
-                sb.unicodeScalars.append(u.properties.isWhitespace ? " " : u)
-            }
-        }
-        var out = sb.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
-        while let f = out.first, f == "." || f == " " { out.removeFirst() }
-        if out.count > 120 { out = String(out.prefix(120)) }
-        while let l = out.last, l == " " || l == "." { out.removeLast() }
-        return out
-    }
+    public static func sanitizeFileName(_ s: String) -> String { Ops.sanitizeFileName(GS(s)).str }
 
     /// The file name a rule's `name` pattern gives a note titled
     /// `v.title` (empty falls back to the sanitised title).
     public static func ruleFileName(_ pattern: String, _ v: Vars) -> String {
-        let n = sanitizeFileName(render(pattern, v))
-        return n.isEmpty ? sanitizeFileName(v.title) : n
+        Ops.ruleFileName(GS(pattern), v.templateVars).str
     }
 
     /// The book path a create of `typed` in `folder` should land on
@@ -492,51 +396,35 @@ public enum TemplateRules {
 
     /// Validates and normalises `templates.folder` and `rules` like
     /// `NormalizeTemplateSettings` (§3); the error is pt-BR and names the
-    /// rule (1-based). TODO(templates): delegate to
-    /// `Ops.normalizeTemplateSettings` once the planner port lands.
+    /// rule (1-based); the shared `Ops.normalizeTemplateSettings`.
     public static func normalize(folder: String, rules: [FolderRule]) -> Result<(folder: String, rules: [FolderRule]), RuleError> {
-        let tf = trimFolder(folder)
-        if !tf.isEmpty && !validBookPath(tf) { return .failure(RuleError(rule: -1, message: "Pasta de modelos inválida.")) }
-        if rules.count > FolderRule.maxRules { return .failure(RuleError(rule: -1, message: "No máximo 50 regras de pasta.")) }
-        var out: [FolderRule] = []
-        var seen = Set<String>()
-        var promote = false
-        for (i, r0) in rules.enumerated() {
-            func bad(_ m: String) -> Result<(folder: String, rules: [FolderRule]), RuleError> {
-                .failure(RuleError(rule: i, message: "Regra \(i + 1): \(m)"))
-            }
-            var r = r0
-            r.folder = GS(trimFolder(r.folder.str))
-            if !validBookPath(r.folder.str) { return bad("pasta inválida.") }
-            if !seen.insert(key(r.folder.str)).inserted { return bad("pasta repetida.") }
-            var tpl = r.template.str.trimmingCharacters(in: .whitespaces)
-            var tkind = ""
-            if !tpl.isEmpty {
-                while tpl.hasPrefix("/") { tpl.removeFirst() }
-                if tpl.lowercased().hasSuffix(".canvas") { tkind = "canvas" } else if !tpl.lowercased().hasSuffix(".md") { tpl += ".md" }
-                if !validBookPath(tpl) || tpl.utf8.count > 512 { return bad("caminho de modelo inválido.") }
-            }
-            r.template = GS(tpl)
-            let name = r.name.str.trimmingCharacters(in: .whitespaces)
-            if name.utf8.count > 200 || name.contains("\n") || name.contains("\r") { return bad("padrão de nome inválido.") }
-            r.name = GS(name)
-            let kind = r.kind.str.trimmingCharacters(in: .whitespaces)
-            switch kind {
-            case "", "note", "board":
-                if tkind == "canvas" && !kind.isEmpty { return bad("um modelo .canvas só cria canvas.") }
-            case "canvas":
-                if !tpl.isEmpty && tkind != "canvas" { return bad("uma pasta de canvas precisa de um modelo .canvas.") }
-            default:
-                return bad("tipo é nota, quadro ou canvas.")
-            }
-            r.kind = GS(kind)
-            if r.promoteTarget {
-                if promote { return bad("só uma pasta recebe as tarefas promovidas.") }
-                promote = true
-            }
-            out.append(r)
+        do {
+            let r = try Ops.normalizeTemplateSettings(GS(folder), rules)
+            return .success((r.folder.str, r.rules))
+        } catch let e as TemplateSettingsError {
+            return .failure(RuleError(rule: e.rule, message: ptBR(e)))
+        } catch {
+            return .failure(RuleError(rule: -1, message: "\(error)"))
         }
-        return .success((tf, out))
+    }
+
+    /// The shared validator's reason in pt-BR (the form's copy).
+    static func ptBR(_ e: TemplateSettingsError) -> String {
+        let table: [(String, String)] = [
+            ("invalid templates folder", "Pasta de modelos inválida."),
+            ("at most 50 folder rules", "No máximo 50 regras de pasta."),
+            ("invalid folder", "pasta inválida."),
+            ("duplicate folder", "pasta repetida."),
+            ("invalid template path", "caminho de modelo inválido."),
+            ("invalid name pattern", "padrão de nome inválido."),
+            ("a .canvas template makes canvases", "um modelo .canvas só cria canvas."),
+            ("a canvas rule needs a .canvas template", "uma pasta de canvas precisa de um modelo .canvas."),
+            ("kind is note, board or canvas", "tipo é nota, quadro ou canvas."),
+            ("only one folder can be the promote target", "só uma pasta recebe as tarefas promovidas."),
+        ]
+        let reason = e.message.replacingOccurrences(of: #"^rule \d+: "#, with: "", options: .regularExpression)
+        let pt = table.first { $0.0 == reason }?.1 ?? reason
+        return e.rule >= 0 ? "Regra \(e.rule + 1): \(pt)" : pt
     }
 
     public struct RuleError: Error, Equatable, Sendable {
