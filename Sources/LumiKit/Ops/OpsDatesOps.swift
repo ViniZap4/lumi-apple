@@ -731,20 +731,11 @@ extension Ops {
 
     // MARK: - daily.open
 
-    static let reTplDate = GoRegexp(#"\{\{date(?::([^}]*))?\}\}"#)
-
-    /// Substitute {{date}}, {{date:FORMAT}} and {{title}}.
+    /// Substitutes {{date}} (in the daily format), {{date:FORMAT}} and
+    /// {{title}} through the shared renderer (no clock: {{time}} is left
+    /// as written; {{cursor}} is removed).
     public static func renderDailyTemplate(_ s: GS, _ date: GS, _ format: GS, _ title: GS) -> GS {
-        var out = GS()
-        var last = 0
-        for m in reTplDate.findAllIndex(s) {
-            out += s.s(last, m[0])
-            let f = m[2] >= 0 ? s.s(m[2], m[3]) : GS()
-            out += formatDaily(date, f.isEmpty ? format : f)
-            last = m[1]
-        }
-        out += s.from(last)
-        return GoStr.replaceAll(out, "{{title}}", title)
+        renderTemplate(s, TemplateVars(title: title, date: date, dateFormat: format)).text
     }
 
     static func planDailyOpen(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
@@ -759,25 +750,20 @@ extension Ops {
             return ([], .obj(["path": .str(p), "date": .str(date), "created": .bool(false)]))
         }
         let tpl = tplArg.isEmpty ? cfg.template : tplArg
-        let title = GoStr.trimSuffix(pathBase(p), ".md")
-        var body = GS()
-        var meta: JV?
+        var vars = ctx.templateVars(GoStr.trimSuffix(pathBase(p), ".md"), dirOfPath(p))
+        (vars.date, vars.dateFormat) = (date, cfg.format)
+        var c = TplCreate(path: p, kind: "markdown", vars: vars)
         if !tpl.isEmpty {
-            let tp = try cleanPath(tpl, ".md")
-            let tn = try note(input, tp)
-            body = renderDailyTemplate(tn.text, date, cfg.format, title)
-            if !ctx.inline, let tm = tn.meta, !tm.obj.isEmpty {
-                let m = JV.emptyObj()
-                for kv in tm.obj {
-                    m.set(kv.k, kv.v.isStr ? .str(renderDailyTemplate(kv.v.s, date, cfg.format, title)) : kv.v)
-                }
-                meta = m
+            let (tp, tn) = try resolveTemplate(input, tpl, ctx)
+            if templateParts(tp, tn, ctx).kind == "canvas" {
+                throw errf(errInvalidArgs, "a daily note cannot use the canvas template \(tp)")
             }
+            (c.tplPath, c.tpl) = (tp, tn)
         }
-        var st = RawStep(note: p, create: true, kind: "markdown")
-        if !body.isEmpty { st.edits = [OpEdit(0, 0, body)] }
-        if let meta, !meta.obj.isEmpty { st.meta = MetaPatch(set: meta) }
-        return ([st], .obj(["path": .str(p), "date": .str(date), "created": .bool(true)]))
+        let (st, cur) = try c.build(ctx)
+        let res = JV.obj(["path": .str(p), "date": .str(date), "created": .bool(true)])
+        if cur >= 0 { res.set("cursor", .int(cur)) }
+        return ([st], res)
     }
 
     // MARK: - canvas timeline layout

@@ -46,6 +46,8 @@ extension Ops {
         "outline.move": planOutlineMove,
         // SPEC-DATES
         "date.set": planDateSet,
+        // SPEC-TEMPLATES
+        "template.insert": planTemplateInsert,
     ]
 
     /// Multi-note planners, by registry name.
@@ -65,6 +67,9 @@ extension Ops {
         // SPEC-DATES
         "agenda.read": planAgendaRead,
         "daily.open": planDailyOpen,
+        // SPEC-TEMPLATES
+        "template.list": planTemplateList,
+        "task.promote": planTaskPromote,
     ]
 
     /// Every op this package plans, sorted.
