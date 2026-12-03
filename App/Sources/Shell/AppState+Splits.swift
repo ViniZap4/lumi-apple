@@ -527,6 +527,8 @@ extension AppState {
         case "links": performLinksCommand(arg)
         case "agenda": openDates(.agenda, split: arg == "o" || arg == "split")
         case "calendario", "calendário", "calendar": openDates(.calendar, split: arg == "o" || arg == "split")
+        case "vcalendario", "vcalendário", "vcalendar": openDates(.calendar, split: true)
+        case "vagenda": openDates(.agenda, split: true)
         case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
         case "inicio": showInicio()
         case "projeto": _ = performProjectEx(arg.isEmpty ? "projeto" : arg)

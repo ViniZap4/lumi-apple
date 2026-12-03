@@ -87,16 +87,34 @@ public struct CalendarPaneView: View {
     let filterFocusTick: Int
     /// Agenda | Calendário.
     let onAgenda: (() -> Void)?
+    /// "Todos os livros" (`b`): items of every book on this device; the
+    /// open book's id (other books' items get their book's tint and chip).
+    let allBooks: Bool
+    let homeBook: String?
+    let onToggleBooks: (() -> Void)?
+    /// Items that changed at the last re-read (a gentle pulse each tick).
+    let pulsed: Set<String>
+    let pulseTick: Int
 
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
     @Namespace private var viewPill
-    @State private var fullDay = false
     @FocusState private var searchFocused: Bool
+    @State private var width: CGFloat = 1000
+
+    /// Below this width the month reads as an agenda-style list per day.
+    static let narrowWidth: CGFloat = 600
 
     public init(entries: [AgendaEntry], today: String, loading: Bool = false, cursor: Binding<CalendarCursor>,
                 filter: Binding<CalendarFilter>, quickAdd: Binding<CalendarQuickAdd?>, actions: CalendarActions,
-                dailyPreview: String? = nil, weekNumbers: Bool = false, filterFocusTick: Int = 0, onAgenda: (() -> Void)? = nil) {
+                dailyPreview: String? = nil, weekNumbers: Bool = false, filterFocusTick: Int = 0, onAgenda: (() -> Void)? = nil,
+                allBooks: Bool = false, homeBook: String? = nil, onToggleBooks: (() -> Void)? = nil,
+                pulsed: Set<String> = [], pulseTick: Int = 0) {
+        self.allBooks = allBooks
+        self.homeBook = homeBook
+        self.onToggleBooks = onToggleBooks
+        self.pulsed = pulsed
+        self.pulseTick = pulseTick
         self.entries = entries
         self.today = today
         self.loading = loading
@@ -113,8 +131,18 @@ public struct CalendarPaneView: View {
     var shown: [AgendaEntry] { filter.isEmpty ? entries : entries.filter { $0.item.kind == "daily" || filter.matches($0) } }
 
     public var body: some View {
+        // The proposed width decides the layout (the header must not
+        // widen the pane past it).
+        GeometryReader { g in
+            pane.frame(width: g.size.width, height: g.size.height)
+                .onAppear { width = g.size.width }
+                .onChange(of: g.size.width) { _, w in width = w }
+        }
+    }
+
+    private var pane: some View {
         let ramp = theme.ramp
-        VStack(spacing: 0) {
+        return VStack(spacing: 0) {
             header
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
             ZStack {
@@ -138,7 +166,10 @@ public struct CalendarPaneView: View {
             legend
         }
         .background(theme.background)
+        .environment(\.calendarBooks, CalendarBooksContext(homeBook: allBooks ? homeBook : nil, pulsed: pulsed, pulseTick: pulseTick))
     }
+
+    private var narrow: Bool { width < Self.narrowWidth }
 
     /// Month: the month; week: its Monday; day: the day. A change slides.
     private var pageKey: String {
@@ -160,18 +191,26 @@ public struct CalendarPaneView: View {
     private var content: some View {
         switch cursor.view {
         case .month:
-            CalendarMonthGrid(entries: shown, today: today, cursor: $cursor, actions: actions, weekNumbers: weekNumbers,
-                              quickAdd: $quickAdd)
+            if narrow {
+                CalendarMonthList(entries: shown, today: today, cursor: $cursor, actions: actions)
+            } else {
+                CalendarMonthGrid(entries: shown, today: today, cursor: $cursor, actions: actions, weekNumbers: weekNumbers,
+                                  quickAdd: $quickAdd)
+            }
         case .week:
-            CalendarTimeGrid(entries: shown, today: today, days: AgendaCalendar.week(cursor.day), cursor: $cursor,
-                             actions: actions, fullDay: $fullDay, quickAdd: $quickAdd)
+            CalendarTimeGrid(entries: shown, today: today, days: narrow ? [cursor.day] : AgendaCalendar.week(cursor.day), cursor: $cursor,
+                             actions: actions, fullDay: $cursor.fullDay, quickAdd: $quickAdd)
         case .day:
-            HStack(alignment: .top, spacing: 0) {
+            if narrow {
                 CalendarDayColumn(entries: shown, today: today, cursor: $cursor, actions: actions, dailyPreview: dailyPreview)
-                    .frame(width: 300)
-                Rectangle().fill(theme.ramp.hairlineSoft).frame(width: 1)
-                CalendarTimeGrid(entries: shown, today: today, days: [cursor.day], cursor: $cursor, actions: actions,
-                                 fullDay: $fullDay, quickAdd: $quickAdd)
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    CalendarDayColumn(entries: shown, today: today, cursor: $cursor, actions: actions, dailyPreview: dailyPreview)
+                        .frame(width: 300)
+                    Rectangle().fill(theme.ramp.hairlineSoft).frame(width: 1)
+                    CalendarTimeGrid(entries: shown, today: today, days: [cursor.day], cursor: $cursor, actions: actions,
+                                     fullDay: $cursor.fullDay, quickAdd: $quickAdd)
+                }
             }
         }
     }
@@ -195,7 +234,75 @@ public struct CalendarPaneView: View {
         }
     }
 
+    @ViewBuilder
     private var header: some View {
+        if narrow {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: LumiSpace.sp2) {
+                    titleView
+                    Spacer(minLength: 4)
+                    navButtons
+                }
+                HStack(spacing: 4) {
+                    viewSwitch
+                    Spacer(minLength: 0)
+                    booksToggle
+                    filterChips
+                }
+            }
+            .padding(.horizontal, LumiSpace.sp3).padding(.vertical, 8)
+        } else {
+            wideHeader
+        }
+    }
+
+    private var titleView: some View {
+        let ramp = theme.ramp
+        let (title, sub) = titleText
+        return HStack(alignment: .firstTextBaseline, spacing: 8) {
+            Text(title).font(.system(size: narrow ? LumiType.lg : LumiType.xl, weight: .semibold)).tracking(-0.2).foregroundStyle(ramp.ink1)
+            Text(sub).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink3)
+        }
+        .lineLimit(1)
+        .contentTransition(.numericText())
+        .animation(motion.animation(.snappy), value: cursor.day)
+    }
+
+    private var navButtons: some View {
+        let ramp = theme.ramp
+        return HStack(spacing: 2) {
+            navButton("chevron.left", "Anterior (H)") { page(-1) }
+            Button("Hoje") { cursor.direction = cursor.day <= today ? 1 : -1; cursor.day = today }
+                .buttonStyle(.plain)
+                .font(.system(size: LumiType.xs, weight: .medium))
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(ramp.surface2))
+                .help("Hoje (t)")
+            navButton("chevron.right", "Próximo (L)") { page(1) }
+        }
+    }
+
+    @ViewBuilder
+    private var booksToggle: some View {
+        if let onToggleBooks {
+            let ramp = theme.ramp
+            Button(action: onToggleBooks) {
+                HStack(spacing: 4) {
+                    Image(systemName: "books.vertical").font(.system(size: 10, weight: .medium))
+                    if !narrow { Text("todos os livros") }
+                }
+                .font(.system(size: LumiType.xxs, weight: allBooks ? .semibold : .regular))
+                .foregroundStyle(allBooks ? theme.accent : ramp.ink2)
+                .padding(.horizontal, 8).padding(.vertical, 4)
+                .background(Capsule().fill(allBooks ? theme.accent.opacity(0.12) : ramp.surface1))
+            }
+            .buttonStyle(.plain)
+            .help("Agenda de todos os livros deste aparelho (b)")
+            .accessibilityAddTraits(allBooks ? .isSelected : [])
+        }
+    }
+
+    private var wideHeader: some View {
         let ramp = theme.ramp
         let (title, sub) = titleText
         return HStack(spacing: LumiSpace.sp3) {
@@ -209,6 +316,7 @@ public struct CalendarPaneView: View {
             if loading { ProgressView().controlSize(.small) }
             Spacer(minLength: 8)
             filterChips
+            booksToggle
             HStack(spacing: 2) {
                 navButton("chevron.left", "Anterior (H)") { page(-1) }
                 Button("Hoje") { cursor.direction = cursor.day <= today ? 1 : -1; cursor.day = today }
@@ -251,6 +359,7 @@ public struct CalendarPaneView: View {
                 let on = cursor.view == v
                 Button { cursor.view = v } label: {
                     Text(v.title)
+                        .lineLimit(1).fixedSize()
                         .font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
                         .foregroundStyle(on ? ramp.ink1 : ramp.ink2)
                         .padding(.horizontal, 10).padding(.vertical, 4)
@@ -273,7 +382,13 @@ public struct CalendarPaneView: View {
     private var filterChips: some View {
         let f = CalendarFilter.facets(entries)
         let ramp = theme.ramp
+        let books = CalendarFilter.books(entries)
         return HStack(spacing: 4) {
+            if allBooks, books.count > 1 {
+                chipMenu("Livro", value: filter.book.flatMap { b in books.first { $0.id == b }?.name },
+                         options: books.map { ($0.id, $0.name) }) { filter.book = $0 }
+            }
+            if !narrow {
             chipMenu("Tipo", value: filter.kinds.isEmpty ? nil : filter.kinds.sorted().map(CalendarFilter.kindLabel).joined(separator: ", "),
                      options: f.kinds.map { ($0, CalendarFilter.kindLabel($0)) }) { k in
                 if let k { if filter.kinds.contains(k) { filter.kinds.remove(k) } else { filter.kinds.insert(k) } } else { filter.kinds = [] }
@@ -284,12 +399,13 @@ public struct CalendarPaneView: View {
             if !f.people.isEmpty {
                 chipMenu("Pessoa", value: filter.person.map { "@" + $0 }, options: f.people.map { ($0, "@" + $0) }) { filter.person = $0 }
             }
+            }
             HStack(spacing: 4) {
                 Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundStyle(ramp.ink3)
                 TextField("Filtrar (/)", text: $filter.text)
                     .textFieldStyle(.plain)
                     .font(.system(size: LumiType.xs))
-                    .frame(width: 96)
+                    .frame(width: narrow ? 52 : 96)
                     .focused($searchFocused)
                     .onSubmit { searchFocused = false }
                     .onExitCommand { searchFocused = false }
@@ -326,15 +442,19 @@ public struct CalendarPaneView: View {
         let keys: [(String, String)] = [("h l", "dia"), (cursor.view == .month ? "j k" : "j k", cursor.view == .month ? "semana" : "hora"),
                                         ("H L", cursor.view == .month ? "mês" : cursor.view == .week ? "semana" : "dia"),
                                         ("t", "hoje"), ("m w d", "visão"), ("⇥", "itens"), ("↩ o", "abrir"),
-                                        ("a", "novo"), ("x", "concluir"), ("> <", "±dia"), ("+ -", "±15 min"), ("/", "filtrar")]
-        return HStack(spacing: LumiSpace.sp3) {
-            ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
-                HStack(spacing: 4) {
-                    Text(k.0).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(ramp.ink2)
-                    Text(k.1).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                                        ("a", "novo"), ("x", "concluir"), ("> <", "±dia"), ("+ -", "±15 min"), ("/", "filtrar"),
+                                        ("z", cursor.fullDay ? "07–22" : "24 h"), ("b", allBooks ? "só este livro" : "todos os livros"),
+                                        ("q", "fechar")]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: LumiSpace.sp3) {
+                ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
+                    HStack(spacing: 4) {
+                        Text(k.0).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(ramp.ink2)
+                        Text(k.1).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                    }
+                    .fixedSize()
                 }
             }
-            Spacer(minLength: 0)
         }
         .lineLimit(1)
         .padding(.horizontal, LumiSpace.sp4)
@@ -514,9 +634,12 @@ struct CalendarMonthGrid: View {
         return any
     }
 
+    @Environment(\.calendarBooks) private var books
+
     private func itemRow(_ e: AgendaEntry, cursorItem: Bool) -> some View {
         let ramp = theme.ramp
         let tint = AgendaTint.of(e, theme)
+        let bar = books.bar(e) ?? tint
         let t = CalendarTiming.of(e)
         return HStack(spacing: 4) {
             if let s = t?.start {
@@ -533,13 +656,14 @@ struct CalendarMonthGrid: View {
         .padding(.leading, 7).padding(.trailing, 4)
         .frame(height: Self.rowH - 2)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(cursorItem ? theme.accent.opacity(0.16) : .clear))
-        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3).padding(.vertical, 2) }
+        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(bar).frame(width: 3).padding(.vertical, 2) }
+        .modifier(CalendarPulse(on: books.pulsed.contains(e.id), tick: books.pulseTick))
         .padding(.horizontal, 4).padding(.bottom, 2)
         .contentShape(Rectangle())
         .onTapGesture { actions.base.open(e, false) }
         .contextMenu { CalendarItemMenu(entry: e, today: today, actions: actions) }
         .draggable(e.id)
-        .help(e.item.board.isEmpty ? e.noteStem : "\(e.item.board.str) › \(e.item.lane.str)")
+        .help(books.prefix(e) + (e.item.board.isEmpty ? e.noteStem : "\(e.item.board.str) › \(e.item.lane.str)"))
     }
 
     private func spanBar(_ e: AgendaEntry, _ s: CalendarSpan, colW: CGFloat) -> some View {
@@ -632,8 +756,20 @@ struct CalendarTimeGrid: View {
     static let hourH: CGFloat = 46
     static let gutter: CGFloat = 48
 
-    private var firstHour: Int { fullDay ? 0 : 7 }
-    private var lastHour: Int { fullDay ? 24 : 22 }
+    @Environment(\.calendarBooks) private var books
+
+    /// 07–22 by default, widened to the items on screen; `z`: 24 h.
+    private var firstHour: Int {
+        if fullDay { return 0 }
+        let earliest = days.flatMap { CalendarLayout.blocks(entries, on: $0) }.map(\.start).min()
+        return min(7, earliest.map { $0 / 60 } ?? 7)
+    }
+
+    private var lastHour: Int {
+        if fullDay { return 24 }
+        let latest = days.flatMap { CalendarLayout.blocks(entries, on: $0) }.map(\.end).max()
+        return max(22, latest.map { min(24, ($0 + 59) / 60) } ?? 22)
+    }
 
     var body: some View {
         let ramp = theme.ramp
@@ -673,11 +809,11 @@ struct CalendarTimeGrid: View {
         let ramp = theme.ramp
         return HStack(spacing: 0) {
             Button { fullDay.toggle() } label: {
-                Text(fullDay ? "24 h" : "7–22").font(.system(size: 9.5, weight: .medium)).foregroundStyle(ramp.ink3)
+                Text(fullDay ? "24 h" : "\(firstHour)–\(lastHour)").font(.system(size: 9.5, weight: .medium)).foregroundStyle(ramp.ink3)
             }
             .buttonStyle(.plain)
             .frame(width: Self.gutter)
-            .help(fullDay ? "Mostrar 07–22" : "Mostrar 24 horas")
+            .help(fullDay ? "Mostrar o dia útil (z)" : "Mostrar 24 horas (z)")
             ForEach(days, id: \.self) { day in
                 let isToday = day == today
                 let n = Ops.dayNumber(GS(day)).map { (Ops.weekday(ofDay: $0) + 6) % 7 } ?? 0
@@ -747,7 +883,8 @@ struct CalendarTimeGrid: View {
         .frame(width: max(10, width), height: 17, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: clippedBefore || clippedAfter ? 2 : 5, style: .continuous)
             .fill(tint.opacity(focused ? 0.38 : theme.isDark ? 0.24 : 0.18)))
-        .overlay(alignment: .leading) { if !clippedBefore { RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3) } }
+        .overlay(alignment: .leading) { if !clippedBefore { RoundedRectangle(cornerRadius: 1.5).fill(books.bar(e) ?? tint).frame(width: 3) } }
+        .modifier(CalendarPulse(on: books.pulsed.contains(e.id), tick: books.pulseTick))
         .contentShape(Rectangle())
         .onTapGesture { actions.base.open(e, false) }
         .contextMenu { CalendarItemMenu(entry: e, today: today, actions: actions) }
@@ -855,10 +992,11 @@ struct CalendarTimeGrid: View {
         .padding(.leading, 7).padding(.trailing, 4).padding(.vertical, 3)
         .frame(width: max(12, w - 2), height: h, alignment: .topLeading)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(tint.opacity(focused || dragging ? 0.40 : theme.isDark ? 0.26 : 0.20)))
-        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(tint).frame(width: 3).padding(.vertical, 2) }
+        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(books.bar(e) ?? tint).frame(width: 3).padding(.vertical, 2) }
         .overlay {
             if focused { RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(theme.accent, lineWidth: 1.5) }
         }
+        .modifier(CalendarPulse(on: books.pulsed.contains(e.id), tick: books.pulseTick))
         .overlay(alignment: .bottom) {
             if canResize {
                 Color.clear.frame(height: 6).contentShape(Rectangle())
@@ -891,7 +1029,8 @@ struct CalendarTimeGrid: View {
                 actions.retime?(e, target, CalendarTiming.hm(m))
             })
         .contextMenu { CalendarItemMenu(entry: e, today: today, actions: actions) }
-        .help("\(e.title) · \(CalendarTiming.hm(b.start))–\(CalendarTiming.hm(b.end)) · arraste para remarcar")
+        .help(books.prefix(e) + "\(e.title) · \(CalendarTiming.hm(b.start))–\(CalendarTiming.hm(b.end)) · arraste para remarcar"
+              + (canResize ? " · a borda de baixo muda o fim" : ""))
     }
 
     private func minutes(_ dy: CGFloat) -> Int { Int((dy / Self.hourH * 60 / 15).rounded()) * 15 }
@@ -924,6 +1063,7 @@ struct CalendarDayColumn: View {
     @Binding var cursor: CalendarCursor
     let actions: CalendarActions
     let dailyPreview: String?
+    @Environment(\.calendarBooks) private var books
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
 
@@ -958,9 +1098,13 @@ struct CalendarDayColumn: View {
                 Text(items.isEmpty ? "Nada neste dia." : "\(items.count) \(items.count == 1 ? "item" : "itens")")
                     .font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, e in
-                    AgendaRow(entry: e, today: today, selected: cursor.item == e.id, actions: actions.base)
-                        .transition(motion.transition(.opacity.combined(with: .offset(y: 4))))
-                        .onTapGesture { cursor.item = e.id }
+                    VStack(alignment: .leading, spacing: 2) {
+                        if let name = books.chip(e) { CalendarBookChip(name: name, color: books.bar(e) ?? theme.accent) }
+                        AgendaRow(entry: e, today: today, selected: cursor.item == e.id, actions: actions.base)
+                    }
+                    .modifier(CalendarPulse(on: books.pulsed.contains(e.id), tick: books.pulseTick))
+                    .transition(motion.transition(.opacity.combined(with: .offset(y: 4))))
+                    .onTapGesture { cursor.item = e.id }
                 }
             }
             .padding(LumiSpace.sp3)
@@ -1008,5 +1152,171 @@ struct QuickAddField: View {
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
         .shadow(color: .black.opacity(theme.isDark ? 0.4 : 0.16), radius: 18, y: 6)
         .onAppear { focused = true }
+    }
+}
+
+
+// MARK: - Books ("todos os livros") and the re-read pulse
+
+/// What the calendar's rows need to know about books: the open book (nil
+/// when "todos os livros" is off) and the items that just changed.
+public struct CalendarBooksContext: Sendable {
+    public var homeBook: String?
+    public var pulsed: Set<String> = []
+    public var pulseTick = 0
+
+    public init(homeBook: String? = nil, pulsed: Set<String> = [], pulseTick: Int = 0) {
+        self.homeBook = homeBook
+        self.pulsed = pulsed
+        self.pulseTick = pulseTick
+    }
+
+    /// Another book's item: its book's stable hue (the 3 px bar).
+    func bar(_ e: AgendaEntry) -> Color? {
+        guard let homeBook, e.bookID != homeBook else { return nil }
+        return Self.hue(e.bookID)
+    }
+
+    /// Another book's item: its book's name (the chip).
+    func chip(_ e: AgendaEntry) -> String? {
+        guard let homeBook, e.bookID != homeBook, !e.bookName.isEmpty else { return nil }
+        return e.bookName
+    }
+
+    func prefix(_ e: AgendaEntry) -> String { chip(e).map { "\($0) · " } ?? "" }
+
+    /// A stable hue per book (web `bookHue`).
+    static func hue(_ id: String) -> Color {
+        var h = 7
+        for u in id.unicodeScalars { h = (h * 33 + Int(u.value)) % 360 }
+        return Color(hue: Double(h) / 360, saturation: 0.55, brightness: 0.78)
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var calendarBooks = CalendarBooksContext()
+}
+
+/// The small book chip of an item from another book.
+struct CalendarBookChip: View {
+    let name: String
+    let color: Color
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle().fill(color).frame(width: 6, height: 6)
+            Text(name).lineLimit(1)
+        }
+        .font(.system(size: 9.5, weight: .medium))
+        .foregroundStyle(theme.ramp.ink2)
+        .padding(.horizontal, 6).padding(.vertical, 1)
+        .background(Capsule().fill(color.opacity(0.14)))
+    }
+}
+
+/// A gentle accent pulse when an item changed at a re-read (the
+/// remote-edit flash); off under Reduce Motion.
+struct CalendarPulse: ViewModifier {
+    let on: Bool
+    let tick: Int
+    @Environment(\.lumiMotionPolicy) private var motion
+    @Environment(\.theme) private var theme
+    @State private var glow = 0.0
+
+    func body(content: Content) -> some View {
+        content
+            .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(theme.accent.opacity(0.22 * glow)))
+            .onChange(of: tick) { _, _ in
+                guard on, motion.animation(.snappy) != nil else { return }
+                glow = 1
+                withAnimation(.easeOut(duration: 1.1).delay(0.1)) { glow = 0 }
+            }
+    }
+}
+
+// MARK: - Narrow month: an agenda-style list per day
+
+/// The month at phone-like widths (a narrow split): each day with items
+/// as a section, today and the cursor day always shown.
+struct CalendarMonthList: View {
+    let entries: [AgendaEntry]
+    let today: String
+    @Binding var cursor: CalendarCursor
+    let actions: CalendarActions
+    @Environment(\.theme) private var theme
+    @Environment(\.calendarBooks) private var books
+    @Environment(\.lumiMotionPolicy) private var motion
+
+    var body: some View {
+        let ramp = theme.ramp
+        let month = String(AgendaCalendar.monthStart(cursor.day).prefix(7))
+        let days = AgendaCalendar.monthGrid(cursor.day).filter { $0.hasPrefix(month) }
+        let sections: [(String, [AgendaEntry])] = days.compactMap { d in
+            let items = CalendarLayout.singles(entries, on: d)
+                + entries.filter { e in CalendarTiming.of(e).map { $0.isSpan && $0.first <= d && $0.last >= d } ?? false }
+            return items.isEmpty && d != today && d != cursor.day ? nil : (d, items)
+        }
+        ScrollViewReader { proxy in
+            ScrollView {
+                LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(sections, id: \.0) { day, items in
+                        let isToday = day == today, isCursor = day == cursor.day
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("\(Int(day.suffix(2)) ?? 0)")
+                                    .font(.system(size: 15, weight: isToday ? .bold : .semibold).monospacedDigit())
+                                    .foregroundStyle(isToday ? theme.accent : ramp.ink1)
+                                    .frame(minWidth: 26, minHeight: 26)
+                                    .background { if isToday { Circle().strokeBorder(theme.accent, lineWidth: 1.5) } }
+                                Text(AgendaCalendar.shortLabel(day).components(separatedBy: ",").first ?? "")
+                                    .font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(ramp.ink3)
+                                Spacer(minLength: 0)
+                            }
+                            if items.isEmpty {
+                                Text("Nada neste dia.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).padding(.leading, 32)
+                            }
+                            ForEach(items) { e in row(e) }
+                        }
+                        .padding(.horizontal, 12).padding(.vertical, 8)
+                        .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                            .strokeBorder(theme.accent.opacity(isCursor ? 0.6 : 0), lineWidth: 1.5))
+                        .contentShape(Rectangle())
+                        .onTapGesture { cursor.day = day; cursor.item = nil }
+                        .id(day)
+                    }
+                }
+                .padding(.vertical, 6)
+            }
+            .onAppear { proxy.scrollTo(cursor.day, anchor: .top) }
+            .onChange(of: cursor.day) { _, d in
+                if let a = motion.animation(.glide) { withAnimation(a) { proxy.scrollTo(d, anchor: .top) } } else { proxy.scrollTo(d, anchor: .top) }
+            }
+        }
+    }
+
+    private func row(_ e: AgendaEntry) -> some View {
+        let ramp = theme.ramp
+        let tint = AgendaTint.of(e, theme)
+        let t = CalendarTiming.of(e)
+        return HStack(spacing: 6) {
+            Text(t?.start.map(CalendarTiming.hm) ?? (t?.isSpan == true ? "↔" : "dia"))
+                .font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(ramp.ink3)
+                .frame(width: 34, alignment: .trailing)
+            CalendarItemIcon(entry: e, size: 10).foregroundStyle(tint)
+            Text(e.title).font(.system(size: LumiType.sm))
+                .foregroundStyle(e.item.done ? ramp.ink3 : ramp.ink1)
+                .strikethrough(e.item.done, color: ramp.ink3)
+                .lineLimit(1)
+            Spacer(minLength: 0)
+            if let name = books.chip(e) { CalendarBookChip(name: name, color: books.bar(e) ?? tint) }
+        }
+        .padding(.vertical, 3).padding(.leading, 6)
+        .background(RoundedRectangle(cornerRadius: 5).fill(cursor.item == e.id ? theme.accent.opacity(0.14) : .clear))
+        .overlay(alignment: .leading) { RoundedRectangle(cornerRadius: 1.5).fill(books.bar(e) ?? tint).frame(width: 3).padding(.vertical, 2) }
+        .modifier(CalendarPulse(on: books.pulsed.contains(e.id), tick: books.pulseTick))
+        .contentShape(Rectangle())
+        .onTapGesture { actions.base.open(e, false) }
+        .contextMenu { CalendarItemMenu(entry: e, today: today, actions: actions) }
     }
 }

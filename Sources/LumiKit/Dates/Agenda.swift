@@ -13,6 +13,10 @@ public struct AgendaEntry: Identifiable, Sendable {
     public var bookName: String
     /// Server books: the vault id (`nil` for local books).
     public var vaultID: UUID?
+    /// A timed note's end time "HH:MM" (its frontmatter `end` on the same
+    /// day; agenda.read carries `end` as a date only): the block's height
+    /// on the hour grid and what dragging its bottom edge changes.
+    public var endTime: String?
 
     public init(item: Ops.AgendaItem, bookID: String, bookName: String = "", vaultID: UUID? = nil) {
         self.item = item

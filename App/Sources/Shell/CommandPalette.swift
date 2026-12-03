@@ -283,6 +283,18 @@ struct CommandPalette: View {
                 aliases: "agenda tarefas prazos datas due tasks atrasadas hoje próximos lembretes reminders") { appState.openDates(.agenda) }
             cmd("calendar", "Calendário", LeaderCommand.calendar.hint,
                 aliases: "calendário calendar mês semana month week datas") { appState.openDates(.calendar) }
+            cmd("calendar-split", "Calendário ao lado", aliases: "calendário calendar ao lado split :vcalendario") { appState.openDates(.calendar, split: true) }
+            cmd("agenda-split", "Agenda ao lado", aliases: "agenda ao lado split :vagenda") { appState.openDates(.agenda, split: true) }
+            cmd("calendar-books", appState.calendarBooks.on ? "Calendário: só este livro" : "Calendário: todos os livros",
+                aliases: "calendário calendar todos os livros all books agenda") {
+                if !appState.dates.isOpen { appState.openDates(.calendar) }
+                appState.toggleCalendarBooks()
+            }
+            if appState.isNoteOpen, let p = appState.panePath(appState.focusedLeaf), appState.projectOfBoard(p) != nil {
+                cmd("convert-issues", "Converter cartões em issues", aliases: "converter cartões issues promover card promote projeto board") {
+                    _ = appState.structuredKeySinks[appState.focusedLeaf]?(StructuredKey(KanbanBoardModel.convertKey))
+                }
+            }
             cmd("today", "Hoje (nota diária)", LeaderCommand.today.hint,
                 aliases: "hoje today daily diário nota diária journal") { appState.openDaily() }
             // The project sheet (SPEC-PROJECTS §4; SPEC-KEYMAP §6).

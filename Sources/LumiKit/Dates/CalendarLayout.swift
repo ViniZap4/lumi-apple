@@ -53,7 +53,8 @@ public struct CalendarTiming: Equatable, Sendable {
         let start = minutes(it.time.str) ?? st
         var stop: Int?
         if let start {
-            stop = (ed == day ? et : nil).flatMap { $0 > start ? $0 : nil } ?? start + 30
+            let known = e.endTime.flatMap(minutes) ?? (ed == day ? et : nil)
+            stop = known.flatMap { $0 > start ? $0 : nil } ?? start + 30
         }
         return CalendarTiming(first: day, last: day, start: start, end: stop.map { min($0, 24 * 60) })
     }
@@ -169,23 +170,37 @@ public enum CalendarLayout {
     }
 }
 
-/// Calendar filters (tipo, tag, pessoa).
+/// Calendar filters (tipo, tag, pessoa, livro).
 public struct CalendarFilter: Equatable, Sendable {
     public var kinds: Set<String> = []
     public var tag: String?
     public var person: String?
+    /// "Todos os livros": only this book (its books.yaml id).
+    public var book: String?
     public var text = ""
 
     public init() {}
 
-    public var isEmpty: Bool { kinds.isEmpty && tag == nil && person == nil && text.isEmpty }
+    public var isEmpty: Bool { kinds.isEmpty && tag == nil && person == nil && book == nil && text.isEmpty }
 
     public func matches(_ e: AgendaEntry) -> Bool {
+        if let book, e.bookID != book { return false }
         if !kinds.isEmpty, !kinds.contains(e.item.kind.str) { return false }
         if let tag, !e.item.tags.contains(where: { $0.str == tag }) { return false }
         if let person, !e.item.assignees.contains(where: { $0.str == person }) { return false }
-        if !text.isEmpty, !e.title.localizedCaseInsensitiveContains(text) { return false }
+        if !text.isEmpty, !e.title.localizedCaseInsensitiveContains(text), !e.bookName.localizedCaseInsensitiveContains(text) { return false }
         return true
+    }
+
+    /// The books present in a list (the "Livro" chip), by first sight.
+    public static func books(_ entries: [AgendaEntry]) -> [(id: String, name: String)] {
+        var seen = Set<String>()
+        var out: [(String, String)] = []
+        for e in entries where !seen.contains(e.bookID) {
+            seen.insert(e.bookID)
+            out.append((e.bookID, e.bookName.isEmpty ? "Este livro" : e.bookName))
+        }
+        return out
     }
 
     /// The facets present in a list (chip menus).
@@ -241,6 +256,8 @@ public enum CalendarCommand: Equatable, Sendable {
     case moveMinutes(entryID: String, minutes: Int)
     case focusFilter
     case close
+    /// `b`: todos os livros on / off.
+    case toggleBooks
 }
 
 /// The keyboard model of the calendar pane: a cursor day (and hour in the
@@ -255,6 +272,8 @@ public struct CalendarCursor: Equatable, Sendable {
     public var count = 0
     /// +1 / -1: the last move's direction (the shared-axis animation).
     public var direction = 1
+    /// `z`: the week / day hour grid shows all 24 h (default 07–22).
+    public var fullDay = false
 
     public init(day: String, view: CalendarViewKind = .month) {
         self.day = day
@@ -317,6 +336,8 @@ public struct CalendarCursor: Equatable, Sendable {
             guard let item else { return CalendarCommand.none }
             return .moveMinutes(entryID: item, minutes: (key == "+" || key == "=" ? 15 : -15) * n)
         case "/": return .focusFilter
+        case "z": fullDay.toggle()
+        case "b": return .toggleBooks
         // The calendar has no ex line (the keymap: `:` is unbound here).
         case ":": return CalendarCommand.none
         default: return nil

@@ -30,6 +30,17 @@ final class DatesState {
     var filter = CalendarFilter()
     var quickAdd: CalendarQuickAdd?
     var filterFocusTick = 0
+    /// The pane whose cursor `cursor` is (the focused calendar pane).
+    var cursorOwner: PaneLeafID?
+    /// Timed notes' end "HH:MM" by "path|day" (their frontmatter `end`).
+    var noteEnds: [String: String] = [:]
+    @ObservationIgnored var endAsked: Set<String> = []
+    /// Items that changed at the last re-read (they pulse once).
+    var pulsed: Set<String> = []
+    var pulseTick = 0
+    /// A restored calendar in the primary pane survives the book
+    /// reopening its last note under it (until then).
+    @ObservationIgnored var keepPrimaryUntil: Date?
     @ObservationIgnored var loadTask: Task<Void, Never>?
 }
 
@@ -53,11 +64,19 @@ extension AppState {
             splitPane(.vertical, note: p, view: .reading, target: focusedLeaf)
             leaf = focusedLeaf
         }
+        if paneSurfaces[leaf] == nil, dates.cursorOwner != nil, dates.cursorOwner != leaf {
+            // A new calendar pane starts from today, its own cursor.
+            if let o = dates.cursorOwner { paneCalendarCursors[o] = dates.cursor }
+            dates.cursor = CalendarCursor(day: dates.today, view: dates.cursor.view)
+        }
+        dates.cursorOwner = leaf
         withMotion(.standard) {
             paneSurfaces[leaf] = tab
             dates.isOpen = true
         }
+        persistCalendarPanes()
         reloadAgenda()
+        reloadCalendarBooks()
     }
 
     /// Close the dates view of a pane (the focused one), back to its note.
@@ -68,6 +87,11 @@ extension AppState {
             dates.isOpen = !paneSurfaces.isEmpty
             dates.quickAdd = nil
         }
+        if let l {
+            paneCalendarCursors[l] = nil
+            if dates.cursorOwner == l { dates.cursorOwner = nil }
+        }
+        persistCalendarPanes()
     }
 
     /// The dates view a pane shows, if any.
@@ -113,8 +137,11 @@ extension AppState {
                 guard let self, !Task.isCancelled else { return }
                 self.dates.settings = settings
                 self.applyBookSettings(settings)
-                self.dates.entries = items.map { AgendaEntry(item: $0, bookID: book.id, bookName: "") }
+                let fresh = items.map { AgendaEntry(item: $0, bookID: book.id, bookName: "") }
+                self.pulseCalendar(old: self.dates.entries, new: fresh)
+                self.dates.entries = fresh
                 self.dates.loading = false
+                self.loadCalendarNoteEnds()
             }
         case let .remote(vaultID):
             let executor = opsExecutor
@@ -128,7 +155,11 @@ extension AppState {
                     guard let self, !Task.isCancelled else { return }
                     self.dates.settings = settings
                     if let fetched { self.applyBookSettings(fetched) }
-                    self.dates.entries = items.map { AgendaEntry(item: $0, bookID: book.id, vaultID: vaultID) }
+                    let fresh = items.map { AgendaEntry(item: $0, bookID: book.id, vaultID: vaultID) }
+                    self.pulseCalendar(old: self.dates.entries, new: fresh)
+                    self.dates.entries = fresh
+                    self.dates.endAsked = []
+                    self.loadCalendarNoteEnds()
                 } catch {
                     guard let self, !Task.isCancelled else { return }
                     self.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
@@ -310,10 +341,17 @@ extension AppState {
 
     var calendarActions: CalendarActions {
         CalendarActions(
-            base: datesActions,
-            retime: { [weak self] e, day, time in self?.retimeAgendaItem(e, day: day, time: time) },
-            // Notes' end time is not on agenda.read's wire yet: no resize.
-            resize: nil,
+            // Writes and opens go to the item's own book ("todos os livros").
+            base: AgendaActions(
+                toggle: { [weak self] e in self?.calendarToggle(e) },
+                reschedule: { [weak self] e, day in self?.calendarReschedule(e, to: day) },
+                open: { [weak self] e, split in self?.calendarOpen(e, split: split) },
+                openDay: { [weak self] day in self?.openDaily(day) },
+                promote: { [weak self] e in self?.promoteAgendaEntry(e) }
+            ),
+            retime: { [weak self] e, day, time in self?.calendarRetime(e, day: day, time: time) },
+            // A timed note's end (its frontmatter `end`): date.set end.
+            resize: can("note.edit") ? { [weak self] e, end in self?.resizeCalendarItem(e, end: end) } : nil,
             quickAdd: { [weak self] day, minute, title in self?.quickAddTask(day: day, minute: minute, title: title) }
         )
     }
@@ -406,7 +444,8 @@ extension AppState {
 
     /// The calendar's items on the cursor day, in display order (Tab).
     private var cursorDayItems: [String] {
-        let es = dates.filter.isEmpty ? dates.entries : dates.entries.filter { dates.filter.matches($0) }
+        let all = calendarEntries
+        let es = dates.filter.isEmpty ? all : all.filter { $0.item.kind == "daily" || dates.filter.matches($0) }
         let day = dates.cursor.day
         let spans = es.filter { e in CalendarTiming.of(e).map { $0.isSpan && $0.first <= day && $0.last >= day } ?? false }
         return (spans + CalendarLayout.singles(es, on: day)).map(\.id)
@@ -435,28 +474,33 @@ extension AppState {
             if key == "q" { closeDates(focusedLeaf); return true }
             return handleDatesKey(key, control: k.control)
         }
+        syncCalendarCursor()
         let today = dates.today
         var c = dates.cursor
         guard let cmd = c.handle(key, today: today, items: cursorDayItems, shift: Self.shiftHeld) else { return false }
-        let entry = { (id: String) in self.dates.entries.first { $0.id == id } }
+        let all = calendarEntries
+        let entry = { (id: String) in all.first { $0.id == id } }
         withMotion(.fast) { dates.cursor = c }
+        dates.cursorOwner = focusedLeaf
         switch cmd {
         case .none: break
-        case let .open(id, split): if let e = entry(id) { openAgendaItem(e, split: split) }
+        case let .open(id, split): if let e = entry(id) { calendarOpen(e, split: split) }
         case let .openDaily(day, _): openDaily(day)
         case let .quickAdd(day, minute): withMotion(.standard) { dates.quickAdd = CalendarQuickAdd(day: day, minute: minute) }
-        case let .toggle(id): if let e = entry(id) { toggleAgendaItem(e) }
+        case let .toggle(id): if let e = entry(id) { calendarToggle(e) }
         case let .moveDays(id, n):
-            if let e = entry(id), let d = e.day { rescheduleAgendaItem(e, to: AgendaCalendar.add(d, n)) }
+            if let e = entry(id), let d = e.day { calendarReschedule(e, to: AgendaCalendar.add(d, n)) }
         case let .moveMinutes(id, n):
             if let e = entry(id), let t = CalendarTiming.of(e), let s = t.start {
-                retimeAgendaItem(e, day: t.first, time: CalendarTiming.hm(max(0, s + n)))
+                calendarRetime(e, day: t.first, time: CalendarTiming.hm(max(0, s + n)))
             } else {
                 showToast("Sem horário: arraste para a grade da semana", tone: .info)
             }
         case .focusFilter: dates.filterFocusTick += 1
         case .close: closeDates(focusedLeaf)
+        case .toggleBooks: toggleCalendarBooks()
         }
+        persistCalendarPanes()
         return true
     }
 

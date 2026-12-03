@@ -100,6 +100,11 @@ extension VimEngine {
             fx = .host("agenda")
         case "calendario", "calendário", "calendar":
             fx = .host("calendario")
+        // Beside the pane (web extra 2026-12-03, parity).
+        case "vcalendario", "vcalendário", "vcalendar":
+            fx = .host("vcalendario")
+        case "vagenda":
+            fx = .host("vagenda")
         case "hoje", "today":
             fx = .host("hoje")
         // Início (HOME.md): `:inicio` (also with the accent).

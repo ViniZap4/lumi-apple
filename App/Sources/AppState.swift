@@ -230,6 +230,20 @@ final class AppState {
     var projectPicker: ProjectPickerRequest?
     /// The project last shown per book id (this launch).
     @ObservationIgnored var lastProjectPath: [String: String] = [:]
+    /// Projects v2b: the issues of each project (by project.md path, then
+    /// issue path) — the chips of its boards and the issue panel.
+    var projectIssueIndex: [String: [String: PMIssue]] = [:]
+    /// Bumped when an index changed (boards re-read their chips).
+    var projectIssueRevision = 0
+    @ObservationIgnored var projectIssueLoads: [String: Task<Void, Never>] = [:]
+    /// Local books' writes from the project surfaces, for "Desfazer" / `u`.
+    @ObservationIgnored var localChangesets: [String: LocalProjectChangeset] = [:]
+    /// The issue note a card just opened (its header morphs in).
+    var issueMorphPath: String?
+    /// The calendar / agenda per pane: its cursor (the shared `dates`
+    /// cursor follows the focused pane), and the "todos os livros" read.
+    var paneCalendarCursors: [PaneLeafID: CalendarCursor] = [:]
+    let calendarBooks = CalendarBooksState()
     /// Início (HOME.md): the launch screen across books.
     let inicio = InicioState()
     /// Recents across books on this device (Início; never synced).

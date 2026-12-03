@@ -145,3 +145,58 @@ struct CalendarLayoutTests {
         #expect(line.contains("2026-12-05") && line.contains("09:15"))
     }
 }
+
+/// Calendar parity (projects v2b): z, b, the book filter and note ends.
+@Suite("Calendar v2b")
+struct CalendarV2bTests {
+    static func entry(_ title: String, book: String, kind: String = "task", date: String = "2026-12-03", time: String = "") -> AgendaEntry {
+        var it = Ops.AgendaItem()
+        it.kind = GS(kind)
+        it.title = GS(title)
+        it.note = GS(title + ".md")
+        it.date = GS(date)
+        it.time = GS(time)
+        return AgendaEntry(item: it, bookID: book, bookName: book == "a" ? "Trabalho" : "Casa")
+    }
+
+    @Test("z toggles 24 h, b asks for every book, q closes, Tab / S-Tab cycle the day's items")
+    func keys() {
+        var c = CalendarCursor(day: "2026-12-03", view: .week)
+        #expect(c.handle("z", today: "2026-12-03", items: []) == CalendarCommand.none)
+        #expect(c.fullDay)
+        _ = c.handle("z", today: "2026-12-03", items: [])
+        #expect(!c.fullDay)
+        #expect(c.handle("b", today: "2026-12-03", items: []) == .toggleBooks)
+        #expect(c.handle("q", today: "2026-12-03", items: []) == .close)
+        _ = c.handle("Tab", today: "2026-12-03", items: ["x", "y"])
+        #expect(c.item == "x")
+        _ = c.handle("Tab", today: "2026-12-03", items: ["x", "y"])
+        #expect(c.item == "y")
+        _ = c.handle("Tab", today: "2026-12-03", items: ["x", "y"], shift: true)
+        #expect(c.item == "x")
+    }
+
+    @Test("the book filter and the text filter by book name")
+    func bookFilter() {
+        let a = Self.entry("Relatório", book: "a"), b = Self.entry("Mercado", book: "b")
+        var f = CalendarFilter()
+        f.book = "b"
+        #expect(!f.isEmpty)
+        #expect(!f.matches(a) && f.matches(b))
+        f.book = nil
+        f.text = "casa"
+        #expect(f.matches(b) && !f.matches(a))
+        #expect(CalendarFilter.books([a, b, a]).map(\.name) == ["Trabalho", "Casa"])
+    }
+
+    @Test("a timed note's end time from its frontmatter sets the block's end")
+    func noteEnd() {
+        var e = Self.entry("Workshop", book: "a", kind: "note", time: "10:00")
+        #expect(CalendarTiming.of(e)?.end == 10 * 60 + 30)
+        e.endTime = "12:15"
+        #expect(CalendarTiming.of(e)?.end == 12 * 60 + 15)
+        e.endTime = "09:00" // before the start: ignored
+        #expect(CalendarTiming.of(e)?.end == 10 * 60 + 30)
+        #expect(CalendarLayout.blocks([e], on: "2026-12-03").first?.end == 10 * 60 + 30)
+    }
+}

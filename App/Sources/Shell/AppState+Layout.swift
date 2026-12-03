@@ -88,8 +88,15 @@ extension AppState {
     /// there is no such note.
     @discardableResult
     func openNote(atPath path: String, edit: Bool? = nil) -> Bool {
-        // The note replaces the agenda / calendar the primary pane showed.
-        if paneSurfaces[primaryLeaf] != nil { closeDates(primaryLeaf) }
+        // The note replaces the agenda / calendar the primary pane showed
+        // (not the book reopening its last note under a restored one).
+        if paneSurfaces[primaryLeaf] != nil {
+            if let until = dates.keepPrimaryUntil, until > Date() {
+                dates.keepPrimaryUntil = nil
+            } else {
+                closeDates(primaryLeaf)
+            }
+        }
         let wantsEdit = edit ?? isEditing
         // Boards and canvases always open in Reading (SPEC-PARTE2 §5a).
         let changed = path != openNotePath
@@ -179,7 +186,13 @@ extension AppState {
         // from a calm single pane.
         if (bookOpenOverride ?? preferences.onBookOpen).restoresLayout, let saved = layoutStore.layout(forBook: book.id) {
             noteLayout = saved
+            // Its calendar / agenda panes and their cursors come back too.
+            restoreCalendarPanes(leaves: saved.leaves, book: book.id)
         } else {
+            paneSurfaces = [:]
+            paneCalendarCursors = [:]
+            dates.cursorOwner = nil
+            dates.isOpen = false
             var t = PaneTree()
             if preferences.splitPreview { t.setPreview(true, ratio: preferences.splitPreviewRatio) }
             noteLayout = t
