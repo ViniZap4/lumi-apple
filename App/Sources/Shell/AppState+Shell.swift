@@ -257,6 +257,8 @@ extension AppState {
 
     private func routeShellKey(_ k: KeyStroke) -> Bool {
         if showPalette { return false }
+        // The template picker owns its keys (fields and list).
+        if templatePicker != nil { return false }
         if hintSession != nil { return handleHintKey(k) }
         if hoverCard != nil, handleHoverKey(k) { return true }
         if showFloatingExplorer, !showHelp { return handleFloatingKey(k) }

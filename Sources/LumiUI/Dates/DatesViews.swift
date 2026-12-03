@@ -16,13 +16,38 @@ public struct AgendaActions {
     public var open: (AgendaEntry, _ split: Bool) -> Void
     /// A calendar day was clicked: its daily note (created on demand).
     public var openDay: (String) -> Void
+    /// "Transformar em nota" (tasks and cards; SPEC-TEMPLATES §6.2).
+    public var promote: ((AgendaEntry) -> Void)?
 
     public init(toggle: @escaping (AgendaEntry) -> Void = { _ in }, reschedule: @escaping (AgendaEntry, String?) -> Void = { _, _ in },
-                open: @escaping (AgendaEntry, Bool) -> Void = { _, _ in }, openDay: @escaping (String) -> Void = { _ in }) {
+                open: @escaping (AgendaEntry, Bool) -> Void = { _, _ in }, openDay: @escaping (String) -> Void = { _ in },
+                promote: ((AgendaEntry) -> Void)? = nil) {
         self.toggle = toggle
         self.reschedule = reschedule
         self.open = open
         self.openDay = openDay
+        self.promote = promote
+    }
+
+    /// Whether `e` can become a note here.
+    public func canPromote(_ e: AgendaEntry) -> Bool {
+        promote != nil && (e.item.kind == "task" || e.item.kind == "card") && e.item.addr != nil
+    }
+}
+
+/// The item context menu (agenda rows, calendar pills, Início): open,
+/// open beside, "Transformar em nota".
+struct AgendaItemMenu: View {
+    let entry: AgendaEntry
+    let actions: AgendaActions
+
+    var body: some View {
+        Button("Abrir a nota") { actions.open(entry, false) }
+        Button("Abrir ao lado") { actions.open(entry, true) }
+        if actions.canPromote(entry), let promote = actions.promote {
+            Divider()
+            Button("Transformar em nota") { promote(entry) }
+        }
     }
 }
 
@@ -273,6 +298,7 @@ struct AgendaRow: View {
         .background(RoundedRectangle(cornerRadius: 7).fill(selected ? theme.accent.opacity(0.12) : hovering ? theme.text.opacity(0.04) : .clear))
         .contentShape(Rectangle())
         .onHover { hovering = $0 }
+        .contextMenu { AgendaItemMenu(entry: entry, actions: actions) }
     }
 
     private var breadcrumb: String {
@@ -441,6 +467,7 @@ public struct CalendarGridView: View {
         .overlay(alignment: .leading) { Rectangle().fill(tint).frame(width: 2) }
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { actions.open(e, false) }
+        .contextMenu { AgendaItemMenu(entry: e, actions: actions) }
         .draggable(e.id)
         .help(e.item.board.isEmpty ? e.noteStem : "\(e.item.board.str) › \(e.item.lane.str)")
     }

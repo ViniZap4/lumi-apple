@@ -174,6 +174,10 @@ extension AppState {
                 ShellMenuItem(id: "new-board", label: "Novo quadro (kanban)…", keys: LeaderCommand.newBoard.hint, enabled: !offline) {
                     self.beginCreateBoard()
                 },
+                ShellMenuItem(id: "new-from-template", label: "Nova nota a partir de modelo…", keys: LeaderCommand.newFromTemplate.hint,
+                              enabled: !offline) {
+                    self.beginNewFromTemplate(folder: self.explorer.nav.dir)
+                },
                 ShellMenuItem(id: "new-folder", label: "New folder…", keys: "", enabled: !offline && explorer.isLocal) {
                     self.beginCreate()
                     self.explorer.prompt?.text = "/"

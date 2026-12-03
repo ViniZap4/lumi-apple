@@ -550,6 +550,23 @@ public final class KanbanBoardModel {
 
     private func address(_ c: KanbanCard) -> JV? { OpsLive.cardAddress(doc.read(), lane: c.lane, index: c.index) }
 
+    /// "Promover a nota…" (card detail): the host picks a template and
+    /// runs `card.promote` (SPEC-TEMPLATES §4.6) on this board.
+    public func requestPromote(_ vm: CardVM) {
+        guard isEditable else {
+            flash(readOnlyNotice)
+            return
+        }
+        let text = doc.read()
+        guard let c = findByKey(Kanban.parse(text), vm.id),
+              let a = OpsLive.cardAddress(text, lane: c.lane, index: c.index) else { return }
+        guard let hook = TemplateHooks.onPromoteCard else {
+            flash("Promover a nota não está disponível aqui")
+            return
+        }
+        hook(CardPromoteRequest(boardText: text, card: a, title: vm.meta.title))
+    }
+
     /// `card.setMeta`: due, time, priority, estimate, tags, assignees.
     @discardableResult
     public func setMeta(_ vm: CardVM, _ change: KanbanMetaChange) -> Bool {

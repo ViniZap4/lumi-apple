@@ -4,7 +4,8 @@ import LumiUI
 
 /// Everything about a book that is not its notes: sync details, and for
 /// server books members / roles / invites / audit / rename / delete —
-/// each shown only when the member holds the capability.
+/// each shown only when the member holds the capability. "Pastas": the
+/// templates folder and the folder rules (SPEC-TEMPLATES §3).
 struct BookSettingsSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
@@ -23,8 +24,32 @@ struct BookSettingsSheet: View {
             .padding(.horizontal, 20)
             .frame(height: 44)
             Hairline()
-            content
+            if appState.openBook != nil {
+                Picker("", selection: Binding(get: { appState.bookSettingsTab }, set: { t in
+                    appState.withMotion(.fast) { appState.bookSettingsTab = t }
+                })) {
+                    ForEach(BookSettingsTab.allCases) { Text($0.label).tag($0) }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+                .frame(width: 220)
+                .padding(.vertical, 8)
+                Hairline()
+            }
+            if appState.bookSettingsTab == .folders, appState.openBook != nil {
+                ScrollView {
+                    FolderRulesSettingsView()
+                        .padding(.horizontal, 24)
+                        .padding(.vertical, 20)
+                        .frame(maxWidth: 820, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .transition(appState.transition(.opacity))
+            } else {
+                content
+            }
         }
+        .onDisappear { appState.bookSettingsTab = .general }
         .frame(minWidth: 560, idealWidth: 640, minHeight: 520, idealHeight: 680)
         .background(theme.background)
         .overlay { AIConfirmationOverlay() }

@@ -93,11 +93,15 @@ public struct InicioCallbacks {
     public var linkBook: () -> Void
     /// A click moved the cursor.
     public var select: (InicioNav) -> Void
+    /// "Transformar em nota" on a Hoje item (SPEC-TEMPLATES §6.2).
+    public var promote: ((AgendaEntry) -> Void)?
 
     public init(toggle: @escaping (AgendaEntry) -> Void = { _ in }, openToday: @escaping (AgendaEntry) -> Void = { _ in },
                 openRecent: @escaping (Int) -> Void = { _ in }, openBook: @escaping (String) -> Void = { _ in },
                 action: @escaping (InicioAction) -> Void = { _ in }, newBook: @escaping () -> Void = {},
-                linkBook: @escaping () -> Void = {}, select: @escaping (InicioNav) -> Void = { _ in }) {
+                linkBook: @escaping () -> Void = {}, select: @escaping (InicioNav) -> Void = { _ in },
+                promote: ((AgendaEntry) -> Void)? = nil) {
+        self.promote = promote
         self.toggle = toggle
         self.openToday = openToday
         self.openRecent = openRecent
@@ -296,7 +300,7 @@ public struct InicioView: View {
                         .padding(.vertical, 6)
                 }
             }
-            let actions = AgendaActions(toggle: callbacks.toggle, open: { e, _ in callbacks.openToday(e) })
+            let actions = AgendaActions(toggle: callbacks.toggle, open: { e, _ in callbacks.openToday(e) }, promote: callbacks.promote)
             ForEach(Array(today.enumerated()), id: \.element.id) { i, e in
                 AgendaRow(entry: e, today: day, selected: selected(.hoje, i), actions: actions)
                     .id(Self.anchor(InicioNav(section: .hoje, index: i)))

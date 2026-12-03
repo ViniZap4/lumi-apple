@@ -558,6 +558,13 @@ public extension VimState {
         // The leader tree's create commands (SPEC-KEYMAP §3.1), same rule.
         VimrcMap(mode: .normal, lhs: "<Space>nn", rhs: ":lumi nn<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>nk", rhs: ":lumi nk<CR>", noremap: true, line: 0, leader: false),
+        // Templates and task → note (SPEC-TEMPLATES §6.2): new from a
+        // template, insert one at the caret, the caret's task → a note,
+        // toggle the caret's task.
+        VimrcMap(mode: .normal, lhs: "<Space>nt", rhs: ":lumi nt<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>it", rhs: ":lumi it<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>tn", rhs: ":lumi tn<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>tt", rhs: ":lumi tt<CR>", noremap: true, line: 0, leader: false),
         // `Space y` (copy link, SPEC-KEYMAP §3.1): heading / block links.
         VimrcMap(mode: .normal, lhs: "<Space>yh", rhs: ":lumi yh<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>yb", rhs: ":lumi yb<CR>", noremap: true, line: 0, leader: false),

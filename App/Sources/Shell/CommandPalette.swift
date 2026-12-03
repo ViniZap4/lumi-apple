@@ -59,7 +59,7 @@ struct CommandPalette: View {
                             query = ""
                             appState.paletteCommandMode = true
                         } else if !appState.paletteCommandMode, let c = LeaderCommand.forPaletteQuery(q),
-                                  appState.openBook != nil || !c.needsBook, c.readOnly || appState.can("note.create") {
+                                  appState.openBook != nil || !c.needsBook, !c.needsCreate || appState.can("note.create") {
                             // `Space n k` and the rest of the leader tree
                             // (SPEC-KEYMAP §3.1): the whole fresh query.
                             close()
@@ -244,6 +244,20 @@ struct CommandPalette: View {
                 }
                 cmd("new-board", "Novo quadro (kanban)…", LeaderCommand.newBoard.hint,
                     aliases: "create new board kanban obsidian lanes cards novo") { appState.runLeader(.newBoard) }
+                cmd("new-from-template", "Nova nota a partir de modelo…", LeaderCommand.newFromTemplate.hint,
+                    aliases: "modelo template criar create nova nota new obsidian templates") { appState.runLeader(.newFromTemplate) }
+            }
+            if appState.focusedTemplateEditor != nil {
+                cmd("insert-template", "Inserir modelo…", LeaderCommand.insertTemplate.hint,
+                    aliases: "modelo template inserir insert cursor obsidian templates") { appState.runLeader(.insertTemplate) }
+                cmd("task-promote", "Transformar tarefa em nota", LeaderCommand.promoteTask.hint,
+                    aliases: "tarefa task nota note promover promote lembrete reminder transformar") { appState.runLeader(.promoteTask) }
+                cmd("task-toggle", "Marcar / desmarcar tarefa", LeaderCommand.toggleTask.hint,
+                    aliases: "tarefa task toggle concluir check done marcar") { appState.runLeader(.toggleTask) }
+            }
+            cmd("folder-settings", "Pastas e modelos (regras de pasta)",
+                aliases: "pastas folders regras rules modelos templates configurações livro book settings") {
+                appState.openBookSettings(.folders)
             }
             cmd("agenda", "Agenda", LeaderCommand.agenda.hint,
                 aliases: "agenda tarefas prazos datas due tasks atrasadas hoje próximos lembretes reminders") { appState.openDates(.agenda) }
