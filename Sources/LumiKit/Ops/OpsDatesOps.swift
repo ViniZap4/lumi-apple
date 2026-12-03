@@ -426,8 +426,17 @@ extension Ops {
         /// The task/card marker when it is not plain GFM (SPEC-PROJECTS
         /// §2): IN_PROGRESS shows as "em andamento".
         public var status: StatusView?
+        /// The note this task or card links to when that note is an
+        /// agenda item of its own with the same due or remind (a promoted
+        /// item, SPEC-DATES §3.2): the note's item is folded into this one.
+        public var linkedNote: GS = ""
         /// Server only: the note row id.
         public var noteID: GS = ""
+        /// Server only: linkedNote's row id.
+        public var linkedNoteID: GS = ""
+        /// The unresolved links of a task or card's text (not on the wire;
+        /// linkAgenda resolves them).
+        var links: [AgendaLink] = []
 
         public init() {}
 
@@ -457,7 +466,9 @@ extension Ops {
             if !assignees.isEmpty { o.set("assignees", .strs(assignees)) }
             if !color.isEmpty { o.set("color", .str(color)) }
             if let status { o.set("status", status.jv) }
+            if !linkedNote.isEmpty { o.set("linked_note", .str(linkedNote)) }
             if !noteID.isEmpty { o.set("note_id", .str(noteID)) }
+            if !linkedNoteID.isEmpty { o.set("linked_note_id", .str(linkedNoteID)) }
             return o
         }
 
@@ -472,9 +483,21 @@ extension Ops {
             it.lane = g("lane"); it.board = g("board"); it.priority = g("priority")
             it.tags = (v["tags"]?.arr ?? []).map(\.s); it.assignees = (v["assignees"]?.arr ?? []).map(\.s)
             it.color = g("color"); it.noteID = g("note_id")
+            it.linkedNote = g("linked_note"); it.linkedNoteID = g("linked_note_id")
             it.status = StatusView.from(v["status"])
             return it
         }
+    }
+
+    /// One link of a task or card's text, unresolved.
+    struct AgendaLink: Sendable {
+        var wiki: Bool
+        var target: GS
+    }
+
+    /// The non-embed links of a task or card's text.
+    static func itemLinks(_ text: GS) -> [AgendaLink] {
+        scanLinks(text, 0).filter { !$0.embed }.map { AgendaLink(wiki: $0.wiki, target: $0.wiki ? $0.target : $0.dest) }
     }
 
     static let reWS = GoRegexp(#"[ \t]+"#)
@@ -579,6 +602,7 @@ extension Ops {
                         it.status = statusView(nc.statuses, c.status, c.modifier)
                     }
                     it.setDates(d)
+                    it.links = itemLinks(text.s(c.textStart, c.textEnd))
                     add(it)
                 }
             }
@@ -624,6 +648,7 @@ extension Ops {
                 it.done = st.isDone || !d.done.isEmpty || !d.cancelled.isEmpty
                 it.status = statusView(nc.statuses, l.status, l.mod)
                 it.setDates(d)
+                it.links = itemLinks(text.s(l.contentStart, l.cEnd))
                 add(it)
             }
         }
@@ -683,7 +708,35 @@ extension Ops {
         return q
     }
 
-    /// Select and sort items for a query (SPEC-DATES §3.2).
+    /// Sets linkedNote on every task and card whose text links (wikilink
+    /// or markdown link, resolved by the shared resolver relative to the
+    /// item's note) to a "note" item with the same due or the same remind
+    /// (SPEC-DATES §3.2). `paths` are the book's files. filterAgenda then
+    /// drops those notes' own items.
+    public static func linkAgenda(_ items: inout [AgendaItem], _ paths: [GS]) {
+        var notes: [GS: Int] = [:]
+        for (i, it) in items.enumerated() where it.kind == "note" { notes[it.note] = i }
+        if notes.isEmpty { return }
+        var ix: LinkIndex?
+        for i in items.indices {
+            items[i].linkedNote = ""
+            let it = items[i]
+            if (it.kind != "task" && it.kind != "card") || it.links.isEmpty { continue }
+            if ix == nil { ix = LinkIndex(paths) }
+            for l in it.links {
+                let p: GS? = l.wiki ? ix!.resolve(it.note, l.target, nil)?.0 : ix!.resolveMarkdown(it.note, l.target)
+                guard let p, p != it.note, let j = notes[p] else { continue }
+                let n = items[j]
+                if (!it.due.isEmpty && it.due == n.due) || (!it.remind.isEmpty && it.remind == n.remind) {
+                    items[i].linkedNote = p
+                    break
+                }
+            }
+        }
+    }
+
+    /// Select and sort items for a query (SPEC-DATES §3.2). A "note" item
+    /// is dropped when a selected task or card stands for it (linkedNote).
     public static func filterAgenda(_ items: [AgendaItem], _ q: AgendaQuery, _ today: GS) -> (items: [AgendaItem], truncated: Bool) {
         let inc = Set(q.include)
         let overdue = q.overdue ?? true
@@ -710,6 +763,8 @@ extension Ops {
             if !ok && !dated && q.undated && (it.kind == "task" || it.kind == "card") { ok = true }
             if ok { out.append(it) }
         }
+        let linked = Set(out.map(\.linkedNote).filter { !$0.isEmpty })
+        if !linked.isEmpty { out.removeAll { $0.kind == "note" && linked.contains($0.note) } }
         let sorted = out.enumerated().sorted { x, y in
             let a = x.element, b = y.element
             if a.date.isEmpty != b.date.isEmpty { return !a.date.isEmpty }
@@ -736,6 +791,7 @@ extension Ops {
         let q = try parseAgendaQuery(raw)
         var all: [AgendaItem] = []
         for k in input.notes.keys.sorted() { all += agendaNote(k, input.notes[k]!, ctx) }
+        linkAgenda(&all, linkFiles(input))
         let (items, trunc) = filterAgenda(all, q, ctx.todayDate)
         return ([], agendaResult(q, ctx.todayDate, items, trunc))
     }

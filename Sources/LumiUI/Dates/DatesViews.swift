@@ -44,6 +44,10 @@ struct AgendaItemMenu: View {
     var body: some View {
         Button("Abrir a nota") { actions.open(entry, false) }
         Button("Abrir ao lado") { actions.open(entry, true) }
+        if let linked = entry.linkedEntry {
+            // A promoted item: the note it stands for (linked_note).
+            Button("Abrir nota “\(linked.title)”") { actions.open(linked, false) }
+        }
         if actions.canPromote(entry), let promote = actions.promote {
             Divider()
             Button("Transformar em nota") { promote(entry) }
@@ -271,6 +275,14 @@ struct AgendaRow: View {
                         .font(.system(size: 10.5))
                         .foregroundStyle(theme.textDim)
                         .lineLimit(1)
+                    if let linked = entry.linkedEntry {
+                        Button { actions.open(linked, false) } label: {
+                            Text("↗ abrir nota").font(.system(size: 10.5, weight: .medium))
+                        }
+                        .buttonStyle(.plain)
+                        .foregroundStyle(theme.accent)
+                        .help("Abrir a nota \(linked.item.note.str)")
+                    }
                 }
             }
             Spacer(minLength: 8)
@@ -457,6 +469,7 @@ public struct CalendarGridView: View {
                 Image(systemName: e.item.done ? "checkmark.circle.fill" : "circle").font(.system(size: 8))
             }
             Text(e.title).lineLimit(1)
+            if e.linkedEntry != nil { Text("↗").foregroundStyle(theme.textDim) }
         }
         .font(.system(size: 10.5))
         .foregroundStyle(e.item.done ? theme.textDim : theme.text)

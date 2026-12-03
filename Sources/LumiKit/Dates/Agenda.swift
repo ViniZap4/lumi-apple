@@ -35,6 +35,22 @@ public struct AgendaEntry: Identifiable, Sendable {
         let base = (item.note.str as NSString).lastPathComponent
         return (base as NSString).deletingPathExtension
     }
+
+    /// The note this task or card stands for (a promoted item: agenda.read
+    /// folded the note's own item into this one, `linked_note`), as an
+    /// entry hosts open like any other (by path, or `linked_note_id` on a
+    /// server book). nil when the item links no note.
+    public var linkedEntry: AgendaEntry? {
+        guard !item.linkedNote.isEmpty else { return nil }
+        var it = Ops.AgendaItem()
+        it.kind = "note"
+        it.note = item.linkedNote
+        it.noteID = item.linkedNoteID
+        it.addr = .obj(["note": .bool(true)])
+        it.title = GS(((item.linkedNote.str as NSString).lastPathComponent as NSString).deletingPathExtension)
+        it.date = item.date; it.due = item.due; it.remind = item.remind
+        return AgendaEntry(item: it, bookID: bookID, bookName: bookName, vaultID: vaultID)
+    }
 }
 
 /// The agenda's sections (pt-BR titles).

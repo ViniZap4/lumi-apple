@@ -27,6 +27,28 @@ struct AgendaModelTests {
         #expect(g[3].1.contains { $0.title == "Card" && $0.item.lane == "A fazer" })
     }
 
+    @Test("a promoted task stands for its note: one entry, linkedEntry opens the note (SPEC-DATES §3.2)")
+    func promotedOnce() throws {
+        let book: [String: String] = [
+            "Tarefas.md": "- [ ] [Comprar](Projetos/Comprar.md) 📅 2026-12-03\n- [ ] [[Relatório]] 📅 2026-12-04\n",
+            "Projetos/Comprar.md": "---\ntitle: Comprar\ndue: 2026-12-03\n---\n# Comprar\n",
+            "Relatório.md": "---\ndue: 2026-12-05\n---\n# Relatório\n",
+        ]
+        let q = Ops.AgendaQuery(from: "2026-12-02", to: "2026-12-08")
+        let items = try LocalAgenda.read(texts: book, paths: Array(book.keys), query: q, today: "2026-12-02", daily: nil)
+        #expect(items.map { "\($0.kind.str) \($0.note.str)" } == ["task Tarefas.md", "task Tarefas.md", "note Relatório.md"])
+        let e = AgendaEntry(item: items[0], bookID: "b1")
+        #expect(e.item.linkedNote == "Projetos/Comprar.md")
+        #expect(e.item.jv["linked_note"]?.s == "Projetos/Comprar.md")
+        let linked = try #require(e.linkedEntry)
+        #expect(linked.item.note == "Projetos/Comprar.md" && linked.noteRef == "Projetos/Comprar.md" && linked.title == "Comprar")
+        // dates differ: both stay, no link
+        #expect(AgendaEntry(item: items[1], bookID: "b1").linkedEntry == nil)
+        // a server item carries linked_note_id: the entry opens by id
+        let srv = Ops.AgendaItem.from(.obj(["kind": .str("task"), "note": .str("a.md"), "linked_note": .str("b.md"), "linked_note_id": .str("n2")]))
+        #expect(AgendaEntry(item: srv, bookID: "b2").linkedEntry?.noteRef == "n2")
+    }
+
     @Test("quick dates and the Monday-first calendar grid")
     func calendar() {
         #expect(QuickDate.tomorrow.date(today: "2026-12-31") == "2027-01-01")
