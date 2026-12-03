@@ -225,6 +225,18 @@ public enum LocalAgenda {
 public struct BookDateSettings: Equatable, Sendable {
     public var timezone: String
     public var daily: DailyConfig
+    /// `templates.folder` ("" = the default, Modelos; SPEC-TEMPLATES §3).
+    public var templatesFolder: String = ""
+    /// The folder rules (SPEC-TEMPLATES §3).
+    public var rules: [FolderRule] = []
+    /// The status registry (SPEC-PROJECTS §2.1); empty = the defaults.
+    public var taskStatuses: [TaskStatus] = []
+    /// Whether the book chose its own registry (server
+    /// `task_statuses_custom`; a local `task_statuses` section).
+    public var taskStatusesCustom = false
+    /// Top-level `.lumi/book.yaml` sections this type does not model,
+    /// kept verbatim when the file is rewritten.
+    public var otherYAML: [String] = []
 
     public static let defaultTimezone = "America/Sao_Paulo"
 
@@ -233,49 +245,102 @@ public struct BookDateSettings: Equatable, Sendable {
         self.daily = daily
     }
 
+    /// The templates folder in effect.
+    public var effectiveTemplatesFolder: String {
+        let f = templatesFolder.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
+        return f.isEmpty ? TemplatesConfig.defaultFolder.str : f
+    }
+
+    /// The registry in effect (a local registry that fails validation
+    /// reads as the defaults, SPEC-PROJECTS §2.1).
+    public var statusSet: StatusSet {
+        if taskStatuses.isEmpty || !Ops.validateTaskStatuses(taskStatuses).isEmpty { return .default }
+        return StatusSet(taskStatuses)
+    }
+
+    /// Fill a planning context with the book's settings (daily, templates,
+    /// rules, statuses; SPEC-TEMPLATES §4.1, SPEC-PROJECTS §2.1).
+    public func fill(_ ctx: OpCtx) {
+        ctx.daily = daily
+        if !templatesFolder.isEmpty { ctx.templates = TemplatesConfig(folder: GS(templatesFolder)) }
+        ctx.rules = rules
+        if !taskStatuses.isEmpty && Ops.validateTaskStatuses(taskStatuses).isEmpty { ctx.taskStatuses = taskStatuses }
+    }
+
     public static func from(json v: JV?) -> BookDateSettings {
         var s = BookDateSettings()
         if let tz = v?["timezone"], tz.isStr, !tz.s.isEmpty { s.timezone = tz.s.str }
         if let d = v?["daily"], d.isObj { s.daily = DailyConfig.from(d) }
+        if let t = v?["templates"], t.isObj { s.templatesFolder = t["folder"]?.strOr("").str ?? "" }
+        if s.templatesFolder == TemplatesConfig.defaultFolder.str { s.templatesFolder = "" }
+        s.rules = FolderRule.list(v?["rules"])
+        s.taskStatusesCustom = v?["task_statuses_custom"]?.b == true
+        let st = TaskStatus.list(v?["task_statuses"])
+        s.taskStatuses = s.taskStatusesCustom ? st : []
         return s
     }
 
     public var jv: JV { .obj(["timezone": .str(GS(timezone)), "daily": daily.jv]) }
 
-    /// `.lumi/book.yaml` (a flat subset: `timezone` and a `daily` map).
+    /// The PATCH body of the templates section (`templates` + `rules`;
+    /// `rules` replaces the whole list).
+    public var templatesPatch: JV {
+        .obj(["templates": .obj(["folder": .str(GS(effectiveTemplatesFolder))]), "rules": .arr(rules.map(\.jv))])
+    }
+
+    /// The PATCH body of the statuses section (`[]` restores the defaults).
+    public var statusesPatch: JV {
+        .obj(["task_statuses": .arr(taskStatusesCustom ? taskStatuses.map(\.jv) : [])])
+    }
+
+    /// `.lumi/book.yaml`: `timezone`, `daily`, `templates`, `rules` and
+    /// `task_statuses` (a YAML subset; other top-level sections are kept).
     public static func parseYAML(_ text: String) -> BookDateSettings {
         var s = BookDateSettings()
-        var inDaily = false
-        for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            let line = String(raw).replacingOccurrences(of: "\r", with: "")
-            if line.trimmingCharacters(in: .whitespaces).hasPrefix("#") || line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
-            let indented = line.hasPrefix(" ") || line.hasPrefix("\t")
-            guard let colon = line.firstIndex(of: ":") else { continue }
-            let key = line[..<colon].trimmingCharacters(in: .whitespaces)
-            var val = line[line.index(after: colon)...].trimmingCharacters(in: .whitespaces)
-            if val.count >= 2, (val.hasPrefix("\"") && val.hasSuffix("\"")) || (val.hasPrefix("'") && val.hasSuffix("'")) {
-                val = String(val.dropFirst().dropLast())
-            }
-            if !indented {
-                inDaily = key == "daily" && val.isEmpty
-                if key == "timezone", !val.isEmpty { s.timezone = val }
-                continue
-            }
-            guard inDaily else { continue }
-            switch key {
-            case "folder": s.daily.folder = GS(val)
-            case "format": s.daily.format = GS(val.isEmpty ? "YYYY-MM-DD" : val)
-            case "template": s.daily.template = GS(val)
-            default: break
-            }
+        let doc = BookYAML.parse(text)
+        if let tz = doc.scalar("timezone"), !tz.isEmpty { s.timezone = tz }
+        let d = doc.map("daily")
+        if let f = d["folder"] { s.daily.folder = GS(f) }
+        if let f = d["format"] { s.daily.format = GS(f.isEmpty ? "YYYY-MM-DD" : f) }
+        if let t = d["template"] { s.daily.template = GS(t) }
+        s.templatesFolder = doc.map("templates")["folder"] ?? ""
+        s.rules = doc.list("rules").map {
+            FolderRule(folder: GS($0["folder"] ?? ""), template: GS($0["template"] ?? ""), name: GS($0["name"] ?? ""),
+                       kind: GS($0["kind"] ?? ""), promoteTarget: $0["promote_target"] == "true")
         }
+        s.taskStatuses = doc.list("task_statuses").map {
+            TaskStatus(symbol: GS($0["symbol"] ?? ""), name: GS($0["name"] ?? ""), type: GS($0["type"] ?? ""),
+                       next: GS($0["next"] ?? ""), icon: GS($0["icon"] ?? ""), tone: GS($0["tone"] ?? ""))
+        }
+        s.taskStatusesCustom = !s.taskStatuses.isEmpty
+        s.otherYAML = doc.unknown(known: ["timezone", "daily", "templates", "rules", "task_statuses"])
         return s
     }
 
     public var yaml: String {
-        func q(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\"" }
+        let q = BookYAML.quote
         var out = "timezone: \(q(timezone))\ndaily:\n  folder: \(q(daily.folder.str))\n  format: \(q(daily.format.str))\n"
         if !daily.template.isEmpty { out += "  template: \(q(daily.template.str))\n" }
+        if !templatesFolder.isEmpty { out += "templates:\n  folder: \(q(templatesFolder))\n" }
+        if !rules.isEmpty {
+            out += "rules:\n"
+            for r in rules {
+                out += "  - folder: \(q(r.folder.str))\n"
+                if !r.template.isEmpty { out += "    template: \(q(r.template.str))\n" }
+                if !r.name.isEmpty { out += "    name: \(q(r.name.str))\n" }
+                if !r.kind.isEmpty { out += "    kind: \(q(r.kind.str))\n" }
+                if r.promoteTarget { out += "    promote_target: true\n" }
+            }
+        }
+        if taskStatusesCustom && !taskStatuses.isEmpty {
+            out += "task_statuses:\n"
+            for t in taskStatuses {
+                out += "  - symbol: \(q(t.symbol.str))\n    name: \(q(t.name.str))\n    type: \(q(t.type.str))\n    next: \(q(t.next.str))\n"
+                if !t.icon.isEmpty { out += "    icon: \(q(t.icon.str))\n" }
+                if !t.tone.isEmpty { out += "    tone: \(q(t.tone.str))\n" }
+            }
+        }
+        for block in otherYAML { out += block.hasSuffix("\n") ? block : block + "\n" }
         return out
     }
 
