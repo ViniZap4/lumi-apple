@@ -61,7 +61,11 @@ public struct InicioRecent: Codable, Equatable, Sendable, Identifiable {
 /// (`Application Support/lumi/inicio-recents.json`). Local only (LGPD):
 /// never synced, cleared for an account on sign-out / removal.
 public final class InicioRecentsStore: @unchecked Sendable {
-    public static let limit = 12
+    /// History kept on disk: enough for a per-book filter (HOME2: the
+    /// book's recents live on Início now) to still show a full list.
+    public static let limit = 60
+    /// Rows Início shows (all books, or one book's).
+    public static let displayLimit = 12
     public static let shared = InicioRecentsStore(url: defaultURL())
 
     public static func defaultURL() -> URL {
@@ -348,8 +352,11 @@ public enum InicioAction: String, CaseIterable, Identifiable, Sendable {
 // MARK: - Keyboard
 
 /// Where the keyboard is on Início: a section and an item in it.
-/// `j`/`k` move inside the section (stopping at its ends), `Tab` /
-/// `Shift-Tab` cycle the non-empty sections.
+/// HOME2 (owner 2026-12-03, "vim motions everywhere"): Início reads as
+/// ONE list — `j`/`k` (with counts) cross section boundaries in the
+/// order Hoje → Recentes → Livros → Ações and stop at the ends; `gg`/`G`
+/// are its first and last item; `Tab`/`Shift-Tab` jump between the
+/// non-empty sections. Same contract as web and TUI.
 public struct InicioNav: Equatable, Sendable {
     public enum Section: String, CaseIterable, Sendable {
         case hoje, recentes, livros, acoes
@@ -384,15 +391,53 @@ public struct InicioNav: Equatable, Sendable {
         index = max(0, min(index, (counts[section] ?? 1) - 1))
     }
 
-    public mutating func move(_ n: Int, _ counts: [Section: Int]) {
-        let c = counts[section] ?? 0
-        guard c > 0 else { return }
-        index = max(0, min(c - 1, index + n))
+    /// The cursor's position in the flat list (nil: nothing to stand on).
+    public func flat(_ counts: [Section: Int]) -> Int? {
+        var n = 0
+        for s in Section.allCases {
+            let c = counts[s] ?? 0
+            if s == section { return c > 0 ? n + min(index, c - 1) : nil }
+            n += c
+        }
+        return nil
     }
 
-    public mutating func top() { index = 0 }
+    /// The item at flat position `i` (clamped to the list).
+    public static func at(_ i: Int, _ counts: [Section: Int]) -> InicioNav? {
+        let total = Section.allCases.reduce(0) { $0 + (counts[$1] ?? 0) }
+        guard total > 0 else { return nil }
+        var r = max(0, min(total - 1, i))
+        for s in Section.allCases {
+            let c = counts[s] ?? 0
+            if r < c { return InicioNav(section: s, index: r) }
+            r -= c
+        }
+        return nil
+    }
 
-    public mutating func bottom(_ counts: [Section: Int]) { index = max(0, (counts[section] ?? 1) - 1) }
+    /// `j`/`k` with a count: across sections, stopping at the ends.
+    public mutating func move(_ n: Int, _ counts: [Section: Int]) {
+        guard let i = flat(counts) ?? (Self.at(0, counts).flatMap { $0.flat(counts) }),
+              let to = Self.at(i + n, counts) else { return }
+        self = to
+    }
+
+    /// `gg`: the first item of Início.
+    public mutating func top(_ counts: [Section: Int]) {
+        if let to = Self.at(0, counts) { self = to }
+    }
+
+    /// `G`: the last item of Início.
+    public mutating func bottom(_ counts: [Section: Int]) {
+        if let to = Self.at(Int.max / 2, counts) { self = to }
+    }
+
+    /// `n`/`N` with a filter: next / previous item, wrapping.
+    public mutating func cycleItem(_ d: Int, _ counts: [Section: Int]) {
+        let total = Section.allCases.reduce(0) { $0 + (counts[$1] ?? 0) }
+        guard total > 0, let i = flat(counts) else { top(counts); return }
+        if let to = Self.at(((i + d) % total + total) % total, counts) { self = to }
+    }
 
     /// Next (+1) or previous (-1) non-empty section, wrapping.
     public mutating func cycle(_ d: Int, _ counts: [Section: Int]) {
@@ -409,13 +454,56 @@ public struct InicioNav: Equatable, Sendable {
     }
 }
 
+// MARK: - Filter (`/`) and the Recentes book filter (`b`)
+
+public enum InicioFilter {
+    /// Case- and accent-insensitive fold ("Ação" ~ "acao").
+    public static func fold(_ s: String) -> String {
+        s.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: Locale(identifier: "pt_BR"))
+    }
+
+    /// Whether any of `fields` contains the query (empty query: all).
+    public static func matches(_ query: String, _ fields: String...) -> Bool {
+        let q = fold(query.trimmingCharacters(in: .whitespaces))
+        if q.isEmpty { return true }
+        return fields.contains { fold($0).contains(q) }
+    }
+
+    /// `b` off a Livros row: "Todos os livros" → each book with recents
+    /// (in `order`) → back to all.
+    public static func cycleBook(_ current: String?, order: [String]) -> String? {
+        guard !order.isEmpty else { return nil }
+        guard let current, let i = order.firstIndex(of: current) else { return order.first }
+        return i + 1 < order.count ? order[i + 1] : nil
+    }
+
+    /// The Recentes rows for a book filter (nil: every book), at most
+    /// `InicioRecentsStore.displayLimit`.
+    public static func recents(_ all: [InicioRecent], book: String?, query: String = "",
+                               bookName: (String) -> String = { _ in "" },
+                               limit: Int = InicioRecentsStore.displayLimit) -> [InicioRecent] {
+        Array(all
+            .filter { book == nil || $0.bookID == book }
+            .filter { matches(query, $0.title, bookName($0.bookID)) }
+            .prefix(limit))
+    }
+
+    /// When each book was last opened on this device (from the recents).
+    public static func lastOpened(_ all: [InicioRecent]) -> [String: Date] {
+        var out: [String: Date] = [:]
+        for r in all where (out[r.bookID] ?? .distantPast) < r.openedAt { out[r.bookID] = r.openedAt }
+        return out
+    }
+}
+
 // MARK: - Opening a book
 
 /// "Ao abrir um livro" (HOME.md "Opening a BOOK", owner 2026-12-03):
 /// what opening a book shows. Same key and values as the TUI's
 /// `config.yaml` (`on_book_open: root|last_folder|last_note`).
 public enum BookOpenTarget: String, CaseIterable, Identifiable, Sendable {
-    /// The book's calm home with the floating explorer open at the root.
+    /// The floating explorer open at the book root, over a quiet
+    /// backdrop (HOME2: the per-book home is gone; recents are on Início).
     case root
     /// Same, in the folder of the book's last note, that note selected.
     case lastFolder = "last_folder"

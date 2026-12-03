@@ -297,16 +297,7 @@ struct PanesRenderTests {
     static func home(cursor: Int?) -> some View {
         VStack(spacing: 0) {
             TopLine(crumbs: "Work")
-            BookHomeView(name: "Work", status: "up to date", location: "ana@lumi.example.com", noteCount: 128,
-                         recents: [
-                            .init(id: "1", name: "Q3 plan", folder: "plans", updated: "just now"),
-                            .init(id: "2", name: "Routing notes", folder: "plans", updated: "5 min ago"),
-                            .init(id: "3", name: "Hover cards", folder: "", updated: "2 h ago"),
-                            .init(id: "4", name: "1:1 — Marta", folder: "journal", updated: "3 days ago"),
-                         ],
-                         cursor: cursor, loading: false,
-                         dot: { Circle().fill(Color.green.opacity(0.85)).frame(width: 7, height: 7) },
-                         onOpen: { _ in })
+            BookBackdropView(name: "Work")
             StatusLine(mode: "BROWSE", context: "/plans")
         }
     }

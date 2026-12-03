@@ -23,20 +23,20 @@ struct InicioTests {
         #expect(LaunchTarget.last.label == "Última nota aberta")
     }
 
-    @Test("recents: newest first, deduped, capped at 12, persisted, cleared per account")
+    @Test("recents: newest first, deduped, capped, persisted, cleared per account")
     func recents() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("inicio-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: dir) }
         let url = dir.appendingPathComponent("inicio-recents.json")
         let store = InicioRecentsStore(url: url)
         let t0 = Self.date("2026-12-02T09:00:00-03:00")
-        for i in 0..<14 {
+        for i in 0..<(InicioRecentsStore.limit + 2) {
             store.noteOpened(InicioRecent(bookID: i % 2 == 0 ? "local" : "srv", path: "n\(i).md", title: "N\(i)",
                                           kind: .markdown, openedAt: t0.addingTimeInterval(Double(i) * 120),
                                           account: i % 2 == 0 ? nil : "ana@lumi.example"))
         }
         #expect(store.all.count == InicioRecentsStore.limit)
-        #expect(store.all.first?.title == "N13")
+        #expect(store.all.first?.title == "N\(InicioRecentsStore.limit + 1)")
         // Reopening moves to the front without duplicating.
         store.noteOpened(InicioRecent(bookID: "local", path: "n4.md", title: "N4", kind: .canvas, openedAt: t0.addingTimeInterval(9000)))
         #expect(store.all.first?.path == "n4.md")
@@ -154,19 +154,27 @@ struct InicioTests {
         #expect(Set(fewer.map(\.bookID)) == ["b0"])
     }
 
-    @Test("keyboard: j/k inside a section, Tab cycles non-empty sections")
+    @Test("keyboard: j/k (counts) cross sections, gg/G the ends, Tab cycles non-empty sections, n/N wrap")
     func nav() {
         var counts: [InicioNav.Section: Int] = [.hoje: 0, .recentes: 3, .livros: 2, .acoes: InicioAction.allCases.count]
         var n = InicioNav.start(counts)
         #expect(n.section == .recentes)
-        n.move(1, counts); n.move(5, counts)
-        #expect(n.index == 2)
+        n.move(1, counts); n.move(2, counts)
+        #expect(n == InicioNav(section: .livros, index: 0))
         n.move(-9, counts)
-        #expect(n.index == 0)
+        #expect(n == InicioNav(section: .recentes, index: 0))
+        n.bottom(counts)
+        #expect(n == InicioNav(section: .acoes, index: InicioAction.allCases.count - 1))
+        n.move(5, counts)
+        #expect(n.section == .acoes)
+        n.top(counts)
+        #expect(n == InicioNav(section: .recentes, index: 0))
+        n.cycleItem(-1, counts)
+        #expect(n.section == .acoes) // N wraps to the last item
+        n.cycleItem(1, counts)
+        #expect(n == InicioNav(section: .recentes, index: 0))
         n.cycle(1, counts)
         #expect(n.section == .livros)
-        n.bottom(counts)
-        #expect(n.index == 1)
         n.cycle(1, counts)
         #expect(n.section == .acoes)
         n.cycle(1, counts)
@@ -184,6 +192,32 @@ struct InicioTests {
         n.clamp(counts)
         #expect(n.section == .recentes && n.index == 0)
         #expect(InicioAction.allCases.map(\.title) == ["Nova nota", "Agenda", "Calendário", "Hoje", "Paleta", "Buscar"])
+    }
+
+    @Test("filter: accent-insensitive; f cycles the Recentes book; per-book recents; last opened per book")
+    func filter() {
+        #expect(InicioFilter.matches("acao", "Plano de Ação"))
+        #expect(InicioFilter.matches("PLANO", "plano"))
+        #expect(!InicioFilter.matches("mapa", "Plano", "Exemplos"))
+        #expect(InicioFilter.matches("", "x"))
+        #expect(InicioFilter.cycleBook(nil, order: ["a", "b"]) == "a")
+        #expect(InicioFilter.cycleBook("a", order: ["a", "b"]) == "b")
+        #expect(InicioFilter.cycleBook("b", order: ["a", "b"]) == nil)
+        #expect(InicioFilter.cycleBook("gone", order: ["a"]) == "a")
+        #expect(InicioFilter.cycleBook(nil, order: []) == nil)
+        let t0 = Self.date("2026-12-02T09:00:00-03:00")
+        let all = (0..<30).map { i in
+            InicioRecent(bookID: i % 3 == 0 ? "a" : "b", path: "n\(i).md", title: "Nota \(i)", kind: .markdown,
+                         openedAt: t0.addingTimeInterval(Double(-i) * 60))
+        }
+        #expect(InicioFilter.recents(all, book: nil).count == 12)
+        let a = InicioFilter.recents(all, book: "a")
+        #expect(a.count == 10 && a.allSatisfy { $0.bookID == "a" })
+        #expect(InicioFilter.recents(all, book: nil, query: "nota 2").map(\.title).first == "Nota 2")
+        #expect(InicioFilter.recents(all, book: nil, query: "exem", bookName: { $0 == "a" ? "Exemplos" : "Casa" })
+            .allSatisfy { $0.bookID == "a" })
+        let last = InicioFilter.lastOpened(all)
+        #expect(last["a"] == t0 && last["b"] == t0.addingTimeInterval(-60))
     }
 
     @Test("Ao abrir um livro: root by default, last folder with the note selected, last note")

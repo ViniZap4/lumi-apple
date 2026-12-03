@@ -25,6 +25,12 @@ final class InicioState {
     var recents: [InicioRecent] = []
     /// Items checked off here, struck through until the next read.
     var toggled: Set<String> = []
+    /// `/` (HOME2): the filter over Hoje, Recentes and Livros, and
+    /// whether it is being typed.
+    var filter = ""
+    var filterTyping = false
+    /// `f`: the book Recentes is pinned to (nil: every book).
+    var recentsBook: String?
     @ObservationIgnored let cache = InicioAgendaCache(ttl: 90, maxConcurrent: 3)
     @ObservationIgnored var loadTask: Task<Void, Never>?
 }
@@ -37,6 +43,8 @@ extension AppState {
 
     func showInicio() {
         if showFloatingExplorer { closeFloatingExplorer(restore: false) }
+        inicio.filter = ""
+        inicio.filterTyping = false
         if dates.isOpen { closeDates() }
         resignTextResponder()
         keymap.reset()
@@ -50,10 +58,13 @@ extension AppState {
         withMotion(.standard) { inicio.shown = false }
     }
 
-    /// Esc: back to the open book (nothing when none is open).
+    /// Esc: back to the open book (nothing when none is open). With no
+    /// note open the explorer comes up over the quiet backdrop: never a
+    /// dead end (HOME2).
     func leaveInicio() {
         guard openBook != nil else { return }
         hideInicio()
+        if !isNoteOpen { openFloatingExplorer() }
     }
 
     // MARK: Data
@@ -73,12 +84,46 @@ extension AppState {
     }
 
     var inicioCounts: [InicioNav.Section: Int] {
-        [.hoje: inicio.today.count, .recentes: inicio.recents.count,
-         .livros: inicioBookList.count, .acoes: InicioAction.allCases.count]
+        [.hoje: inicioTodayVisible.count, .recentes: inicioRecentsVisible.count,
+         .livros: inicioBookList.count, .acoes: inicioFiltering ? 0 : InicioAction.allCases.count]
     }
 
-    /// Books in Início's order (grouped by account, like the shelf).
-    var inicioBookList: [Book] { bookGroups.flatMap(\.books) }
+    var inicioFiltering: Bool { inicio.filterTyping || !inicio.filter.isEmpty }
+
+    private func bookName(_ id: String) -> String { books.book(id)?.name ?? "" }
+
+    /// Hoje under the `/` filter.
+    var inicioTodayVisible: [AgendaEntry] {
+        inicio.today.filter { InicioFilter.matches(inicio.filter, $0.title, $0.bookName) }
+    }
+
+    /// The book Recentes shows: pinned with `f`, else the book under the
+    /// cursor in Livros (a preview), else every book.
+    var inicioRecentsBook: String? {
+        if let pinned = inicio.recentsBook { return pinned }
+        if inicio.nav.section == .livros, inicioBookList.indices.contains(inicio.nav.index) {
+            return inicioBookList[inicio.nav.index].id
+        }
+        return nil
+    }
+
+    var inicioRecentsVisible: [InicioRecent] {
+        InicioFilter.recents(inicio.recents, book: inicioRecentsBook, query: inicio.filter, bookName: { self.bookName($0) })
+    }
+
+    /// Books in Início's order (grouped by account, like the shelf),
+    /// under the `/` filter.
+    var inicioBookList: [Book] {
+        bookGroups.flatMap(\.books).filter { InicioFilter.matches(inicio.filter, $0.name) }
+    }
+
+    /// Groups with the filtered books (the view's Livros).
+    var inicioBookGroups: [BookGroup] {
+        bookGroups.map { g in
+            BookGroup(id: g.id, title: g.title, subtitle: g.subtitle, icon: g.icon,
+                      books: g.books.filter { InicioFilter.matches(inicio.filter, $0.name) }, signedIn: g.signedIn)
+        }
+    }
 
     private func inicioFetches(today: String) -> [InicioAgendaCache.Fetch] {
         let query = InicioToday.query(today: today)
@@ -215,8 +260,9 @@ extension AppState {
     }
 
     func openInicioRecent(_ i: Int) {
-        guard inicio.recents.indices.contains(i) else { return }
-        let r = inicio.recents[i]
+        let list = inicioRecentsVisible
+        guard list.indices.contains(i) else { return }
+        let r = list[i]
         guard let book = books.book(r.bookID) else { return }
         Task { @MainActor in
             await inicioEnter(book, explore: false)
@@ -264,10 +310,12 @@ extension AppState {
         }
     }
 
-    private func activateInicio() {
+    func activateInicio() {
         let n = inicio.nav
         switch n.section {
-        case .hoje: if inicio.today.indices.contains(n.index) { openInicioToday(inicio.today[n.index]) }
+        case .hoje:
+            let list = inicioTodayVisible
+            if list.indices.contains(n.index) { openInicioToday(list[n.index]) }
         case .recentes: openInicioRecent(n.index)
         case .livros:
             let list = inicioBookList
@@ -280,47 +328,180 @@ extension AppState {
 
     // MARK: Keys
 
-    /// j/k move inside a section, Tab / Shift-Tab between sections, Enter
-    /// (l, →) opens, x toggles a Hoje item, Esc back to the open book;
-    /// `gb`, Space, `?`, `,`, `[ ]`, g1–9 mean what they mean everywhere.
+    /// HOME2 vim motions (same contract as web and TUI): one flat list
+    /// across sections — j/k (counts), gg/G, ⌃d/⌃u half page; Tab /
+    /// Shift-Tab between sections; l / Enter open, `o` in a vsplit; `/`
+    /// filters (n/N); `b` pins Recentes to a book (on a Livros row: that
+    /// book; elsewhere it cycles); `h` / Esc clear the filter, then the
+    /// book; Esc then goes back to the open book; x toggles a Hoje item;
+    /// `f` hints, as everywhere. `gb` goes to Livros; Space, `?`, `,`,
+    /// `[ ]`, g1–9 mean what they mean everywhere.
     func handleInicioKey(_ k: KeyStroke) -> Bool {
         if k.command || k.option { return false }
-        let counts = inicioCounts
+        if inicio.filterTyping { return handleInicioFilterKey(k) }
         if k.special == .tab {
             keymap.reset()
+            let counts = inicioCounts
             withMotion(.travel) { inicio.nav.cycle(Self.shiftHeld ? -1 : 1, counts) }
             return true
         }
-        if k.special == nil, !k.control, k.chars == "x", keymap.pendingDisplay.isEmpty {
-            if inicio.nav.section == .hoje, inicio.today.indices.contains(inicio.nav.index) {
-                toggleInicioItem(inicio.today[inicio.nav.index])
+        if k.special == nil, !k.control, keymap.pendingDisplay.isEmpty, let c = k.chars {
+            switch c {
+            case "x":
+                let list = inicioTodayVisible
+                if inicio.nav.section == .hoje, list.indices.contains(inicio.nav.index) {
+                    toggleInicioItem(list[inicio.nav.index])
+                }
+                return true
+            case "b":
+                cycleInicioRecentsBook()
+                return true
+            case "o":
+                openInicioInSplit()
+                return true
+            case "r":
+                reloadInicio(force: true)
+                return true
+            case "-":
+                if openBook != nil { hideInicio(); openFloatingExplorer() } else { openFloatingExplorer(level: .books) }
+                return true
+            default: break
             }
-            return true
         }
         let now = ProcessInfo.processInfo.systemUptime
         guard let action = keymap.feed(k, context: .explorer, now: now) else { return false }
+        let counts = inicioCounts
+        let half = max(1, inicioHalfPage)
         switch action {
         case let .move(n): withMotion(.travel) { inicio.nav.move(n, counts) }
-        case let .halfPage(d), let .page(d): withMotion(.travel) { inicio.nav.move(d * 4, counts) }
-        case .top: withMotion(.travel) { inicio.nav.top() }
+        case let .halfPage(d): withMotion(.travel) { inicio.nav.move(d * half, counts) }
+        case let .page(d): withMotion(.travel) { inicio.nav.move(d * half * 2, counts) }
+        case .top: withMotion(.travel) { inicio.nav.top(counts) }
         case .bottom: withMotion(.travel) { inicio.nav.bottom(counts) }
         case .open, .edit: activateInicio()
-        case .clearOrBack: leaveInicio()
-        case .parent, .explore:
+        case .parent:
+            _ = inicioBack()
+        case .clearOrBack:
+            if !inicioBack() { leaveInicio() }
+        case .explore:
             if openBook != nil { hideInicio(); openFloatingExplorer() } else { openFloatingExplorer(level: .books) }
-        case .filter: runInicioAction(.search)
+        case .filter:
+            withMotion(.fast) { inicio.filterTyping = true }
+        case .nextMatch, .prevMatch:
+            let d = action == .nextMatch ? 1 : -1
+            if inicioFiltering { withMotion(.travel) { inicio.nav.cycleItem(d, counts) } }
+        case .books:
+            if counts[.livros, default: 0] > 0 {
+                withMotion(.travel) { inicio.nav = InicioNav(section: .livros, index: 0) }
+            } else {
+                openFloatingExplorer(level: .books)
+            }
         case .create: runInicioAction(.newNote)
         case .refresh: reloadInicio(force: true)
+        case .hints: startHints()
+        case .rename, .delete, .yank, .paste, .toggleHidden, .togglePreview, .contextMenu: return true
         case .pending: return true
         default: return performShared(action)
         }
         return true
     }
 
+    /// `h` / Esc: clear the filter, then the Recentes book. False when
+    /// there was nothing to clear (Esc then leaves Início).
+    func inicioBack() -> Bool {
+        if inicioFiltering { clearInicioFilter(); return true }
+        if inicio.recentsBook != nil {
+            withMotion(.standard) { inicio.recentsBook = nil }
+            inicio.nav.clamp(inicioCounts)
+            return true
+        }
+        return false
+    }
+
+    /// `o`: the note under the cursor (Hoje / Recentes) in a vertical
+    /// split beside what is open; with nothing open, or a note of
+    /// another book, it just opens.
+    func openInicioInSplit() {
+        let n = inicio.nav
+        var target: (book: String, path: String)?
+        switch n.section {
+        case .hoje:
+            let list = inicioTodayVisible
+            if list.indices.contains(n.index) { target = (list[n.index].bookID, list[n.index].item.note.str) }
+        case .recentes:
+            let list = inicioRecentsVisible
+            if list.indices.contains(n.index) { target = (list[n.index].bookID, list[n.index].path) }
+        default:
+            activateInicio()
+            return
+        }
+        guard let target else { return }
+        guard openBook?.id == target.book, isNoteOpen else { activateInicio(); return }
+        hideInicio()
+        openNoteIn(target.path, where: .vsplit, from: focusedLeaf)
+    }
+
+    /// Rows a half page moves (about half of what a window shows).
+    var inicioHalfPage: Int { 6 }
+
+    /// Typing the `/` filter: characters narrow live, ⌫ deletes, ⏎ keeps
+    /// it (cursor on the first match), Esc clears it.
+    private func handleInicioFilterKey(_ k: KeyStroke) -> Bool {
+        if k.control { return true }
+        switch k.special {
+        case .escape?:
+            clearInicioFilter()
+        case .enter?:
+            withMotion(.fast) { inicio.filterTyping = false }
+            inicio.nav = InicioNav.start(inicioCounts)
+        case .backspace?:
+            if inicio.filter.isEmpty { withMotion(.fast) { inicio.filterTyping = false } } else { inicio.filter.removeLast() }
+            inicio.nav = InicioNav.start(inicioCounts)
+        case nil:
+            if let c = k.chars, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+                inicio.filter += c
+                inicio.nav = InicioNav.start(inicioCounts)
+            }
+        default:
+            break
+        }
+        return true
+    }
+
+    func clearInicioFilter() {
+        withMotion(.fast) {
+            inicio.filter = ""
+            inicio.filterTyping = false
+        }
+        inicio.nav.clamp(inicioCounts)
+    }
+
+    /// `b`: on a Livros row, pin Recentes to that book and go there;
+    /// elsewhere cycle "Todos os livros" → each book with recents.
+    func cycleInicioRecentsBook() {
+        let n = inicio.nav
+        let list = inicioBookList
+        if n.section == .livros, list.indices.contains(n.index) {
+            let id = list[n.index].id
+            withMotion(.standard) { inicio.recentsBook = id }
+            if !inicioRecentsVisible.isEmpty { withMotion(.travel) { inicio.nav = InicioNav(section: .recentes, index: 0) } }
+            return
+        }
+        var order: [String] = []
+        let known = Set(books.books.map(\.id))
+        for b in BookSwitcherOrder.flattened(books.books) where inicio.recents.contains(where: { $0.bookID == b.id }) {
+            order.append(b.id)
+        }
+        let next = InicioFilter.cycleBook(inicio.recentsBook.flatMap { known.contains($0) ? $0 : nil }, order: order)
+        withMotion(.standard) { inicio.recentsBook = next }
+        inicio.nav.clamp(inicioCounts)
+    }
+
     static let inicioLegendItems: [LegendItem] = [
         .init("j k", "mover", .keys("j")), .init("Tab", "seção"), .init("⏎", "abrir", .keys("l")),
-        .init("x", "concluir"), .init("gb", "livros", .app("books")), .init("space", "comandos", .keys(" ")),
-        .init("␣da", "agenda"), .init("␣dh", "hoje"), .init("R", "atualizar", .keys("R")), .init("?", "teclas", .keys("?")),
+        .init("/", "filtrar", .keys("/")), .init("b", "recentes por livro", .keys("b")), .init("x", "concluir"),
+        .init("gb", "livros", .keys("gb")), .init("space", "comandos", .keys(" ")),
+        .init("␣da", "agenda"), .init("␣dh", "hoje"), .init("r", "atualizar", .keys("r")), .init("?", "teclas", .keys("?")),
     ]
 }
 
@@ -331,7 +512,7 @@ struct InicioHost: View {
 
     var body: some View {
         let s = appState.inicio
-        let today = s.today.map { e -> AgendaEntry in
+        let today = appState.inicioTodayVisible.map { e -> AgendaEntry in
             guard s.toggled.contains(e.id) else { return e }
             var c = e
             c.item.done.toggle()
@@ -342,7 +523,7 @@ struct InicioHost: View {
                 greeting: InicioClock.greeting(ctx.date), date: InicioClock.longDate(ctx.date),
                 accounts: accountDots, today: today, todayTotal: s.todayTotal, day: s.day,
                 todayLoading: s.todayLoading && s.today.isEmpty,
-                recents: s.recents.map { r in
+                recents: appState.inicioRecentsVisible.map { r in
                     InicioRecentRow(id: r.id, title: r.title, book: appState.books.book(r.bookID)?.name ?? "",
                                     when: InicioClock.relative(r.openedAt, now: ctx.date), kind: r.kind)
                 },
@@ -357,7 +538,9 @@ struct InicioHost: View {
                     newBook: { appState.showNewBook = true },
                     linkBook: { appState.showLinkFolder = true },
                     select: { n in appState.withMotion(.travel) { appState.inicio.nav = n } }
-                )
+                ),
+                filter: s.filter, filterTyping: s.filterTyping,
+                recentsScope: appState.inicioRecentsBook.flatMap { appState.books.book($0)?.name } ?? "Todos os livros"
             )
         }
         .onAppear { appState.reloadInicio() }
@@ -399,7 +582,9 @@ struct InicioHost: View {
     }
 
     private var groups: [InicioBookGroup] {
-        appState.bookGroups.map { g in
+        let lastOpened = InicioFilter.lastOpened(appState.inicio.recents)
+        let now = Date()
+        return appState.inicioBookGroups.map { g in
             InicioBookGroup(id: g.id, title: g.title, subtitle: g.subtitle, books: g.books.map { book in
                 let status = appState.sync.status(for: book)
                 let open = book.id == appState.openBook?.id
@@ -414,7 +599,10 @@ struct InicioHost: View {
                 }
                 return InicioBookCard(id: book.id, name: book.name, isLocal: book.kind == .local, statusLabel: Self.statusPT(status),
                                       statusColor: BooksColumns.color(status, theme), detail: parts.joined(separator: " · "),
-                                      isOpen: open)
+                                      isOpen: open, account: BooksColumns.accountLine(book),
+                                      notes: count.flatMap { $0 > 0 ? BooksShelf.plural($0, "nota", "notas") : nil },
+                                      when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "",
+                                      syncing: status == .syncing)
             })
         }
     }

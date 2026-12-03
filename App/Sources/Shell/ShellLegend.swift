@@ -107,7 +107,7 @@ extension AppState {
     /// `3/12` in the floating explorer's footer.
     var floatingStat: String? {
         if floatingLevel == .books {
-            let groups = bookGroups
+            let groups = shelfGroups
             let sizes = groups.map(\.books.count)
             let total = sizes.reduce(0, +)
             guard total > 0 else { return "0 livros" }

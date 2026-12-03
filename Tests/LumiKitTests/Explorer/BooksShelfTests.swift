@@ -18,6 +18,19 @@ struct BooksShelfTests {
         #expect(BooksShelf.step(sizes, BooksShelf.Cursor(), .bottom).0 == BooksShelf.Cursor(account: 2, book: 2))
     }
 
+    @Test("Tab / Shift-Tab: next / previous account's first book, skipping empty accounts, wrapping")
+    func sections() {
+        let sizes = [2, 0, 3]
+        var c = BooksShelf.Cursor(account: 0, book: 1)
+        c = BooksShelf.step(sizes, c, .section(1)).0
+        #expect(c == BooksShelf.Cursor(account: 2, book: 0))
+        c = BooksShelf.step(sizes, c, .section(1)).0
+        #expect(c == BooksShelf.Cursor(account: 0, book: 0))
+        c = BooksShelf.step(sizes, c, .section(-1)).0
+        #expect(c == BooksShelf.Cursor(account: 2, book: 0))
+        #expect(BooksShelf.step([], BooksShelf.Cursor(), .section(1)).0 == BooksShelf.Cursor())
+    }
+
     @Test("no accounts layer below three accounts: h says Livros is the top")
     func noLayer() {
         let sizes = [2, 1]
