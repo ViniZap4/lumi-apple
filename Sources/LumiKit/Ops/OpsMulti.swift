@@ -15,7 +15,7 @@ extension Ops {
         return c
     }
 
-    static func kindOfPath(_ p: GS, _ text: GS) -> GS {
+    public static func kindOfPath(_ p: GS, _ text: GS) -> GS {
         if GoStr.hasSuffix(p, ".canvas") { return "canvas" }
         if isKanbanText(text) { return "board" }
         return "markdown"

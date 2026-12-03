@@ -416,3 +416,11 @@ public enum AgendaOps {
         }
     }
 }
+
+/// App-wide hooks of the dates layer (the host installs them once).
+@MainActor
+public enum DatesHooks {
+    /// A reminder was set from a view (the card detail): the app asks for
+    /// notification permission the first time (never at launch).
+    public static var onReminderSet: (() -> Void)?
+}

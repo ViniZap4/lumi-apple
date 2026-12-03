@@ -39,6 +39,12 @@ extension AppState {
             copyHeadingLinkAtCaret()
         case .copyBlockLink:
             copyBlockLinkAtCaret()
+        case .agenda:
+            openDates(.agenda)
+        case .calendar:
+            openDates(.calendar)
+        case .today, .newDaily:
+            openDaily()
         }
     }
 

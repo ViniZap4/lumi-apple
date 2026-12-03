@@ -50,7 +50,7 @@ extension Ops {
     }
 
     /// Parse the simple YAML shapes lumi writes (nil when there is no block).
-    static func readFrontmatter(_ t: GS) -> JV? {
+    public static func readFrontmatter(_ t: GS) -> JV? {
         let b = findFrontmatter(t)
         if !b.ok { return nil }
         let out = JV.emptyObj()

@@ -201,6 +201,10 @@ final class AppState {
     var showHelp = false
     /// Members / roles / invites / audit / rename / delete for the open book.
     var showBookSettings = false
+    /// Agenda / calendar of the open book (SPEC-DATES §7.3).
+    let dates = DatesState()
+    /// Local notifications for reminders (SPEC-DATES; Shell/Reminders.swift).
+    @ObservationIgnored lazy var reminders = ReminderScheduler(app: self)
     /// Small transient message (bottom of the window). Never wraps per
     /// syllable: one or two lines, fixed max width.
     var toast: ShellToast?
@@ -412,7 +416,12 @@ final class AppState {
                 self.transclusionsMayHaveChanged()
             }
             Task { await self.remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
+            // Dates: the open agenda and the reminder plan follow the feed.
+            if bookID == self.openBook?.id, self.dates.isOpen { self.reloadAgenda(soon: true) }
+            self.reminders.replanSoon()
         }
+        reminders.start()
+        DatesHooks.onReminderSet = { [weak self] in self?.reminders.requestPermissionIfNeeded() }
         if let active = books.activeBook {
             await selectBook(active, markOpened: false)
         } else if !books.books.isEmpty {

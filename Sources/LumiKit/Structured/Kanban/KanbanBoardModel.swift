@@ -617,7 +617,7 @@ public final class KanbanBoardModel {
     /// `date.set` on a card: due, time, remind, recurrence, … (nil clears).
     @discardableResult
     public func setDate(_ vm: CardVM, field: String, value: String?) -> Bool {
-        if field == "remind", value != nil { onReminderSet?() }
+        if field == "remind", value != nil { (onReminderSet ?? DatesHooks.onReminderSet)?() }
         return cardOp(vm) { c in
             address(c).map { a in
                 OpRequest("date.set", .obj(["target": a, "field": .str(GS(field)), "value": value.map { .str(GS($0)) } ?? .null]))

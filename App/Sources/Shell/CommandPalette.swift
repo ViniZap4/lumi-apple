@@ -59,7 +59,7 @@ struct CommandPalette: View {
                             query = ""
                             appState.paletteCommandMode = true
                         } else if !appState.paletteCommandMode, let c = LeaderCommand.forPaletteQuery(q),
-                                  appState.openBook != nil, appState.can("note.create") {
+                                  appState.openBook != nil, c.readOnly || appState.can("note.create") {
                             // `Space n k` and the rest of the leader tree
                             // (SPEC-KEYMAP §3.1): the whole fresh query.
                             close()
@@ -241,6 +241,17 @@ struct CommandPalette: View {
                 }
                 cmd("new-board", "Novo quadro (kanban)…", LeaderCommand.newBoard.hint,
                     aliases: "create new board kanban obsidian lanes cards novo") { appState.runLeader(.newBoard) }
+            }
+            cmd("agenda", "Agenda", LeaderCommand.agenda.hint,
+                aliases: "agenda tarefas prazos datas due tasks atrasadas hoje próximos lembretes reminders") { appState.openDates(.agenda) }
+            cmd("calendar", "Calendário", LeaderCommand.calendar.hint,
+                aliases: "calendário calendar mês semana month week datas") { appState.openDates(.calendar) }
+            cmd("today", "Hoje (nota diária)", LeaderCommand.today.hint,
+                aliases: "hoje today daily diário nota diária journal") { appState.openDaily() }
+            if appState.openNoteKind == .canvas {
+                cmd("canvas-timeline", "Canvas: linha do tempo", aliases: "timeline layout datas organizar por data") {
+                    appState.canvasTimeline()
+                }
             }
             cmd("book-settings", "Book settings", "⌥⌘,", aliases: "book members roles invites audit rename delete") {
                 appState.showBookSettings = true

@@ -17,6 +17,18 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// adding the `^id` when it has none.
     case copyBlockLink = "yb"
 
+    /// `Space d a`: the book's agenda (SPEC-DATES §7.3).
+    case agenda = "da"
+    /// `Space d c`: the book's calendar.
+    case calendar = "dc"
+    /// `Space d h`: today's daily note ("Hoje", daily.open).
+    case today = "dh"
+    /// `Space n d`: today's daily note (SPEC-KEYMAP §3.1 "new daily").
+    case newDaily = "nd"
+
+    /// Commands that only read (no note.create needed to run them).
+    public var readOnly: Bool { self == .agenda || self == .calendar || self == .copyHeadingLink }
+
     /// Key hint for palette rows and menus.
     public var hint: String { "␣" + rawValue }
 
