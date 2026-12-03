@@ -224,6 +224,18 @@ public final class KanbanBoardModel {
 
     public var shape: [Int] { lanes.map(\.cards.count) }
 
+    /// The per-board "Mostrar caixa de concluir" option: the Obsidian
+    /// Kanban plugin's own `"show-checkboxes": true` in the
+    /// `%% kanban:settings` block. Absent / false hides the done box on
+    /// every card (done = the lane marked complete; owner decision
+    /// 2026-12-03). Checked cards keep the dim + strike either way.
+    public var showCheckboxes: Bool { Self.showCheckboxes(board) }
+
+    public static func showCheckboxes(_ b: KanbanBoard) -> Bool {
+        if case .bool(true)? = b.settings?.json?.objectValue?["show-checkboxes"] { return true }
+        return false
+    }
+
     /// "Vencendo": undone, due today … in two days; "Atrasados": undone,
     /// due before today.
     static func matchesDue(_ vm: CardVM, _ f: DueFilter, _ today: String) -> Bool {
@@ -703,6 +715,19 @@ public final class KanbanBoardModel {
         for k in p.unset { out.del(k) }
         for kv in p.sets.obj { out.set(kv.k, kv.v.clone()) }
         return out
+    }
+
+    /// "Mostrar caixa de concluir": one `board.settings.set` op on the
+    /// board's `show-checkboxes` key (one `lumi:op` step, so `u` / ⌘Z
+    /// undoes it). Only the key's value changes in the settings block.
+    public func setShowCheckboxes(_ on: Bool) {
+        guard isEditable else { return flash(readOnlyNotice) }
+        guard on != showCheckboxes else { return }
+        do {
+            try applyOps([OpRequest("board.settings.set", .obj(["key": .str("show-checkboxes"), "value": .bool(on)]))])
+        } catch let e as OpError {
+            flash(e.messagePT)
+        } catch {}
     }
 
     /// `lane.setWip` (nil clears). A local file's planner writes the YAML

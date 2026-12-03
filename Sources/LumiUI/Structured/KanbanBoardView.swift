@@ -197,6 +197,7 @@ public struct KanbanBoardView: View {
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 0.5))
             }
             dateTools
+            boardMenu
             if let onSource {
                 ViewToggle(selection: "Board", onSource: onSource)
             }
@@ -352,6 +353,35 @@ public struct KanbanBoardView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.laneHeaderFrames[lane.id] = $0 }
     }
 
+    /// "Mostrar caixa de concluir": one `board.settings.set` op on the
+    /// board's `show-checkboxes` (undoable as one step).
+    private var checkboxToggle: some View {
+        Toggle("Mostrar caixa de concluir", isOn: Binding(
+            get: { model.showCheckboxes },
+            set: { model.setShowCheckboxes($0) }
+        ))
+    }
+
+    /// The board's own "⋯" (toolbar): board-wide options.
+    @ViewBuilder
+    private var boardMenu: some View {
+        if model.isEditable {
+            Menu {
+                checkboxToggle
+            } label: {
+                Image(systemName: "ellipsis.circle")
+                    .font(.system(size: 13))
+                    .foregroundStyle(theme.textDim)
+                    .contentShape(Rectangle())
+            }
+            .menuStyle(.button)
+            .buttonStyle(.plain)
+            .menuIndicator(.hidden)
+            .fixedSize()
+            .help("Opções do quadro")
+        }
+    }
+
     private func laneMenu(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some View {
         Menu {
             Button("Renomear") { model.startRename(lane: li) }
@@ -368,6 +398,8 @@ public struct KanbanBoardView: View {
             Button("Mover para a direita") { model.moveLane(from: li, toIndex: li + 1) }
                 .disabled(li >= model.lanes.count - 1)
             Button("Nova coluna") { model.startNewLane() }
+            Divider()
+            checkboxToggle
             Divider()
             Button("Excluir coluna…", role: .destructive) { model.requestDeleteLane(li) }
         } label: {
@@ -481,6 +513,7 @@ public struct KanbanBoardView: View {
             KanbanCardView(card: vm.card, meta: vm.meta, today: today, focused: isFocused,
                            selected: model.detailCard?.id == vm.id,
                            confirming: model.confirmKey == vm.id, editable: model.canMoveCards,
+                           showCheckbox: model.showCheckboxes,
                            onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) })
                 .equatable()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.cardFrames[vm.id] = $0 }
@@ -607,7 +640,7 @@ struct KanbanDragGhost: View {
             Group {
                 if d.kind == .card, let vm = model.lanes.lazy.flatMap(\.cards).first(where: { $0.id == d.key }) {
                     KanbanCardView(card: vm.card, meta: vm.meta, today: KanbanCardMeta.today(), focused: true, selected: false,
-                                   confirming: false, editable: false, onToggle: {})
+                                   confirming: false, editable: false, showCheckbox: model.showCheckboxes, onToggle: {})
                         .frame(width: d.size.width)
                 } else if d.kind == .lane, let lane = model.lanes.first(where: { $0.id == d.key }) {
                     Text(lane.lane.title)
@@ -640,23 +673,28 @@ struct KanbanCardView: View, Equatable {
     var selected: Bool = false
     let confirming: Bool
     var editable: Bool = true
+    /// The board's "Mostrar caixa de concluir" (`show-checkboxes`): off
+    /// by default, done is the complete lane; `x` / `gt` still toggle.
+    var showCheckbox: Bool = false
     let onToggle: () -> Void
     @Environment(\.theme) private var theme
     @State private var hovering = false
 
     nonisolated static func == (l: KanbanCardView, r: KanbanCardView) -> Bool {
         l.card == r.card && l.meta == r.meta && l.today == r.today && l.focused == r.focused && l.selected == r.selected
-            && l.confirming == r.confirming && l.editable == r.editable
+            && l.confirming == r.confirming && l.editable == r.editable && l.showCheckbox == r.showCheckbox
     }
 
     /// The done box shows when it means something: checked, or the card
     /// is under the pointer / focused (it was noise on every card, #20).
     private var showBox: Bool { card.checked || ((hovering || focused) && editable) }
+    /// The box takes room only when the board opted in.
+    private var hasBox: Bool { card.hasCheckbox && showCheckbox }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
-                if card.hasCheckbox {
+                if hasBox {
                     Button(action: onToggle) {
                         Image(systemName: card.checked ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 13))
@@ -675,7 +713,7 @@ struct KanbanCardView: View, Equatable {
             }
             if meta.hasChips || !meta.body.isEmpty {
                 KanbanChips(meta: meta, today: today, done: card.checked)
-                    .padding(.leading, card.hasCheckbox ? 19 : 0)
+                    .padding(.leading, hasBox ? 19 : 0)
             }
             if confirming {
                 HStack(spacing: 6) {

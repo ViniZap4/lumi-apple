@@ -71,16 +71,17 @@ struct KanbanCardDetail: View {
 
     private var header: some View {
         HStack(spacing: 8) {
-            if cur.card.hasCheckbox {
-                Button { model.toggleDone(cur) } label: {
-                    Label(cur.card.checked ? "Concluído" : "Concluir",
-                          systemImage: cur.card.checked ? "checkmark.circle.fill" : "circle")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(cur.card.checked ? StructuredStyle.preset(4) : theme.textDim)
-                }
-                .buttonStyle(.plain)
-                .help("Concluir / reabrir (x)")
+            // Always offered, box shown or not (the card's done state
+            // stays reachable with the checkbox hidden; owner decision
+            // 2026-12-03).
+            Button { model.toggleDone(cur) } label: {
+                Label(cur.card.checked ? "Reabrir" : "Concluir",
+                      systemImage: cur.card.checked ? "arrow.uturn.backward.circle" : "checkmark.circle")
+                    .font(.callout.weight(.medium))
+                    .foregroundStyle(cur.card.checked ? StructuredStyle.preset(4) : theme.textDim)
             }
+            .buttonStyle(.plain)
+            .help(cur.card.checked ? "Reabrir o cartão (x)" : "Concluir o cartão (x)")
             Spacer()
             if model.lanes.indices.contains(cur.card.lane) {
                 Text(model.lanes[cur.card.lane].lane.title)
