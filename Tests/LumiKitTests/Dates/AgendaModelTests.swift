@@ -104,3 +104,33 @@ struct CanvasTimelineModelTests {
         #expect(CanvasBoardModel.nodeDates("x 📅 2026-12-05 (@2026-12-04 09:00)").remind == "2026-12-04 09:00")
     }
 }
+
+@Suite("Dates: board Reading keys (SPEC-KEYMAP 2026-12-02)")
+@MainActor
+struct BoardReadingKeysTests {
+    static let board = "---\nkanban-plugin: board\n---\n\n## A\n\n- [ ] um\n- [ ] dois\n\n## B\n\n- [ ] três\n"
+
+    @Test("gt toggles, Shift+arrows and H/L/J move, K stays with the shell (hover card)")
+    func keys() {
+        var k = KanbanKeys()
+        let cur = KanbanCursor(lane: 0, card: 0)
+        #expect(k.feed(StructuredKey("g"), cur, [2, 1]) == nil)
+        #expect(k.feed(StructuredKey("t"), cur, [2, 1]) == .toggle)
+        #expect(k.feed(StructuredKey("ArrowRight", shift: true), cur, [2, 1]) == .moveCard(toLane: 1, toIndex: 0))
+        #expect(k.feed(StructuredKey("ArrowDown", shift: true), cur, [2, 1]) == .moveCard(toLane: 0, toIndex: 1))
+        let m = KanbanBoardModel(doc: MemoryLiveText(Self.board))
+        m.readOnly = true
+        m.setCursor(KanbanCursor(lane: 0, card: 1))
+        #expect(!m.handleKey(StructuredKey("K", shift: true)))
+        #expect(m.handleKey(StructuredKey("L", shift: true)))
+        #expect(m.lanes[1].cards.count == 2)
+    }
+
+    @Test("card titles hide reminders and rules; the meta carries them")
+    func meta() {
+        let m = KanbanCardMeta.parse("Retro @{2026-12-11} 🔁 every 2 weeks (@2026-12-11 08:45)")
+        #expect(m.title == "Retro" && m.remind == "2026-12-11 08:45" && m.recurrence == "every 2 weeks")
+        #expect(KanbanCardMeta.retitle("Retro @{2026-12-11} 🔁 every 2 weeks (@2026-12-11 08:45)", to: "Retrospectiva")
+            == "Retrospectiva @{2026-12-11} 🔁 every 2 weeks (@2026-12-11 08:45)")
+    }
+}

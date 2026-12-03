@@ -747,6 +747,8 @@ public final class KanbanBoardModel {
             closeDetail()
             return true
         }
+        // Reading: `K` is the hover card (SPEC-KEYMAP), not a card move.
+        if readOnly, e.key == "K", keys.pending == nil { return false }
         let had = keys.pending
         let action = keys.feed(e, cur, shape)
         pending = keys.pending

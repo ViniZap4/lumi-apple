@@ -95,6 +95,13 @@ extension VimEngine {
             fx = .host(args.isEmpty ? "preview" : "preview " + args)
         case "settings":
             fx = .host("settings")
+        // Dates (SPEC-KEYMAP): `:agenda`, `:calendario`, `:hoje`.
+        case "agenda":
+            fx = .host("agenda")
+        case "calendario", "calendário", "calendar":
+            fx = .host("calendario")
+        case "hoje", "today":
+            fx = .host("hoje")
         case "live":
             fx = .host("live")
         case "source":

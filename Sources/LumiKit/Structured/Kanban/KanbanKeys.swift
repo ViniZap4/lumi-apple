@@ -109,7 +109,17 @@ public struct KanbanKeys: Sendable {
         let p = pending
         pending = nil
         if p == "d" { return k == "d" && cur.card >= 0 ? .delete : nil }
-        if p == "g" { return k == "g" && n > 0 ? .cursor(KanbanCursor(lane: cur.lane, card: 0)) : nil }
+        if p == "g" {
+            // `gt` toggles the card (SPEC-KEYMAP board.read, 2026-12-02).
+            if k == "t" { return cur.card >= 0 ? .toggle : nil }
+            return k == "g" && n > 0 ? .cursor(KanbanCursor(lane: cur.lane, card: 0)) : nil
+        }
+
+        // Shift+arrows move the card (Reading and Edit), like H/J/K/L.
+        if e.shift, ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].contains(k) {
+            let alias = ["ArrowLeft": "H", "ArrowRight": "L", "ArrowDown": "J", "ArrowUp": "K"][k]!
+            return feed(StructuredKey(alias, shift: true), cur, shape)
+        }
 
         switch k {
         case "h", "ArrowLeft":

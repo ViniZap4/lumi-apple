@@ -757,6 +757,14 @@ struct KanbanChips: View {
                 chip(tint: theme.textDim) { Text(KanbanCardMeta.estimateLabel(e)) }
                     .help("Estimativa")
             }
+            if let r = meta.remind {
+                chip(tint: theme.textDim) { Label(r.count > 11 ? String(r.dropFirst(11)) : KanbanCardMeta.dueLabel(r, today: today), systemImage: "bell") }
+                    .help("Lembrete \(r)")
+            }
+            if meta.recurrence != nil {
+                chip(tint: theme.textDim) { Image(systemName: "repeat") }
+                    .help("Repete: \(meta.recurrence ?? "")")
+            }
             let sub = meta.subtasks
             if sub.total > 0 {
                 chip(tint: sub.done == sub.total ? StructuredStyle.preset(4) : theme.textDim) {

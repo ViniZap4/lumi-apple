@@ -235,7 +235,7 @@ struct KanbanCardDetail: View {
     /// `🔁 rule` (Tasks-compatible): common rules, or one typed.
     private var recurrenceRow: some View {
         let rule = dates.recurrence.str
-        return HStack(spacing: 6) {
+        return VStack(alignment: .leading, spacing: 6) {
             Menu {
                 Button("Não repetir") { if !rule.isEmpty { model.setDate(cur, field: "recurrence", value: nil) } }
                 Divider()
@@ -247,9 +247,9 @@ struct KanbanCardDetail: View {
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            TextField("every monday, friday", text: $customRule)
+            TextField("outra: every monday, friday", text: $customRule)
                 .textFieldStyle(.roundedBorder)
-                .frame(width: 150)
+                .frame(width: 190)
                 .focused($field, equals: .rule)
                 .onSubmit { commit(.rule) }
         }

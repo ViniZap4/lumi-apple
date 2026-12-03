@@ -524,6 +524,9 @@ extension AppState {
         case "follow": followLinkInFocusedPane(.current)
         case "hover": hoverFromKeyboard()
         case "links": performLinksCommand(arg)
+        case "agenda": openDates(.agenda)
+        case "calendario", "calendário", "calendar": openDates(.calendar)
+        case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
         default: return false
         }
         return true

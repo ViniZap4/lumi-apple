@@ -214,7 +214,10 @@ struct AgendaRow: View {
                                  tone: it.overdue ? theme.error : level == .soon ? theme.warning : nil)
                     }
                     if !it.time.isEmpty { DateChip(it.time.str, kind: .time) }
-                    if !it.remind.isEmpty { DateChip(String(it.remind.str.dropFirst(11)).isEmpty ? "lembrete" : String(it.remind.str.dropFirst(11)), kind: .remind) }
+                    if !it.remind.isEmpty {
+                        let rt = String(it.remind.str.dropFirst(11))
+                        DateChip(rt.isEmpty || rt == it.time.str ? "lembrete" : rt, kind: .remind)
+                    }
                     if !it.recurrence.isEmpty { DateChip("repete", kind: .recurrence) }
                     if !it.priority.isEmpty {
                         Text(it.priority.str.uppercased())
@@ -224,7 +227,7 @@ struct AgendaRow: View {
                     ForEach(it.tags.prefix(3).map(\.str), id: \.self) { t in
                         Text("#" + t).font(.system(size: 10.5)).foregroundStyle(theme.accent)
                     }
-                    Text(breadcrumb)
+                    Text(it.kind == "daily" ? "nota diária" : breadcrumb)
                         .font(.system(size: 10.5))
                         .foregroundStyle(theme.textDim)
                         .lineLimit(1)

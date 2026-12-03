@@ -561,6 +561,11 @@ public extension VimState {
         // `Space y` (copy link, SPEC-KEYMAP §3.1): heading / block links.
         VimrcMap(mode: .normal, lhs: "<Space>yh", rhs: ":lumi yh<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>yb", rhs: ":lumi yb<CR>", noremap: true, line: 0, leader: false),
+        // Dates (SPEC-KEYMAP §3.1, SPEC-DATES §7.3): agenda, calendar, today.
+        VimrcMap(mode: .normal, lhs: "<Space>da", rhs: ":lumi da<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>dc", rhs: ":lumi dc<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>dh", rhs: ":lumi dh<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>nd", rhs: ":lumi nd<CR>", noremap: true, line: 0, leader: false),
     ] + tableMaps
 
     /// `Space |` table group (SPEC-KEYMAP §4.2). Outside a table the

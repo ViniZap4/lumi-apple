@@ -23,6 +23,9 @@ public struct KanbanCardMeta: Sendable, Equatable {
     public var done: String?
     /// The persistent `^id`, never shown.
     public var id: String?
+    /// `(@date[ time])` reminder and `🔁` rule (SPEC-DATES §1).
+    public var remind: String?
+    public var recurrence: String?
     /// The first line without its trailing run of tokens (tokens
     /// mid-sentence stay). The detail panel edits `title` through
     /// `retitle` instead, so it never shows a raw token.
@@ -47,11 +50,12 @@ public struct KanbanCardMeta: Sendable, Equatable {
     public static func == (l: KanbanCardMeta, r: KanbanCardMeta) -> Bool {
         l.title == r.title && l.body == r.body && l.due == r.due && l.time == r.time && l.priority == r.priority
             && l.tags == r.tags && l.assignees == r.assignees && l.estimate == r.estimate && l.created == r.created
-            && l.done == r.done && l.id == r.id && l.editableTitle == r.editableTitle && l.tokenSuffix == r.tokenSuffix
+            && l.done == r.done && l.id == r.id && l.remind == r.remind && l.recurrence == r.recurrence && l.editableTitle == r.editableTitle && l.tokenSuffix == r.tokenSuffix
     }
 
     public var hasChips: Bool {
         due != nil || time != nil || priority != nil || !tags.isEmpty || !assignees.isEmpty || estimate != nil
+            || remind != nil || recurrence != nil
     }
 
     public init(title: String, body: String = "", due: String? = nil, time: String? = nil, priority: String? = nil,
@@ -62,11 +66,23 @@ public struct KanbanCardMeta: Sendable, Equatable {
         self.done = done; self.id = id
     }
 
+    /// The tokens a card hides from its title: the metadata tokens plus
+    /// every date token (SPEC-DATES §1: reminders, 🔁 rules, ⏳/🛫, priority
+    /// emoji) that does not overlap one; sorted by offset. Date-only tokens
+    /// carry a `date:` field prefix (display only).
+    static func displayTokens(_ first: GS) -> [Ops.Token] {
+        var toks = Ops.parseTokens(first)
+        for d in Ops.parseDateTokens(first) where !toks.contains(where: { $0.start < d.end && d.start < $0.end }) {
+            toks.append(Ops.Token(field: "date:" + d.field, value: d.value, start: d.start, end: d.end, vStart: d.vStart, vEnd: d.vEnd))
+        }
+        return toks.sorted { $0.start < $1.start }
+    }
+
     /// Parse a card's text (`KanbanCard.text`: first line + continuation).
     public static func parse(_ text: String) -> KanbanCardMeta {
         let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
         let first = GS(lines.first ?? "")
-        let toks = Ops.parseTokens(first)
+        let toks = displayTokens(first)
         var m = KanbanCardMeta(title: "")
         var bytes: [UInt8] = []
         var at = 0
@@ -78,6 +94,9 @@ public struct KanbanCardMeta: Sendable, Equatable {
             case "due": if m.due == nil { m.due = v }
             case "time": m.time = v
             case "priority": m.priority = v
+            case "date:priority": if m.priority == nil { m.priority = v }
+            case "date:remind": m.remind = v
+            case "date:recurrence": m.recurrence = v
             case "tag": m.tags.append(v)
             case "assignee": m.assignees.append(v)
             case "est": m.estimate = Double(v)
@@ -126,7 +145,7 @@ public struct KanbanCardMeta: Sendable, Equatable {
     public static func retitle(_ firstLine: String, to newTitle: String) -> String? {
         let first = GS(firstLine)
         let b = first.b
-        let toks = Ops.parseTokens(first)
+        let toks = displayTokens(first)
         var inToken = [Bool](repeating: false, count: b.count)
         for t in toks { for i in t.start..<min(t.end, b.count) { inToken[i] = true } }
         func isWS(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 }

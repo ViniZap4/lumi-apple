@@ -27,7 +27,7 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case newDaily = "nd"
 
     /// Commands that only read (no note.create needed to run them).
-    public var readOnly: Bool { self == .agenda || self == .calendar || self == .copyHeadingLink }
+    public var readOnly: Bool { self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink }
 
     /// Key hint for palette rows and menus.
     public var hint: String { "␣" + rawValue }
