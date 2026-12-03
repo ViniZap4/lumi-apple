@@ -319,8 +319,9 @@ final class AppState {
     /// Last known note count per book (shown on the Livros shelf).
     var bookNoteCounts: [String: Int] = [:]
     @ObservationIgnored var floatingReturnSlot: FocusSlot?
-    /// Empty book home: cursor in the recent notes.
-    var homeCursor = 0
+    /// Books level `/` filter (HOME2) and whether it is being typed.
+    var booksFilter = ""
+    var booksFilterTyping = false
     /// Last opened note and recents, per book, on this device.
     @ObservationIgnored let bookMemory = BookMemoryStore.shared
     /// Shared-element open: the explorer row the note grows from (shell

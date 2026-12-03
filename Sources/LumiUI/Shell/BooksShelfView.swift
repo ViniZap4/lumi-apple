@@ -35,9 +35,12 @@ public struct ShelfBook: Identifiable, Equatable {
     public let statusLabel: String
     public let statusColor: Color
     public let syncing: Bool
+    /// Last opened on this device, relative ("há 2 h"; "" never).
+    public let when: String
 
     public init(id: String, name: String, isLocal: Bool, noteCount: Int?, lastNote: String?, number: Int?, isOpen: Bool,
-                statusLabel: String, statusColor: Color, syncing: Bool) {
+                statusLabel: String, statusColor: Color, syncing: Bool, when: String = "") {
+        self.when = when
         self.id = id
         self.name = name
         self.isLocal = isLocal
@@ -52,11 +55,15 @@ public struct ShelfBook: Identifiable, Equatable {
 }
 
 /// The books level of the floating explorer: "Livros", one list of every
-/// book grouped under account headers (not folder rows), with a details
-/// column; or "Contas e servidores" as cards when there are many accounts.
+/// book grouped under account headers (not folder rows); or "Contas e
+/// servidores" as cards when there are many accounts. HOME2: the focused
+/// book sits large on the left (the old per-book home's look), the list
+/// is dense and monospace on the right.
 public struct BooksShelfView: View {
     let accounts: [ShelfAccount]
     let cursor: BooksShelf.Cursor
+    let filter: String
+    let filterTyping: Bool
     let onPick: (BooksShelf.Cursor) -> Void
     let onOpen: (BooksShelf.Cursor) -> Void
     @Environment(\.theme) private var theme
@@ -64,8 +71,10 @@ public struct BooksShelfView: View {
     @Environment(\.lumiMotionPolicy) private var motion
     @Namespace private var slab
 
-    public init(accounts: [ShelfAccount], cursor: BooksShelf.Cursor,
+    public init(accounts: [ShelfAccount], cursor: BooksShelf.Cursor, filter: String = "", filterTyping: Bool = false,
                 onPick: @escaping (BooksShelf.Cursor) -> Void, onOpen: @escaping (BooksShelf.Cursor) -> Void) {
+        self.filter = filter
+        self.filterTyping = filterTyping
         self.accounts = accounts
         self.cursor = cursor
         self.onPick = onPick
@@ -75,26 +84,79 @@ public struct BooksShelfView: View {
     public var body: some View {
         GeometryReader { geo in
             let wide = geo.size.width >= 640
-            HStack(spacing: 0) {
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        if cursor.level == .accounts { accountCards } else { shelf }
+            if cursor.level == .accounts {
+                HStack(spacing: 0) {
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 0) { accountCards }
+                            .padding(.vertical, 8)
+                            .padding(.horizontal, 6)
+                            .animation(motion.animation(.glide), value: cursor)
                     }
-                    .padding(.vertical, 8)
-                    .padding(.horizontal, 6)
-                    .animation(motion.animation(.glide), value: cursor)
+                    .scrollIndicators(.never)
+                    .frame(width: wide ? geo.size.width * 0.58 : geo.size.width)
+                    if wide {
+                        Hairline(vertical: true)
+                        details
+                            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                            .id("\(cursor.level)-\(cursor.account)")
+                            .lumiEnter(MotionFrom(x: 8, opacity: 0), spring: .gentle, delay: 0.04)
+                    }
                 }
-                .scrollIndicators(.never)
-                .frame(width: wide ? geo.size.width * 0.58 : geo.size.width)
-                .background(theme.ramp.surfaceSunk.opacity(0.3))
-                if wide {
-                    Hairline(vertical: true)
-                    details
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-                        .id("\(cursor.level)-\(cursor.account)-\(cursor.book)")
-                        .lumiEnter(MotionFrom(x: 8, opacity: 0), spring: .gentle, delay: 0.04)
+            } else {
+                HStack(alignment: .top, spacing: 0) {
+                    if wide {
+                        hero
+                            .frame(width: min(340, geo.size.width * 0.36), alignment: .topLeading)
+                            .padding(.leading, 28)
+                            .padding(.top, 26)
+                            .id("hero-\(cursor.account)-\(cursor.book)")
+                            .lumiEnter(MotionFrom(x: -6, opacity: 0), spring: .gentle)
+                    }
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 2) {
+                                if filterTyping || !filter.isEmpty {
+                                    FilterLine(query: filter, typing: filterTyping, matches: accounts.reduce(0) { $0 + $1.books.count })
+                                        .padding(.bottom, 6)
+                                }
+                                Text("LIVROS")
+                                    .font(ShellFont.small)
+                                    .tracking(LumiType.trackingCaps * 10.5)
+                                    .foregroundStyle(theme.ramp.ink3)
+                                    .padding(.horizontal, 10)
+                                    .padding(.bottom, 4)
+                                shelf
+                            }
+                            .padding(.vertical, 18)
+                            .padding(.horizontal, 14)
+                            .animation(motion.animation(.glide), value: cursor)
+                        }
+                        .scrollIndicators(.never)
+                        .onChange(of: cursor) { _, c in proxy.scrollTo("b-\(c.account)-\(c.book)") }
+                    }
                 }
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .background(LivingGradient().opacity(0.6))
             }
+        }
+    }
+
+    @ViewBuilder
+    private var hero: some View {
+        if accounts.indices.contains(cursor.account), accounts[cursor.account].books.indices.contains(cursor.book) {
+            let acc = accounts[cursor.account]
+            let book = acc.books[cursor.book]
+            BookHeroView(
+                BookHeroInfo(name: book.name, statusLabel: book.statusLabel, statusColor: book.statusColor, syncing: book.syncing,
+                             notes: book.noteCount.map { BooksShelf.plural($0, "nota", "notas") },
+                             account: acc.isLocal ? "este Mac" : "\(acc.user)@\(acc.host)"),
+                hints: [("⏎", book.isOpen ? "voltar às notas" : "abrir"), ("/", "filtrar"), ("Tab", "conta"),
+                        ("␣", "comandos"), ("?", "atalhos")],
+                titleSize: LumiType.xxl + 6)
+        } else {
+            Text(filter.isEmpty ? "Nenhum livro ainda — paleta: Novo livro…" : "Nenhum livro com “\(filter)”")
+                .font(ShellFont.chrome)
+                .foregroundStyle(theme.ramp.ink3)
         }
     }
 
@@ -114,6 +176,7 @@ public struct BooksShelfView: View {
             }
             ForEach(Array(acc.books.enumerated()), id: \.element.id) { b, book in
                 bookRow(book, selected: cursor.level == .books && cursor.account == a && cursor.book == b)
+                    .id("b-\(a)-\(b)")
                     .contentShape(Rectangle())
                     .onTapGesture(count: 2) { onOpen(BooksShelf.Cursor(level: .books, account: a, book: b)) }
                     .onTapGesture { onPick(BooksShelf.Cursor(level: .books, account: a, book: b)) }
@@ -174,51 +237,16 @@ public struct BooksShelfView: View {
     }
 
     private func bookRow(_ book: ShelfBook, selected: Bool) -> some View {
-        HStack(spacing: 9) {
-            Image(systemName: book.isOpen ? "book" : "book.closed")
-                .font(.system(size: 12))
-                .foregroundStyle(selected || book.isOpen ? theme.primary : theme.ramp.ink3)
-                .frame(width: 16)
-            Text(book.name)
-                .font(.system(size: density.rowFont + 0.5, weight: book.isOpen ? .semibold : .regular))
-                .foregroundStyle(theme.ramp.ink1)
-                .lineLimit(1)
-            if book.isOpen {
-                Text("aberto")
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(theme.primary)
-                    .padding(.horizontal, 6).padding(.vertical, 1)
-                    .background(Capsule().fill(theme.ramp.accentWash))
-            }
-            Spacer(minLength: 8)
-            if let n = book.noteCount {
-                Text(BooksShelf.plural(n, "nota", "notas"))
-                    .font(ShellFont.small)
-                    .foregroundStyle(theme.ramp.ink3)
-            }
-            SyncPulseDot(color: book.statusColor, size: 6, syncing: book.syncing, pulse: 0)
-                .help(book.statusLabel)
-            if let n = book.number {
-                Text("g\(n)")
-                    .font(ShellFont.small)
-                    .foregroundStyle(theme.ramp.ink4)
-                    .frame(width: 20, alignment: .trailing)
-            } else {
-                Color.clear.frame(width: 20, height: 1)
-            }
-        }
-        .padding(.leading, 31)
-        .padding(.trailing, 10)
-        .frame(height: density.rowHeight + 2)
-        .background {
-            if selected {
-                ZStack(alignment: .leading) {
-                    RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.selectionRow)
-                    Capsule().fill(theme.primary).frame(width: 2.5).padding(.vertical, 5)
+        DenseBookRow(name: book.name, badge: book.isLocal ? "local" : "servidor", when: book.when,
+                     symbol: book.isOpen ? "book" : "book.closed", selected: selected, isOpen: book.isOpen,
+                     key: book.number.map { "g\($0)" })
+            .background {
+                if selected {
+                    Capsule().fill(theme.primary).frame(width: 2.5).padding(.vertical, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .matchedGeometryEffect(id: "shelf-slab", in: slab)
                 }
-                .matchedGeometryEffect(id: "shelf-slab", in: slab)
             }
-        }
     }
 
     // MARK: Contas e servidores

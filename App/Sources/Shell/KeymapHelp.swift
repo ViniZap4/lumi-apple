@@ -8,9 +8,15 @@ struct KeymapHelpOverlay: View {
 
     static let sections: [(String, [(String, String)])] = [
         ("Início", [
-            ("space g h  :inicio", "back to Início (palette: Início)"), ("j k", "move in a section"),
-            ("Tab  ⇧Tab", "next / previous section"), ("⏎  l", "open"), ("x", "check a Hoje item"),
-            ("⎋", "back to the open book"), ("R", "refresh Hoje"),
+            ("space g h  :inicio", "back to Início (palette: Início)"), ("j k  5j", "move (one list across sections)"),
+            ("gg  G  ⌃d ⌃u", "first / last / half page"), ("Tab  ⇧Tab", "next / previous section"), ("⏎  l", "open"),
+            ("/  n N", "filter (⎋ clears)"), ("b", "Recentes of one book (on a Livros row: that book)"), ("o", "open in a split"),
+            ("h  ⎋", "clear the filter, then the book"), ("f", "hints"),
+            ("x", "check a Hoje item"), ("gb", "Livros"), ("⎋", "back to the open book"), ("r", "refresh Hoje"),
+        ]),
+        ("Livros (gb)", [
+            ("j k  5j  gg G  ⌃d ⌃u", "move"), ("⏎  l", "open the book"), ("h", "accounts (3+ accounts)"),
+            ("Tab  ⇧Tab", "next / previous account"), ("/  n N", "filter by name (⎋ clears, then closes)"),
         ]),
         ("Explorer (floating)", [
             ("-  <leader>e  :explore", "open it (reader, editor, home)"), ("⌘\\  toolbar", "open it (mouse)"),

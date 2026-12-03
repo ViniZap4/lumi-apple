@@ -29,7 +29,12 @@ public enum BooksShelf {
         }
     }
 
-    public enum Key: Sendable, Equatable { case move(Int), top, bottom, parent, open }
+    public enum Key: Sendable, Equatable {
+        case move(Int), top, bottom, parent, open
+        /// `Tab` / `Shift-Tab`: the next / previous account's first book
+        /// (wrapping, skipping accounts with no books).
+        case section(Int)
+    }
 
     public enum Outcome: Sendable, Equatable {
         case none
@@ -70,6 +75,7 @@ public enum BooksShelf {
             case .top: return (at(0), .none)
             case .bottom: return (at(n - 1), .none)
             case .parent: return (c, .none)
+            case let .section(d): return (at(((c.account + d) % max(1, n) + n) % max(1, n)), .none)
             case .open:
                 guard sizes.indices.contains(c.account) else { return (c, .none) }
                 if sizes[c.account] == 0 { return (c, .emptyAccount(c.account)) }
@@ -81,6 +87,15 @@ public enum BooksShelf {
         case let .move(d): return (fromFlat(sizes, i + d), .none)
         case .top: return (fromFlat(sizes, 0), .none)
         case .bottom: return (fromFlat(sizes, total - 1), .none)
+        case let .section(d):
+            let n = sizes.count
+            guard n > 0, total > 0 else { return (c, .none) }
+            var a = c.account
+            for _ in 0..<n {
+                a = ((a + (d >= 0 ? 1 : -1)) % n + n) % n
+                if sizes[a] > 0 { return (Cursor(level: .books, account: a, book: 0), .none) }
+            }
+            return (c, .none)
         case .parent:
             return hasAccountsLayer(sizes) ? (Cursor(level: .accounts, account: c.account, book: c.book), .none) : (c, .atTop)
         case .open:

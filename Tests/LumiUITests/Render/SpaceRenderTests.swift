@@ -66,9 +66,7 @@ struct SpaceRenderTests {
         }
         return Group {
             if after {
-                BookHomeView(name: "Work", status: "up to date", location: "ana@lumi.example.com", noteCount: 128,
-                             recents: recents.map { .init(id: $0.id, name: $0.name, folder: $0.folder, updated: $0.updated) },
-                             cursor: 0, loading: false, dot: { Circle().fill(Color.green).frame(width: 7, height: 7) }, onOpen: { _ in })
+                BookBackdropView(name: "Work")
             } else {
                 LegacyBookHomeView(name: "Work", status: "up to date", location: "ana@lumi.example.com", noteCount: 128,
                                    recents: recents.prefix(4).map { .init(id: $0.id, name: $0.name, folder: $0.folder, updated: $0.updated) },

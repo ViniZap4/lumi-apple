@@ -71,6 +71,8 @@ extension AppState {
         if level == .files {
             if let path = panePath(focusedLeaf) { explorer.revealPath(path) }
         } else {
+            booksFilter = ""
+            booksFilterTyping = false
             let groups = bookGroups
             if let book = openBook, let g = groups.firstIndex(where: { $0.books.contains(book) }) {
                 booksGroupCursor = g
@@ -89,6 +91,8 @@ extension AppState {
 
     func closeFloatingExplorer(restore: Bool = true) {
         guard showFloatingExplorer else { return }
+        booksFilter = ""
+        booksFilterTyping = false
         if explorer.prompt != nil { cancelPrompt() }
         explorer.pendingDelete = nil
         keymap.reset()
@@ -179,16 +183,26 @@ extension AppState {
         }
     }
 
-    /// Books level keys (SPEC-PARTE2 §2): one Livros list across
-    /// accounts; the accounts layer only with many accounts.
-    private func handleBooksKey(_ k: KeyStroke) -> Bool {
+    /// The books level's groups under its `/` filter (book names).
+    var shelfGroups: [BookGroup] {
         let groups = bookGroups
-        guard !groups.isEmpty else {
-            if k.special == .escape || k.chars == "q" { closeFloatingExplorer() }
-            return true
+        guard !booksFilter.isEmpty else { return groups }
+        return groups.map { g in
+            BookGroup(id: g.id, title: g.title, subtitle: g.subtitle, icon: g.icon,
+                      books: g.books.filter { InicioFilter.matches(booksFilter, $0.name) }, signedIn: g.signedIn)
         }
+    }
+
+    /// Books level keys (SPEC-PARTE2 §2, HOME2 vim motions): one Livros
+    /// list across accounts — j/k (counts), gg/G, ⌃d/⌃u, `/` filter with
+    /// n/N (Esc clears, then closes), h the accounts layer, l / ⏎ open,
+    /// Tab / Shift-Tab the next / previous account.
+    private func handleBooksKey(_ k: KeyStroke) -> Bool {
+        if booksFilterTyping { return handleBooksFilterKey(k) }
+        let groups = shelfGroups
         let sizes = groups.map(\.books.count)
         func apply(_ key: BooksShelf.Key) {
+            guard !groups.isEmpty else { return }
             let (c, outcome) = BooksShelf.step(sizes, shelfCursor, key)
             withMotion(.travel) { shelfCursor = c }
             switch outcome {
@@ -205,25 +219,84 @@ extension AppState {
                 }
             }
         }
-        switch (k.chars, k.special) {
-        case (_, .escape?), ("q", _): closeFloatingExplorer()
-        case ("j", _), (_, .down?): apply(.move(1))
-        case ("k", _), (_, .up?): apply(.move(-1))
-        case ("g", _): apply(.top)
-        case ("G", _): apply(.bottom)
-        case ("h", _), (_, .left?), ("-", _): apply(.parent)
-        case ("l", _), (_, .right?), (_, .enter?): apply(.open)
-        case ("[", _): cycleBook(-1)
-        case ("]", _): cycleBook(1)
-        case (" ", _):
+        if k.special == .tab {
+            keymap.reset()
+            apply(.section(Self.shiftHeld ? -1 : 1))
+            return true
+        }
+        if k.special == nil, !k.control, keymap.pendingDisplay.isEmpty, k.chars == "q" {
+            closeFloatingExplorer()
+            return true
+        }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard let action = keymap.feed(k, context: .explorer, now: now) else { return true }
+        let half = 5
+        switch action {
+        case let .move(n): apply(.move(n))
+        case let .halfPage(d): apply(.move(d * half))
+        case let .page(d): apply(.move(d * half * 2))
+        case .top: apply(.top)
+        case .bottom: apply(.bottom)
+        case .parent: apply(.parent)
+        case .open, .edit: apply(.open)
+        case .clearOrBack:
+            if !booksFilter.isEmpty { clearBooksFilter() } else { closeFloatingExplorer() }
+        case .filter: withMotion(.fast) { booksFilterTyping = true }
+        case .nextMatch, .prevMatch:
+            // Every visible row matches: n/N step through them, wrapping.
+            let total = sizes.reduce(0, +)
+            guard total > 0, !booksFilter.isEmpty else { break }
+            let i = BooksShelf.flatIndex(sizes, shelfCursor)
+            let d = action == .nextMatch ? 1 : -1
+            withMotion(.travel) { shelfCursor = BooksShelf.fromFlat(sizes, ((i + d) % total + total) % total) }
+        case .prevBook: cycleBook(-1)
+        case .nextBook: cycleBook(1)
+        case let .book(n):
+            closeFloatingExplorer(restore: false)
+            selectBook(number: n)
+        case .palette:
             // Space opens the palette; a leading `;` there is `Space ;`,
             // the command line (`:` is vim only, owner 2026-12-01).
             closeFloatingExplorer(restore: false)
             openPalette(commands: false)
-        case ("?", _): showHelp = true
+        case .help: showHelp = true
         default: break
         }
         return true
+    }
+
+    /// Typing the books filter: live, ⏎ keeps it, Esc clears it.
+    private func handleBooksFilterKey(_ k: KeyStroke) -> Bool {
+        if k.control { return true }
+        switch k.special {
+        case .escape?: clearBooksFilter()
+        case .enter?: withMotion(.fast) { booksFilterTyping = false }
+        case .backspace?:
+            if booksFilter.isEmpty { withMotion(.fast) { booksFilterTyping = false } } else { booksFilter.removeLast() }
+        case nil:
+            if let c = k.chars, !c.isEmpty, c.unicodeScalars.allSatisfy({ !CharacterSet.controlCharacters.contains($0) }) {
+                booksFilter += c
+            }
+        default: break
+        }
+        let sizes = shelfGroups.map(\.books.count)
+        shelfCursor = BooksShelf.fromFlat(sizes, 0)
+        return true
+    }
+
+    func clearBooksFilter() {
+        let current = shelfGroups.indices.contains(booksGroupCursor) && shelfGroups[booksGroupCursor].books.indices.contains(booksCursor)
+            ? shelfGroups[booksGroupCursor].books[booksCursor] : nil
+        withMotion(.fast) {
+            booksFilter = ""
+            booksFilterTyping = false
+        }
+        let groups = bookGroups
+        if let current, let g = groups.firstIndex(where: { $0.books.contains(current) }) {
+            shelfCursor = BooksShelf.Cursor(level: .books, account: g, book: groups[g].books.firstIndex(of: current) ?? 0)
+        } else {
+            shelfCursor = BooksShelf.fromFlat(groups.map(\.books.count), 0)
+        }
     }
 
     func openBookFromOverlay(_ book: Book) {
@@ -235,14 +308,11 @@ extension AppState {
         Task { await selectBook(book) }
     }
 
-    /// After a book opened: its last note, else the empty home with the
-    /// floating explorer open (SPEC-PARTE2 §2).
     /// "Ao abrir um livro" (HOME.md "Opening a BOOK"): the root
     /// navigation (default), the last note's folder with it selected, or
     /// the last note in its saved layout. `explore: false` (a deep link
     /// opens its own target) skips the navigation.
     func showLastNoteOrHome(_ book: Book, explore: Bool = true) {
-        homeCursor = 0
         guard explore else { return }
         let last = bookMemory.lastNote(forBook: book.id)
         let known = explorer.source != .none && !(book.kind == .bound && remoteVaultsStore.notes.isEmpty)
@@ -261,28 +331,20 @@ extension AppState {
         }
     }
 
-    /// Recent notes of the open book that still exist.
-    var homeRecents: [ExplorerEntry] {
-        guard let book = openBook else { return [] }
-        let all = explorer.tree.allNotes
-        return bookMemory.recent(forBook: book.id).compactMap { p in
-            all.first { $0.path == p || $0.note?.id == p }
-        }
-    }
-
-    /// Keys on the empty book home: `-` / `l` / Enter explorer or the
-    /// recent note, j/k move.
+    /// Keys on a book with no note open (HOME2: a quiet backdrop, not a
+    /// destination): `-` / `l` / ⏎ / `h` / `/` the explorer, `gb` the
+    /// books level, `a` create, Esc / `q` Início — never a dead end.
     func handleHomeKey(_ k: KeyStroke) -> Bool {
+        if k.special == nil, !k.control, k.chars == "q", keymap.pendingDisplay.isEmpty {
+            showInicio()
+            return true
+        }
         let now = ProcessInfo.processInfo.systemUptime
         guard let action = keymap.feed(k, context: .explorer, now: now) else { return false }
-        let recents = homeRecents
         switch action {
-        case let .move(n): homeCursor = max(0, min(max(0, recents.count - 1), homeCursor + n))
-        case .top: homeCursor = 0
-        case .bottom: homeCursor = max(0, recents.count - 1)
-        case .open, .edit:
-            if recents.indices.contains(homeCursor) { open(recents[homeCursor], edit: action == .edit) } else { openFloatingExplorer() }
-        case .parent, .explore, .filter: openFloatingExplorer()
+        case .clearOrBack, .close: showInicio()
+        case .move, .halfPage, .page, .top, .bottom, .open, .edit, .parent, .explore, .filter, .home:
+            openFloatingExplorer()
         case .books: openFloatingExplorer(level: .books)
         case .create: beginCreateFromHome()
         case .refresh: refreshBook()
@@ -349,7 +411,7 @@ struct FloatingExplorerOverlay: View {
     /// in the header; the shelf is a scope, never a folder).
     private var path: String {
         if appState.floatingLevel == .books {
-            let groups = appState.bookGroups
+            let groups = appState.shelfGroups
             let sizes = groups.map(\.books.count)
             let layer = BooksShelf.hasAccountsLayer(sizes)
             let g = groups.indices.contains(appState.booksGroupCursor) ? groups[appState.booksGroupCursor] : nil
@@ -372,14 +434,21 @@ struct BooksColumns: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        let groups = appState.bookGroups
+        let groups = appState.shelfGroups
         let order = BookSwitcherOrder.flattened(appState.books.books)
+        let lastOpened = InicioFilter.lastOpened(appState.inicioRecents.all)
+        let now = Date()
         BooksShelfView(
             accounts: groups.map { g in
                 ShelfAccount(id: g.id, user: g.title, host: g.subtitle, isLocal: g.id == "local", signedIn: g.signedIn,
-                             books: g.books.map { book in shelfBook(book, number: order.firstIndex(of: book).map { $0 + 1 }) })
+                             books: g.books.map { book in
+                                 shelfBook(book, number: order.firstIndex(of: book).map { $0 + 1 },
+                                           when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "")
+                             })
             },
             cursor: appState.shelfCursor,
+            filter: appState.booksFilter,
+            filterTyping: appState.booksFilterTyping,
             onPick: { c in appState.withMotion(.travel) { appState.shelfCursor = c } },
             onOpen: { c in
                 appState.shelfCursor = c
@@ -392,7 +461,7 @@ struct BooksColumns: View {
         )
     }
 
-    private func shelfBook(_ book: Book, number: Int?) -> ShelfBook {
+    private func shelfBook(_ book: Book, number: Int?, when: String) -> ShelfBook {
         let status = appState.sync.status(for: book)
         let open = book.id == appState.openBook?.id
         return ShelfBook(
@@ -400,8 +469,17 @@ struct BooksColumns: View {
             noteCount: open ? appState.explorer.tree.noteCount : appState.bookNoteCounts[book.id],
             lastNote: appState.bookMemory.lastNote(forBook: book.id).map(NoteTree.stem),
             number: number.flatMap { $0 <= 9 ? $0 : nil }, isOpen: open,
-            statusLabel: status.label, statusColor: Self.color(status, theme), syncing: status == .syncing
+            statusLabel: InicioHost.statusPT(status), statusColor: Self.color(status, theme), syncing: status == .syncing,
+            when: when
         )
+    }
+
+    /// The hero's account line: `user@host`, or this Mac and the folder.
+    static func accountLine(_ book: Book) -> String {
+        if book.kind == .local {
+            return "este Mac" + (book.path.map { " · " + ($0 as NSString).abbreviatingWithTildeInPath } ?? "")
+        }
+        return "\(book.account ?? "")@\(book.serverURL.map(ServerURL.displayHost) ?? "")"
     }
 
     static func color(_ s: BookSyncStatus, _ theme: ThemeTokens) -> Color {

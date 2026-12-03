@@ -34,10 +34,10 @@ struct LegendParityTests {
     /// Web keys, in web order.
     static let web: [String: [String]] = [
         "float": ["j k", "h l", "⏎", "⌃v", "⌃s", "/", "a r d", "y p", "Esc q", "f", "gb", "e", "⇧F10", "gg G", "H L", ".", "zp"],
-        "books": ["j k", "⏎ l", "h", "g1–9", "a", "gh", "R", "Esc q"],
+        "books": ["j k", "⏎ l", "/", "h", "Esc", "g1–9", "a", "gh", "n N", "f", "R", "?"],
         "hover": ["j k", "⏎", "⌃w f", "⌃w F", "Esc"],
         "paneW": ["v", "s", "h j k l", "q", "o", "=", "f ⏎", "F", "w", "p", "< > + -", "Esc"],
-        "home": ["-", "a", "j k", "gb", "[ ]", "space", "?", "F", "H L", "space ;", "R", ","],
+        "home": ["-", "Esc", "a", "gb", "[ ]", "space", "?", "F", "H L", "space ;", "R", ","],
         "reader": ["j k", "d u", "- h", "e i", "gg G", "q", "⌃w v", "K", "gf", "H L", "y", "F", "space", "?", "a r",
                    "gb", "⌘E", "space ;", "[ ]", ","],
         "preview": ["j k", "d u", "{ }", "/", "f", "q ⌃h", "y", "gg G", "n N", "⏎ gf", "K", "-", "space b", "⌃w w"],
@@ -55,7 +55,7 @@ struct LegendParityTests {
     /// Web keys with no Mac binding, per context (and why).
     static let notOnMac: [String: Set<String>] = [
         "float": ["⇧F10"],                 // the context-menu key: right-click on the Mac
-        "books": ["g1–9", "a", "gh", "R"],   // the Mac books level has no jump / create / refresh keys
+        "books": ["g1–9", "a", "gh", "f", "R"],   // the Mac books level has no jump / create / hints / refresh keys
         "reader": ["a r"],                  // create / rename live in the explorer on the Mac
         "insert": ["⌘K", "⌘V"],            // web-only link helpers
         "visual": ["⌘K"],
@@ -65,6 +65,7 @@ struct LegendParityTests {
     /// Per-context spellings that differ (web → Mac).
     static let renamedIn: [String: [String: String]] = [
         "hover": ["Esc": "Esc q"],
+        "books": ["Esc": "Esc q"],
     ]
 
     static func mac(_ ctx: String) -> [String] {

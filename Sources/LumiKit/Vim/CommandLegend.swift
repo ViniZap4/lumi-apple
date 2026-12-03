@@ -113,9 +113,10 @@ public enum CommandLegend {
 
     /// The floating explorer, books level (web `BOOKS_ITEMS`).
     public static let booksItems: [LegendItem] = [
-        .init("j k", "mover", .keys("j")), .init("⏎ l", "abrir livro", .keys("⏎")), .init("h", "contas", .keys("h")),
-        .init("[ ]", "livro ant./próx.", .keys("]")), .init("gg G", "topo/fim", .keys("g")), .init("Esc q", "fechar", .keys("Esc")),
-        .init("?", "teclas", .keys("?")),
+        .init("j k", "mover", .keys("j")), .init("⏎ l", "abrir livro", .keys("⏎")), .init("/", "filtrar", .keys("/")),
+        .init("h", "contas", .keys("h")), .init("[ ]", "livro ant./próx.", .keys("]")), .init("gg G", "topo/fim", .keys("g")),
+        .init("Tab", "conta"), .init("Esc q", "voltar", .keys("Esc")), .init("n N", "resultados", .keys("n")),
+        .init("?", "atalhos", .keys("?")),
     ]
 
     /// A keyboard hover card (web `HOVER_ITEMS`).
@@ -125,14 +126,17 @@ public enum CommandLegend {
     ]
 
     /// The book's empty home (web `home`).
+    /// The empty book (HOME2, owner 2026-12-03): a quiet backdrop behind
+    /// the explorer; Esc goes back to Início. pt-BR, web order.
     public static let homeItems: [LegendItem] = [
-        .init("-", "explorer", .app("explorer"), tip: "The floating explorer: the only navigation (also l, ⏎, <leader>e, :explore)"),
-        .init("a", "new note", .keys("a")), .init("j k", "recent", .keys("j")),
-        .init("gb", "books", .app("books"), tip: "Switch book in the floating explorer (accounts → books)"),
-        .init("[ ]", "prev/next book", .keys("]")), .init("space", "commands", .keys(" ")), .init("?", "keys", .keys("?")),
-        .init("F", "hints", .app("hints"), tip: "Label everything clickable; type a label to click it"),
-        .init("H L", "history", .keys("H")), .init("space ;", "command", .keys(";")), .init("R", "refresh", .keys("R")),
-        .init("⌘,", "settings", .app("settings")),
+        .init("-", "explorador", .app("explorer"), tip: "O explorador flutuante: a única navegação (também l, ⏎, <leader>e, :explore)"),
+        .init("Esc", "início", .keys("Esc"), tip: "Volta ao Início (também q, Space g h, :inicio)"),
+        .init("a", "nova nota", .keys("a")),
+        .init("gb", "livros", .app("books"), tip: "Trocar de livro: a estante Livros no explorador"),
+        .init("[ ]", "livro anterior/próximo", .keys("]")), .init("space", "comandos", .keys(" ")), .init("?", "atalhos", .keys("?")),
+        .init("F", "dicas", .app("hints"), tip: "Rotula tudo que é clicável; digite o rótulo para clicar"),
+        .init("H L", "histórico", .keys("H")), .init("space ;", "linha de comando", .keys(";")), .init("R", "atualizar", .keys("R")),
+        .init("⌘,", "ajustes", .app("settings")),
     ]
 
     static let readerItems: [LegendItem] = [

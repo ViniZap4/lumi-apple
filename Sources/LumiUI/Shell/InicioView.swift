@@ -45,7 +45,15 @@ public struct InicioBookCard: Identifiable, Equatable {
     /// "128 notas · última: Plano" or the folder.
     public let detail: String
     public let isOpen: Bool
-    public init(id: String, name: String, isLocal: Bool, statusLabel: String, statusColor: Color, detail: String, isOpen: Bool) {
+    /// "ana@lumi.example" / "este Mac · ~/Notas" (the hero's account line).
+    public let account: String
+    /// "8 notas" (nil: unknown).
+    public let notes: String?
+    /// Last opened on this device, relative ("há 2 h"; "" never).
+    public let when: String
+    public let syncing: Bool
+    public init(id: String, name: String, isLocal: Bool, statusLabel: String, statusColor: Color, detail: String, isOpen: Bool,
+                account: String = "", notes: String? = nil, when: String = "", syncing: Bool = false) {
         self.id = id
         self.name = name
         self.isLocal = isLocal
@@ -53,6 +61,10 @@ public struct InicioBookCard: Identifiable, Equatable {
         self.statusColor = statusColor
         self.detail = detail
         self.isOpen = isOpen
+        self.account = account
+        self.notes = notes
+        self.when = when
+        self.syncing = syncing
     }
 }
 
@@ -110,12 +122,21 @@ public struct InicioView: View {
     /// nil: no keyboard cursor (an overlay has the keyboard).
     let nav: InicioNav?
     let callbacks: InicioCallbacks
+    /// `/` filter (HOME2): the query, and whether it is being typed.
+    let filter: String
+    let filterTyping: Bool
+    /// "Todos os livros" or the book Recentes shows (`f`).
+    let recentsScope: String
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
 
     public init(greeting: String, date: String, accounts: [InicioAccountDot], today: [AgendaEntry], todayTotal: Int,
                 day: String, todayLoading: Bool, recents: [InicioRecentRow], groups: [InicioBookGroup], nav: InicioNav?,
-                callbacks: InicioCallbacks) {
+                callbacks: InicioCallbacks, filter: String = "", filterTyping: Bool = false,
+                recentsScope: String = "Todos os livros") {
+        self.filter = filter
+        self.filterTyping = filterTyping
+        self.recentsScope = recentsScope
         self.greeting = greeting
         self.date = date
         self.accounts = accounts
@@ -141,8 +162,14 @@ public struct InicioView: View {
                     VStack(alignment: .leading, spacing: 30) {
                         header
                             .lumiEnter(MotionFrom(y: 8, opacity: 0), spring: .soft)
-                        actionsRow
-                            .lumiEnter(MotionFrom(y: 6, opacity: 0), spring: .soft, delay: 0.04)
+                        if filtering {
+                            FilterLine(query: filter, typing: filterTyping,
+                                       matches: today.count + recents.count + flatBooks.count)
+                                .frame(maxWidth: 560)
+                        } else {
+                            actionsRow
+                                .lumiEnter(MotionFrom(y: 6, opacity: 0), spring: .soft, delay: 0.04)
+                        }
                         if wide {
                             HStack(alignment: .top, spacing: 40) {
                                 todaySection.frame(maxWidth: .infinity, alignment: .topLeading)
@@ -152,7 +179,7 @@ public struct InicioView: View {
                             todaySection
                             recentSection
                         }
-                        booksSection
+                        booksSection(wide: wide)
                     }
                     .padding(.horizontal, pad)
                     .padding(.top, wide ? 48 : 28)
@@ -172,6 +199,8 @@ public struct InicioView: View {
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Início")
     }
+
+    var filtering: Bool { filterTyping || !filter.isEmpty }
 
     static func anchor(_ n: InicioNav) -> String { "\(n.section.rawValue)-\(n.index)" }
 
@@ -308,9 +337,14 @@ public struct InicioView: View {
     private var recentSection: some View {
         let ramp = theme.ramp
         return VStack(alignment: .leading, spacing: 2) {
-            sectionTitle(.recentes)
+            HStack(spacing: 8) {
+                sectionTitle(.recentes)
+                Text("· " + recentsScope).font(ShellFont.small).foregroundStyle(ramp.ink3).padding(.bottom, 6)
+                KeyCap("b").padding(.bottom, 6)
+            }
             if recents.isEmpty {
-                Text("As notas que você abrir aparecem aqui.")
+                Text(filtering ? "Nada encontrado." : recentsScope == "Todos os livros"
+                     ? "As notas que você abrir aparecem aqui." : "Nenhuma nota aberta neste livro ainda.")
                     .font(ShellFont.chrome)
                     .foregroundStyle(ramp.ink3)
                     .padding(.vertical, 6)
@@ -342,7 +376,16 @@ public struct InicioView: View {
         }
     }
 
-    private var booksSection: some View {
+    /// The focused book (cursor in Livros), else the open one, else the first.
+    private var heroBook: InicioBookCard? {
+        let flat = flatBooks
+        if nav?.section == .livros, let i = nav?.index, flat.indices.contains(i) { return flat[i] }
+        return flat.first { $0.isOpen } ?? flat.first
+    }
+
+    /// Livros in the owner's screenshot style (HOME2): the focused book
+    /// large on the left, a dense list on the right.
+    private func booksSection(wide: Bool) -> some View {
         let ramp = theme.ramp
         let flat = flatBooks
         return VStack(alignment: .leading, spacing: 10) {
@@ -353,62 +396,52 @@ public struct InicioView: View {
                 link("Vincular pasta", "") { callbacks.linkBook() }
             }
             if flat.isEmpty {
-                Text("Nenhum livro ainda. Um livro é um espaço de notas: uma pasta neste Mac ou um livro num servidor.")
+                Text(filtering ? "Nenhum livro com esse nome."
+                     : "Nenhum livro ainda. Um livro é um espaço de notas: uma pasta neste Mac ou um livro num servidor.")
                     .font(ShellFont.chrome)
                     .foregroundStyle(ramp.ink3)
                     .fixedSize(horizontal: false, vertical: true)
-            }
-            ForEach(groups) { g in
-                if !g.books.isEmpty {
-                    HStack(spacing: 6) {
-                        Text(g.title).font(.system(size: 12, weight: .semibold)).foregroundStyle(ramp.ink2)
-                        Text(g.subtitle).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1)
-                    }
-                    .padding(.top, 4)
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 230, maximum: 360), spacing: 10, alignment: .top)],
-                              alignment: .leading, spacing: 10) {
-                        ForEach(g.books) { b in
-                            let i = flat.firstIndex(of: b) ?? 0
-                            bookCard(b, selected: selected(.livros, i))
-                                .id(Self.anchor(InicioNav(section: .livros, index: i)))
-                                .staggerIn(i, active: motion.allowed)
-                        }
-                    }
+            } else if wide, let hero = heroBook {
+                HStack(alignment: .top, spacing: 48) {
+                    BookHeroView(BookHeroInfo(name: hero.name, statusLabel: hero.statusLabel, statusColor: hero.statusColor,
+                                              syncing: hero.syncing, notes: hero.notes, account: hero.account),
+                                 hints: [("⏎", "abrir"), ("b", "recentes do livro"), ("gb", "livros")], titleSize: LumiType.xxl + 6)
+                        .frame(width: 320, alignment: .leading)
+                        .id("hero-\(hero.id)")
+                        .lumiEnter(MotionFrom(x: -6, opacity: 0), spring: .gentle)
+                    bookList(flat).frame(maxWidth: .infinity)
                 }
+            } else {
+                bookList(flat)
             }
         }
     }
 
-    private func bookCard(_ b: InicioBookCard, selected on: Bool) -> some View {
+    private func bookList(_ flat: [InicioBookCard]) -> some View {
         let ramp = theme.ramp
-        return Button { callbacks.openBook(b.id) } label: {
-            VStack(alignment: .leading, spacing: 6) {
-                HStack(spacing: 7) {
-                    Image(systemName: b.isLocal ? "folder" : "book.closed")
-                        .font(.system(size: 12))
-                        .foregroundStyle(on ? theme.primary : ramp.ink3)
-                    Text(b.name).font(.system(size: 13.5, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
-                    Spacer(minLength: 6)
-                    Text(b.isLocal ? "local" : "servidor")
-                        .font(.system(size: 10, weight: .medium))
-                        .foregroundStyle(ramp.ink3)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Capsule().fill(ramp.surface2))
+        return VStack(alignment: .leading, spacing: 2) {
+            ForEach(groups) { g in
+                if !g.books.isEmpty {
+                    HStack(spacing: 6) {
+                        Text(g.title).font(ShellFont.chromeBold).foregroundStyle(ramp.ink2)
+                        Text(g.subtitle).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1)
+                    }
+                    .padding(.top, 6)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 2)
+                    ForEach(g.books) { b in
+                        let i = flat.firstIndex(of: b) ?? 0
+                        Button { callbacks.openBook(b.id) } label: {
+                            DenseBookRow(name: b.name, badge: b.isLocal ? "local" : "servidor", when: b.when,
+                                         symbol: b.isLocal ? "folder" : "book.closed", selected: selected(.livros, i), isOpen: b.isOpen)
+                        }
+                        .buttonStyle(LiftButtonStyle(enabled: motion.allowed))
+                        .simultaneousGesture(TapGesture().onEnded { callbacks.select(InicioNav(section: .livros, index: i)) })
+                        .id(Self.anchor(InicioNav(section: .livros, index: i)))
+                        .staggerIn(i, active: motion.allowed)
+                    }
                 }
-                HStack(spacing: 6) {
-                    Circle().fill(b.statusColor).frame(width: 6, height: 6)
-                    Text(b.statusLabel).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1)
-                    if b.isOpen { Text("· aberto").font(ShellFont.small).foregroundStyle(ramp.ink3) }
-                }
-                Text(b.detail).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(on ? theme.selectionRow : ramp.surface1))
-            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(on ? ramp.accentLine : ramp.hairlineSoft, lineWidth: on ? 1 : 0.5))
-            .contentShape(Rectangle())
         }
-        .buttonStyle(LiftButtonStyle(enabled: motion.allowed))
     }
 }

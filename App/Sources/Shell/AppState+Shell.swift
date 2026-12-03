@@ -176,7 +176,6 @@ extension AppState {
         }
         if let revealID { explorer.revealPath(revealID) }
         secondaryFocus = nil
-        homeCursor = 0
         keymap.reset()
         syncLayoutContent()
     }

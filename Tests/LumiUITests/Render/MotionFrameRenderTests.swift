@@ -100,14 +100,7 @@ struct MotionFrameRenderTests {
     static func homeEntering() -> some View {
         VStack(spacing: 0) {
             PanesRenderTests.TopLine(crumbs: "Work")
-            BookHomeView(name: "Work", status: "up to date", location: "ana@lumi.example.com", noteCount: 128,
-                         recents: (0..<9).map { i in
-                             .init(id: "\(i)", name: ["Q3 plan", "Routing notes", "Hover cards", "1:1 — Marta", "Kanban", "Canvas ideas", "Reading list", "Inbox", "Retro"][i],
-                                   folder: ["plans", "plans", "", "journal", "boards", "", "", "", "journal"][i], updated: "\(i + 1) h ago")
-                         },
-                         cursor: nil, loading: false,
-                         dot: { Circle().fill(Color.green.opacity(0.85)).frame(width: 7, height: 7) },
-                         onOpen: { _ in })
+            BookBackdropView(name: "Work")
         }
     }
 
