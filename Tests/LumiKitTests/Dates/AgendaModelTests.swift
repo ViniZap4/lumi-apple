@@ -1,0 +1,91 @@
+import Foundation
+import Testing
+@testable import LumiKit
+
+@Suite("Dates: agenda model, calendar grid, reminders")
+struct AgendaModelTests {
+    static let book: [String: String] = [
+        "Tarefas.md": "# Semana\n\n- [ ] Pagar aluguel 📅 2026-12-01\n- [ ] Ligar 📅 2026-12-02 (@2026-12-02 14:30)\n- [ ] Revisar ⏳ 2026-12-03\n- [ ] Planejar 📅 2026-12-06\n- [ ] Viagem 📅 2026-12-20\n- [ ] Sem data\n- [x] Feito 📅 2026-12-02\n",
+        "Quadro.md": "---\nkanban-plugin: board\n---\n\n## A fazer\n\n- [ ] Card @{2026-12-04} @@{09:00} 🔁 every week\n",
+        "Diário/2026-12-02.md": "# hoje\n",
+    ]
+
+    func entries() throws -> [AgendaEntry] {
+        let q = Ops.AgendaQuery(from: "2026-12-02", to: "2027-01-31", undated: true)
+        let items = try LocalAgenda.read(texts: Self.book, paths: Array(Self.book.keys), query: q, today: "2026-12-02", daily: nil)
+        return items.map { AgendaEntry(item: $0, bookID: "b1", bookName: "Livro") }
+    }
+
+    @Test("a local book's agenda groups into the pt-BR sections")
+    func sections() throws {
+        let g = AgendaSection.group(try entries(), today: "2026-12-02")
+        let titles = g.map { $0.0.title }
+        #expect(titles == ["Atrasadas", "Hoje", "Amanhã", "Próximos 7 dias", "Mais tarde", "Sem data"])
+        #expect(g[0].1.map(\.title) == ["Pagar aluguel"])
+        #expect(g[1].1.contains { $0.item.kind == "daily" })
+        #expect(g[1].1.first { $0.title == "Ligar" }?.item.time == "14:30")
+        #expect(g[3].1.contains { $0.title == "Card" && $0.item.lane == "A fazer" })
+    }
+
+    @Test("quick dates and the Monday-first calendar grid")
+    func calendar() {
+        #expect(QuickDate.tomorrow.date(today: "2026-12-31") == "2027-01-01")
+        #expect(QuickDate.nextWeek.date(today: "2026-12-02") == "2026-12-07") // Wed → Mon
+        #expect(QuickDate.nextWeek.date(today: "2026-12-07") == "2026-12-14") // Mon → next Mon
+        #expect(AgendaCalendar.weekStart("2026-12-06") == "2026-11-30")
+        let grid = AgendaCalendar.monthGrid("2026-12-15")
+        #expect(grid.count == 42 && grid.first == "2026-11-30" && grid.contains("2026-12-31"))
+        #expect(AgendaCalendar.monthTitle("2026-12-02") == "dezembro de 2026")
+        #expect(AgendaCalendar.addMonths("2026-01-31", 1) == "2026-02-01")
+    }
+
+    @Test("reminders: 14-day window, nearest first, at most 64, 09:00 default")
+    func reminders() throws {
+        var zone = TimeZone(identifier: "America/Sao_Paulo")!
+        zone = TimeZone(identifier: "America/Sao_Paulo") ?? zone
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 2, hour: 8))!
+        var es = try entries()
+        var far = es[0]
+        far.item.remind = "2026-12-30"
+        far.item.done = false
+        var dayOnly = es[0]
+        dayOnly.item.remind = "2026-12-03"
+        dayOnly.item.title = "Dia"
+        es += [far, dayOnly]
+        let plan = ReminderPlanner.plan(es, now: now, zone: zone)
+        #expect(plan.map(\.title) == ["Ligar", "Dia"])
+        #expect(cal.component(.hour, from: plan[1].fireDate) == 9)
+        var many: [AgendaEntry] = []
+        for i in 0..<100 {
+            var e = es[0]
+            e.item.title = GS("t\(i)")
+            e.item.remind = GS("2026-12-0\(3 + i % 5) 1\(i % 10):00")
+            many.append(e)
+        }
+        #expect(ReminderPlanner.plan(many, now: now, zone: zone).count == 64)
+        #expect(ReminderPlanner.tomorrow("2026-12-02 14:30", now: now, zone: zone) == "2026-12-03 14:30")
+    }
+
+    @Test("reschedule ops are date.set on the field the item files under")
+    func ops() throws {
+        let es = try entries()
+        let card = try #require(es.first { $0.item.kind == "card" })
+        let op = AgendaOps.reschedule(card.item, to: "2026-12-05")
+        let text = GS(Self.book["Quadro.md"]!)
+        let out = try Ops.run(op.name, text, op.args, OpCtx(kind: "board", frontmatter: "inline"))
+        #expect(try OpsEdits.applyWire(text, out.edits).str.contains("@{2026-12-05}"))
+        let task = try #require(es.first { $0.title == "Revisar" })
+        #expect(AgendaOps.rescheduleField(task.item) == "scheduled")
+    }
+
+    @Test("book.yaml round-trips and formats must carry a full date")
+    func settings() {
+        let s = BookDateSettings(timezone: "Europe/Lisbon", daily: DailyConfig(folder: "Notas/Dia", format: "YYYY/MM/DD", template: "Modelos/D.md"))
+        #expect(BookDateSettings.parseYAML(s.yaml) == s)
+        #expect(BookDateSettings.parseYAML("") == BookDateSettings())
+        #expect(BookDateSettings.validFormat("DD-MM-YYYY"))
+        #expect(!BookDateSettings.validFormat("YYYY-MM"))
+    }
+}
