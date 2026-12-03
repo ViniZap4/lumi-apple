@@ -110,6 +110,12 @@ public final class LumiPreferences {
         didSet { store.set(Keys.hrStyle, hrStyle.rawValue) }
     }
 
+    /// "Mostrar ícones de sites nos links": a favicon (from the book's
+    /// server) before external links; off → a generic globe.
+    public var showLinkFavicons: Bool {
+        didSet { store.set(Keys.showLinkFavicons, showLinkFavicons) }
+    }
+
     /// Show gutter line numbers in the vim editor.
     public var showLineNumbers: Bool {
         didSet { store.set(Keys.showLineNumbers, showLineNumbers) }
@@ -431,6 +437,7 @@ public final class LumiPreferences {
         self.readingWidth = measure.points
         self.density = ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable
         self.hrStyle = MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line
+        self.showLinkFavicons = store.bool(Keys.showLinkFavicons) ?? true
         self.motionLevel = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "")
             ?? ((store.bool(Keys.reduceMotion) ?? false) ? .reduced : .full)
         self.escapeSequences = EscapeSequences.decode(store.string(Keys.escapeSequences))
@@ -525,6 +532,7 @@ public final class LumiPreferences {
         static let readingMeasure = "reading_measure"
         static let density = "density"
         static let hrStyle = "hr_style"
+        static let showLinkFavicons = "link_favicons"
         static let linkFormat = "link_format"
         static let onLaunch = "on_launch"
         static let onBookOpen = "on_book_open"

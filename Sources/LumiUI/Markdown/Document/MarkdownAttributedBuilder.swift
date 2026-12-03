@@ -644,6 +644,7 @@ final class MarkdownAttributedBuilder {
                 var next = state
                 next.link = Self.url(from: destination)
                 next.color = palette.link
+                if let url = next.link, LinkFavicon.wantsIcon(url) { appendFavicon(url, state: next, into: out) }
                 appendInline(children, state: next, into: out)
             case let .image(_, alt):
                 var attrs = textAttributes(state)
@@ -690,6 +691,26 @@ final class MarkdownAttributedBuilder {
         if cursor < ns.length {
             out.append(NSAttributedString(string: ns.substring(from: cursor), attributes: textAttributes(state)))
         }
+    }
+
+    /// The site icon before an external link (batch 1203): a fixed-size
+    /// attachment (favicon or globe, resolved at draw time), part of the
+    /// link run so a click on it follows the link; copy skips it.
+    private func appendFavicon(_ url: URL, state: InlineBase, into out: NSMutableAttributedString) {
+        #if canImport(AppKit)
+        let font = fonts.font(size: state.size)
+        let side = LinkFavicon.side(fontSize: state.size)
+        let attachment = FaviconAttachment(host: FaviconHost.of(url), side: side,
+                                           tint: MarkdownPalette.mix(palette.link, palette.background, 0.65), capHeight: font.capHeight)
+        let run = NSMutableAttributedString(attachment: attachment)
+        run.addAttributes([
+            .font: font,
+            .link: url,
+            .lumiSourceText: "",
+            .kern: 0.28 * state.size,
+        ], range: NSRange(location: 0, length: run.length))
+        out.append(run)
+        #endif
     }
 
     static let tagRegex = try? NSRegularExpression(pattern: "(?:^|(?<=\\s))(#(?=[\\p{L}\\p{N}_/-]*[\\p{L}_/-])[\\p{L}\\p{N}_/-]+)")

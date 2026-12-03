@@ -253,7 +253,8 @@ struct MarkdownTextKitLayoutTests {
         let center = CGPoint(x: segment.midX + origin.x, y: segment.midY + origin.y)
         let hit = try #require(tv.linkHit(at: center))
         #expect(hit.value as? URL == URL(string: "https://example.com/x"))
-        #expect(hit.range == linkRange)
+        // The site icon before an external link is part of the link run.
+        #expect(hit.range == NSRange(location: linkRange.location - 1, length: linkRange.length + 1))
         // Far right of the same line is not on the link.
         #expect(tv.linkHit(at: CGPoint(x: 5, y: center.y + 400)) == nil)
     }

@@ -998,7 +998,7 @@ struct CanvasNodeCard: View {
         case .link:
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 6) {
-                    Image(systemName: "globe")
+                    LinkFaviconView(url: URL(string: node.url))
                     Text(URL(string: node.url)?.host ?? node.url)
                         .lineLimit(1)
                 }

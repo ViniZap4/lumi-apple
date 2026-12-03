@@ -770,12 +770,12 @@ struct KanbanChips: View {
                 let level = done ? KanbanCardMeta.DueLevel.later : KanbanCardMeta.dueLevel(due, today: today)
                 let tint: Color = level == .overdue ? theme.error : level == .soon ? theme.warning : theme.textDim
                 chip(tint: tint, strong: level != .later) {
-                    Image(systemName: "calendar")
+                    (level == .overdue ? DateIcon.overdue : DateIcon.due).image()
                     Text(KanbanCardMeta.dueLabel(due, today: today) + (meta.time.map { " · \($0)" } ?? ""))
                 }
                 .help(due + (meta.time.map { " \($0)" } ?? ""))
             } else if let time = meta.time {
-                chip(tint: theme.textDim) { Image(systemName: "clock"); Text(time) }
+                chip(tint: theme.textDim) { DateIcon.time.image(); Text(time) }
             }
             if let p = meta.priority {
                 chip(tint: Self.priorityColor(p), strong: true) {
@@ -796,11 +796,11 @@ struct KanbanChips: View {
                     .help("Estimativa")
             }
             if let r = meta.remind {
-                chip(tint: theme.textDim) { Label(r.count > 11 ? String(r.dropFirst(11)) : KanbanCardMeta.dueLabel(r, today: today), systemImage: "bell") }
+                chip(tint: theme.textDim) { DateIcon.remind.image(); Text(r.count > 11 ? String(r.dropFirst(11)) : KanbanCardMeta.dueLabel(r, today: today)) }
                     .help("Lembrete \(r)")
             }
             if meta.recurrence != nil {
-                chip(tint: theme.textDim) { Image(systemName: "repeat") }
+                chip(tint: theme.textDim) { DateIcon.recurrence.image() }
                     .help("Repete: \(meta.recurrence ?? "")")
             }
             let sub = meta.subtasks

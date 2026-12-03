@@ -34,6 +34,10 @@ struct LumiApp: App {
                 .environment(appState)
                 .environment(\.theme, appState.theme.tokens)
                 .environment(\.markdownHrStyle, appState.preferences.hrStyle)
+                // "Mostrar ícones de sites nos links" (off → globe).
+                .onChange(of: appState.preferences.showLinkFavicons, initial: true) { _, on in
+                    FaviconCenter.shared.enabled = on
+                }
                 .preferredColorScheme(preferredScheme)
                 .tint(appState.theme.tokens.primary)
                 // lumi://open… (SPEC-PARTE2 §8): handled by this window,
