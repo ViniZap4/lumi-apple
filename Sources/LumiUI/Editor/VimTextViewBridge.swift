@@ -147,6 +147,7 @@ struct VimTextViewBridge: NSViewRepresentable {
         textView.updateTheme(EditorStyler(theme: theme, fontSize: fontSize))
         textView.onOpenLink = onOpenLink
         textView.onHoverLink = onHoverLink
+        textView.linkNotice = context.environment.markdownLinkNotice?.href
         textView.headingAffordance.action = context.environment.markdownHeadingLink
         textView.applyPresentation(presentation, theme: theme)
         textView.applyWrapping(lineWrapping, in: scrollView)
@@ -233,6 +234,10 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     var onOpenLink: ((LiveLink) -> Void)?
     /// Pointer over / off a Live Preview link (hover card).
     var onHoverLink: ((LiveLink?, CGRect) -> Void)?
+    /// Ambiguous-link notices for the Live Preview styler.
+    var linkNotice: (@MainActor (String) -> String?)? {
+        didSet { live?.linkNotice = linkNotice }
+    }
     private var liveHoverArea: NSTrackingArea?
     private var lastHoverLinkRange: NSRange?
 
@@ -367,6 +372,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             typingAttributes = styler.baseAttributes
         case let .live(options):
             let styler = LivePreviewStyler(theme: theme, options: options)
+            styler.linkNotice = linkNotice
             styler.containerWidth = max(1, (textContainer?.size.width ?? bounds.width) - 2 * (textContainer?.lineFragmentPadding ?? 5))
             live = styler
             tlm.delegate = liveDelegate

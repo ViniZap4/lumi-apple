@@ -209,6 +209,8 @@ final class LivePreviewStyler {
     var containerWidth: CGFloat = 700
     /// Lines restyled by the last pass (tests).
     private(set) var lastRestyled: [Int] = []
+    /// Ambiguous-link notice for a note href (CONTRACT links §1).
+    var linkNotice: (@MainActor (String) -> String?)?
 
     struct HeightKey: Hashable {
         let payload: MarkdownBlockAttachment.Payload
@@ -727,6 +729,14 @@ final class LivePreviewStyler {
             case .inert: break
             }
             #endif
+            if case let .note(href) = link, let notice = linkNotice?(href) {
+                a[.underlineStyle] = LinkNoticeDecor.underline
+                a[.underlineColor] = palette.warning.withAlphaComponent(0.85)
+                a[.lumiLinkNotice] = notice
+                #if canImport(AppKit)
+                a[.toolTip] = notice + "\n" + ((a[.toolTip] as? String) ?? href)
+                #endif
+            }
         }
         if f.bullet, let marker {
             a[.foregroundColor] = MarkdownPlatformColor.clear

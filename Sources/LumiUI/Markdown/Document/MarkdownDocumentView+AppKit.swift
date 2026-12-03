@@ -216,6 +216,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     private var linkAction: MarkdownLinkAction = .systemDefault
     /// Hover-preview hook (the app's hover card); nil → path tooltip.
     var linkHover: MarkdownLinkHover?
+    /// Ambiguous-link notices (CONTRACT links §1).
+    var linkNotice: MarkdownLinkNotice?
     private var vaultRoot: URL?
     private(set) var style: MarkdownRenderStyle?
     private weak var attachedSink: NSScrollView?
@@ -375,6 +377,10 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
             content.performEditingTransaction(apply)
         } else {
             apply()
+        }
+        if let linkNotice, let style {
+            let changed = NSRange(location: update.range.location, length: update.replacement.length)
+            LinkNoticeDecor.decorate(storage, in: changed, palette: MarkdownPalette.shared(style.theme), notice: linkNotice)
         }
         overlays.retain(only: Self.liveAttachments(in: storage))
         textView.needsLayout = true
@@ -582,9 +588,13 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
                 _ = linkHover.handle(nil, .zero)
             }
         }
-        guard let hit, let label = LinkTooltipLabel.label(for: hit.value, vaultRoot: vaultRoot) else {
+        guard let hit, var label = LinkTooltipLabel.label(for: hit.value, vaultRoot: vaultRoot) else {
             hideTooltip()
             return
+        }
+        if hit.range.location < (textView.textStorage?.length ?? 0),
+           let notice = textView.textStorage?.attribute(.lumiLinkNotice, at: hit.range.location, effectiveRange: nil) as? String {
+            label = notice + "\n" + label
         }
         let work = DispatchWorkItem { [weak self] in
             self?.showTooltip(label: label, linkRect: hit.rect)
@@ -671,6 +681,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownScrollViewSink) private var scrollSink
     @Environment(\.markdownEmbedDepth) private var embedDepth
     @Environment(\.markdownLinkHover) private var linkHover
+    @Environment(\.markdownLinkNotice) private var linkNotice
     @Environment(\.markdownEmbedHost) private var embedHost
     @Environment(\.markdownEmbedChain) private var embedChain
     @Environment(\.markdownHeadingLink) private var headingLink
@@ -694,6 +705,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     }
 
     private func push(to controller: MarkdownDocumentController) {
+        controller.linkNotice = linkNotice
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,

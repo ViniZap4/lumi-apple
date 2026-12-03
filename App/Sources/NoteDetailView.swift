@@ -113,6 +113,7 @@ struct NoteDetailView: View {
                     onTableEdit: { appState.applyTableRequest($0) }
                 )
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+                .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             }
             // Note content resolves in by bands, top first, 70 ms after
             // the old page left (sequential, never a cross-fade of text).
@@ -143,6 +144,7 @@ struct NoteDetailView: View {
             }
             .environment(\.vimControllerSink) { appState.adoptEditor($0) }
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+            .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             // The vim mode colour sweeps down the editor's left edge.
             .overlay(alignment: .leading) {
                 if appState.preferences.vimEnabled {
@@ -188,6 +190,7 @@ struct NoteDetailView: View {
                     .presentation(live ? appState.livePresentation(baseURL: baseURL, vaultRoot: vaultRoot, live: true) : .source,
                                   onOpenLink: { appState.openLiveLink($0, from: appState.primaryLeaf) })
                     .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: appState.primaryLeaf) }
+                    .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
                     // Live centres its own reading column.
                     .readableEditorWidth(!live)
                 } else {

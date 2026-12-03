@@ -33,6 +33,17 @@ struct HoverRequest {
     var rect: CGRect
     var fromLeaf: PaneLeafID?
     var keyboard: Bool
+    /// The link's own notice (ambiguous wikilink).
+    var notice: String?
+    /// The hovered link as written (single-link convert).
+    var source: HoverLinkSource?
+}
+
+/// Where a hovered wikilink is written: the pane's note and the href as
+/// the surface reported it (the convert action finds it in the text).
+struct HoverLinkSource: Equatable {
+    var path: String
+    var target: String
 }
 
 struct HoverCardState: Equatable, Identifiable {
@@ -50,6 +61,8 @@ struct HoverCardState: Equatable, Identifiable {
     /// `[[nota#Título]]` / `#^id`: the source line of the target in
     /// `body` — the card shows the whole note scrolled there, flashed.
     var revealLine: Int?
+    var notice: String?
+    var source: HoverLinkSource?
 }
 
 /// The note a link is written in, when it is not the pane's own (a link
@@ -91,6 +104,52 @@ extension AppState {
             let t = $0.lowercased()
             return t == h || t == base || NoteTree.baseName(t) == base && h.hasSuffix(t)
         }
+    }
+
+    // MARK: Ambiguous wikilinks (CONTRACT links §1)
+
+    /// The wikilink target an href stands for in pane `leaf`'s note, nil
+    /// when it is not a wikilink (`[[#x]]` same-note links included).
+    func wikiTargetOf(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> String? {
+        let h = href.trimmingCharacters(in: .whitespaces)
+        let target: String?
+        switch wiki {
+        case true?: target = h
+        case false?: target = nil
+        case nil: target = wikiTarget(for: h, in: context?.text ?? paneText(leaf))
+        }
+        guard let target, !target.hasPrefix("#"), !LinkRouting.wikiName(target).isEmpty else { return nil }
+        return target
+    }
+
+    /// "Ambíguo: N notas com este nome…" for a wikilink written in
+    /// `fromPath`; nil when the bare name names one note.
+    func wikiNotice(_ target: String, from fromPath: String) -> String? {
+        let paths = linkNotes.map(LinkRouting.notePath)
+        if linkBookIndex?.paths != paths { linkBookIndex = LinkBookIndex(paths: paths) }
+        return linkBookIndex?.notice(target, from: fromPath)
+    }
+
+    func linkNoticeText(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> String? {
+        guard let target = wikiTargetOf(href, from: leaf, wiki: wiki, context: context) else { return nil }
+        return wikiNotice(target, from: context?.path ?? panePath(leaf) ?? "")
+    }
+
+    /// The reader / Live Preview notice hook for pane `leaf`.
+    func linkNotice(from leaf: PaneLeafID?) -> MarkdownLinkNotice {
+        MarkdownLinkNotice(
+            url: { [weak self] url in
+                guard let self, let href = self.readerHref(url) else { return nil }
+                return self.linkNoticeText(href, from: leaf)
+            },
+            href: { [weak self] href in self?.linkNoticeText(href, from: leaf) }
+        )
+    }
+
+    /// The hover card's notice and convert source for a link.
+    func hoverExtras(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> (String?, HoverLinkSource?) {
+        guard let target = wikiTargetOf(href, from: leaf, wiki: wiki), let path = panePath(leaf) else { return (nil, nil) }
+        return (wikiNotice(target, from: path), HoverLinkSource(path: path, target: target))
     }
 
     func classifyLink(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> LinkTarget {
@@ -175,8 +234,9 @@ extension AppState {
         if url.isFileURL {
             guard let root = session?.rootURL.standardizedFileURL.path else { return nil }
             let p = url.standardizedFileURL.path
-            guard p.hasPrefix(root + "/") else { return nil }
-            let rel = String(p.dropFirst(root.count + 1))
+            // A rooted markdown link (`[x](/a/b.md)`) resolved to the
+            // filesystem root: `/` is the book root (CONTRACT links §1).
+            let rel = p.hasPrefix(root + "/") ? String(p.dropFirst(root.count + 1)) : String(p.drop { $0 == "/" })
             let ext = (rel as NSString).pathExtension.lowercased()
             guard ext == "md" || ext == "canvas" || ext.isEmpty else { return nil }
             // Keep `#Título` / `#^id` for heading / block navigation.
@@ -317,7 +377,9 @@ extension AppState {
                 self.hoverLinkLeft()
                 return false
             }
-            self.hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false), key: target.key)
+            let (notice, source) = self.hoverExtras(href, from: leaf)
+            self.hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false,
+                                                notice: notice, source: source), key: target.key)
             return true
         }
     }
@@ -329,19 +391,24 @@ extension AppState {
             return
         }
         let target: HoverTarget?
+        var extras: (String?, HoverLinkSource?) = (nil, nil)
         switch link {
-        case let .note(href): target = hoverTarget(href: href, from: leaf)
+        case let .note(href):
+            target = hoverTarget(href: href, from: leaf)
+            extras = hoverExtras(href, from: leaf)
         case let .external(href): target = .external(href)
         case .inert: target = nil
         }
         guard let target else { hoverLinkLeft(); return }
-        hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false), key: target.key)
+        hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false,
+                                       notice: extras.0, source: extras.1), key: target.key)
     }
 
     /// `K`: the card for the link under the cursor / the selected link.
     func hoverFromKeyboard() {
         let leaf = focusedLeaf
         var target: HoverTarget?
+        var extras: (String?, HoverLinkSource?) = (nil, nil)
         var rect = CGRect.zero
         if focusedPane != .preview, let editor = paneEditor(leaf) {
             guard let l = editor.linkUnderCursor else {
@@ -349,10 +416,12 @@ extension AppState {
                 return
             }
             target = hoverTarget(href: l.href, from: leaf, wiki: l.wiki)
+            extras = hoverExtras(l.href, from: leaf, wiki: l.wiki)
             let frame = paneGlobalFrames[leaf] ?? CGRect(origin: hintRegistry.globalOrigin, size: hintRegistry.bounds.size)
             rect = CGRect(x: frame.minX + 48, y: frame.minY + 56, width: 1, height: 1)
         } else if let (url, r) = MarkdownReading.selectedLink(in: paneScrollView(leaf)), let href = readerHref(url) {
             target = hoverTarget(href: href, from: leaf)
+            extras = hoverExtras(href, from: leaf)
             rect = r
         } else {
             showToast("no link here — click one or F labels the links", tone: .warning)
@@ -361,7 +430,8 @@ extension AppState {
         guard let target else { return }
         hoverReturnSlot = currentSlot
         resignTextResponder()
-        hoverIntent.showNow(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: true), key: target.key)
+        hoverIntent.showNow(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: true,
+                                         notice: extras.0, source: extras.1), key: target.key)
     }
 
     /// The card's reader attached its scroll view: a heading / block
@@ -383,7 +453,9 @@ extension AppState {
 
     private func showHoverCard(_ req: HoverRequest) {
         let anchor = req.rect.offsetBy(dx: -hintRegistry.globalOrigin.x, dy: -hintRegistry.globalOrigin.y)
-        let card = HoverCardState(target: req.target, anchor: anchor, fromLeaf: req.fromLeaf, keyboard: req.keyboard)
+        var card = HoverCardState(target: req.target, anchor: anchor, fromLeaf: req.fromLeaf, keyboard: req.keyboard)
+        card.notice = req.notice
+        card.source = req.source
         withMotion(.fast) { hoverCard = card }
         hoverPendingCtrlW = false
         if case let .note(n, anchor) = req.target { loadHoverBody(card.id, note: n, anchor: anchor) }

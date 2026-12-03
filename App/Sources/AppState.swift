@@ -329,6 +329,8 @@ final class AppState {
     /// The hovered note's full text (links inside the card resolve
     /// against it).
     @ObservationIgnored var hoverRawText: String?
+    /// The open book's link index (ambiguous-wikilink notices).
+    @ObservationIgnored var linkBookIndex: LinkBookIndex?
     /// The hover card whose heading / block target was already scrolled
     /// to (once per card).
     @ObservationIgnored var hoverRevealed: UUID?

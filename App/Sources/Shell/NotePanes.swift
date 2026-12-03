@@ -295,6 +295,7 @@ struct SecondaryNotePane: View {
                     appState.paneReaders[leaf] = reader
                 })
                 .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
+                .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
             }
         }
     }
@@ -321,6 +322,7 @@ struct SecondaryNotePane: View {
                                                                noteKey: path) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: leaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
+                .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .readableEditorWidth(!live)
                 .environment(\.vimControllerSink) { appState.adoptPaneEditor($0, leaf: leaf) }
             } else {
@@ -344,6 +346,7 @@ struct SecondaryNotePane: View {
             .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true, noteKey: path) : .source,
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })
             .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
+            .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
             .readableEditorWidth(!live)
             .environment(\.vimControllerSink) { appState.adoptPaneEditor($0, leaf: leaf) }
             .id(ObjectIdentifier(s))

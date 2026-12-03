@@ -286,6 +286,7 @@ struct RemoteNoteDetailView: View {
                 onTableEdit: canEditNotes ? { appState.applyTableRequest($0) } : nil
             )
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+            .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
         }
         .id(listRow.id)
     }
@@ -317,6 +318,7 @@ struct RemoteNoteDetailView: View {
         }
         .environment(\.vimControllerSink) { appState.adoptEditor($0) }
         .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+        .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
     }
 
     @ViewBuilder
@@ -340,6 +342,7 @@ struct RemoteNoteDetailView: View {
                 .presentation(appState.noteRoute == .editor(live: true) ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: appState.primaryLeaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: appState.primaryLeaf) }
+                .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
                 .readableEditorWidth(appState.noteRoute != .editor(live: true))
                 // One editor per replica: a new session remounts it.
                 .id(ObjectIdentifier(session))

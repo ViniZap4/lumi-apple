@@ -534,6 +534,11 @@ public struct HoverCardView: View {
     /// A canvas / board target: drawn as a mini canvas / board instead of
     /// its raw text.
     public var structured: StructuredMini?
+    /// A quiet warning about the link itself (CONTRACT links §1: an
+    /// ambiguous wikilink — the card names the note it picked).
+    public var notice: String?
+    /// "Converter em link markdown" for the hovered wikilink (§3).
+    public var onConvert: (() -> Void)?
     @Environment(\.theme) private var theme
 
     public static let size = HoverPreview.cardSize
@@ -558,6 +563,7 @@ public struct HoverCardView: View {
                 .padding(.trailing, 8)
                 .padding(.top, 10)
                 .padding(.bottom, 8)
+            if notice != nil || onConvert != nil { noticeRow }
             Hairline()
             content
             if keyboard { keyHints }
@@ -711,6 +717,28 @@ public struct HoverCardView: View {
                 .padding(.vertical, 10)
                 .frame(maxWidth: .infinity, alignment: .leading)
         }
+    }
+
+    /// The link's notice (ambiguous wikilink) and the convert action.
+    private var noticeRow: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            if let notice {
+                Image(systemName: "exclamationmark.triangle")
+                    .font(.system(size: 10))
+                    .foregroundStyle(theme.warning)
+                Text(notice)
+                    .font(ShellFont.small)
+                    .foregroundStyle(theme.textDim)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            Spacer(minLength: 4)
+            if let onConvert { quiet("converter em link markdown", keys: nil, action: onConvert) }
+        }
+        .padding(.leading, 14)
+        .padding(.trailing, 8)
+        .padding(.bottom, 6)
+        .accessibilityElement(children: .combine)
     }
 
     /// Keyboard card (`K`): the keys, one quiet line.

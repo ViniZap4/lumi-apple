@@ -281,7 +281,8 @@ struct ShellMain: View {
         .environment(\.lumiAttachmentUploader, appState.editorAttachmentUploader)
         .environment(\.lumiSuggestOptions, SuggestOptions(words: appState.preferences.suggestWords,
                                                          snippets: appState.preferences.suggestSnippets,
-                                                         closers: appState.preferences.suggestClosers))
+                                                         closers: appState.preferences.suggestClosers,
+                                                         linkFormat: appState.preferences.linkFormat))
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in

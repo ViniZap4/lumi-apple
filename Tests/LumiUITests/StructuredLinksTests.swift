@@ -27,14 +27,23 @@ struct StructuredLinksTests {
             ExplorerNote(id: "b", path: "Componentes/Blocos reutilizáveis.md", title: "Blocos reutilizáveis"),
             ExplorerNote(id: "q", path: "Quadros/Sprint.md", title: "Sprint"),
         ]
+        // Markdown hrefs are exact (CONTRACT links §1); the host maps a
+        // rendered wikilink back to the `[[…]]` written in the card and
+        // resolves that with the wiki rules (AppState.classifyLink).
+        func classify(_ url: URL) -> LinkTarget {
+            let file = LinkRouting.rawFile(url.absoluteString)
+            let stem = NoteTree.stem(file)
+            let target = LinkRouting.wikiTargetList(in: Self.card).first { NoteTree.baseName($0) == stem } ?? file
+            return LinkRouting.classify(notes, from: "Quadros/Sprint.md", href: target, wiki: true)
+        }
         let first = try #require(urls.first)
-        guard case let .note(n) = LinkRouting.classify(notes, from: "Quadros/Sprint.md", href: first.absoluteString) else {
+        guard case let .note(n) = classify(first) else {
             Issue.record("not a note: \(first)"); return
         }
         #expect(n.path == "Formatação/Texto e citações.md")
         #expect(LinkRouting.anchor(of: first.absoluteString) == "Citações")
         let second = try #require(urls.last)
-        guard case let .note(m) = LinkRouting.classify(notes, from: "Quadros/Sprint.md", href: second.absoluteString) else {
+        guard case let .note(m) = classify(second) else {
             Issue.record("not a note: \(second)"); return
         }
         #expect(m.path == "Componentes/Blocos reutilizáveis.md")
