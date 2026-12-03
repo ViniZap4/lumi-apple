@@ -92,7 +92,11 @@ private struct HintTargetModifier: ViewModifier {
 extension AppState {
     func startHints() {
         let targets: [HintTarget]
-        if focusedPane == .preview {
+        if inicioVisible, !dates.isOpen {
+            // Início covers the panes: only its own rows, actions and links
+            // (a reader behind it must not lend stale targets).
+            targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("inicio.") })
+        } else if focusedPane == .preview {
             // Reading the split preview: its links, checkboxes and copy
             // buttons only.
             let items = MarkdownReading.hintTargets(in: activeSplit?.previewScrollView)
@@ -104,7 +108,7 @@ extension AppState {
             targets = hintRegistry.visible
         }
         guard !targets.isEmpty else {
-            showToast("nothing to click here")
+            showToast("Nada para clicar aqui")
             return
         }
         hintSession = HintSession(targets: targets, labels: HintLabels.make(targets.count))

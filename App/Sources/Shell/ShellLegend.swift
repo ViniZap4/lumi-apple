@@ -14,6 +14,9 @@ extension AppState {
         }
         if hoverCard?.keyboard == true { return .hover }
         if showFloatingExplorer { return floatingLevel == .books ? .books : .explorer }
+        // Início over an open book takes the keys (AppState+Shell routes
+        // them there): its legend, not the reader's behind it.
+        if inicioVisible, !dates.isOpen { return .books }
         if let leaf = focusedSecondary {
             if paneView(leaf).isEditing {
                 return preferences.vimEnabled ? (paneVim[leaf]?.legendContext ?? .normal) : .insert
@@ -33,6 +36,7 @@ extension AppState {
     /// in priority order (the line fits as many as the width allows).
     var legendItems: [LegendItem] {
         let ctx = legendContext
+        if ctx == .books, inicioVisible, !showFloatingExplorer, inicio.menu != nil { return Self.inicioMenuLegendItems }
         if ctx == .books, inicioVisible, !showFloatingExplorer, shellPending.isEmpty { return Self.inicioLegendItems }
         switch ctx {
         case .explorer, .reader, .preview, .sidebar, .home, .hover, .books:

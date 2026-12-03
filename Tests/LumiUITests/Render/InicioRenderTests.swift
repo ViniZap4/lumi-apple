@@ -50,7 +50,7 @@ struct InicioRenderTests {
     }
 
     func view(_ theme: LumiTheme, nav: InicioNav?, empty: Bool = false, filter: String = "", typing: Bool = false,
-              scope: String = "Todos os livros", recents: [InicioRecentRow]? = nil) throws -> some View {
+              scope: String = "Todos os livros", recents: [InicioRecentRow]? = nil, menu: InicioMenuState? = nil) throws -> some View {
         let h = try Self.hoje()
         let t = theme.tokens
         return InicioView(
@@ -60,7 +60,7 @@ struct InicioRenderTests {
             recents: empty ? [] : recents ?? Self.recents, groups: empty ? [] : Self.groups(t).map { g in
                 InicioBookGroup(id: g.id, title: g.title, subtitle: g.subtitle, books: g.books.filter { InicioFilter.matches(filter, $0.name) })
             }, nav: nav, callbacks: InicioCallbacks(),
-            filter: filter, filterTyping: typing, recentsScope: scope)
+            filter: filter, filterTyping: typing, recentsScope: scope, menu: menu)
             .environment(\.lumiMotionPolicy, .reduced)
     }
 
@@ -104,6 +104,23 @@ struct InicioRenderTests {
         try PanesRenderTests.render(filtered, size: CGSize(width: 1000, height: 620), theme: .tokyoNight, name: "home2-mac-books-filter-dark")
         try PanesRenderTests.render(BookBackdropView(name: "Exemplos").environment(\.lumiMotionPolicy, .reduced),
                                     size: CGSize(width: 1000, height: 620), theme: .tokyoNight, name: "home2-mac-backdrop-dark")
+    }
+
+    @Test("keyboard pass: the row menu and the status picker under the cursor row, the cursor bar")
+    func keyboardPass() throws {
+        let h = try Self.hoje()
+        let at = InicioNav(section: .hoje, index: 1)
+        let entry = h.items[1]
+        var menu = InicioMenuState(title: entry.title, entries: InicioMenu.entries(.hoje, entry: entry, today: Self.today), anchor: at)
+        _ = menu.key(.char("j"))
+        #expect(menu.entries[menu.cursor].action == .split)
+        try PanesRenderTests.render(try view(.tokyoNight, nav: at, menu: menu),
+                                    size: CGSize(width: 1200, height: 980), theme: .tokyoNight, name: "inicio-kb-mac-menu-dark")
+        let status = InicioMenuState(kind: .status, title: "Status", entries: InicioMenu.statuses(StatusSet.default, symbol: " ", modifier: ""), anchor: at)
+        try PanesRenderTests.render(try view(.defaultLight, nav: at, menu: status),
+                                    size: CGSize(width: 1200, height: 1200), theme: .defaultLight, name: "inicio-kb-mac-status-light")
+        try PanesRenderTests.render(try view(.tokyoNight, nav: InicioNav(section: .acoes, index: 2)),
+                                    size: CGSize(width: 1200, height: 860), theme: .tokyoNight, name: "inicio-kb-mac-acoes-dark")
     }
 
     static func shelf(_ t: ThemeTokens) -> [ShelfAccount] {

@@ -95,6 +95,8 @@ public struct InicioCallbacks {
     public var select: (InicioNav) -> Void
     /// "Transformar em nota" on a Hoje item (SPEC-TEMPLATES §6.2).
     public var promote: ((AgendaEntry) -> Void)?
+    /// A row of the open menu / status picker was clicked.
+    public var menuPick: (InicioMenuAction) -> Void = { _ in }
 
     public init(toggle: @escaping (AgendaEntry) -> Void = { _ in }, openToday: @escaping (AgendaEntry) -> Void = { _ in },
                 openRecent: @escaping (Int) -> Void = { _ in }, openBook: @escaping (String) -> Void = { _ in },
@@ -131,13 +133,16 @@ public struct InicioView: View {
     let filterTyping: Bool
     /// "Todos os livros" or the book Recentes shows (`f`).
     let recentsScope: String
+    /// The open row menu / status picker (under its row).
+    let menu: InicioMenuState?
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
 
     public init(greeting: String, date: String, accounts: [InicioAccountDot], today: [AgendaEntry], todayTotal: Int,
                 day: String, todayLoading: Bool, recents: [InicioRecentRow], groups: [InicioBookGroup], nav: InicioNav?,
                 callbacks: InicioCallbacks, filter: String = "", filterTyping: Bool = false,
-                recentsScope: String = "Todos os livros") {
+                recentsScope: String = "Todos os livros", menu: InicioMenuState? = nil) {
+        self.menu = menu
         self.filter = filter
         self.filterTyping = filterTyping
         self.recentsScope = recentsScope
@@ -265,7 +270,9 @@ public struct InicioView: View {
                     .contentShape(Capsule())
                 }
                 .buttonStyle(LiftButtonStyle(enabled: motion.allowed))
+                .scaleEffect(selected(.acoes, i) ? 1.03 : 1)
                 .id(Self.anchor(InicioNav(section: .acoes, index: i)))
+                .lumiHint("inicio.acao.\(a.rawValue)") { callbacks.action(a) }
             }
         }
         .padding(.vertical, 2)
@@ -302,18 +309,24 @@ public struct InicioView: View {
             }
             let actions = AgendaActions(toggle: callbacks.toggle, open: { e, _ in callbacks.openToday(e) }, promote: callbacks.promote)
             ForEach(Array(today.enumerated()), id: \.element.id) { i, e in
+                let at = InicioNav(section: .hoje, index: i)
                 AgendaRow(entry: e, today: day, selected: selected(.hoje, i), actions: actions)
-                    .id(Self.anchor(InicioNav(section: .hoje, index: i)))
+                    .overlay(alignment: .leading) { cursorBar(selected(.hoje, i)) }
+                    .id(Self.anchor(at))
                     .onTapGesture(count: 2) { callbacks.openToday(e) }
-                    .onTapGesture { callbacks.select(InicioNav(section: .hoje, index: i)) }
+                    .onTapGesture { callbacks.select(at) }
+                    .lumiHint("inicio.hoje.\(e.id)") { callbacks.select(at); callbacks.openToday(e) }
                     .staggerIn(i, active: motion.allowed)
+                menuCard(at)
             }
             HStack(spacing: 14) {
                 if todayTotal > today.count {
                     Text("+\(todayTotal - today.count) na agenda").font(ShellFont.small).foregroundStyle(theme.ramp.ink3)
                 }
                 link("Ver agenda", "␣da") { callbacks.action(.agenda) }
+                    .lumiHint("inicio.link.agenda") { callbacks.action(.agenda) }
                 link("Nota de hoje", "␣dh") { callbacks.action(.today) }
+                    .lumiHint("inicio.link.hoje") { callbacks.action(.today) }
             }
             .padding(.top, 8)
         }
@@ -374,8 +387,12 @@ public struct InicioView: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(LiftButtonStyle(enabled: motion.allowed))
+                .overlay(alignment: .leading) { cursorBar(on) }
                 .id(Self.anchor(InicioNav(section: .recentes, index: i)))
+                .lumiHint("inicio.recente.\(r.id)") { callbacks.openRecent(i) }
+                .contextMenu { menuItems(InicioNav(section: .recentes, index: i)) }
                 .staggerIn(i, active: motion.allowed)
+                menuCard(InicioNav(section: .recentes, index: i))
             }
         }
     }
@@ -397,7 +414,9 @@ public struct InicioView: View {
                 sectionTitle(.livros, count: flat.isEmpty ? "" : "\(flat.count)")
                 Spacer()
                 link("Novo livro", "") { callbacks.newBook() }
+                    .lumiHint("inicio.link.novo-livro") { callbacks.newBook() }
                 link("Vincular pasta", "") { callbacks.linkBook() }
+                    .lumiHint("inicio.link.vincular") { callbacks.linkBook() }
             }
             if flat.isEmpty {
                 Text(filtering ? "Nenhum livro com esse nome."
@@ -421,6 +440,45 @@ public struct InicioView: View {
         }
     }
 
+    // MARK: Cursor and the row menu (keyboard pass, owner 2026-12-03)
+
+    /// The cursor's accent bar: grows in on the snappy spring each time the
+    /// cursor lands on a row (instant under Reduce Motion).
+    @ViewBuilder
+    private func cursorBar(_ on: Bool) -> some View {
+        if on {
+            Capsule()
+                .fill(theme.primary)
+                .frame(width: 3)
+                .padding(.vertical, 5)
+                .transition(motion.allowed ? .scale(scale: 0.25, anchor: .center).combined(with: .opacity) : .identity)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// Right click: the same actions as `m` (InicioMenu), on that row.
+    @ViewBuilder
+    private func menuItems(_ at: InicioNav) -> some View {
+        ForEach(InicioMenu.entries(at.section), id: \.label) { e in
+            Button("\(e.label)") {
+                callbacks.select(at)
+                callbacks.menuPick(e.action)
+            }
+        }
+    }
+
+    /// The open menu / status picker, under its row.
+    @ViewBuilder
+    private func menuCard(_ at: InicioNav) -> some View {
+        if let menu, menu.anchor == at {
+            InicioMenuCard(menu: menu, pick: callbacks.menuPick)
+                .padding(.leading, 28)
+                .padding(.vertical, 4)
+                .transition(motion.allowed ? .opacity.combined(with: .offset(y: -4)).combined(with: .scale(scale: 0.98, anchor: .top)) : .identity)
+        }
+    }
+
     private func bookList(_ flat: [InicioBookCard]) -> some View {
         let ramp = theme.ramp
         return VStack(alignment: .leading, spacing: 2) {
@@ -440,12 +498,65 @@ public struct InicioView: View {
                                          symbol: b.isLocal ? "folder" : "book.closed", selected: selected(.livros, i), isOpen: b.isOpen)
                         }
                         .buttonStyle(LiftButtonStyle(enabled: motion.allowed))
+                        .overlay(alignment: .leading) { cursorBar(selected(.livros, i)) }
                         .simultaneousGesture(TapGesture().onEnded { callbacks.select(InicioNav(section: .livros, index: i)) })
                         .id(Self.anchor(InicioNav(section: .livros, index: i)))
+                        .lumiHint("inicio.livro.\(b.id)") { callbacks.openBook(b.id) }
+                        .contextMenu { menuItems(InicioNav(section: .livros, index: i)) }
                         .staggerIn(i, active: motion.allowed)
+                        menuCard(InicioNav(section: .livros, index: i))
                     }
                 }
             }
         }
+    }
+}
+
+
+/// The row menu / status picker as a small card: one row per action with
+/// its letter; the keyboard cursor lit (j/k, ⏎, Esc, the letters).
+struct InicioMenuCard: View {
+    let menu: InicioMenuState
+    let pick: (InicioMenuAction) -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        VStack(alignment: .leading, spacing: 1) {
+            Text(menu.title.uppercased())
+                .font(ShellFont.small)
+                .tracking(LumiType.trackingCaps * 10.5)
+                .foregroundStyle(ramp.ink3)
+                .padding(.horizontal, 10)
+                .padding(.top, 6)
+                .padding(.bottom, 3)
+            ForEach(Array(menu.entries.enumerated()), id: \.offset) { i, e in
+                let on = i == menu.cursor
+                Button { pick(e.action) } label: {
+                    HStack(spacing: 10) {
+                        Text(e.checked ? "✓" : "").font(ShellFont.small).foregroundStyle(theme.primary).frame(width: 10)
+                        Text(e.label).font(ShellFont.row).foregroundStyle(e.disabled ? ramp.ink4 : ramp.ink1).lineLimit(1)
+                        Spacer(minLength: 16)
+                        if !e.key.isEmpty { KeyCap(e.key) }
+                    }
+                    .padding(.horizontal, 10)
+                    .frame(height: 26)
+                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on && !e.disabled ? theme.selectionRow : .clear))
+                    .overlay(alignment: .leading) {
+                        if on && !e.disabled { Capsule().fill(theme.primary).frame(width: 2).padding(.vertical, 5) }
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(e.disabled)
+            }
+        }
+        .padding(4)
+        .frame(width: 340, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ramp.surface1))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(ramp.accentLine, lineWidth: 0.5))
+        .shadow(color: .black.opacity(0.18), radius: 12, y: 6)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(menu.title)
     }
 }

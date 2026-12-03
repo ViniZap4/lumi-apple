@@ -146,6 +146,12 @@ public struct ShellKeymap: Sendable {
         count = nil
     }
 
+    /// Whether the chord prefix `p` (no count) is armed: a caller with
+    /// its own second keys (Início's `gS`) reads it before feeding.
+    public func isArmed(_ p: Character, now: TimeInterval) -> Bool {
+        prefix == p && count == nil && now - prefixAt < Self.chordTimeout
+    }
+
     /// Keys typed but not yet resolved (`5`, `g`, `5g`) — the legend shows
     /// their continuations.
     public var pendingDisplay: String {
