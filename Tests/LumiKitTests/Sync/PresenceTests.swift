@@ -130,7 +130,7 @@ extension YrsSerial {
             let token = b.observeRemoteCursors { updates.append($0) }
             a.start()
             b.start()
-            #expect(await eventually { a.phase == .live && b.phase == .live })
+            #expect(await eventually { a.phase == .live && b.phase == .live && !a.peers.isEmpty })
             a.publishPresence(anchor: 6, head: 6, mode: .normal)
             a.flushPresence()
             #expect(await eventually { updates.last?.cursors.first?.head == 6 })
@@ -163,13 +163,26 @@ extension YrsSerial {
             let a = presenceSession(connector, user: "ana")
             a.start()
             #expect(await eventually { a.phase == .live })
-            let before = room.received.filter { $0.type == YProtocol.messageAwareness }.count
+            // Alone: nothing is computed or sent.
+            var before = room.received.filter { $0.type == YProtocol.messageAwareness }.count
             a.publishPresence(anchor: 1, head: 1, mode: .normal)
             a.flushPresence()
+            #expect(room.received.filter { $0.type == YProtocol.messageAwareness }.count == before)
+            #expect(a.awarenessLocalJSONForTests?.contains("cursor") != true)
+            // A peer arrives: the caret goes out once, not twice.
+            let b = presenceSession(connector, user: "bia")
+            b.start()
+            #expect(await eventually { !a.peers.isEmpty && a.awarenessLocalJSONForTests?.contains("cursor") == true })
+            before = room.received.filter { $0.type == YProtocol.messageAwareness }.count
             a.flushPresence(now: Date().addingTimeInterval(1))
-            let after = room.received.filter { $0.type == YProtocol.messageAwareness }.count
-            #expect(after == before + 1)
+            a.flushPresence(now: Date().addingTimeInterval(2))
+            #expect(room.received.filter { $0.type == YProtocol.messageAwareness }.count == before)
+            // publishPresence never computes inline (the typing path).
+            a.publishPresence(anchor: 2, head: 2, mode: .insert)
+            #expect(room.received.filter { $0.type == YProtocol.messageAwareness }.count == before)
+            #expect(await eventually { a.awarenessLocalJSONForTests?.contains("insert") == true })
             a.destroy()
+            b.destroy()
 
             let r = NoteSyncSession(vaultID: UUID(), noteID: "n1", connector: connector,
                                     user: AwarenessUser(username: "rui", displayName: "Rui"), mode: .read)

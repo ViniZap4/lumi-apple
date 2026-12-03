@@ -50,7 +50,9 @@ let package = Package(
         .testTarget(
             name: "LumiKitTests",
             dependencies: ["LumiKit"],
-            path: "Tests/LumiKitTests"
+            path: "Tests/LumiKitTests",
+            // Cross-check fixtures are read from disk by path.
+            exclude: ["Fixtures"]
         ),
         .testTarget(
             name: "LumiUITests",

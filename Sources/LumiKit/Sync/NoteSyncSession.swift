@@ -646,7 +646,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
                 }
                 phase = .live
                 // A caret reported before the first sync goes out now.
-                if sentPresence == nil, wantedPresence != nil { flushPresence() }
+                if sentPresence == nil { schedulePresenceFlush() }
             case YProtocol.syncUpdate:
                 guard lineageVerified else { return }
                 applyRemoteUpdate(msg.body)
@@ -765,13 +765,15 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     private func awarenessChanged() {
         let p = awareness.peers
         if p != peers { peers = p }
+        // A peer may have just arrived: it needs our caret.
+        if wantedPresence != sentPresence || revision != sentPresenceRevision { schedulePresenceFlush() }
         let states = awareness.peerCursors
         guard states != cursorStates else { return }
         cursorStates = states
         scheduleCursorResolve()
     }
 
-    /// Coalesce resolutions (one scratch clone per main-actor turn).
+    /// Coalesce resolutions (one state read per main-actor turn).
     private func scheduleCursorResolve() {
         guard !cursorResolveScheduled else { return }
         cursorResolveScheduled = true
@@ -839,20 +841,26 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         var mode: PeerMode
     }
 
-    /// The local editor's selection and mode. Throttled; each publish
-    /// costs one scratch clone of the replica (relative positions).
+    /// The local editor's selection and mode. Cheap and safe on the
+    /// typing path: it only records the wish. The relative positions
+    /// are computed later on the main run loop (trailing, at most every
+    /// `presenceThrottle`), and not at all while no peer is present —
+    /// a peer arriving gets the latest caret then.
     public func publishPresence(anchor: Int, head: Int, mode: PeerMode) {
         guard localUser != nil, !destroyed else { return }
         wantedPresence = LocalPresence(anchor: anchor, head: head, mode: mode)
-        guard !presenceScheduled else { return }
-        let wait = max(0, lastPresenceAt.addingTimeInterval(Self.presenceThrottle).timeIntervalSinceNow)
-        if wait == 0 {
-            flushPresence()
-            return
-        }
+        schedulePresenceFlush()
+    }
+
+    private var hasPresencePeers: Bool { !awareness.remoteStates.isEmpty }
+
+    private func schedulePresenceFlush() {
+        guard !presenceScheduled, hasPresencePeers, wantedPresence != nil else { return }
         presenceScheduled = true
+        let wait = max(0, lastPresenceAt.addingTimeInterval(Self.presenceThrottle).timeIntervalSinceNow)
         Task { @MainActor [weak self] in
-            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            // Always after the current event (the keystroke) finishes.
+            if wait > 0 { try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000)) } else { await Task.yield() }
             guard let self else { return }
             self.presenceScheduled = false
             self.flushPresence()
@@ -861,7 +869,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
 
     /// Send the wanted presence now (tests call it directly).
     func flushPresence(now: Date = Date()) {
-        guard let user = localUser, !destroyed, hasSynced, let want = wantedPresence else { return }
+        guard let user = localUser, !destroyed, hasSynced, hasPresencePeers, let want = wantedPresence else { return }
         guard want != sentPresence || revision != sentPresenceRevision else { return }
         let rel = crdt.relativePositions(at: [want.anchor, want.head])
         guard let a = rel[0], let h = rel[1] else { return }

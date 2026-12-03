@@ -67,12 +67,12 @@ extension YrsSerial {
             #expect(r == [5, 1, 3, 1, 7])
         }
 
-        @Test("a deleted or unknown character does not resolve")
+        @Test("a deleted character resolves where it was (as Yjs does); an unknown one does not resolve")
         func deletedOrUnknown() throws {
             let (doc, id) = try typed("abc")
             doc.applyLocal(Replica.del(1, 1))
             let r = doc.resolve([pos(id, 1), pos(id, 2), YRelativePosition(item: YItemID(client: 7, clock: 99), tname: "content")])
-            #expect(r == [nil, 1, nil])
+            #expect(r == [1, 1, nil])
         }
 
         @Test("relative positions decode from y-codemirror's awareness JSON")

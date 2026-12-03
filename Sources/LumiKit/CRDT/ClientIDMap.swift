@@ -49,6 +49,9 @@ struct ClientIDMap {
         learn(ids)
     }
 
+    /// The real ID of one client as this replica stores it (alias → real).
+    func real(_ client: UInt64) -> UInt64 { realByAlias[client] ?? client }
+
     /// Outgoing update: alias → real server ID.
     func outgoing(update: Data) throws -> Data {
         guard !isEmpty, !update.isEmpty else { return update }
