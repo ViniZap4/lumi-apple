@@ -30,6 +30,8 @@ public struct KanbanBoardView: View {
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     /// Links inside cards (the host follows them).
     @Environment(\.structuredLinks) private var links
+    /// The host's issue panel for project cards (click / `md`).
+    @Environment(\.kanbanIssuePanel) private var issuePanel
     @FocusState private var focused: Bool
     @FocusState private var fieldFocused: Bool
     @FocusState private var filterFocused: Bool
@@ -88,7 +90,7 @@ public struct KanbanBoardView: View {
                         addLaneColumn
                     }
                     .padding(16)
-                    .padding(.trailing, model.detailCard != nil ? KanbanCardDetail.width : 0)
+                    .padding(.trailing, model.detailCard != nil ? KanbanCardDetail.width : model.issuePanelCard != nil ? KanbanIssuePanelBuilder.width : 0)
                     .animation(StructuredStyle.animation(animates), value: model.laneOrder.map { $0?.id })
                     .contentShape(Rectangle())
                     .simultaneousGesture(boardDrag)
@@ -116,7 +118,7 @@ public struct KanbanBoardView: View {
         .overlay(alignment: .topLeading) { KanbanDragGhost(model: model, animates: animates) }
         .overlay(alignment: .trailing) { detailPanel }
         .overlay(alignment: .bottom) { noticeView }
-        .overlay(alignment: .bottomTrailing) { if embedded && model.detailCard == nil { floatingTools } }
+        .overlay(alignment: .bottomTrailing) { if embedded && model.detailCard == nil && model.issuePanelCard == nil { floatingTools } }
         .background(theme.background)
         .focusable()
         .focusEffectDisabled()
@@ -365,9 +367,14 @@ public struct KanbanBoardView: View {
     /// The board's own "⋯" (toolbar): board-wide options.
     @ViewBuilder
     private var boardMenu: some View {
-        if model.isEditable {
+        if model.isEditable || (model.project != nil && model.canMoveCards) {
             Menu {
-                checkboxToggle
+                if model.isEditable { checkboxToggle }
+                if model.project?.promote != nil {
+                    let n = model.convertibleCount
+                    Button(n > 0 ? "Converter cartões em issues (\(n))" : "Converter cartões em issues") { model.convertCards() }
+                        .disabled(n == 0)
+                }
             } label: {
                 Image(systemName: "ellipsis.circle")
                     .font(.system(size: 13))
@@ -511,12 +518,21 @@ public struct KanbanBoardView: View {
             newCardField
         } else {
             KanbanCardView(card: vm.card, meta: vm.meta, today: today, focused: isFocused,
-                           selected: model.detailCard?.id == vm.id,
+                           selected: model.detailCard?.id == vm.id || model.issuePanelCard?.id == vm.id,
                            confirming: model.confirmKey == vm.id, editable: model.canMoveCards,
                            showCheckbox: model.showCheckboxes,
                            onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) },
                            onStatus: { change in model.setCursor(KanbanCursor(lane: li, card: ci)); model.setStatus(vm, change) })
                 .equatable()
+                // The issue note behind the card changed: a gentle pulse
+                // (the remote-edit flash; Reduce Motion: none).
+                .overlay {
+                    if animates, model.pulsedKeys.contains(vm.id) {
+                        RoundedRectangle(cornerRadius: 8).stroke(theme.accent, lineWidth: 1.5)
+                            .modifier(PulseFade(trigger: model.projectRev))
+                            .allowsHitTesting(false)
+                    }
+                }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.cardFrames[vm.id] = $0 }
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.setCursor(KanbanCursor(lane: li, card: ci)); model.startEdit(vm) }
@@ -524,7 +540,7 @@ public struct KanbanBoardView: View {
                     model.setCursor(KanbanCursor(lane: li, card: ci))
                     // A click on a link in the card follows it.
                     if links?.click() == true { return }
-                    if model.isEditable { model.openDetail(vm) }
+                    model.cardClicked(vm)
                     focused = true
                 }
                 .lumiHoverLift(1)
@@ -606,7 +622,12 @@ public struct KanbanBoardView: View {
 
     @ViewBuilder
     private var detailPanel: some View {
-        if let vm = model.detailCard {
+        if let vm = model.issuePanelCard, let make = issuePanel {
+            make.make(model, vm)
+                .frame(width: KanbanIssuePanelBuilder.width)
+                .frame(maxHeight: .infinity, alignment: .top)
+                .transition(animates ? .move(edge: .trailing).combined(with: .opacity) : .identity)
+        } else if let vm = model.detailCard {
             KanbanCardDetail(model: model, vm: vm, today: today)
                 .id(vm.id)
                 .transition(animates ? .move(edge: .trailing).combined(with: .opacity) : .identity)
@@ -955,5 +976,39 @@ struct BoardCalendar: View {
             }
         }
         .padding(16)
+    }
+}
+
+
+/// The host's issue panel on a project board (projects v2 §2): the app
+/// builds it (it edits the issue note through `issue.set`).
+public struct KanbanIssuePanelBuilder: @unchecked Sendable {
+    public static let width: CGFloat = 380
+    public let make: @MainActor (KanbanBoardModel, KanbanBoardModel.CardVM) -> AnyView
+
+    public init(_ make: @escaping @MainActor (KanbanBoardModel, KanbanBoardModel.CardVM) -> AnyView) {
+        self.make = make
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var kanbanIssuePanel: KanbanIssuePanelBuilder? = nil
+}
+
+/// A one-shot fade-out flash each time `trigger` changes.
+struct PulseFade: ViewModifier {
+    let trigger: Int
+    @State private var on = false
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(on ? 1 : 0)
+            .onAppear(perform: flash)
+            .onChange(of: trigger) { _, _ in flash() }
+    }
+
+    private func flash() {
+        on = true
+        withAnimation(.easeOut(duration: 0.9).delay(0.12)) { on = false }
     }
 }

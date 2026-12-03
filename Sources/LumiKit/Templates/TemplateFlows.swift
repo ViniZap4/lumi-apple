@@ -184,6 +184,11 @@ public struct LocalOpPlan: Sendable {
     public struct Create: Equatable, Sendable {
         public var path: String
         public var text: String
+
+        public init(path: String, text: String) {
+            self.path = path
+            self.text = text
+        }
     }
 
     public struct Rewrite: Equatable, Sendable {
@@ -194,6 +199,14 @@ public struct LocalOpPlan: Sendable {
         public var edits: [TextEdit]
         /// Sequential edits turning `after` back into `before`.
         public var inverse: [TextEdit]
+
+        public init(path: String, before: String, after: String, edits: [TextEdit], inverse: [TextEdit]) {
+            self.path = path
+            self.before = before
+            self.after = after
+            self.edits = edits
+            self.inverse = inverse
+        }
     }
 
     public var creates: [Create] = []

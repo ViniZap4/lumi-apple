@@ -271,3 +271,145 @@ public extension ProjectSheetModel {
         Task { @MainActor in await f(self) }
     }
 }
+
+// MARK: - Numbers count up softly (projects v2 §4)
+
+/// A number that counts up from 0 when it appears and glides to a new
+/// value when it changes (the gentle spring). Reduce Motion: the value at
+/// once.
+public struct CountUpText: View {
+    let value: Double
+    let format: (Double) -> String
+    @Environment(\.lumiMotionPolicy) private var motion
+    @State private var shown: Double?
+
+    public init(_ value: Double, format: @escaping (Double) -> String = { PMFormat.est($0) }) {
+        self.value = value
+        self.format = format
+    }
+
+    public var body: some View {
+        CountUpLabel(value: shown ?? value, format: format)
+            .onAppear {
+                guard let a = motion.animation(.gentle), value > 0 else { return }
+                shown = 0
+                withAnimation(a.delay(0.05)) { shown = value }
+            }
+            .onChange(of: value) { _, v in
+                if let a = motion.animation(.gentle) { withAnimation(a) { shown = v } } else { shown = v }
+            }
+    }
+}
+
+/// The animatable label behind `CountUpText`.
+struct CountUpLabel: View, Animatable {
+    var value: Double
+    let format: (Double) -> String
+
+    nonisolated var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View { Text(format(value.rounded(toPlaces: 1))) }
+}
+
+private extension Double {
+    func rounded(toPlaces p: Int) -> Double {
+        let m = pow(10, Double(p))
+        return (self * m).rounded() / m
+    }
+}
+
+// MARK: - The issue panel of a project card (projects v2 §2)
+
+/// The panel a project card opens (click / `md`): its issue's key, lane,
+/// title, fields (the issue note's properties header) and body. Pure: the
+/// app wires the writes (`issue.set`) and the opens.
+public struct IssuePanelView: View {
+    let issueKey: String?
+    let lane: String
+    let title: String
+    let path: String
+    let fields: [IssueField]
+    let body_: MarkdownDocument?
+    let cursor: Int
+    let editTick: Int
+    let readOnly: Bool
+    let onCommit: (String, String) -> Void
+    let onOpen: () -> Void
+    let onSplit: () -> Void
+    let onClose: () -> Void
+    @Environment(\.theme) private var theme
+    @Environment(\.lumiMotionPolicy) private var motion
+
+    public init(issueKey: String?, lane: String, title: String, path: String, fields: [IssueField], body: MarkdownDocument?,
+                cursor: Int, editTick: Int, readOnly: Bool, onCommit: @escaping (String, String) -> Void,
+                onOpen: @escaping () -> Void, onSplit: @escaping () -> Void, onClose: @escaping () -> Void) {
+        self.issueKey = issueKey
+        self.lane = lane
+        self.title = title
+        self.path = path
+        self.fields = fields
+        self.body_ = body
+        self.cursor = cursor
+        self.editTick = editTick
+        self.readOnly = readOnly
+        self.onCommit = onCommit
+        self.onOpen = onOpen
+        self.onSplit = onSplit
+        self.onClose = onClose
+    }
+
+    public var body: some View {
+        let ramp = theme.ramp
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 6) {
+                if let issueKey {
+                    Text(issueKey)
+                        .font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(theme.accent.opacity(0.14)))
+                        .foregroundStyle(theme.accent)
+                }
+                Text(lane.uppercased()).font(.system(size: LumiType.xxs, weight: .medium)).tracking(0.6).foregroundStyle(ramp.ink3)
+                Spacer(minLength: 4)
+                Button("ao lado", action: onSplit)
+                    .buttonStyle(.plain).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
+                    .help("Abrir ao lado (o)")
+                Button("abrir nota", action: onOpen)
+                    .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(theme.accent)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(theme.accent.opacity(0.12)))
+                    .help("Abrir a nota (O · ⇧↩)")
+                Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
+                    .buttonStyle(.plain).foregroundStyle(ramp.ink3).help("Fechar (Esc)")
+            }
+            Text(title)
+                .font(.system(size: LumiType.lg, weight: .semibold)).foregroundStyle(ramp.ink1)
+                .fixedSize(horizontal: false, vertical: true)
+            if !fields.isEmpty {
+                IssuePropertiesHeader(path: path, issueKey: issueKey, fields: fields, cursor: cursor, editTick: editTick, compact: true,
+                                      readOnly: readOnly, onCommit: onCommit)
+                    .transition(motion.transition(.opacity))
+            }
+            Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
+            ScrollView {
+                if let body_ {
+                    MarkdownView(body_).environment(\.markdownLite, true)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                } else {
+                    Text("Sem descrição.").font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink3)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+            }
+            Text("j/k campo · e edita · o ao lado · ⏎ abre a nota · Esc fecha")
+                .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .frame(maxHeight: .infinity, alignment: .top)
+        .background(theme.overlayBackground)
+        .overlay(alignment: .leading) { Rectangle().fill(theme.border.opacity(0.7)).frame(width: 0.5) }
+        .shadow(color: .black.opacity(theme.isDark ? 0.35 : 0.10), radius: 14, x: -4)
+    }
+}

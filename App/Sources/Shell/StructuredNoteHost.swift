@@ -140,6 +140,25 @@ struct StructuredPane: View {
             }
             boardBody
         }
+        .environment(\.kanbanIssuePanel, issuePanel)
+        .task(id: boardProject.map { "\($0)|\(appState.projectChangeSignal($0))" }) {
+            if let p = boardProject { appState.loadProjectIssues(p) }
+        }
+        .onChange(of: appState.focusedLeaf) { _, l in
+            // Back on the board (an issue was edited in another pane).
+            if l == context.leaf, let p = boardProject { appState.loadProjectIssues(p, soon: true) }
+        }
+    }
+
+    /// The project of this board (a backlog / sprint board).
+    private var boardProject: String? {
+        context.kind == .kanban ? appState.projectOfBoard(context.notePath) : nil
+    }
+
+    private var issuePanel: KanbanIssuePanelBuilder? {
+        guard boardProject != nil else { return nil }
+        let leaf = context.leaf
+        return KanbanIssuePanelBuilder { model, vm in AnyView(IssueCardPanel(model: model, vm: vm, leaf: leaf)) }
     }
 
     /// `g p` on a project board opens its project (the keymap's
@@ -193,7 +212,8 @@ struct StructuredPane: View {
                     linkHover: context.linkHover,
                     uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
                     listAttachments: { await appState.attachmentPaths() },
-                    project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil
+                    project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil,
+                    projectRevision: appState.projectIssueRevision
                 )
                 .id(context.noteID)
                 .task(id: context.noteID) {
@@ -221,7 +241,8 @@ struct StructuredPane: View {
                     linkHover: context.linkHover,
                     uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
                     listAttachments: { await appState.attachmentPaths() },
-                    project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil
+                    project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil,
+                    projectRevision: appState.projectIssueRevision
                 )
             } else {
                 NoteSkeleton()

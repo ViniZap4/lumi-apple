@@ -554,7 +554,7 @@ extension AppState {
     /// create-only; rewrites through the live path when `live`). The
     /// op's result, or a pt-BR message.
     func runLocalMultiOp(_ op: String, args: JV, root: URL, bookName: String, live: Bool,
-                         settings: BookDateSettings) async -> TemplateResult<JV?> {
+                         settings: BookDateSettings, onApplied: ((LocalOpPlan) -> Void)? = nil) async -> TemplateResult<JV?> {
         var liveTexts: [String: String] = [:]
         if live {
             flushLocalDocs()
@@ -614,6 +614,7 @@ extension AppState {
             }
         }
         if live, !plan.creates.isEmpty { explorer.rescanLocal(reveal: plan.creates.first?.path) }
+        onApplied?(plan)
         return .success(plan.result)
     }
 

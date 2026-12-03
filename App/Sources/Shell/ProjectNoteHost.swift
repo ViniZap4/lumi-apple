@@ -235,7 +235,17 @@ struct ProjectPane: View {
         m.onOpen = { [weak appState] p, split in
             appState?.openNoteIn(p, where: split ? .vsplit : .current, from: leaf)
         }
-        m.onFlash = { [weak appState] f in appState?.showToast(f.text, tone: f.warn ? .warning : .success) }
+        m.onFlash = { [weak appState, weak m] f in
+            guard let appState else { return }
+            if let token = f.undo, let m {
+                appState.showToast(f.text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak m] in
+                    Task { @MainActor in await m?.undo(token: token) }
+                })
+            } else {
+                appState.showToast(f.text, tone: f.warn ? .warning : .success)
+            }
+            if !f.warn { appState.projectIssuesChanged() }
+        }
         m.onCreated = { [weak appState] _ in
             guard let appState else { return }
             if case .local = appState.explorer.source { appState.explorer.rescanLocal() }
@@ -252,6 +262,8 @@ struct ProjectPane: View {
         model = m
         appState.projectPanes[leaf] = m
         register()
+        // The tab takes the keyboard at once (no editor keeps it).
+        if appState.focusedLeaf == leaf { DispatchQueue.main.async { appState.resignTextResponder() } }
         let path = self.path
         Task { @MainActor in
             await m.start(want: path, view: view, plan: plan)
@@ -374,7 +386,7 @@ extension AppState {
 
     /// The hooks a project board's kanban model gets.
     func kanbanProjectHooks(boardPath: String, leaf: PaneLeafID) -> KanbanProjectHooks? {
-        guard projectOfBoard(boardPath) != nil else { return nil }
+        guard let project = projectOfBoard(boardPath) else { return nil }
         return KanbanProjectHooks(
             move: { [weak self] text, lane, index in
                 guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
@@ -383,6 +395,8 @@ extension AppState {
                     do {
                         _ = try await backend.runMulti("issue.move", args: .obj(["issue": .str(GS(issue)), "board": .str(GS(boardPath)),
                                                                                  "to_lane": .str(GS(lane)), "to_index": .int(index)]))
+                        self?.offerProjectUndo("Movida para \(lane).", token: backend.undoToken())
+                        self?.loadProjectIssues(project, soon: true)
                         for m in self?.projectPanes.values ?? [:].values { await m.changed() }
                     } catch {
                         self?.showToast(ProjectError.message(error, fallback: "Não foi possível mover a issue."), tone: .warning)
@@ -392,6 +406,8 @@ extension AppState {
             },
             openIssue: { [weak self] text in
                 guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
+                // The card morphs into the issue note's header.
+                self.issueMorphPath = issue
                 self.openNoteIn(issue, where: .current, from: leaf)
                 return true
             },
@@ -404,13 +420,22 @@ extension AppState {
                     do {
                         let r = try await backend.runMulti("issue.create", args: args)
                         if case .local = self?.explorer.source { self?.explorer.rescanLocal() }
-                        self?.showToast("Issue criada: \(r?.pmString("key") ?? title)", tone: .success)
+                        self?.offerProjectUndo("Issue criada: \(r?.pmString("key") ?? title)", token: backend.undoToken())
+                        self?.loadProjectIssues(project, soon: true)
                     } catch {
                         self?.showToast(ProjectError.message(error, fallback: "Não foi possível criar a issue."), tone: .warning)
                     }
                 }
                 return true
-            }
+            },
+            boardPath: boardPath,
+            issues: { [weak self] in self?.projectIssues(project) ?? [:] },
+            openIssueSplit: { [weak self] text in
+                guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
+                self.openNoteIn(issue, where: .vsplit, from: leaf)
+                return true
+            },
+            promote: { [weak self] calls in self?.promoteBoardCards(calls, board: boardPath) }
         )
     }
 }

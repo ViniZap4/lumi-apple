@@ -169,6 +169,9 @@ public struct StructuredNoteView: View {
     /// Writes a board's frontmatter change (`note.meta.set` semantics).
     let onMetaPatch: ((MetaPatch) -> Void)?
     let project: KanbanProjectHooks?
+    /// Bumped by the host when the project's issue notes changed: the
+    /// board re-reads them (chips, issue panel).
+    let projectRevision: Int
     /// Follow a link written in a card / text node (resolved by the host
     /// from this note's path: shortest path, heading / block fragments).
     /// nil: links in cards stay plain SwiftUI links.
@@ -206,9 +209,11 @@ public struct StructuredNoteView: View {
         linkHover: MarkdownLinkHover? = nil,
         uploadAttachment: (@MainActor (String, Data) async -> String?)? = nil,
         listAttachments: (@MainActor () async -> [String])? = nil,
-        project: KanbanProjectHooks? = nil
+        project: KanbanProjectHooks? = nil,
+        projectRevision: Int = 0
     ) {
         self.project = project
+        self.projectRevision = projectRevision
         self.uploadAttachment = uploadAttachment
         self.listAttachments = listAttachments
         self.onLinkURL = onLinkURL
@@ -293,6 +298,7 @@ public struct StructuredNoteView: View {
         .onChange(of: state.isLive) { _, _ in state.adopt() }
         .onChange(of: notes) { _, n in state.canvas?.notes = n }
         .onChange(of: meta) { _, m in state.kanban?.externalMeta = m?.jv }
+        .onChange(of: projectRevision) { _, _ in state.kanban?.project = project }
     }
 
     @ViewBuilder

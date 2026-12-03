@@ -55,11 +55,52 @@ public extension ProjectBackend {
     func exists(_ path: String) -> Bool { notePaths().contains(path) }
 }
 
+/// Undo and batches (projects v2: `u` reverts the last project change,
+/// "Desfazer" on every write, "Converter cartões em issues" in ONE
+/// changeset). A server book answers with the executor's changeset id; a
+/// local book with its own local changeset. Backends that cannot undo
+/// keep the defaults (no token; one op after the other).
+@MainActor
+public protocol ProjectUndoable: ProjectBackend {
+    /// Several ops in ONE request (one changeset, one undo); the results.
+    func runBatch(_ calls: [ProjectVerbCall]) async throws -> [JV?]
+    /// The undo token of the last write, consumed.
+    func takeUndo() -> String?
+    /// Revert a write by its token.
+    func revert(_ token: String) async throws
+}
+
+public extension ProjectBackend {
+    /// One op of a batch (multi when `note` is nil).
+    func runCall(_ c: ProjectVerbCall) async throws -> JV? {
+        if let n = c.note { return try await runNote(c.op, path: n, args: c.args) }
+        return try await runMulti(c.op, args: c.args)
+    }
+
+    func batch(_ calls: [ProjectVerbCall]) async throws -> [JV?] {
+        if let u = self as? any ProjectUndoable { return try await u.runBatch(calls) }
+        var out: [JV?] = []
+        for c in calls { out.append(try await runCall(c)) }
+        return out
+    }
+
+    func undoToken() -> String? { (self as? any ProjectUndoable)?.takeUndo() }
+
+    func revertWrite(_ token: String) async throws {
+        guard let u = self as? any ProjectUndoable else { throw ProjectError("Nada para desfazer.") }
+        try await u.revert(token)
+    }
+}
+
 /// A whole book in memory: planners run inline over whole files and
 /// writes land in `texts` (tests and offscreen renders).
 @MainActor
-public final class MemoryProjectBackend: ProjectBackend {
+public final class MemoryProjectBackend: ProjectUndoable {
     public var texts: [String: String]
+    /// The book before each write (by token) and the last write's token.
+    var snapshots: [String: [String: String]] = [:]
+    var lastToken: String?
+    var nextToken = 0
     public var today: String
     public var wikiLinks = false
     public var canWrite = true
@@ -80,7 +121,55 @@ public final class MemoryProjectBackend: ProjectBackend {
         return c
     }
 
+    /// Record the book before a write that changed it.
+    func recorded<T>(_ body: () async throws -> T) async rethrows -> T {
+        let before = texts
+        let r = try await body()
+        if texts != before {
+            nextToken += 1
+            let t = "mem-\(nextToken)"
+            snapshots[t] = before
+            lastToken = t
+        }
+        return r
+    }
+
+    public func runBatch(_ calls: [ProjectVerbCall]) async throws -> [JV?] {
+        let before = texts
+        do {
+            return try await recorded {
+                var out: [JV?] = []
+                for c in calls {
+                    if let n = c.note { out.append(try await runNoteRaw(c.op, path: n, args: c.args)) } else { out.append(try await runMultiRaw(c.op, args: c.args)) }
+                }
+                return out
+            }
+        } catch {
+            texts = before
+            throw error
+        }
+    }
+
+    public func takeUndo() -> String? {
+        defer { lastToken = nil }
+        return lastToken
+    }
+
+    public func revert(_ token: String) async throws {
+        guard let snap = snapshots.removeValue(forKey: token) else { throw ProjectError("Nada para desfazer.") }
+        log.append("revert")
+        texts = snap
+    }
+
     public func runMulti(_ op: String, args: JV) async throws -> JV? {
+        try await recorded { try await runMultiRaw(op, args: args) }
+    }
+
+    public func runNote(_ op: String, path: String, args: JV) async throws -> JV? {
+        try await recorded { try await runNoteRaw(op, path: path, args: args) }
+    }
+
+    func runMultiRaw(_ op: String, args: JV) async throws -> JV? {
         log.append(op)
         do {
             let plan = try LocalTemplateOps.plan(op, args: args, texts: texts, paths: Array(texts.keys), ctx: ctx())
@@ -95,7 +184,7 @@ public final class MemoryProjectBackend: ProjectBackend {
         }
     }
 
-    public func runNote(_ op: String, path: String, args: JV) async throws -> JV? {
+    func runNoteRaw(_ op: String, path: String, args: JV) async throws -> JV? {
         log.append(op)
         guard let text = texts[path] else { throw ProjectError("Nota não encontrada: \(path)", code: "not_found") }
         let c = ctx(kind: Ops.kindOfPath(GS(path), GS(text)).str, meta: Ops.readFrontmatter(GS(text)))

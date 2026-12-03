@@ -252,7 +252,15 @@ struct ProjectSprintView: View {
         return HStack(spacing: LumiSpace.sp6) {
             stat("Datas", "\(PMDate.ddmm(st?.start ?? row?.start)) – \(PMDate.ddmm(st?.end ?? row?.end))")
             if let d = st?.daysLeft, !model.sprintIsClosed { stat("Restam", d == 1 ? "1 dia" : "\(d) dias") }
-            stat("Concluído", "\(PMFormat.est(model.sprintDoneEst)) / \(PMFormat.est(model.sprintTotalEst))")
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Concluído").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                HStack(spacing: 0) {
+                    CountUpText(model.sprintDoneEst)
+                    Text(" / ")
+                    CountUpText(model.sprintTotalEst)
+                }
+                .font(.system(size: LumiType.md, weight: .semibold).monospacedDigit())
+            }
             if let h = health {
                 stat("Ritmo", PMFormat.health(h.state), tint: PMStyle.health(h.state, theme), dot: true)
                 stat("Escopo adicionado", "+\(PMFormat.est(h.scopeAdded))")

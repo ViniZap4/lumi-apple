@@ -12,10 +12,44 @@ import LumiUI
 
 /// The open book as a `ProjectBackend`.
 @MainActor
-final class AppProjectBackend: ProjectBackend {
+final class AppProjectBackend: ProjectUndoable {
     weak var app: AppState?
     let source: ExplorerModel.Source
     private var scanned: [String]?
+    /// The last write's undo token: a server changeset id, or
+    /// `local:<id>` (a local changeset kept by the app).
+    private var lastUndo: String?
+
+    func takeUndo() -> String? {
+        defer { lastUndo = nil }
+        return lastUndo
+    }
+
+    func revert(_ token: String) async throws {
+        guard let app else { throw ProjectError("Livro fechado.") }
+        try await app.revertProjectWrite(token, source: source)
+        scanned = nil
+    }
+
+    func runBatch(_ calls: [ProjectVerbCall]) async throws -> [JV?] {
+        guard let app else { throw ProjectError("Livro fechado.") }
+        switch source {
+        case let .local(root):
+            let r = try await app.runLocalProjectBatch(calls, root: root)
+            scanned = nil
+            lastUndo = r.token
+            return r.results
+        case let .remote(vaultID):
+            if !app.requireOnline("editar o projeto") { throw ProjectError("Sem conexão: tente de novo.", code: "offline") }
+            let ops = calls.map { OpCall(op: $0.op, note: $0.note.map { app.remoteNoteID($0) ?? $0 }, args: $0.args) }
+            let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, ops)
+            lastUndo = cs
+            await app.refreshRemoteListing(vaultID)
+            return results
+        case .none:
+            throw ProjectError("Abra um livro primeiro.")
+        }
+    }
 
     init(app: AppState, source: ExplorerModel.Source) {
         self.app = app
@@ -46,18 +80,24 @@ final class AppProjectBackend: ProjectBackend {
         let write = !["project.list", "project.status", "roadmap.read", "issue.list"].contains(op)
         switch source {
         case let .local(root):
+            var applied: LocalOpPlan?
             let r = await app.runLocalMultiOp(op, args: args, root: root, bookName: app.openBook?.name ?? "", live: true,
-                                               settings: app.bookSettings)
+                                               settings: app.bookSettings, onApplied: { applied = $0 })
             if write { scanned = nil }
+            if write, let applied { lastUndo = app.recordLocalChangeset(applied) }
             switch r {
             case let .success(v): return v
             case let .failure(m): throw ProjectError(m)
             }
         case let .remote(vaultID):
             if write, !app.requireOnline("editar o projeto") { throw ProjectError("Sem conexão: tente de novo.", code: "offline") }
-            let v = try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, args: args))
-            if write { await app.refreshRemoteListing(vaultID) }
-            return v
+            if write {
+                let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, [OpCall(op: op, args: args)])
+                lastUndo = cs
+                await app.refreshRemoteListing(vaultID)
+                return results.first ?? nil
+            }
+            return try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, args: args))
         case .none:
             throw ProjectError("Abra um livro primeiro.")
         }
@@ -81,13 +121,17 @@ final class AppProjectBackend: ProjectBackend {
             if after != text {
                 let edits = TextDiff.edit(from: text, to: after).map { [$0] } ?? []
                 guard app.applyNoteEdits(path, edits, before: text) else { throw ProjectError("A nota mudou; tente de novo: \(path)", code: "conflict") }
+                lastUndo = app.recordLocalChangeset(LocalOpPlan(rewrites: [.init(path: path, before: text, after: after, edits: edits, inverse: [])]))
             }
             return out.result
         case let .remote(vaultID):
             guard let id = app.remoteNoteID(path) else { throw ProjectError("Nota não encontrada: \(path)", code: "not_found") }
-            let v = try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, note: id, args: args))
+            let read = ["sprint.status", "board.read", "outline", "structure"].contains(op)
+            if read { return try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, note: id, args: args)) }
+            let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, [OpCall(op: op, note: id, args: args)])
+            lastUndo = cs
             if op == "note.meta.set" { await app.remoteVaultsStore.refreshFrontmatter(noteID: id) }
-            return v
+            return results.first ?? nil
         case .none:
             throw ProjectError("Abra um livro primeiro.")
         }
@@ -147,6 +191,20 @@ extension AppState {
             let r = try await opsExecutor.run(vaultID: vaultID, ops: [call], idempotencyKey: ULID.make(), linkStyle: preferences.linkFormat)
             if let e = r.firstError { throw ProjectError(e) }
             return r.results.first?.result
+        } catch let e as ProjectError {
+            throw e
+        } catch {
+            throw ProjectError(Self.opsTransportMessage(error), code: "transport")
+        }
+    }
+
+    /// Ops in ONE executor request (one changeset): results and the
+    /// changeset id.
+    func runProjectExecutorBatch(vaultID: UUID, _ calls: [OpCall]) async throws -> ([JV?], String?) {
+        do {
+            let r = try await opsExecutor.run(vaultID: vaultID, ops: calls, idempotencyKey: ULID.make(), linkStyle: preferences.linkFormat)
+            if let e = r.firstError { throw ProjectError(e) }
+            return (r.results.map(\.result), r.changesetID)
         } catch let e as ProjectError {
             throw e
         } catch {

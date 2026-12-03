@@ -60,10 +60,25 @@ public struct SprintData: Equatable, Sendable {
     public var cards: [PlanCard]
 }
 
-/// A toast the host shows.
+/// A toast the host shows (with "Desfazer" when the write left an undo
+/// token: the host calls `undo(token:)`).
 public struct ProjectFlash: Equatable, Sendable {
     public var text: String
     public var warn: Bool
+    public var undo: String?
+
+    public init(text: String, warn: Bool, undo: String? = nil) {
+        self.text = text
+        self.warn = warn
+        self.undo = undo
+    }
+}
+
+/// `dd` waiting for its inline y / n.
+public struct ProjectConfirm: Equatable, Sendable {
+    public var verb: ProjectVerb
+    public var item: ProjectItem
+    public var prompt: String { "Arquivar \(item.label)? y / n" }
 }
 
 @Observable
@@ -173,6 +188,16 @@ public final class ProjectSheetModel {
     public var editing: (path: String, column: IssueColumn)?
     public var editText = ""
 
+    // MARK: Verbs (x, dd, u, .)
+
+    /// `dd` asked: the item waits for y / n.
+    public var confirm: ProjectConfirm?
+    @ObservationIgnored var pendingD = false
+    /// Undo tokens of this view's writes, newest last (`u`).
+    @ObservationIgnored public private(set) var undoStack: [String] = []
+    @ObservationIgnored var lastVerb: ProjectVerb?
+    @ObservationIgnored var workflowCache: (open: String, close: String)?
+
     // MARK: Reports
 
     public var reportSprint = ""
@@ -210,6 +235,7 @@ public final class ProjectSheetModel {
     public func select(_ p: String?) async {
         path = p
         status = nil
+        workflowCache = nil
         resetViewState()
         await reload()
         await loadView()
@@ -379,7 +405,8 @@ public final class ProjectSheetModel {
             _ = try await backend.runMulti("sprint.plan", args: PlanCards.sprintPlanArgs(backlogCards, selected: selected, sprint: planTarget,
                                                                                           backlog: backlogPath))
             selected = []
-            onFlash(ProjectFlash(text: "\(PMFormat.plural(n, "cartão planejado", "cartões planejados")) para \(ProjectPaths.name(planTarget)).", warn: false))
+            onFlash(ProjectFlash(text: "\(PMFormat.plural(n, "cartão planejado", "cartões planejados")) para \(ProjectPaths.name(planTarget)).", warn: false,
+                                 undo: recordUndo()))
             await changed()
         } catch {
             onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível planejar o sprint."), warn: true))
@@ -441,6 +468,7 @@ public final class ProjectSheetModel {
         defer { busy = false }
         do {
             let r = try await backend.runMulti("sprint.close", args: args)
+            _ = recordUndo()
             let carried = r?.pmInt("carried") ?? 0
             if r?.pmBool("already_closed") == true {
                 onFlash(ProjectFlash(text: "Este sprint já estava fechado.", warn: false))
@@ -510,7 +538,7 @@ public final class ProjectSheetModel {
         do {
             _ = try await backend.runNote("note.meta.set", path: p.path, args: .obj(["set": set]))
             let what = p.change.keys.sorted().map { k in "\(k == "due" ? "prazo" : k == "start" ? "início" : "alvo") \(PMDate.short(p.change[k]))" }
-            onFlash(ProjectFlash(text: "\(ProjectPaths.name(p.path)): " + what.joined(separator: ", "), warn: false))
+            onFlash(ProjectFlash(text: "\(ProjectPaths.name(p.path)): " + what.joined(separator: ", "), warn: false, undo: recordUndo()))
             await changed()
         } catch {
             onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível mudar as datas."), warn: true))
@@ -589,6 +617,7 @@ public final class ProjectSheetModel {
         }
         do {
             _ = try await backend.runMulti("issue.set", args: .obj(["issue": .str(path), "field": .str(field), "value": value]))
+            _ = recordUndo()
             await changed()
         } catch {
             onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível salvar."), warn: true))
@@ -661,6 +690,7 @@ public final class ProjectSheetModel {
         defer { busy = false }
         do {
             let r = try await backend.runMulti(kind.op, args: ProjectForms.args(kind, form, project: dir))
+            _ = recordUndo()
             var created = r?.pmString("path") ?? r?.pmString("project")
             if kind == .issue, let k = r?.pmString("key") { created = "\(k) · \(created ?? "")" }
             creating = nil
@@ -778,6 +808,106 @@ public final class ProjectSheetModel {
         closing = true
     }
 
+    // MARK: Verbs
+
+    /// The undo token of the write that just ran (pushed for `u`).
+    @discardableResult
+    func recordUndo() -> String? {
+        guard let t = backend.undoToken() else { return nil }
+        undoStack.append(t)
+        if undoStack.count > 50 { undoStack.removeFirst() }
+        return t
+    }
+
+    /// The item under the cursor of the current tab.
+    public var currentItem: ProjectItem? {
+        func issue(_ i: PMIssue) -> ProjectItem { ProjectItem(kind: .issue, path: i.path, done: i.done, label: i.key ?? i.title) }
+        switch view {
+        case .home:
+            let rows = status?.recentIssues ?? []
+            return rows.indices.contains(cursor) ? issue(rows[cursor]) : nil
+        case .backlog, .sprint:
+            let rows = listCards
+            guard rows.indices.contains(cursor) else { return nil }
+            let c = rows[cursor]
+            if let i = c.issue { return issue(i) }
+            let board = view == .backlog ? backlogPath : sprintChosen
+            return ProjectItem(kind: .card, board: board, addr: c.addr, done: c.done, label: c.title)
+        case .roadmap:
+            guard let i = roadSelected, roadItems.indices.contains(i) else { return nil }
+            let r = roadItems[i]
+            let done = ["concluído", "concluido", "concluída", "done", "closed", "fechado", "arquivado"].contains(r.state.lowercased())
+            return ProjectItem(kind: r.kind == .milestone ? .milestone : .epic, path: r.path, done: done, label: r.title)
+        case .issues:
+            let rows = issueRows
+            return rows.indices.contains(issueRow) ? issue(rows[issueRow]) : nil
+        case .reports:
+            return nil
+        }
+    }
+
+    /// The project's workflow (first lane opens, last closes).
+    func workflow() async -> (open: String, close: String) {
+        if let w = workflowCache { return w }
+        var fm: JV?
+        if let p = path { fm = await backend.frontmatter(p) }
+        let w = ProjectVerbs.workflow(fm)
+        workflowCache = w
+        return w
+    }
+
+    /// `x` / `dd` on the item under the cursor (`dd` asks y / n first).
+    public func verb(_ v: ProjectVerb) {
+        guard !readOnly else {
+            onFlash(ProjectFlash(text: "Seu papel neste livro não permite editar.", warn: true))
+            return
+        }
+        guard let it = currentItem else { return }
+        if v == .archive {
+            confirm = ProjectConfirm(verb: v, item: it)
+            return
+        }
+        Task { await runVerb(v, it) }
+    }
+
+    /// One op for a verb (one changeset, "Desfazer").
+    public func runVerb(_ v: ProjectVerb, _ it: ProjectItem) async {
+        guard let call = ProjectVerbs.plan(v, it, workflow: await workflow()) else {
+            onFlash(ProjectFlash(text: "Nada a fazer neste item.", warn: false))
+            return
+        }
+        do {
+            _ = try await backend.batch([call])
+            lastVerb = v
+            let undo = recordUndo()
+            await changed()
+            onFlash(ProjectFlash(text: ProjectVerbs.done(v, it), warn: false, undo: undo))
+        } catch {
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "A operação falhou."), warn: true))
+        }
+    }
+
+    /// `u`: revert the last project change.
+    public func undo() async {
+        guard let t = undoStack.popLast() else {
+            onFlash(ProjectFlash(text: "Nada para desfazer.", warn: false))
+            return
+        }
+        await undo(token: t)
+    }
+
+    /// "Desfazer" on a toast, or `u`.
+    public func undo(token: String) async {
+        undoStack.removeAll { $0 == token }
+        do {
+            try await backend.revertWrite(token)
+            onFlash(ProjectFlash(text: "Desfeito.", warn: false))
+        } catch {
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível desfazer."), warn: true))
+        }
+        await changed()
+    }
+
     // MARK: Keys
 
     /// The rows of the list views, for j/k and Enter (paths to open).
@@ -820,14 +950,14 @@ public final class ProjectSheetModel {
     public var keyLegend: [(keys: String, label: String)] {
         var out: [(String, String)] = [("1–6 ]v [v", "abas"), ("j k", "mover"), ("↩", "abrir"), ("o", "ao lado")]
         switch view {
-        case .home: out += [("a", "nova issue"), ("yy", "copiar link")]
+        case .home: out += [("x", "concluir"), ("dd", "arquivar"), ("a", "nova issue"), ("u", "desfazer")]
         case .backlog:
             out += planning ? [("V x", "marcar"), ("p", "planejar no sprint"), ("P", "no próximo"), ("Esc", "sair")]
-                : [("V", "planejar"), ("H L", "mover de coluna"), ("a", "nova issue"), ("yy", "copiar link")]
-        case .sprint: out += [("H L", "mover de coluna"), ("x", "concluir"), ("a", "nova issue"), ("yy", "copiar link")]
-        case .roadmap: out += [("h l", "±dia"), ("H L", "fim"), ("+ -", "zoom"), ("t", "hoje")]
+                : [("V", "planejar"), ("H L", "mover de coluna"), ("x", "concluir"), ("dd", "arquivar"), ("a", "nova issue"), ("u", "desfazer")]
+        case .sprint: out += [("H L", "mover de coluna"), ("x", "concluir"), ("dd", "arquivar"), ("a", "nova issue"), (".", "repetir"), ("u", "desfazer")]
+        case .roadmap: out += [("h l", "±dia"), ("H L", "fim"), ("+ -", "zoom"), ("t", "hoje"), ("x", "concluir"), ("u", "desfazer")]
         case .issues: out = [("1–6 ]v [v", "abas"), ("j k h l", "célula"), ("↩ e", "editar"), ("o", "abrir ao lado"), ("x", "concluir"),
-                              ("s S", "ordenar"), ("gr", "agrupar"), ("/", "filtrar")]
+                              ("dd", "arquivar"), ("s S", "ordenar"), ("gr", "agrupar"), ("/", "filtrar"), ("u", "desfazer")]
         case .reports: out += [("h l", "gráfico"), ("t", "tabela")]
         }
         return out
@@ -855,10 +985,17 @@ public final class ProjectSheetModel {
             }
             return true
         }
+        if let c = confirm {
+            confirm = nil
+            if key == "y" || key == "Y" || key == "Enter" { Task { await runVerb(c.verb, c.item) } }
+            return true
+        }
         let g = pendingG
         pendingG = false
         let y = pendingY
         pendingY = false
+        let d = pendingD
+        pendingD = false
         if let b = pendingBracket {
             pendingBracket = nil
             if key == "v" {
@@ -878,7 +1015,9 @@ public final class ProjectSheetModel {
             if embedded { return false }
             onClose()
             return true
-        case "1", "2", "3", "4", "5", "6" where count == 0:
+        // E12: a `where` binds only the last pattern of a case list, so
+        // the tab digits are one guarded pattern.
+        case _ where count == 0 && ["1", "2", "3", "4", "5", "6"].contains(key):
             selectTab(ProjectViewKind.allCases[Int(key)! - 1])
             return true
         case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
@@ -895,6 +1034,26 @@ public final class ProjectSheetModel {
         case "/":
             guard view == .issues else { return false }
             filterFocusTick += 1
+            return true
+        case "u":
+            count = 0
+            Task { await undo() }
+            return true
+        case ".":
+            count = 0
+            guard let v = lastVerb else {
+                onFlash(ProjectFlash(text: "Nada para repetir.", warn: false))
+                return true
+            }
+            verb(v)
+            return true
+        case "d" where view != .reports:
+            count = 0
+            if d { verb(.archive) } else { pendingD = true }
+            return true
+        case "x" where !(view == .backlog && planning) && view != .reports:
+            count = 0
+            verb(.toggle)
             return true
         default: break
         }
@@ -941,11 +1100,6 @@ public final class ProjectSheetModel {
             // board.card.move: the card (and its issue's status) one lane over.
             guard view == .backlog || view == .sprint else { return false }
             moveCardLane(key == "L" ? n : -n)
-        case "x":
-            guard view != .backlog || !planning else { return false }
-            let rows = listCards
-            guard rows.indices.contains(cursor), let i = rows[cursor].issue, !readOnly else { return true }
-            Task { await setIssue(i.path, field: "status", raw: i.done ? "open" : "done") }
         case "p", "P":
             guard view == .backlog, planning else { return false }
             if key == "P", let next = nextSprint { planTarget = next }
@@ -985,8 +1139,9 @@ public final class ProjectSheetModel {
         Task {
             do {
                 _ = try await backend.runMulti("issue.move", args: args)
+                let undo = recordUndo()
                 await changed()
-                onFlash(ProjectFlash(text: "\(c.title) → \(lanes[j])", warn: false))
+                onFlash(ProjectFlash(text: "\(c.title) → \(lanes[j])", warn: false, undo: undo))
             } catch {
                 onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível mover o cartão."), warn: true))
             }
@@ -1053,10 +1208,6 @@ public final class ProjectSheetModel {
         case "l", "Right": move(n, count: cols.count, &issueCol)
         case "e":
             if rows.indices.contains(issueRow) { beginEdit(rows[issueRow], cols[issueCol]) }
-        case "x":
-            guard rows.indices.contains(issueRow), !readOnly else { return true }
-            let i = rows[issueRow]
-            Task { await setIssue(i.path, field: "status", raw: i.done ? "open" : "done") }
         case "s": sort(by: cols[issueCol], ascending: true)
         case "S": sort(by: cols[issueCol], ascending: false)
         case "a": beginCreate(.issue)

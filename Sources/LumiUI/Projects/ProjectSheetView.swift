@@ -58,8 +58,29 @@ public struct ProjectSheetView: View {
                            removal: .offset(x: -28 * d).combined(with: .opacity))
     }
 
-    /// The tab's keys, one calm line (the shell's legend style).
+    /// The tab's keys, one calm line (the shell's legend style); `dd`
+    /// turns it into its inline y / n question.
+    @ViewBuilder
     private var legend: some View {
+        if let c = model.confirm {
+            HStack(spacing: LumiSpace.sp3) {
+                Image(systemName: "archivebox").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.warning)
+                Text(c.prompt).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
+                Text("y arquiva · n / Esc cancela").font(.system(size: LumiType.xxs)).foregroundStyle(theme.ramp.ink3)
+                Spacer(minLength: 0)
+            }
+            .lineLimit(1)
+            .padding(.horizontal, LumiSpace.sp4)
+            .frame(height: 24)
+            .background(theme.warning.opacity(0.12))
+            .overlay(alignment: .top) { Rectangle().fill(theme.warning.opacity(0.5)).frame(height: 1) }
+            .lumiEnter(MotionFrom(y: 6, opacity: 0), spring: .snappy)
+        } else {
+            keyLine
+        }
+    }
+
+    private var keyLine: some View {
         let ramp = theme.ramp
         return HStack(spacing: LumiSpace.sp3) {
             ForEach(Array(model.keyLegend.enumerated()), id: \.offset) { _, k in
@@ -323,11 +344,17 @@ struct ProjectHomeView: View {
                         }
                     }
                     PMSparkline(points: model.homeBurndown, today: model.today).frame(height: 44)
-                    Text("\(PMFormat.est(sp.doneEst)) de \(PMFormat.est(sp.totalEst)) pontos concluídos")
-                        .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
+                    HStack(spacing: 0) {
+                        CountUpText(sp.doneEst)
+                        Text(" de ")
+                        CountUpText(sp.totalEst)
+                        Text(" pontos concluídos")
+                    }
+                    .font(.system(size: LumiType.xs).monospacedDigit()).foregroundStyle(ramp.ink2)
                     HStack {
                         PMBar(value: sp.totalEst > 0 ? sp.doneEst / sp.totalEst : 0)
-                        Text("\(Int(sp.totalEst > 0 ? floor(100 * sp.doneEst / sp.totalEst) : 0))%").font(.system(size: LumiType.xs).monospacedDigit())
+                        CountUpText(sp.totalEst > 0 ? floor(100 * sp.doneEst / sp.totalEst) : 0) { "\(Int($0))%" }
+                            .font(.system(size: LumiType.xs).monospacedDigit())
                             .foregroundStyle(ramp.ink2)
                     }
                     if let h = st.health, h.scopeAdded > 0 {

@@ -52,17 +52,32 @@ public struct IssueField: Identifiable, Equatable, Sendable {
     }
 }
 
-/// The header itself.
+/// The header itself — shared by the issue note's reader and the issue
+/// panel of a project card. Keyboard: the host moves `cursor` (j/k) and
+/// bumps `editTick` (e / ↩) to edit the field under it; ↩ commits (one
+/// `issue.set`), Esc cancels.
 public struct IssuePropertiesHeader: View {
     let path: String
     let issueKey: String?
     let fields: [IssueField]
     let onCommit: (String, String) -> Void
+    /// The field under the keyboard (nil: none).
+    let cursor: Int?
+    /// Bumped to edit the field under `cursor`.
+    let editTick: Int
+    /// The panel layout: one column, no "Issue" row.
+    let compact: Bool
+    let readOnly: Bool
 
-    public init(path: String, issueKey: String?, fields: [IssueField], onCommit: @escaping (String, String) -> Void) {
+    public init(path: String, issueKey: String?, fields: [IssueField], cursor: Int? = nil, editTick: Int = 0,
+                compact: Bool = false, readOnly: Bool = false, onCommit: @escaping (String, String) -> Void) {
         self.path = path
         self.issueKey = issueKey
         self.fields = fields
+        self.cursor = cursor
+        self.editTick = editTick
+        self.compact = compact
+        self.readOnly = readOnly
         self.onCommit = onCommit
     }
 
@@ -74,7 +89,7 @@ public struct IssuePropertiesHeader: View {
     public var body: some View {
         let ramp = theme.ramp
         VStack(alignment: .leading, spacing: 8) {
-            HStack(spacing: 8) {
+            if !compact { HStack(spacing: 8) {
                 if let issueKey {
                     Text(issueKey)
                         .font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced))
@@ -84,22 +99,25 @@ public struct IssuePropertiesHeader: View {
                 }
                 Text("Issue").font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
                 Spacer()
-            }
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
-                ForEach(fields) { f in cell(f) }
+            } }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 150 : 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+                ForEach(Array(fields.enumerated()), id: \.element.id) { i, f in cell(f, focused: cursor == i) }
             }
         }
-        .padding(.horizontal, 28).padding(.vertical, 12)
-        .frame(maxWidth: 860, alignment: .leading)
+        .padding(.horizontal, compact ? 0 : 28).padding(.vertical, compact ? 0 : 12)
+        .frame(maxWidth: compact ? .infinity : 860, alignment: .leading)
         .frame(maxWidth: .infinity)
-        .background(ramp.surface1.opacity(0.55))
-        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+        .background(compact ? Color.clear : ramp.surface1.opacity(0.55))
+        .overlay(alignment: .bottom) { if !compact { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) } }
+        .onChange(of: editTick) { _, _ in
+            if let cursor, fields.indices.contains(cursor) { begin(fields[cursor]) }
+        }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Propriedades da issue")
     }
 
     @ViewBuilder
-    private func cell(_ f: IssueField) -> some View {
+    private func cell(_ f: IssueField, focused: Bool = false) -> some View {
         let ramp = theme.ramp
         HStack(spacing: 6) {
             Image(systemName: f.icon).font(.system(size: 10, weight: .medium)).foregroundStyle(ramp.ink3).frame(width: 14)
@@ -122,6 +140,8 @@ public struct IssuePropertiesHeader: View {
         .padding(.horizontal, 8).padding(.vertical, 5)
         .background(RoundedRectangle(cornerRadius: LumiRadius.sm, style: .continuous)
             .fill(editing == f.key ? ramp.surface3 : ramp.surface2.opacity(0.6)))
+        .overlay(RoundedRectangle(cornerRadius: LumiRadius.sm, style: .continuous)
+            .stroke(theme.accent.opacity(focused && editing != f.key ? 0.8 : 0), lineWidth: 1.2))
         .contentShape(Rectangle())
         .onTapGesture { begin(f) }
         .help("Editar \(f.label.lowercased())")
@@ -135,6 +155,7 @@ public struct IssuePropertiesHeader: View {
     }
 
     private func begin(_ f: IssueField) {
+        guard !readOnly else { return }
         text = f.key == "assignee" ? String(f.value.drop(while: { $0 == "@" })) : f.value
         editing = f.key
         focus = f.key

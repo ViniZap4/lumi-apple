@@ -28,7 +28,12 @@ extension AppState {
         do {
             let backend = AppProjectBackend(app: self, source: explorer.source)
             _ = try await backend.runMulti("issue.set", args: .obj(["issue": .str(path), "field": .str(field), "value": value]))
+            let label = IssueField.order.first { $0.0 == field }?.1 ?? field
+            offerProjectUndo("\(label) atualizado.", token: backend.undoToken()) { [weak self] in
+                if let id = self?.remoteNoteID(path) { Task { await self?.remoteVaultsStore.refreshFrontmatter(noteID: id) } }
+            }
             if let id = remoteNoteID(path) { await remoteVaultsStore.refreshFrontmatter(noteID: id) }
+            projectIssuesChanged(path)
             for m in projectPanes.values { await m.changed() }
             return true
         } catch {
@@ -48,20 +53,28 @@ struct IssueHeaderGate<Content: View>: View {
     @Environment(AppState.self) private var appState
     @State private var fields: [IssueField]?
     @State private var key: String?
+    /// Opened from a project card (`issueMorphPath`), latched on mount.
+    @State private var morph = false
 
     var body: some View {
         VStack(spacing: 0) {
             if let fields {
-                IssuePropertiesHeader(path: path, issueKey: key, fields: fields) { field, raw in
+                IssuePropertiesHeader(path: path, issueKey: key, fields: fields, readOnly: !appState.can("note.edit")) { field, raw in
                     Task { @MainActor in
                         if await appState.setIssueField(path, field: field, raw: raw) { load() }
                     }
                 }
-                .transition(appState.transition(.opacity.combined(with: .offset(y: -6))))
+                // Opened from its card: the card morphs into the header
+                // (a lift and settle on the bouncy spring; Reduce Motion:
+                // none). Else a calm fade.
+                .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
+                           spring: morph ? .bouncy : .gentle)
+                .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
             }
             content
         }
         .animation(appState.animation(.standard), value: fields == nil)
+        .onAppear { morph = appState.issueMorphPath == path }
         .task(id: "\(path)#\(revision)") {
             if case .remote = appState.explorer.source, let id = appState.remoteNoteID(path),
                appState.remoteVaultsStore.frontmatters[id] == nil {

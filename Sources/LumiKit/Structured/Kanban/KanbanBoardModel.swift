@@ -19,11 +19,15 @@ public final class KanbanBoardModel {
         public let card: KanbanCard
         /// Display metadata (title without tokens, chips, body).
         public let meta: KanbanCardMeta
+        /// A project board's card: the issue note it links (its chips
+        /// come from the note's frontmatter).
+        public let issue: PMIssue?
 
-        public init(id: String, card: KanbanCard, meta: KanbanCardMeta? = nil) {
+        public init(id: String, card: KanbanCard, meta: KanbanCardMeta? = nil, issue: PMIssue? = nil) {
             self.id = id
             self.card = card
-            self.meta = meta ?? KanbanCardMeta.parse(card.text)
+            self.issue = issue
+            self.meta = meta ?? KanbanCardMeta.parse(ProjectBoardIssues.displayText(card.text, issue: issue))
         }
     }
 
@@ -130,7 +134,20 @@ public final class KanbanBoardModel {
     /// host moves an issue card with `issue.move` (the status follows the
     /// lane, one changeset) and opens the issue note on Enter. nil: a
     /// plain board.
-    @ObservationIgnored public var project: KanbanProjectHooks?
+    @ObservationIgnored public var project: KanbanProjectHooks? { didSet { projectRefreshed() } }
+    /// The project's issues by path (the hooks' `issues`), read on
+    /// `projectRefreshed`: the cards' chips come from them.
+    @ObservationIgnored private var projectIssues: [String: PMIssue] = [:]
+    /// Bumped when the issue notes behind the cards changed (the chips
+    /// and the issue panel re-read; the view pulses).
+    public private(set) var projectRev = 0
+    /// The cards whose issue changed at the last refresh.
+    public private(set) var pulsedKeys: Set<String> = []
+    /// The card whose issue panel is open (by key; project boards).
+    public private(set) var issuePanelKey: String?
+    /// The issue panel's own keys (j/k/e …), set by the panel view.
+    @ObservationIgnored public var issuePanelKeys: ((StructuredKey) -> Bool)?
+    @ObservationIgnored private var pendingM = false
     /// The last text change came from a peer.
     public private(set) var lastChangeRemote = false
     /// Bumped when the view should move keyboard focus back to the board.
@@ -206,18 +223,30 @@ public final class KanbanBoardModel {
             ?? (board.frontmatter != nil ? KanbanCardMeta.wipLimits(board.text) : [:])
         // Metadata is parsed once per distinct card text, not per render.
         var metas: [String: KanbanCardMeta] = [:]
-        for l in lanes { for c in l.cards { metas[c.card.text] = c.meta } }
+        if !metasStale { for l in lanes { for c in l.cards { metas[c.card.text] = c.meta } } }
+        metasStale = false
+        let issues = projectIssues
+        let boardPath = project?.boardPath ?? ""
         lanes = board.lanes.enumerated().map { li, lane in
             LaneVM(
                 id: ks.lanes[li], lane: lane,
                 cards: lane.cards.enumerated()
-                    .map { ci, c in CardVM(id: ks.cards[li][ci], card: c, meta: metas[c.text]) }
+                    .map { ci, c in
+                        let iss = issues.isEmpty ? nil : ProjectBoardIssues.issue(ofCard: c.text, board: boardPath, issues: issues)
+                        return CardVM(id: ks.cards[li][ci], card: c, meta: metas[c.text], issue: iss)
+                    }
                     .filter { needle.isEmpty || $0.card.text.lowercased().contains(needle) }
                     .filter { dueFilter == .all || Self.matchesDue($0, dueFilter, today) },
                 total: lane.cards.count,
                 wip: wip[lane.title]
             )
         }
+        if let k = issuePanelKey, !lanes.contains(where: { $0.cards.contains { $0.id == k } }) {
+            // The card's raw changed: keep the panel on the same issue.
+            let path = issuePanelPath
+            issuePanelKey = lanes.flatMap(\.cards).first { $0.issue?.path == path && path != nil }?.id
+        }
+        if let k = issuePanelKey { issuePanelPath = lanes.flatMap(\.cards).first { $0.id == k }?.issue?.path }
         if let k = detailKey, !lanes.contains(where: { $0.cards.contains { $0.id == k } }) {
             // The card's raw changed (edited here or by a peer): follow
             // it through the sticky anchor on its first character.
@@ -227,7 +256,78 @@ public final class KanbanBoardModel {
         }
     }
 
+    @ObservationIgnored private var metasStale = false
+    @ObservationIgnored private var issuePanelPath: String?
+
     public var shape: [Int] { lanes.map(\.cards.count) }
+
+    // MARK: - Project boards (projects v2 §2)
+
+    /// The issue notes changed (or the hooks arrived): re-read them and
+    /// rebuild the cards' chips.
+    public func projectRefreshed() {
+        let fresh = project?.issues?() ?? [:]
+        guard fresh != projectIssues || lanes.isEmpty else { return }
+        let before = Dictionary(lanes.flatMap(\.cards).map { ($0.id, $0.meta) }, uniquingKeysWith: { a, _ in a })
+        projectIssues = fresh
+        metasStale = true
+        rebuild()
+        // Cards whose chips changed (the view pulses them once).
+        pulsedKeys = before.isEmpty ? [] : Set(lanes.flatMap(\.cards).filter { before[$0.id] != nil && before[$0.id] != $0.meta }.map(\.id))
+        projectRev += 1
+    }
+
+    /// The card whose issue panel is open.
+    public var issuePanelCard: CardVM? {
+        guard let k = issuePanelKey else { return nil }
+        return lanes.flatMap(\.cards).first { $0.id == k }
+    }
+
+    /// Click / `md` on a project card: its issue panel (an issue card),
+    /// else the card detail.
+    public func cardClicked(_ vm: CardVM) {
+        if vm.issue != nil, project != nil {
+            openIssuePanel(vm)
+        } else if isEditable {
+            openDetail(vm)
+        }
+    }
+
+    public func openIssuePanel(_ vm: CardVM) {
+        guard vm.issue != nil else { return }
+        detailKey = nil
+        detailAnchor = nil
+        focusKey = vm.id
+        issuePanelKey = vm.id
+        issuePanelPath = vm.issue?.path
+    }
+
+    public func closeIssuePanel() {
+        issuePanelKey = nil
+        issuePanelPath = nil
+        issuePanelKeys = nil
+        focusRequest += 1
+    }
+
+    /// The palette's command key for "Converter cartões em issues".
+    public static let convertKey = "lumi:convert-issues"
+
+    /// Cards of this project board that are not issues yet.
+    public var convertibleCount: Int {
+        guard project != nil else { return 0 }
+        return ProjectBoardIssues.nonIssueCards(board, path: project?.boardPath ?? "", issues: projectIssues).count
+    }
+
+    /// "Converter cartões em issues": one batch of `card.promote` (one
+    /// changeset) through the host.
+    public func convertCards() {
+        guard let project, let run = project.promote else { return }
+        guard canMoveCards else { return flash(readOnlyNotice) }
+        let calls = ProjectBoardIssues.promoteCalls(text: doc.read(), board: project.boardPath, issues: projectIssues)
+        guard !calls.isEmpty else { return flash("Todos os cartões já são issues") }
+        flash("Convertendo \(calls.count) \(calls.count == 1 ? "cartão" : "cartões")…")
+        run(calls)
+    }
 
     /// The per-board "Mostrar caixa de concluir" option: the Obsidian
     /// Kanban plugin's own `"show-checkboxes": true` in the
@@ -807,6 +907,11 @@ public final class KanbanBoardModel {
     /// Feed a key; true when the board consumed it (so the shell must not).
     @discardableResult
     public func handleKey(_ e: StructuredKey) -> Bool {
+        // The palette's "Converter cartões em issues" on the focused board.
+        if e.key == Self.convertKey {
+            convertCards()
+            return true
+        }
         if editing != nil { return false }
         if confirmKey != nil {
             confirmDelete(e.key == "y" || e.key == "Y" || e.key == "Enter")
@@ -819,6 +924,42 @@ public final class KanbanBoardModel {
         if detailKey != nil, e.key == "Escape" {
             closeDetail()
             return true
+        }
+        if issuePanelKey != nil {
+            // Space stays the leader from the panel too.
+            if e.key == " " { return false }
+            if (e.key == "Escape" || e.key == "q") && !e.ctrl && !e.meta {
+                if issuePanelKeys?(e) == true { return true }
+                closeIssuePanel()
+                return true
+            }
+            if let vm = issuePanelCard, let project {
+                if e.key == "o", !e.ctrl, !e.meta {
+                    _ = project.openIssueSplit?(vm.card.text)
+                    return true
+                }
+                if e.key == "O" || (e.key == "Enter" && (e.shift || e.meta)) {
+                    if project.openIssue(vm.card.text) { issuePanelKey = nil }
+                    return true
+                }
+            }
+            if issuePanelKeys?(e) == true { return true }
+            if ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "Enter", "e", "Tab"].contains(e.key) { return true }
+            closeIssuePanel()
+        }
+        if project != nil, keys.pending == nil {
+            if pendingM {
+                pendingM = false
+                pending = nil
+                if e.key == "d", let vm = focusedCard {
+                    cardClicked(vm)
+                    return true
+                }
+            } else if e.key == "m", !e.ctrl, !e.meta {
+                pendingM = true
+                pending = "m"
+                return true
+            }
         }
         // Reading: `K` is the hover card (SPEC-KEYMAP), not a card move.
         if readOnly, e.key == "K", keys.pending == nil { return false }
@@ -1014,11 +1155,25 @@ public struct KanbanProjectHooks {
     public var openIssue: @MainActor (_ cardText: String) -> Bool
     /// A card typed into a lane at an index becomes an issue (title).
     public var add: (@MainActor (_ title: String, _ lane: String, _ index: Int) -> Bool)?
+    /// The board's book path (card links resolve from it).
+    public var boardPath: String
+    /// The project's issues by path (the cards' chips, the issue panel).
+    public var issues: (@MainActor () -> [String: PMIssue])?
+    /// Open the card's issue note beside (`o` in the issue panel).
+    public var openIssueSplit: (@MainActor (_ cardText: String) -> Bool)?
+    /// Run `card.promote` for these args in ONE batch (one changeset).
+    public var promote: (@MainActor (_ calls: [JV]) -> Void)?
 
     public init(move: @escaping @MainActor (String, String, Int) -> Bool, openIssue: @escaping @MainActor (String) -> Bool,
-                add: (@MainActor (String, String, Int) -> Bool)? = nil) {
+                add: (@MainActor (String, String, Int) -> Bool)? = nil, boardPath: String = "",
+                issues: (@MainActor () -> [String: PMIssue])? = nil, openIssueSplit: (@MainActor (String) -> Bool)? = nil,
+                promote: (@MainActor ([JV]) -> Void)? = nil) {
         self.move = move
         self.openIssue = openIssue
         self.add = add
+        self.boardPath = boardPath
+        self.issues = issues
+        self.openIssueSplit = openIssueSplit
+        self.promote = promote
     }
 }
