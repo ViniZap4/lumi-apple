@@ -96,14 +96,15 @@ public struct InicioCallbacks {
     /// "Transformar em nota" on a Hoje item (SPEC-TEMPLATES §6.2).
     public var promote: ((AgendaEntry) -> Void)?
     /// A row of the open menu / status picker was clicked.
-    public var menuPick: (InicioMenuAction) -> Void = { _ in }
+    public var menuPick: (InicioMenuAction) -> Void
 
     public init(toggle: @escaping (AgendaEntry) -> Void = { _ in }, openToday: @escaping (AgendaEntry) -> Void = { _ in },
                 openRecent: @escaping (Int) -> Void = { _ in }, openBook: @escaping (String) -> Void = { _ in },
                 action: @escaping (InicioAction) -> Void = { _ in }, newBook: @escaping () -> Void = {},
                 linkBook: @escaping () -> Void = {}, select: @escaping (InicioNav) -> Void = { _ in },
-                promote: ((AgendaEntry) -> Void)? = nil) {
+                promote: ((AgendaEntry) -> Void)? = nil, menuPick: @escaping (InicioMenuAction) -> Void = { _ in }) {
         self.promote = promote
+        self.menuPick = menuPick
         self.toggle = toggle
         self.openToday = openToday
         self.openRecent = openRecent
