@@ -92,6 +92,11 @@ struct RootView: View {
         .onChange(of: appState.remoteVaultsStore.openSession?.hasPendingLocalChanges) { _, _ in
             appState.publishEditorPhase()
         }
+        .onChange(of: appState.remoteVaultsStore.openSession?.remoteNotice) { _, notice in
+            // A peer's edit split an emoji / was set aside (CRDT §15.3).
+            guard let notice else { return }
+            appState.showToast(notice.message, tone: notice.kind == .quarantined ? .warning : .info)
+        }
         .onChange(of: appState.remoteVaultsStore.offlineNotice) { _, notice in
             guard let notice else { return }
             appState.showToast(notice, tone: .warning)

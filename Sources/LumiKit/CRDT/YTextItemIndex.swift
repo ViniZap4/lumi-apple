@@ -104,6 +104,10 @@ struct YTextItemIndex {
         var content: Content
         /// GC / Skip: occupies clocks, never in the list.
         var placeholder: Bool
+        /// Skip (ref 10): a hole in an update, never integrated.
+        var skip = false
+        /// The struct's bytes in the decoded buffer (re-encoding).
+        var bytes: Range<Int> = 0..<0
     }
 
     struct Decoded {
@@ -164,13 +168,15 @@ struct YTextItemIndex {
                 var clock = try varUint()
                 var list = groups[client] ?? []
                 for _ in 0..<n {
+                    let start = i
                     let info = try u8()
                     let ref = info & 0x1f
                     if ref == 0 || ref == 10 { // GC / Skip
                         let len = try varUint()
                         guard len > 0 else { throw Unsupported.malformed }
                         list.append(RawItem(client: client, clock: clock, length: len, origin: nil,
-                                            rightOrigin: nil, content: .deleted, placeholder: true))
+                                            rightOrigin: nil, content: .deleted, placeholder: true,
+                                            skip: ref == 10, bytes: start..<i))
                         clock += len
                         continue
                     }
@@ -202,7 +208,8 @@ struct YTextItemIndex {
                     }
                     guard len > 0 else { throw Unsupported.malformed }
                     list.append(RawItem(client: client, clock: clock, length: len, origin: origin,
-                                        rightOrigin: rightOrigin, content: content, placeholder: false))
+                                        rightOrigin: rightOrigin, content: content, placeholder: false,
+                                        bytes: start..<i))
                     clock += len
                 }
                 groups[client] = list

@@ -60,12 +60,31 @@ public final class LumiCRDT {
     static let remoteOrigin = makeOrigin("lumi:remote")
     static let initOrigin = makeOrigin("lumi:init-from-file")
 
-    private let doc: YDocument
-    private let ytext: YText
+    // `var`: a surrogate-pair repair (§15.3) reloads the replica into a
+    // fresh doc from a rewritten state.
+    private var doc: YDocument
+    private var ytext: YText
     private let collector = DeltaCollector()
     private var textSubscription: YSubscription?
-    private let undoManager: YUndoManager<UndoMeta>
+    private var undoManager: YUndoManager<UndoMeta>
     private var undoSubscription: YSubscription?
+    /// Remote structs / delete ranges yrs 0.18 cannot integrate yet
+    /// (§15.2): kept here, never in yrs' own buggy pending stores.
+    private var gate = RemoteUpdateGate()
+    /// Pending bytes past which the gate forgets (the server's next
+    /// SyncStep2 resends what is missing, with its full delete set).
+    static let gateLimit = 4 << 20
+    /// Surrogate pairs split by a remote cut and repaired Yjs-style
+    /// (both halves U+FFFD, §15.3). Read by the session for its notice.
+    public private(set) var repairedSurrogatePairs = 0
+    /// Set once any surrogate unit entered the replica (local or
+    /// remote): until then no cut can split a pair and the gate skips
+    /// decoding the state.
+    private var mayHoldSurrogates = false
+
+    private static func hasSurrogates(_ units: some Sequence<UInt16>) -> Bool {
+        units.contains { UTF16.isLeadSurrogate($0) || UTF16.isTrailSurrogate($0) }
+    }
     /// Number of undo-stack items each vim change group produced
     /// (yrs merges edits closer than 500 ms into one item, and a long
     /// insert session can span several items).
@@ -82,6 +101,11 @@ public final class LumiCRDT {
         self.doc = doc
         self.ytext = ytext
         self.undoManager = doc.undoManager(trackedRefs: [ytext])
+        attach()
+    }
+
+    /// Undo origins and observers of the current doc.
+    private func attach() {
         undoManager.addOrigin(Self.editorOrigin)
         undoManager.addOrigin(Self.opOrigin)
         let collector = self.collector
@@ -97,6 +121,33 @@ public final class LumiCRDT {
             counter.value.withLock { $0 += 1 }
             return meta
         }
+    }
+
+    /// Replace the doc with a fresh one loaded from `state` (a repaired
+    /// encoding of this replica: same IDs and clocks). The undo history
+    /// does not survive: it names items of the old doc.
+    private func reload(from state: Data) throws {
+        let fresh = YDocument()
+        let text = fresh.getOrCreateText(named: Self.textName)
+        let result: Result<Void, Error> = fresh.transactSync(origin: Self.remoteOrigin) { txn in
+            do {
+                try txn.transactionApplyUpdate(update: Array(state))
+                return .success(())
+            } catch {
+                return .failure(error)
+            }
+        }
+        try result.get()
+        textSubscription?.cancel()
+        undoSubscription?.cancel()
+        doc = fresh
+        ytext = text
+        undoManager = fresh.undoManager(trackedRefs: [text])
+        attach()
+        undoGroups.removeAll()
+        redoGroups.removeAll()
+        groupOpen = false
+        itemIndexCache = nil
     }
 
     deinit {
@@ -247,13 +298,91 @@ public final class LumiCRDT {
     /// Merge a peer update (SyncStep2 / Update frame, REST snapshot
     /// `state`). Idempotent. Returns the resulting change as ranged
     /// edits for the editor; empty when nothing changed (V13).
+    ///
+    /// Goes through `RemoteUpdateGate` (§15.2): yrs only ever receives
+    /// structs it can integrate now and delete ranges below its state;
+    /// the rest waits in the gate. A cut inside a surrogate pair the
+    /// replica holds whole is repaired first, Yjs-style (§15.3). Throws
+    /// `RemoteUpdateError.quarantined` for an update that is malformed
+    /// or would split a pair inside itself: it is never handed to yrs.
     @discardableResult
     public func applyRemote(update: Data) throws -> [TextEdit] {
         assertMutable()
         guard !update.isEmpty else { return [] }
         clientIDs.learn(update: update)
+        let saved = gate
+        do {
+            try gate.admit(update)
+        } catch RemoteUpdateGate.Rejection.unsupported {
+            // Not a lumi note body (nested types, embeds): legacy path.
+            collector.begin()
+            let result = rawApply(update)
+            let edits = collector.end()
+            try result.get()
+            return edits
+        } catch {
+            throw RemoteUpdateError.quarantined
+        }
+        var edits: [TextEdit] = []
         collector.begin()
-        let result: Result<Void, Error> = doc.transactSync(origin: Self.remoteOrigin) { txn in
+        defer { if gate.poolBytes > Self.gateLimit { gate.reset() } }
+        var sv = rawClocks()
+        var rounds = 0
+        while rounds < 64, let batch = gate.nextBatch(stateVector: sv) {
+            rounds += 1
+            if !mayHoldSurrogates, batch.units.values.contains(where: { $0.contains { Self.hasSurrogates($0.units) } }) {
+                mayHoldSurrogates = true
+            }
+            if mayHoldSurrogates, !batch.cuts.isEmpty, let units = SurrogateCuts.Units(state: encodeStateAsUpdate()) {
+                let bad = SurrogateCuts.unsafe(batch.cuts, state: units, batch: SurrogateCuts.Units(byClient: batch.units))
+                if !bad.isEmpty {
+                    // Pairs still in the gate are split there; pairs the
+                    // replica holds are split in its state (reload).
+                    let inState = bad.filter { units.unit($0.client, $0.clock) != nil }
+                    let inPool = bad.filter { units.unit($0.client, $0.clock) == nil }
+                    var ok = inPool.isEmpty || gate.splitPairs(at: inPool)
+                    if ok, !inState.isEmpty {
+                        edits += collector.end()
+                        let shown = text
+                        if let repaired = SurrogateCuts.repair(state: encodeStateAsUpdate(), cuts: inState),
+                           (try? reload(from: repaired)) != nil {
+                            // The editor still shows the pair: one edit
+                            // turns it into the two U+FFFD halves.
+                            if let e = TextDiff.edit(from: shown, to: text) { edits.append(e) }
+                        } else {
+                            ok = false
+                        }
+                        collector.begin()
+                    }
+                    guard ok else {
+                        // Not a pair any Yjs peer can cut: drop the update.
+                        edits += collector.end()
+                        gate = saved
+                        gate.prune(stateVector: sv)
+                        throw RemoteUpdateError.quarantined
+                    }
+                    repairedSurrogatePairs += bad.count
+                    continue // re-plan the round on the repaired pieces
+                }
+            }
+            try rawApply(batch.update).get()
+            let next = rawClocks()
+            gate.commit(batch, newStateVector: next)
+            if next == sv, batch.deletes.isEmpty { break } // yrs made no progress
+            sv = next
+        }
+        edits += collector.end()
+        return edits
+    }
+
+    /// The replica's state vector as yrs 0.18 holds it (aliased IDs).
+    private func rawClocks() -> [UInt64: UInt64] {
+        (try? StateVector(decoding: rawStateVector()))?.clocks ?? [:]
+    }
+
+    /// One yrs apply in a remote-origin transaction.
+    private func rawApply(_ update: Data) -> Result<Void, Error> {
+        doc.transactSync(origin: Self.remoteOrigin) { txn in
             do {
                 try txn.transactionApplyUpdate(update: Array(update))
                 return .success(())
@@ -261,9 +390,14 @@ public final class LumiCRDT {
                 return .failure(error)
             }
         }
-        let edits = collector.end()
-        try result.get()
-        return edits
+    }
+
+    /// A remote update the replica refused (never handed to yrs).
+    public enum RemoteUpdateError: Error, Equatable {
+        /// Malformed, or it would split a surrogate pair inside itself
+        /// (§15.3). The session keeps its replica and shows a notice;
+        /// the next SyncStep2 retries.
+        case quarantined
     }
 
     // MARK: - Local
@@ -284,6 +418,7 @@ public final class LumiCRDT {
         assertMutable()
         let live = edits.filter { !$0.isNoOp }
         guard !live.isEmpty else { return LocalEditResult(update: Data(), applied: true) }
+        if live.contains(where: { Self.hasSurrogates($0.replacement.utf16) }) { mayHoldSurrogates = true }
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
@@ -312,6 +447,7 @@ public final class LumiCRDT {
     @discardableResult
     public func replaceText(with newText: String) -> (edit: TextEdit?, update: Data) {
         assertMutable()
+        if Self.hasSurrogates(newText.utf16) { mayHoldSurrogates = true }
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
@@ -334,6 +470,7 @@ public final class LumiCRDT {
     /// replica is not empty.
     public func initialiseFromFile(_ body: String) -> Data? {
         assertMutable()
+        if Self.hasSurrogates(body.utf16) { mayHoldSurrogates = true }
         let ytext = self.ytext
         let update = doc.transactSync(origin: Self.initOrigin) { txn -> Data? in
             guard ytext.length(in: txn) == 0, !body.isEmpty else { return nil }

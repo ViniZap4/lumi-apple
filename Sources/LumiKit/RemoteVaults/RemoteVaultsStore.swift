@@ -24,6 +24,7 @@ public final class UnavailableNoteSession: CollaborativeDocument {
     public var termination: SessionTermination? { nil }
     public var mode: SyncMode { .read }
     public var connectionNotice: String? { nil }
+    public var remoteNotice: RemoteUpdateNotice? { nil }
     public var isDestroyed: Bool { true }
     public var text: String { "" }
     public var isEditable: Bool { false }

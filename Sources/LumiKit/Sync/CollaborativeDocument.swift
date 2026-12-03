@@ -46,6 +46,34 @@ public extension CollaborativeDocument {
     func applyOp(_ edits: [TextEdit]) { applyLocal(edits) }
 }
 
+/// A one-off notice about a remote update (CRDT protocol §15.3).
+public struct RemoteUpdateNotice: Sendable, Equatable {
+    public enum Kind: Sendable, Equatable {
+        /// A peer cut inside an emoji (surrogate pair): both halves now
+        /// read U+FFFD, as on every Yjs peer.
+        case splitPairRepaired
+        /// An update could not be applied safely and was set aside.
+        case quarantined
+    }
+    public let kind: Kind
+    public let serial: Int
+
+    public init(kind: Kind, serial: Int) {
+        self.kind = kind
+        self.serial = serial
+    }
+
+    /// pt-BR toast copy.
+    public var message: String {
+        switch kind {
+        case .splitPairRepaired:
+            return "Uma edição recebida dividiu um emoji ao meio; as metades aparecem como �."
+        case .quarantined:
+            return "Uma edição recebida não pôde ser aplicada com segurança e ficou de fora; ela volta na próxima sincronização."
+        }
+    }
+}
+
 /// Why a session stopped for good (§5 fatal closes).
 public enum SessionTermination: Sendable, Equatable {
     /// 4401 / probe 401 / ticket 401: token dead → sign in again.

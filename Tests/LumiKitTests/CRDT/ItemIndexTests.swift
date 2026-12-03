@@ -57,11 +57,18 @@ extension YrsSerial {
         @Test("byte-for-byte with Yjs createRelativePositionFromTypeIndex (Fixtures/relative-positions.yjs.json)")
         func crossCheckYjs() throws {
             let docs = try #require(Self.fixture()["docs"] as? [[String: Any]])
-            #expect(docs.count >= 10)
+            #expect(docs.count >= 14)
+            #expect(docs.filter { $0["sequence"] != nil }.count == 3)
             for doc in docs {
                 let name = doc["name"] as? String ?? "?"
                 let c = LumiCRDT()
-                try c.applyRemote(update: Self.data(hex: try #require(doc["update"] as? String)))
+                if let sequence = doc["sequence"] as? [String] {
+                    // Regression replays: the updates in the order one
+                    // replica received them (pending structs / deletes).
+                    for u in sequence { try c.applyRemote(update: Self.data(hex: u)) }
+                } else {
+                    try c.applyRemote(update: Self.data(hex: try #require(doc["update"] as? String)))
+                }
                 let text = try #require(doc["text"] as? String)
                 #expect(Array(c.text.utf16) == Array(text.utf16), "\(name) text")
                 let positions = try #require(doc["positions"] as? [[String: Any]])
@@ -94,9 +101,27 @@ extension YrsSerial {
             }
         }
 
+        /// The op sequence follows the seed; the yrs client IDs are random
+        /// per doc, so a failing run is replayed from the bytes it dumps
+        /// (`LUMI_FUZZ_DUMP=<file>`: the failing replica's state), not
+        /// from the seed alone. Loop: `LUMI_FUZZ_SEED=<n> swift test
+        /// --filter ItemIndexTests/fuzz` for n in 1...200.
         @Test("fuzz: 2400 rounds of concurrent edits, syncs, restores and positions never abort and round-trip")
         func fuzz() throws {
-            var rng = RNG(state: 0x1203)
+            let env = ProcessInfo.processInfo.environment
+            // LUMI_FUZZ_SEEDS=a-b loops seeds a...b in one process.
+            if let range = env["LUMI_FUZZ_SEEDS"]?.split(separator: "-").compactMap({ UInt64($0) }), range.count == 2 {
+                for seed in range[0]...range[1] { try fuzz(seed: seed) }
+                return
+            }
+            let seed = env["LUMI_FUZZ_SEED"].flatMap { UInt64($0) } ?? UInt64.random(in: 0..<1_000_000)
+            try fuzz(seed: seed)
+        }
+
+        func fuzz(seed: UInt64) throws {
+            let env = ProcessInfo.processInfo.environment
+            print("item index fuzz seed: \(seed) (LUMI_FUZZ_SEED=\(seed) to replay the op sequence)")
+            var rng = RNG(state: seed)
             let pieces = ["a", "olá ", "\u{1F600}", "e\u{301}", "\n", "x\u{1F469}\u{200D}\u{1F4BB}y", "ção", " ", "##"]
             var replicas = [LumiCRDT(), LumiCRDT(), LumiCRDT()]
             var inbox: [[Data]] = [[], [], []]
@@ -146,7 +171,12 @@ extension YrsSerial {
                 let rel = me.relativePositions(at: idx)
                 for (i, p) in zip(idx, rel) {
                     if i < 0 { #expect(p == nil); continue }
-                    let p = try #require(p, "round \(round) index \(i) of \(n)")
+                    if p == nil, let dump = env["LUMI_FUZZ_DUMP"] {
+                        let line = "seed=\(seed) round=\(round) index=\(i) n=\(n) state=\(Self.hex(me.encodeStateAsUpdate()))\n"
+                        if let h = FileHandle(forWritingAtPath: dump) { h.seekToEndOfFile(); h.write(Data(line.utf8)); h.closeFile() }
+                        else { FileManager.default.createFile(atPath: dump, contents: Data(line.utf8)) }
+                    }
+                    let p = try #require(p, "seed \(seed) round \(round) index \(i) of \(n)")
                     #expect(me.resolve([p]) == [min(i, n)], "round \(round) index \(i)")
                 }
                 rounds += 1
