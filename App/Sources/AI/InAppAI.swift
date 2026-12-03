@@ -295,8 +295,15 @@ extension AppState {
     func dismissAISuggestion() {
         inAppAI.suggestion?.cancel()
         inAppAI.suggestion = nil
+        releaseAISelection(inAppAI.suggestionTarget?.editor)
         inAppAI.suggestionTarget = nil
         if let e = activeEditor { e.focusTextView() }
+    }
+
+    /// Leave the visual selection `ga` started from.
+    func releaseAISelection(_ editor: VimController?) {
+        guard let editor, case .visual = editor.state.mode else { return }
+        editor.send(.escape)
     }
 
     /// `a` / Enter (all), `s` (the focused hunk), "Inserir abaixo".
@@ -542,7 +549,11 @@ extension AppState {
             return k.special == .enter || k.chars == " "
         }
         if inAppAI.menuTarget != nil {
-            if k.special == .escape { inAppAI.menuTarget = nil; return true }
+            if k.special == .escape {
+                releaseAISelection(inAppAI.menuTarget?.editor)
+                inAppAI.menuTarget = nil
+                return true
+            }
             if let c = k.chars?.first, let a = AISelectionAction.from(key: c) { startAISuggestion(a); return true }
             return true
         }
