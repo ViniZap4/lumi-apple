@@ -47,6 +47,19 @@ final class MarkdownDocumentNSTextView: NSTextView {
     /// too (click-to-focus, SPEC-PARTE2 §3).
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 
+    /// Right-click on a task marker: the status picker.
+    override func menu(for event: NSEvent) -> NSMenu? {
+        let point = convert(event.locationInWindow, from: nil)
+        if let hit = linkHit(at: point), let url = hit.value as? URL, url.scheme == "lumi-task",
+           let owner, let storage = textStorage, let index = owner.globalTaskIndex(url, at: hit.range.location),
+           let apply = owner.interaction.onTaskStatus {
+            let src = storage.attribute(.lumiSourceText, at: hit.range.location, effectiveRange: nil) as? String ?? "[ ]"
+            let m = TaskStatusText.marker(atStartOf: src) ?? .init(symbol: " ")
+            return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier) { change in apply(index, change) }
+        }
+        return super.menu(for: event)
+    }
+
     override func mouseDown(with event: NSEvent) {
         onInteraction?()
         owner?.tableHost.end()
@@ -365,6 +378,12 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         hideTooltip()
         overlays.layout()
         sync?.scrolled(.preview)
+    }
+
+    /// The document-order index of the task whose `lumi-task` link is at
+    /// `index`.
+    func globalTaskIndex(_ url: URL, at index: Int) -> Int? {
+        interaction.globalTaskIndex(url, at: index, renderer: renderer)
     }
 
     /// Tasks, callouts, footnotes and `#anchors`. True when handled.
@@ -711,6 +730,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownEmbedChain) private var embedChain
     @Environment(\.markdownHeadingLink) private var headingLink
     @Environment(\.markdownTransclusionBudget) private var transclusionBudget
+    @Environment(\.markdownTaskStatus) private var taskStatus
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
 
@@ -738,6 +758,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
             onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
         )
         controller.linkHover = linkHover
+        controller.interaction.onTaskStatus = onToggleTask == nil ? nil : taskStatus?.apply
         controller.textView.headingAffordance.action = headingLink
         controller.attachSink(scrollSink)
     }

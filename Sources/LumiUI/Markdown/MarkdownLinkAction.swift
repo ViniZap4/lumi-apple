@@ -1,4 +1,5 @@
 import SwiftUI
+import LumiKit
 
 /// Closure the markdown renderer hands link clicks to. Returns `true` if
 /// the caller fully handled the URL (no system fallback); `false` to let
@@ -71,4 +72,16 @@ public extension EnvironmentValues {
 public extension NSAttributedString.Key {
     /// The notice text of a decorated link (tooltip / hover card).
     static let lumiLinkNotice = NSAttributedString.Key("lumi.link.notice")
+}
+
+/// The reader's status picker (right-click on a task marker,
+/// SPEC-PROJECTS §2.3): the host applies `change` to task `index`
+/// (document order, like `onToggleTask`). nil = no picker.
+public struct MarkdownTaskStatusAction {
+    public let apply: @MainActor (Int, TaskStatusChange) -> Void
+    public init(apply: @escaping @MainActor (Int, TaskStatusChange) -> Void) { self.apply = apply }
+}
+
+public extension EnvironmentValues {
+    @Entry var markdownTaskStatus: MarkdownTaskStatusAction? = nil
 }

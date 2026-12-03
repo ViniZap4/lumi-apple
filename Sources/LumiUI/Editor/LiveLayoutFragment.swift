@@ -231,6 +231,14 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
                         context.setFillColor(m.color.cgColor)
                         context.fill(r.insetBy(dx: 0.4, dy: 0.4))
                     }
+                case let .status(symbol, badge):
+                    let side = 0.92 * em
+                    let center = CGPoint(x: point.x + b.minX + x0 + side / 2, y: cy)
+                    drawSymbol(symbol, color: m.color, size: 0.86 * side, center: center, in: context)
+                    if let badge {
+                        drawSymbol(badge, color: m.accent, size: 0.42 * side,
+                                   center: CGPoint(x: center.x + 0.55 * side, y: cy - 0.42 * side), in: context)
+                    }
                 case let .task(checked):
                     let side = 0.92 * em
                     let x = point.x + b.minX + x0

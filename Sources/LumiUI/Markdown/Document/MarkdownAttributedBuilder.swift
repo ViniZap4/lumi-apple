@@ -380,10 +380,12 @@ final class MarkdownAttributedBuilder {
         let out = NSMutableAttributedString(string: "\t", attributes: [.font: font])
         if let checkbox = item.checkbox {
             let checked = checkbox == .checked
-            let glyph = NSMutableAttributedString(attachment: checkboxAttachment(checked: checked, font: font))
+            let attachment = item.status.map { statusAttachment(symbol: $0, modifier: item.modifier ?? "", font: font) }
+                ?? checkboxAttachment(checked: checked, font: font)
+            let glyph = NSMutableAttributedString(attachment: attachment)
             var attrs: [NSAttributedString.Key: Any] = [
                 .font: font,
-                .lumiSourceText: checked ? "[x] " : "[ ] ",
+                .lumiSourceText: item.status.map { "[\($0)\(item.modifier ?? "")] " } ?? (checked ? "[x] " : "[ ] "),
                 .lumiTask: taskOrdinal,
             ]
             if style.tasksInteractive, let url = URL(string: "lumi-task://toggle/\(taskOrdinal)") {
@@ -412,6 +414,54 @@ final class MarkdownAttributedBuilder {
         }
         out.append(NSAttributedString(string: "\t", attributes: [.font: font]))
         return out
+    }
+
+    private var statusAttachments: [String: NSTextAttachment] = [:]
+
+    /// A non-plain status marker (LFM 1.3): the status icon in its tone
+    /// plus the modifier badge (SPEC-PROJECTS §2.1).
+    private func statusAttachment(symbol: String, modifier: String, font: MarkdownPlatformFont) -> NSTextAttachment {
+        let key = symbol + "\u{1}" + modifier
+        if let cached = statusAttachments[key] { return cached }
+        let look = TaskStatusLook.resolve(symbol, modifier: modifier)
+        let side = (1.02 * font.pointSize).rounded()
+        let attachment = NSTextAttachment()
+        attachment.image = Self.statusImage(symbol: look.symbolName, color: TaskStatusLook.platformColor(look.tone, palette: palette),
+                                            badge: TaskStatusLook.modifierSymbol(modifier),
+                                            badgeColor: TaskStatusLook.platformColor(TaskStatusLook.modifierTone(modifier), palette: palette),
+                                            side: side)
+        #if canImport(UIKit)
+        attachment.accessibilityLabel = look.label
+        #endif
+        attachment.bounds = CGRect(x: 0, y: -0.15 * font.pointSize, width: side, height: side)
+        statusAttachments[key] = attachment
+        return attachment
+    }
+
+    static func statusImage(symbol: String, color: MarkdownPlatformColor, badge: String?, badgeColor: MarkdownPlatformColor,
+                            side: CGFloat) -> MarkdownPlatformImage {
+        #if canImport(AppKit)
+        func sym(_ name: String, _ c: NSColor, _ size: CGFloat) -> NSImage? {
+            NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(
+                NSImage.SymbolConfiguration(pointSize: size, weight: .semibold).applying(.init(paletteColors: [c])))
+        }
+        let main = sym(symbol, color, 0.82 * side)
+        let small = badge.flatMap { sym($0, badgeColor, 0.42 * side) }
+        return NSImage(size: NSSize(width: side, height: side), flipped: false) { rect in
+            if let main {
+                let s = main.size
+                main.draw(in: CGRect(x: (rect.width - s.width) / 2, y: (rect.height - s.height) / 2, width: s.width, height: s.height))
+            }
+            if let small {
+                let s = small.size
+                small.draw(in: CGRect(x: rect.width - s.width, y: rect.height - s.height, width: s.width, height: s.height))
+            }
+            return true
+        }
+        #else
+        let cfg = UIImage.SymbolConfiguration(pointSize: 0.82 * side, weight: .semibold)
+        return UIImage(systemName: symbol, withConfiguration: cfg)?.withTintColor(color, renderingMode: .alwaysOriginal) ?? UIImage()
+        #endif
     }
 
     /// One shared attachment per checkbox state: image attachments are

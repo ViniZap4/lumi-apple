@@ -23,6 +23,16 @@ final class MarkdownDocumentInteraction {
     private(set) var toggledCallouts: Set<Int> = []
     /// The host's task toggle (global task index), nil when read-only.
     var onToggleTask: ((Int) -> Void)?
+    /// The host's status change (the picker), nil when none.
+    var onTaskStatus: (@MainActor (Int, TaskStatusChange) -> Void)?
+
+    /// The document-order index of the task whose `lumi-task` link is at
+    /// `charIndex`.
+    func globalTaskIndex(_ url: URL, at charIndex: Int, renderer: MarkdownDocumentRenderer) -> Int? {
+        guard url.scheme == "lumi-task", let ordinal = Int(url.lastPathComponent), let document,
+              let block = renderer.blockIndex(atCharacter: charIndex), block < document.blocks.count else { return nil }
+        return MarkdownCalloutKey.taskCount(Array(document.blocks[..<block])) + ordinal
+    }
     /// The document as parsed (before fold overrides).
     var document: MarkdownDocument?
 

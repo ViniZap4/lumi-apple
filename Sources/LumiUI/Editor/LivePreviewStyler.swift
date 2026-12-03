@@ -70,7 +70,12 @@ final class LiveLinkBox: NSObject {
 
 /// Bullet / task box drawn by the fragment.
 final class LiveMarkerBox: NSObject {
-    enum Kind: Hashable { case bullet(level: Int), task(checked: Bool) }
+    enum Kind: Hashable {
+        case bullet(level: Int), task(checked: Bool)
+        /// A non-plain status marker (LFM 1.3): its SF Symbol and the
+        /// modifier badge's symbol (nil when none); `accent` tints the badge.
+        case status(symbol: String, badge: String?)
+    }
     let kind: Kind
     let color: MarkdownPlatformColor
     let accent: MarkdownPlatformColor
@@ -86,6 +91,14 @@ final class LiveMarkerBox: NSObject {
         return o.kind == kind && o.color == color && o.accent == accent && o.border == border
     }
     override var hash: Int { kind.hashValue }
+
+    /// A task box or a status marker (clickable).
+    var isTask: Bool {
+        switch kind {
+        case .task, .status: return true
+        case .bullet: return false
+        }
+    }
 }
 
 /// A block widget anchored on a line: the reader's view of a table, code
@@ -576,6 +589,8 @@ final class LivePreviewStyler {
             }
         }
         if plan.taskDone, !collapsed { ctx.color = palette.dim }
+        // CANCELLED reads dimmed and struck (SPEC-PROJECTS §2.3).
+        let statusLook = plan.list.flatMap { $0.hasStatus ? TaskStatusLook.resolve($0.taskSymbol, modifier: $0.taskModifier) : nil }
 
         // Lists: hanging indent so wrapped lines align with the text.
         var listMarker: LiveMarkerBox?
@@ -585,8 +600,13 @@ final class LivePreviewStyler {
             ps.headIndent = indent + lead + (item.taskOffset != nil ? 1.6 : item.ordered ? 1.4 : 1.15) * style.em
             if plan.drawsMarker {
                 listMarker = item.taskOffset != nil
-                    ? LiveMarkerBox(.task(checked: item.checked),
-                                    color: palette.listMarker, accent: palette.primary, border: palette.checkBorder)
+                    ? (statusLook.map { look in
+                        LiveMarkerBox(.status(symbol: look.symbolName, badge: TaskStatusLook.modifierSymbol(look.modifier)),
+                                      color: TaskStatusLook.platformColor(look.tone, palette: palette),
+                                      accent: TaskStatusLook.platformColor(TaskStatusLook.modifierTone(look.modifier), palette: palette),
+                                      border: palette.checkBorder)
+                    } ?? LiveMarkerBox(.task(checked: item.checked),
+                                       color: palette.listMarker, accent: palette.primary, border: palette.checkBorder))
                     : LiveMarkerBox(.bullet(level: item.level),
                                     color: item.level == 0 ? palette.listMarker : MarkdownPalette.mix(palette.listMarker, palette.background, 0.7),
                                     accent: palette.primary, border: palette.marker)
@@ -663,6 +683,12 @@ final class LivePreviewStyler {
                 storage.addAttributes(attributes(for: f, ctx: ctx, marker: listMarker), range: r)
             }
             k = e
+        }
+        if let look = statusLook, look.isCancelled, let item = plan.list, let t = item.taskOffset, t + item.taskLength < n {
+            let r = NSRange(location: line.start + t + item.taskLength, length: n - t - item.taskLength)
+            storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: r)
+            storage.addAttribute(.strikethroughColor, value: palette.strikeLine, range: r)
+            storage.addAttribute(.foregroundColor, value: palette.dim, range: r)
         }
         for (range, color) in codeTokens {
             storage.addAttribute(.foregroundColor, value: color, range: NSRange(location: line.start + range.location, length: range.length))

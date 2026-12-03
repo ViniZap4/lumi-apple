@@ -296,6 +296,7 @@ struct SecondaryNotePane: View {
                 })
                 .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
+                .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })
             }
         }
     }
@@ -489,13 +490,17 @@ extension AppState {
     }
 
     func togglePaneTask(_ index: Int, leaf: PaneLeafID, path: String) {
+        changePaneTaskStatus(index, .cycle, leaf: leaf, path: path)
+    }
+
+    func changePaneTaskStatus(_ index: Int, _ change: TaskStatusChange, leaf: PaneLeafID, path: String) {
         if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable,
-           let edits = MarkdownTasks.toggleEdits(in: editor.buffer.text, index: index) {
+           let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, index: index, change: change) {
             editor.applyOpEdits(edits)
             return
         }
         if let local = localDocs.peek(path) {
-            guard let edits = MarkdownTasks.toggleEdits(in: local.currentText, index: index) else { return }
+            guard let edits = MarkdownTasks.statusEdits(in: local.currentText, index: index, change: change) else { return }
             local.currentText = TextEdit.apply(edits, to: local.currentText)
             if !paneView(leaf).isEditing { local.save() }
             return
@@ -508,11 +513,11 @@ extension AppState {
             if text.isEmpty {
                 showToast("not connected yet — try again in a moment", tone: .warning)
             } else {
-                headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, index: index)
+                headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, index: index, change: change)
             }
             return
         }
-        guard let edits = MarkdownTasks.toggleEdits(in: s.text, index: index) else { return }
+        guard let edits = MarkdownTasks.statusEdits(in: s.text, index: index, change: change) else { return }
         fanout(for: s).applyExternal(edits, asOp: true)
     }
 

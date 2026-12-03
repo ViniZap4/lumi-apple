@@ -113,6 +113,7 @@ struct NoteDetailView: View {
                     onTableEdit: { appState.applyTableRequest($0) }
                 )
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+            .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             }
             // Note content resolves in by bands, top first, 70 ms after
@@ -144,6 +145,7 @@ struct NoteDetailView: View {
             }
             .environment(\.vimControllerSink) { appState.adoptEditor($0) }
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+            .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             // The vim mode colour sweeps down the editor's left edge.
             .overlay(alignment: .leading) {

@@ -74,14 +74,16 @@ extension AppState {
     /// session: address the task by content in the text the reader shows
     /// (SPEC-OPS §5.2) and send `task.toggle` to the executor. A task
     /// that moved answers `stale_address`; nothing is guessed.
-    func headlessToggleTask(vaultID: UUID, noteID: String, text: String, epoch: String?, index: Int) {
+    func headlessToggleTask(vaultID: UUID, noteID: String, text: String, epoch: String?, index: Int,
+                            change: TaskStatusChange = .cycle) {
         let markers = MarkdownTasks.markers(in: text)
         guard markers.indices.contains(index) else { return }
         guard let addr = OpsLive.taskAddress(text, markerOffset: markers[index]) else {
             showToast("not connected yet — try again in a moment", tone: .warning)
             return
         }
-        let call = OpCall(op: "task.toggle", note: noteID, epoch: epoch, args: .obj(["task": addr]))
+        let req = change.op("task", addr, board: false)
+        let call = OpCall(op: req.name, note: noteID, epoch: epoch, args: req.args)
         runHeadlessOps(vaultID: vaultID, [call], done: "Tarefa atualizada")
     }
 

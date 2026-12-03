@@ -354,14 +354,18 @@ extension AppState {
     /// Toggle the reader's task `index` through the `task.toggle` planner
     /// (SPEC-OPS §7.2, §11): live paths apply one `lumi:op` transaction;
     /// a server note without a live session goes to the executor.
-    func toggleTask(_ index: Int) {
+    func toggleTask(_ index: Int) { changeTaskStatus(index, .cycle) }
+
+    /// A status change of the reader's task `index`: a click (`cycle`),
+    /// the picker (`set`) — SPEC-PROJECTS §2.3.
+    func changeTaskStatus(_ index: Int, _ change: TaskStatusChange) {
         if isEditing, let editor = activeEditor, editor.isEditable,
-           let edits = MarkdownTasks.toggleEdits(in: editor.buffer.text, index: index) {
+           let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, index: index, change: change) {
             editor.applyOpEdits(edits)
             return
         }
         if selectedEntry != nil {
-            guard let edits = MarkdownTasks.toggleEdits(in: editor.currentText, index: index) else { return }
+            guard let edits = MarkdownTasks.statusEdits(in: editor.currentText, index: index, change: change) else { return }
             editor.currentText = TextEdit.apply(edits, to: editor.currentText)
             if !isEditing { editor.save() }
             return
@@ -375,13 +379,13 @@ extension AppState {
                 // No live session: the executor, on the text the reader shows.
                 if case let .remote(vault) = explorer.source {
                     headlessToggleTask(vaultID: vault, noteID: id, text: openNoteText,
-                                       epoch: remoteVaultsStore.openNoteSnapshot?.crdtEpoch, index: index)
+                                       epoch: remoteVaultsStore.openNoteSnapshot?.crdtEpoch, index: index, change: change)
                 } else {
                     showToast("not connected yet — try again in a moment", tone: .warning)
                 }
                 return
             }
-            guard let edits = MarkdownTasks.toggleEdits(in: session.text, index: index) else { return }
+            guard let edits = MarkdownTasks.statusEdits(in: session.text, index: index, change: change) else { return }
             // Through the fan-out: every editor pane on the note sees it.
             fanout(for: session).applyExternal(edits, asOp: true)
         }
@@ -433,6 +437,10 @@ extension AppState {
             setNoteViewMode(.live)
         case "source":
             setNoteViewMode(.source)
+        case "task-toggle":
+            changeTaskAtCaret(.toggle)
+        case "task-status":
+            pickTaskStatusAtCaret()
         default:
             showToast("unknown command: \(command)", tone: .warning)
         }

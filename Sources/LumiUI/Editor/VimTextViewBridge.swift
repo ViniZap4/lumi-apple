@@ -501,27 +501,55 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     /// Live Preview mouse: a task box toggles (one character, cursor
     /// untouched); ⌘-click follows a link. Returns true when handled.
-    private func handleLiveClick(_ event: NSEvent) -> Bool {
-        guard live != nil, let storage = textStorage, let tlm = textLayoutManager, let tcm = tlm.textContentManager else { return false }
+    /// The `[` offset of the Live Preview task box under the mouse.
+    private func liveTaskBox(at event: NSEvent) -> Int? {
+        guard live != nil, let storage = textStorage, let tlm = textLayoutManager, let tcm = tlm.textContentManager else { return nil }
         let point = convert(event.locationInWindow, from: nil)
         let origin = textContainerOrigin
         let local = CGPoint(x: point.x - origin.x, y: point.y - origin.y)
         let idx = characterIndexForInsertion(at: point)
-        guard idx != NSNotFound else { return false }
-        let candidates = [idx, idx - 1, idx + 1].filter { $0 >= 0 && $0 < storage.length }
-        // Task boxes.
-        for c in candidates {
+        guard idx != NSNotFound else { return nil }
+        for c in [idx, idx - 1, idx + 1] where c >= 0 && c < storage.length {
             var run = NSRange()
             guard let marker = storage.attribute(.lumiLiveMarker, at: c, longestEffectiveRange: &run,
                                                  in: NSRange(location: 0, length: storage.length)) as? LiveMarkerBox,
-                  case .task = marker.kind,
+                  marker.isTask,
                   let fragment = tlm.textLayoutFragment(for: local) as? LiveLayoutFragment
             else { continue }
             let fragStart = tcm.offset(from: tcm.documentRange.location, to: fragment.rangeInElement.location)
             guard let box = fragment.taskBoxRect(forLocation: run.location, fragmentLocation: fragStart), box.contains(local) else { continue }
+            return run.location
+        }
+        return nil
+    }
+
+    /// Right-click on a Live Preview task box: the status picker
+    /// (SPEC-PROJECTS §2.3).
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if let at = liveTaskBox(at: event), let controller, controller.isEditable, let storage = textStorage {
+            let rest = (storage.string as NSString).substring(with: NSRange(location: at, length: min(6, storage.length - at)))
+            if let m = TaskStatusText.marker(atStartOf: rest) {
+                return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier) { [weak self, weak controller] change in
+                    guard let self, let controller, let text = self.textStorage?.string,
+                          let edits = LivePreview.taskStatusOp(text, at: at, change: change) else { return }
+                    controller.applyOpEdits(edits)
+                }
+            }
+        }
+        return super.menu(for: event)
+    }
+
+    private func handleLiveClick(_ event: NSEvent) -> Bool {
+        guard live != nil, let storage = textStorage else { return false }
+        let point = convert(event.locationInWindow, from: nil)
+        let idx = characterIndexForInsertion(at: point)
+        guard idx != NSNotFound else { return false }
+        let candidates = [idx, idx - 1, idx + 1].filter { $0 >= 0 && $0 < storage.length }
+        // Task boxes: a click advances the status (task.setStatus cycle,
+        // one `lumi:op` transaction).
+        if let at = liveTaskBox(at: event) {
             if let controller, controller.isEditable,
-               let edits = LivePreview.taskToggleOp(storage.string, at: run.location) {
-                // The `task.toggle` planner, one `lumi:op` transaction.
+               let edits = LivePreview.taskToggleOp(storage.string, at: at) {
                 controller.applyOpEdits(edits)
             }
             return true

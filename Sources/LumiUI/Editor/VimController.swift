@@ -729,6 +729,17 @@ public final class VimController {
         return n
     }
 
+    #if canImport(AppKit)
+    /// Pop a menu up under the caret (the status picker, `gs`).
+    public func popUpMenuAtCaret(_ menu: NSMenu) {
+        guard let view = surface as? NSTextView, let window = view.window else { return }
+        let screen = view.firstRect(forCharacterRange: NSRange(location: cursorUTF16Offset, length: 0), actualRange: nil)
+        let inWindow = window.convertFromScreen(screen)
+        let local = view.convert(inWindow, from: nil)
+        menu.popUp(positioning: nil, at: NSPoint(x: local.minX, y: view.isFlipped ? local.maxY + 2 : local.minY - 2), in: view)
+    }
+    #endif
+
     /// Cursor offset in UTF-16 code units.
     public var cursorUTF16Offset: Int {
         Self.utf16Offset(char: buffer.cursor, in: buffer.text)
