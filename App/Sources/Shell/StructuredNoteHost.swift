@@ -53,6 +53,7 @@ final class FanoutStructuredSession: StructuredSession {
     }
     func applyLocal(_ edits: [TextEdit]) { view.applyLocal(edits) }
     func applyOp(_ edits: [TextEdit]) { view.applyOp(edits) }
+    func applyAI(_ edits: [TextEdit]) { view.applyAI(edits) }
     func undo() -> Bool { view.undo() }
     func redo() -> Bool { view.redo() }
     func breakUndoGroup() { view.breakUndoGroup() }

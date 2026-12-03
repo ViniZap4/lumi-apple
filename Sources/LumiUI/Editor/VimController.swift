@@ -494,7 +494,14 @@ public final class VimController {
         applyProgrammaticEdits(edits, asOp: true)
     }
 
-    private func applyProgrammaticEdits(_ edits: [TextEdit], asOp: Bool) {
+    /// An AI proposal the person accepted (`ga`, SPEC-AI R2): the minimal
+    /// ranged edits of the accepted hunks, to the CRDT as ONE `ai:mac`
+    /// transaction — one undo step, never a replace-all.
+    public func applyAIEdits(_ edits: [TextEdit]) {
+        applyProgrammaticEdits(edits, asOp: true, asAI: true)
+    }
+
+    private func applyProgrammaticEdits(_ edits: [TextEdit], asOp: Bool, asAI: Bool = false) {
         let edits = edits.filter { !$0.isNoOp }
         guard isEditable, !edits.isEmpty else { return }
         let ns = NSMutableString(string: buffer.text)
@@ -516,7 +523,7 @@ public final class VimController {
         let plainSelection = vimEnabled ? nil : surface.map { PositionMapper.map($0.currentSelection, through: edits) }
         buffer = TextBuffer(text: newText, cursor: map(buffer.cursor))
         buffer.cursor = buffer.clampedCursor(allowPastEnd: !vimEnabled || state.mode.isTyping)
-        commitLocal(edits, applyToSurface: true, asOp: asOp)
+        commitLocal(edits, applyToSurface: true, asOp: asOp, asAI: asAI)
         document?.breakUndoGroup()
         if let plainSelection {
             surface?.showSelection(plainSelection, scroll: false)
@@ -588,10 +595,10 @@ public final class VimController {
         showEngineSelection()
     }
 
-    func commitLocal(_ edits: [TextEdit], applyToSurface: Bool, asOp: Bool = false) {
+    func commitLocal(_ edits: [TextEdit], applyToSurface: Bool, asOp: Bool = false, asAI: Bool = false) {
         localEditSeq &+= 1
         if applyToSurface { surface?.applyEdits(edits) }
-        if asOp { document?.applyOp(edits) } else { document?.applyLocal(edits) }
+        if asAI { document?.applyAI(edits) } else if asOp { document?.applyOp(edits) } else { document?.applyLocal(edits) }
         onTextChange?(buffer.text)
     }
 

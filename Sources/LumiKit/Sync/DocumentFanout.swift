@@ -41,8 +41,8 @@ public final class DocumentFanout {
         for w in views { w.view?.changeHandler?(.remote(edits)) }
     }
 
-    fileprivate func local(_ edits: [TextEdit], from origin: View, asOp: Bool = false) {
-        if asOp { document.applyOp(edits) } else { document.applyLocal(edits) }
+    fileprivate func local(_ edits: [TextEdit], from origin: View, asOp: Bool = false, asAI: Bool = false) {
+        if asAI { document.applyAI(edits) } else if asOp { document.applyOp(edits) } else { document.applyLocal(edits) }
         for w in views where w.view !== origin { w.view?.changeHandler?(.remote(edits)) }
     }
 
@@ -85,6 +85,10 @@ public final class DocumentFanout {
 
         public func applyOp(_ edits: [TextEdit]) {
             if let hub { hub.local(edits, from: self, asOp: true) } else { document.applyOp(edits) }
+        }
+
+        public func applyAI(_ edits: [TextEdit]) {
+            if let hub { hub.local(edits, from: self, asAI: true) } else { document.applyAI(edits) }
         }
 
         @discardableResult public func undo() -> Bool { hub?.undo(false, from: self) ?? document.undo() }

@@ -57,6 +57,10 @@ public final class LumiCRDT {
     /// protocol §14): one transaction per op, tracked like editor edits,
     /// so `u` / ⌘Z undoes one op as one step and never a peer's.
     static let opOrigin = makeOrigin("lumi:op")
+    /// Origin of an AI proposal the person accepted (`ga`, SPEC-AI R2):
+    /// one transaction, tracked like the user's own edits, so `u` / ⌘Z
+    /// undoes the whole accepted proposal as one step.
+    static let aiOrigin = makeOrigin("ai:mac")
     static let remoteOrigin = makeOrigin("lumi:remote")
     static let initOrigin = makeOrigin("lumi:init-from-file")
 
@@ -108,6 +112,7 @@ public final class LumiCRDT {
     private func attach() {
         undoManager.addOrigin(Self.editorOrigin)
         undoManager.addOrigin(Self.opOrigin)
+        undoManager.addOrigin(Self.aiOrigin)
         let collector = self.collector
         textSubscription = ytext.observe { changes in
             collector.record(changes)
@@ -408,6 +413,8 @@ public final class LumiCRDT {
         case editor
         /// A planned structured op (`lumi:op`, SPEC-OPS §11).
         case op
+        /// An accepted AI proposal (`ai:mac`).
+        case ai
     }
 
     /// Apply sequential ranged edits from the editor in **one**
@@ -422,7 +429,7 @@ public final class LumiCRDT {
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
-        let result = doc.transactSync(origin: origin == .op ? Self.opOrigin : Self.editorOrigin) { txn in
+        let result = doc.transactSync(origin: origin == .op ? Self.opOrigin : origin == .ai ? Self.aiOrigin : Self.editorOrigin) { txn in
             var length = Int(ytext.length(in: txn))
             for e in live {
                 guard e.location >= 0, e.length >= 0, e.location + e.length <= length else {

@@ -263,6 +263,11 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         applyLocal(edits, origin: .op)
     }
 
+    /// An accepted AI proposal: one `ai:mac` transaction.
+    public func applyAI(_ edits: [TextEdit]) {
+        applyLocal(edits, origin: .ai)
+    }
+
     private func applyLocal(_ edits: [TextEdit], origin: LumiCRDT.LocalOrigin) {
         guard isEditable else { return }
         let result = crdt.applyLocal(edits, origin: origin)

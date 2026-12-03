@@ -257,6 +257,19 @@ extension YrsSerial {
             #expect(c.undo() == nil)
         }
 
+        @Test("an accepted AI proposal (ai:mac) is one undo step of this user")
+        func aiOriginUndo() {
+            let c = Replica.server("O gato dorme na cama.")
+            c.breakUndoGroup()
+            // Two hunks, right to left, one transaction.
+            c.applyLocal([TextEdit(location: 16, length: 4, replacement: "sofá"),
+                          TextEdit(location: 7, length: 0, replacement: "preto ")], origin: .ai)
+            #expect(c.text == "O gato preto dorme na sofá.")
+            c.breakUndoGroup()
+            _ = c.undo()
+            #expect(c.text == "O gato dorme na cama.")
+        }
+
         @Test("initialiseFromFile only writes into an empty replica")
         func initFromFile() throws {
             let c = LumiCRDT()

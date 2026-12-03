@@ -34,6 +34,10 @@ public protocol CollaborativeDocument: AnyObject {
     /// reverts the whole op as one step. Documents without an op origin
     /// fall back to `applyLocal`.
     func applyOp(_ edits: [TextEdit])
+    /// Apply an AI proposal the person accepted (SPEC-AI R2): sequential
+    /// edits in ONE transaction with the tracked local origin `ai:mac`
+    /// (one undo step). Documents without it fall back to `applyOp`.
+    func applyAI(_ edits: [TextEdit])
     /// CRDT undo/redo of this user's own change groups (§8). The edits
     /// come back through `changeHandler` as `.undo`.
     @discardableResult func undo() -> Bool
@@ -44,6 +48,7 @@ public protocol CollaborativeDocument: AnyObject {
 
 public extension CollaborativeDocument {
     func applyOp(_ edits: [TextEdit]) { applyLocal(edits) }
+    func applyAI(_ edits: [TextEdit]) { applyOp(edits) }
 }
 
 /// A one-off notice about a remote update (CRDT protocol §15.3).
