@@ -89,3 +89,18 @@ struct AgendaModelTests {
         #expect(!BookDateSettings.validFormat("YYYY-MM"))
     }
 }
+
+@Suite("Dates: canvas timeline from the live model")
+@MainActor
+struct CanvasTimelineModelTests {
+    @Test("Linha do tempo moves dated nodes into date columns in one op")
+    func timeline() {
+        let text = #"{"nodes":[{"id":"a","type":"text","text":"B 📅 2026-12-05","x":0,"y":0,"width":200,"height":100},{"id":"b","type":"text","text":"A 📅 2026-12-01","x":500,"y":500,"width":200,"height":100}],"edges":[]}"#
+        let doc = MemoryLiveText(text)
+        let m = CanvasBoardModel(doc: doc)
+        #expect(m.layoutTimeline())
+        let xs = Dictionary(uniqueKeysWithValues: m.nodes.map { ($0.id, $0.x) })
+        #expect((xs["b"] ?? 0) < (xs["a"] ?? 0))
+        #expect(CanvasBoardModel.nodeDates("x 📅 2026-12-05 (@2026-12-04 09:00)").remind == "2026-12-04 09:00")
+    }
+}

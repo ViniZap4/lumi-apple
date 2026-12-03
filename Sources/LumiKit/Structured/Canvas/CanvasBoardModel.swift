@@ -249,6 +249,21 @@ public final class CanvasBoardModel {
         return true
     }
 
+    /// "Linha do tempo" (SPEC-DATES §3.5): `canvas.layout` timeline over
+    /// the selection (two or more nodes) or every node — columns by date,
+    /// rows by colour; one multi-hunk commit, one undo step.
+    @discardableResult
+    public func layoutTimeline() -> Bool {
+        var args: [(GS, JV)] = [("algo", .str("timeline"))]
+        if selection.count > 1 { args.append(("ids", .strs(selection.map { GS($0) }))) }
+        let moved = run([OpRequest("canvas.layout", .obj(pairs: args))])
+        flash(moved ? "Linha do tempo: cartões por data" : "Nada a reorganizar")
+        return moved
+    }
+
+    /// The dates of a text node (chips; SPEC-DATES §1).
+    public static func nodeDates(_ text: String) -> Ops.Dates { Ops.nodeDates(GS(text)) }
+
     /// `canvas.node.update` per patched node (ids sorted, so a batch is
     /// deterministic); geometry is rounded by the planner.
     static func updateOps(_ patches: [String: CanvasPatch]) -> [OpRequest] {

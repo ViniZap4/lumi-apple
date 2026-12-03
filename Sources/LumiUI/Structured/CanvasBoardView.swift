@@ -634,6 +634,10 @@ public struct CanvasBoardView: View {
                 addButton("Link", "link", "Adicionar link") { model.add(.link) }
                 addButton("Grupo", "square.dashed", "Novo grupo") { model.add(.group) }
                 addButton("Imagem", "photo", "Adicionar imagem") { model.add(.image) }
+                Divider().frame(height: 14)
+                addButton("Linha do tempo", "calendar.day.timeline.left", "Organizar por data: colunas por dia, linhas por cor (desfaz com u)") {
+                    model.layoutTimeline()
+                }
             }
             .padding(.horizontal, 6).padding(.vertical, 4)
             .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.background.opacity(0.94)))
@@ -941,6 +945,17 @@ struct CanvasNodeCard: View {
             .frame(height: min(28, node.height / 3))
     }
 
+    /// A dated text node shows its date chips (SPEC-DATES §7.3).
+    @ViewBuilder
+    private var dateChips: some View {
+        let d = CanvasBoardModel.nodeDates(node.text)
+        if !d.isZero || !d.recurrence.isEmpty {
+            HStack(spacing: 4) { DateChip.chips(d, today: KanbanCardMeta.today(), theme: theme) }
+                .padding(6)
+                .background(LinearGradient(colors: [surface.opacity(0), surface.opacity(0.95)], startPoint: .top, endPoint: .bottom))
+        }
+    }
+
     @ViewBuilder
     private var content: some View {
         switch node.type {
@@ -955,6 +970,7 @@ struct CanvasNodeCard: View {
             } else {
                 CompactProse(text: node.text, scale: 0.9)
                     .padding(12)
+                    .overlay(alignment: .bottomLeading) { dateChips }
             }
         case .file:
             VStack(alignment: .leading, spacing: 0) {
