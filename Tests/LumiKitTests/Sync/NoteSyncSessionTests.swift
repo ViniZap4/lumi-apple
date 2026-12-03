@@ -54,6 +54,12 @@ final class FakeRoom {
         broadcast(YProtocol.encodeSyncUpdate(update: u), except: nil)
     }
 
+    /// A peer's raw update (e.g. a Yjs client) merged and fanned out.
+    func serverUpdate(_ update: Data) {
+        _ = try? doc.applyRemote(update: update)
+        broadcast(YProtocol.encodeSyncUpdate(update: update), except: nil)
+    }
+
     private func broadcast(_ frame: Data, except: FakeTransport?) {
         for c in clients where c !== except { c.push(.message(frame)) }
     }
@@ -178,7 +184,7 @@ func eventually(_ timeout: Double = 2, _ condition: () -> Bool) async -> Bool {
 }
 
 @MainActor
-private func makeSession(_ connector: FakeConnector, note: String = "n1", user: String = "ana", mode: SyncMode = .edit) -> NoteSyncSession {
+func makeSession(_ connector: FakeConnector, note: String = "n1", user: String = "ana", mode: SyncMode = .edit) -> NoteSyncSession {
     let s = NoteSyncSession(
         vaultID: UUID(uuidString: "3F2504E0-4F89-11D3-9A0C-0305E82C3301")!,
         noteID: note,
@@ -566,4 +572,23 @@ extension YrsSerial {
     }
 }
 
+// CRDT protocol §15.3: a Yjs peer cuts inside an emoji.
+extension YrsSerial.NoteSyncSessionTests {
+    @Test("a peer's cut inside an emoji is repaired live and raises one calm notice")
+    func surrogateNotice() async throws {
+        let (base, cases) = try YrsSerial.SurrogateUpdateTests.fixture()
+        let room = FakeRoom(text: "")
+        try room.doc.applyRemote(update: base)
+        let s = makeSession(FakeConnector(room: room))
+        s.start()
+        #expect(await eventually { s.phase == .live })
+        #expect(s.remoteNotice == nil)
+        room.serverUpdate(try #require(cases.first { $0.name == "delete-low-half" }).update)
+        #expect(await eventually { s.remoteNotice?.kind == .splitPairRepaired })
+        #expect(s.text == "a\u{FFFD}b\u{1F469}\u{200D}\u{1F4BB}c")
+        #expect(s.text == room.doc.text)
+        #expect(s.remoteNotice?.message.contains("emoji") == true)
+        s.destroy()
+    }
+}
 #endif

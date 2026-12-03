@@ -65,6 +65,10 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// Last transport-level problem worth surfacing ("cannot reach live
     /// editing"), nil when healthy.
     public private(set) var connectionNotice: String?
+    /// A calm one-off notice about a remote update (CRDT protocol §15.3):
+    /// a surrogate pair repaired, or an update quarantined. The host
+    /// shows it as a toast; `serial` changes on every notice.
+    public private(set) var remoteNotice: RemoteUpdateNotice?
 
     @ObservationIgnored public var changeHandler: ((DocumentChange) -> Void)?
     /// Called once when the session concludes the token is dead.
@@ -667,7 +671,19 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     }
 
     private func applyRemoteUpdate(_ update: Data) {
-        guard let edits = try? crdt.applyRemote(update: update) else { return }
+        let repairedBefore = crdt.repairedSurrogatePairs
+        let edits: [TextEdit]
+        do {
+            edits = try crdt.applyRemote(update: update)
+        } catch LumiCRDT.RemoteUpdateError.quarantined {
+            // Never handed to yrs, never persisted; the next SyncStep2
+            // (reconnect / probe) offers it again.
+            noteRemote(.quarantined)
+            return
+        } catch {
+            return
+        }
+        if crdt.repairedSurrogatePairs > repairedBefore { noteRemote(.splitPairRepaired) }
         // Refilling a rebuilt doc: the editor resyncs once on Step2.
         if rebuildPending { return }
         if hasSynced { replica?.recordRemote(update) }
@@ -680,6 +696,10 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         changed()
         changeHandler?(.remote(edits))
         if !cursorStates.isEmpty { scheduleCursorResolve() }
+    }
+
+    private func noteRemote(_ kind: RemoteUpdateNotice.Kind) {
+        remoteNotice = RemoteUpdateNotice(kind: kind, serial: (remoteNotice?.serial ?? 0) + 1)
     }
 
     // MARK: - Acknowledgement probes
