@@ -34,7 +34,7 @@ extension Ops {
     static let reFormat = GoRegexp(#"(?m)^kanban-plugin:[ \t]*['"]?(board|basic)['"]?[ \t]*\r?$"#)
     static let reSettingsE = GoRegexp(#"%%[ \t]*$"#)
 
-    /// ITEM = /^([-*+])[ \t]+(?:\[(.)\](?=[ \t]|$)[ \t]?)?/: match length,
+    /// ITEM = /^([-*+])[ \t]+(?:CHECKBOX[ \t]?)?/ (parseCheckbox): match length,
     /// marker, checkbox char offset (-1) and its byte length.
     static func itemMatch(_ s: GS) -> (n: Int, marker: GS, box: Int, boxLen: Int, ok: Bool) {
         if s.isEmpty || (s[0] != ch("-") && s[0] != ch("*") && s[0] != ch("+")) {
@@ -46,17 +46,11 @@ extension Ops {
         var n = i
         let marker = s.upTo(1)
         var box = -1, boxLen = 0
-        if i < s.count && s[i] == ch("[") {
-            let (r, sz) = GoStr.decodeRune(s, i + 1)
-            if sz > 0 && r != 0x0A && r != 0x0D && r < 0x10000 && r != GoStr.runeError {
-                let j = i + 1 + sz
-                if j < s.count && s[j] == ch("]") && (j + 1 == s.count || s[j + 1] == ch(" ") || s[j + 1] == ch("\t")) {
-                    box = i + 1
-                    boxLen = sz
-                    n = j + 1
-                    if n < s.count && (s[n] == ch(" ") || s[n] == ch("\t")) { n += 1 }
-                }
-            }
+        if let cb = parseCheckbox(s, i) {
+            box = cb.box
+            boxLen = cb.boxLen
+            n = cb.end
+            if n < s.count && (s[n] == ch(" ") || s[n] == ch("\t")) { n += 1 }
         }
         return (n, marker, box, boxLen, true)
     }
@@ -233,7 +227,9 @@ extension Ops {
                 if im.box >= 0 {
                     cd.checkOffset = l.start + im.box
                     cd.checkLen = im.boxLen
-                    cd.checked = l.s.s(im.box, im.box + im.boxLen) != " "
+                    cd.status = l.s.s(im.box, im.box + im.boxLen)
+                    if let cb = parseCheckbox(l.s, im.box - 1) { cd.modifier = cb.modifier }
+                    cd.checked = StatusSet.default.of(cd.status).isDone
                 }
                 if markers[im.marker] == nil { markerOrder.append(im.marker) }
                 markers[im.marker, default: 0] += 1

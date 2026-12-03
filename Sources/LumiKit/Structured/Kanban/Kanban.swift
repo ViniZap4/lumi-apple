@@ -31,6 +31,8 @@ public struct KanbanCard: Sendable, Equatable {
     /// Absolute offset of the checkbox character, or -1.
     public var checkOffset: Int
     public var checkChar: String
+    /// Done under the default status registry (DONE / CANCELLED;
+    /// SPEC-PROJECTS §2): `[x]`, `[X]`, `[-]`, `[x!]`.
     public var checked: Bool
     /// [textStart, textEnd): the card content (no marker, no trailing EOL).
     public var textStart: Int
@@ -39,12 +41,20 @@ public struct KanbanCard: Sendable, Equatable {
     public var text: String
     /// Indentation of continuation lines (common prefix), "" if single line.
     public var indent: String
-    /// The compound marker's modifier (`!`, `?`, `*`), "" when none.
-    public var checkModifier: String = ""
+    /// The status character ("" without a checkbox; SPEC-PROJECTS §2).
+    public var status: String = ""
+    /// The compound marker's modifier: "" or one of ! ? *.
+    public var modifier: String = ""
+
+    /// The status resolved against a book's registry (nil without a
+    /// checkbox).
+    public func taskStatus(_ statuses: [TaskStatus] = []) -> TaskStatus? {
+        hasCheckbox ? StatusSet(statuses).of(GS(status)) : nil
+    }
 
     /// A non-plain status marker (shown even when the board hides boxes).
     public var hasStatus: Bool {
-        hasCheckbox && !TaskStatusText.Marker(symbol: checkChar, modifier: checkModifier).isPlain
+        hasCheckbox && !TaskStatusText.Marker(symbol: checkChar, modifier: modifier).isPlain
     }
 }
 
@@ -151,8 +161,7 @@ public enum Kanban {
     static let fmOpen = Rx("^---[ \\t]*$")
     static let fmClose = Rx("^(?:---|\\.\\.\\.)[ \\t]*$")
     static let lane = Rx("^##(?:[ \\t]+(.*?))?[ \\t]*$")
-    /// `[s]` or a compound `[sm]` (LFM 1.3, SPEC-PROJECTS §2.2).
-    static let item = Rx("^([-*+])[ \\t]+(?:\\[([^\\[\\]\\r\\n])([!?*])?\\](?=[ \\t]|$)[ \\t]?)?")
+    static let item = Rx("^([-*+])[ \\t]+(?:\\[(.)\\](?=[ \\t]|$)[ \\t]?)?")
     static let itemNoBox = Rx("^([-*+])[ \\t]+")
     static let settingsRx = Rx("^%%[ \\t]*kanban:settings")
     static let archive = Rx("^\\*\\*\\*[ \\t]*$")
@@ -315,6 +324,22 @@ public enum Kanban {
                     im = itemNoBox.match(l.s)!
                     boxChar = nil
                 }
+                // Compound markers `[<status><modifier>]` (SPEC-PROJECTS §2).
+                var modifier = ""
+                var compoundLen = 0
+                if boxChar == nil, let nb = itemNoBox.match(l.s) {
+                    let gs = GS(l.s)
+                    let at = GS((l.s as NSString).substring(to: nb.range.length)).count
+                    if let cb = Ops.parseCheckbox(gs, at), !cb.modifier.isEmpty, cb.boxLen <= 3,
+                       (cb.symbol.str as NSString).length == 1 {
+                        boxChar = cb.symbol.str
+                        modifier = cb.modifier.str
+                        compoundLen = (gs.s(at, cb.end).str as NSString).length
+                        let rest = gs.from(cb.end)
+                        if !rest.isEmpty && (rest[0] == 0x20 || rest[0] == 0x09) { compoundLen += 1 }
+                        im = nb
+                    }
+                }
                 flushGap(l.start)
                 // Card lines: the item line + indented continuation lines
                 // (blank lines only when followed by more indented lines).
@@ -340,7 +365,7 @@ public enum Kanban {
                 let ind = commonIndent(Array(cont))
                 if !ind.isEmpty, indent.isEmpty { indent = ind }
                 let ls = l.s as NSString
-                let matchLen = im.range.length
+                let matchLen = im.range.length + compoundLen
                 let firstText = ls.substring(from: matchLen)
                 let textLines = [firstText] + cont.map { c in
                     c.hasPrefix(ind) ? (c as NSString).substring(from: (ind as NSString).length) : leadingWS.replace(c, with: "")
@@ -348,15 +373,16 @@ public enum Kanban {
                 let hasCheckbox = boxChar != nil
                 let checkOffset = hasCheckbox ? l.start + (ls.substring(to: matchLen) as NSString).range(of: "[").location + 1 : -1
                 let marker = im.group(1, in: l.s) ?? "-"
-                var card = KanbanCard(
+                let card = KanbanCard(
                     index: ln.cards.count, lane: ln.index, start: l.start, end: lines[last].end,
                     raw: ns.substring(with: NSRange(location: l.start, length: lines[last].end - l.start)),
                     marker: marker, hasCheckbox: hasCheckbox, checkOffset: checkOffset,
-                    checkChar: boxChar ?? " ", checked: hasCheckbox && OpsLive.activeStatuses.of(GS(boxChar ?? " ")).isDone,
+                    checkChar: boxChar ?? " ",
+                    checked: hasCheckbox && StatusSet.default.of(GS(boxChar ?? " ")).isDone,
                     textStart: l.start + matchLen, textEnd: lines[last].cEnd,
-                    text: textLines.joined(separator: "\n"), indent: ind
+                    text: textLines.joined(separator: "\n"), indent: ind,
+                    status: boxChar ?? "", modifier: modifier
                 )
-                if hasCheckbox { card.checkModifier = im.group(3, in: l.s) ?? "" }
                 if let idx = markerCounts.firstIndex(where: { $0.0 == marker }) {
                     markerCounts[idx].1 += 1
                 } else {

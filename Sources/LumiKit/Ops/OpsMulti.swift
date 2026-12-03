@@ -305,6 +305,7 @@ extension Ops {
         var lane = sb.lanes[0]
         if let laneRef { lane = try resolveLane(sb, sctx, laneRef) }
         var src: [Card] = []
+        let ix = LinkIndex(linkFiles(input))
         var seen = Set<ObjectIdentifier>()
         var bodies: [GS] = []
         for ad in cards {
@@ -312,7 +313,7 @@ extension Ops {
             if seen.contains(ObjectIdentifier(c)) { throw errf(errInvalidArgs, "card listed twice") }
             seen.insert(ObjectIdentifier(c))
             src.append(c)
-            bodies.append(withBlockID(bb, c, ctx).0)
+            bodies.append(relinkBody(ix, withBlockID(bb, c, ctx).0, backlog, sprint))
         }
         let ins = insertCards(sb, lane, bodies)
         let steps = [
@@ -356,10 +357,11 @@ extension Ops {
         }
         var open: [Card] = []
         var bodies: [GS] = []
+        let ix = LinkIndex(linkFiles(input))
         for l in sb.lanes where !l.complete {
-            for c in l.cards where !c.checked {
+            for c in l.cards where !sctx.cardDone(c) {
                 open.append(c)
-                bodies.append(withBlockID(sb, c, ctx).0)
+                bodies.append(relinkBody(ix, withBlockID(sb, c, ctx).0, sprint, target))
             }
         }
         var steps: [RawStep] = []
@@ -381,8 +383,9 @@ extension Ops {
 
     static func cardEst(_ m: CardMeta) -> Double { m.est ?? 1 }
 
-    /// sprintStatus; also returns the overdue addresses for project.status.
-    static func sprintStatus(_ b: Board, _ meta: JV?, _ today: GS) -> (JV, [CardAddr]) {
+    /// sprintStatus; also returns the overdue addresses for project.status
+    /// (OpsProjects.swift).
+    static func sprintStatus(_ b: Board, _ meta: JV?, _ today: GS, _ ctx: OpCtx) -> (JV, [CardAddr]) {
         let res = JV.emptyObj()
         var lanes: [JV] = []
         var total = 0.0, done = 0.0
@@ -395,7 +398,7 @@ extension Ops {
                 let e = cardEst(m)
                 est += e
                 total += e
-                let fin = l.complete || c.checked
+                let fin = l.complete || ctx.cardDone(c)
                 if fin { done += e }
                 all.append((m, fin))
                 if !fin && !m.due.isEmpty && m.due < today { overdue.append(addrOf(b, c)) }
@@ -436,7 +439,7 @@ extension Ops {
     static func planSprintStatus(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {
         _ = try OpArgs(raw, [])
         let b = try needBoard(text, ctx)
-        return Plan(result: sprintStatus(b, currentMeta(text, ctx), ctx.todayDate).0)
+        return Plan(result: sprintStatus(b, currentMeta(text, ctx), ctx.todayDate, ctx).0)
     }
 
     static func planProjectList(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
@@ -453,44 +456,6 @@ extension Ops {
             }
         }
         return ([], .obj(["projects": .arr(out)]))
-    }
-
-    static func planProjectStatus(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
-        let a = try OpArgs(raw, ["project"])
-        let dir = GoStr.trimSuffix(try a.str("project"), "/")
-        let pm = pathJoin(dir, "project.md")
-        let proj = try note(input, pm)
-        let pmeta = noteMeta(proj, ctx)
-        let today = ctx.todayDate
-        let res = JV.obj(["project": .str(pm)])
-        for f: GS in ["key", "title", "status"] {
-            if let v = pmeta?[f] { res.set(f, v) }
-        }
-        if let bn = input.notes[pathJoin(dir, "backlog.md")] {
-            let bb = parseKanban(bn.text)
-            res.set("backlog_cards", .int(bb.lanes.reduce(0) { $0 + $1.cards.count }))
-        }
-        let prefix = pathJoin(dir, "sprints") + "/"
-        let keys = input.notes.keys.filter { GoStr.hasPrefix($0, prefix) }.sorted()
-        var sprints: [JV] = []
-        var overdue: [JV] = []
-        for k in keys {
-            let n = input.notes[k]!
-            let m = noteMeta(n, ctx)
-            let b = parseKanban(n.text)
-            let (st, od) = sprintStatus(b, m, today)
-            let e = JV.obj(["path": .str(k), "status": m?["status"] ?? .null, "start": m?["start"] ?? .null,
-                            "end": m?["end"] ?? .null, "total_est": st["total_est"]!, "done_est": st["done_est"]!])
-            let s = metaStr(m, "start"), en = metaStr(m, "end")
-            let status = m?["status"]
-            let closed = status?.isStr == true && status!.s == "closed"
-            if !s.isEmpty && s <= today && today <= en && !closed { res.set("current", .str(k)) }
-            sprints.append(e)
-            for ad in od { overdue.append(.obj(["note": .str(k), "card": ad.jv])) }
-        }
-        res.set("sprints", .arr(sprints))
-        res.set("overdue", .arr(overdue))
-        return ([], res)
     }
 
     // MARK: card.promote

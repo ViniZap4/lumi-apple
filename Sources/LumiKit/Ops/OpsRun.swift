@@ -48,6 +48,9 @@ extension Ops {
         "date.set": planDateSet,
         // SPEC-TEMPLATES
         "template.insert": planTemplateInsert,
+        // SPEC-PROJECTS
+        "task.setStatus": planTaskSetStatus,
+        "card.setStatus": planCardSetStatus,
     ]
 
     /// Multi-note planners, by registry name.
@@ -70,6 +73,13 @@ extension Ops {
         // SPEC-TEMPLATES
         "template.list": planTemplateList,
         "task.promote": planTaskPromote,
+        // SPEC-PROJECTS
+        "milestone.create": planMilestoneCreate,
+        "epic.create": planEpicCreate,
+        "issue.create": planIssueCreate,
+        "issue.set": planIssueSet,
+        "roadmap.read": planRoadmapRead,
+        "issue.list": planIssueList,
     ]
 
     /// Every op this package plans, sorted.

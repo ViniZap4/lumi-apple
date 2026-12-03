@@ -11,6 +11,7 @@ extension Ops {
     static let reTokEst = GoRegexp(#"\[est::[ \t]*([0-9]+(?:\.[0-9]+)?)[ \t]*\]"#)
     static let reTokDone = GoRegexp(#"✅[ \t]*(\d{4}-\d{2}-\d{2})"#)
     static let reTokCreated = GoRegexp(#"➕[ \t]*(\d{4}-\d{2}-\d{2})"#)
+    static let reTokCancel = GoRegexp(#"❌[ \t]*(\d{4}-\d{2}-\d{2})"#)
     static let reTokTag = GoRegexp(#"#([\p{L}\p{N}_/-]+)"#)
     static let reTokUser = GoRegexp(#"@([A-Za-z0-9_][A-Za-z0-9_.-]*)"#)
     static let reTokID = GoRegexp(#"[ \t]\^([A-Za-z0-9-]+)[ \t]*$"#)
@@ -48,6 +49,7 @@ extension Ops {
         add("est", reTokEst, true)
         add("done", reTokDone, true)
         add("created", reTokCreated, true)
+        add("cancelled", reTokCancel, true)
         for m in reTokTag.findAllIndex(masked) {
             if !tokBoundary(line, m[0]) || taken[m[0]] { continue }
             let v = line.s(m[2], m[3])
@@ -103,6 +105,7 @@ extension Ops {
             case "est": if let f = GoStr.parseFloat(t.value) { m.est = f }
             case "created": m.created = t.value
             case "done": m.done = t.value
+            case "cancelled": m.cancelled = t.value
             case "id": m.id = t.value
             default: break
             }
@@ -161,6 +164,7 @@ extension Ops {
         case "est": return "[est:: " + formatEst(v) + "]"
         case "created": return "➕ " + v
         case "done": return "✅ " + v
+        case "cancelled": return "❌ " + v
         default: return ""
         }
     }
@@ -192,7 +196,7 @@ extension Ops {
             if !n.set { return }
             if !n.null {
                 switch field {
-                case "due", "created", "done":
+                case "due", "created", "done", "cancelled":
                     if !isoDate(n.s) { throw errf(errInvalidArgs, "\(field) must be YYYY-MM-DD") }
                 case "time":
                     if !reTimeValue.matches(n.s) { throw errf(errInvalidArgs, "time must be HH:MM") }
@@ -248,6 +252,7 @@ extension Ops {
         try scalar("est", chg.est)
         try scalar("created", chg.created)
         try scalar("done", chg.done)
+        try scalar("cancelled", chg.cancelled)
         if !appends.isEmpty {
             let p = appendPoint(line)
             var ins = GoStr.join(appends, " ")

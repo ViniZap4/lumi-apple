@@ -701,12 +701,12 @@ struct KanbanCardView: View, Equatable {
                 if card.hasStatus {
                     // Non-plain markers always show (the status is content).
                     Button { onStatus?(.cycle) } label: {
-                        TaskStatusGlyph(symbol: card.checkChar, modifier: card.checkModifier, size: 13)
+                        TaskStatusGlyph(symbol: card.checkChar, modifier: card.modifier, size: 13)
                     }
                     .buttonStyle(.plain)
                     .padding(.top, 1)
                     .allowsHitTesting(editable && onStatus != nil)
-                    .help(TaskStatusLook.resolve(card.checkChar, modifier: card.checkModifier).label + " — clique avança, botão direito escolhe")
+                    .help(TaskStatusLook.resolve(card.checkChar, modifier: card.modifier).label + " — clique avança, botão direito escolhe")
                 } else if hasBox {
                     Button(action: onToggle) {
                         Image(systemName: card.checked ? "checkmark.circle.fill" : "circle")
@@ -726,7 +726,7 @@ struct KanbanCardView: View, Equatable {
             }
             .contextMenu {
                 if editable, let onStatus {
-                    TaskStatusPickerItems(symbol: card.hasCheckbox ? card.checkChar : " ", modifier: card.checkModifier, pick: onStatus)
+                    TaskStatusPickerItems(symbol: card.hasCheckbox ? card.checkChar : " ", modifier: card.modifier, pick: onStatus)
                 }
             }
             if meta.hasChips || !meta.body.isEmpty {

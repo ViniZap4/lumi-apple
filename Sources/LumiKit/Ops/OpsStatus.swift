@@ -167,6 +167,18 @@ public struct StatusView: Equatable, Sendable {
     public var type: GS
     public var modifier: GS
 
+    public init(symbol: GS, type: GS, modifier: GS = "") {
+        self.symbol = symbol
+        self.type = type
+        self.modifier = modifier
+    }
+
+    public static func from(_ v: JV?) -> StatusView? {
+        guard let v, v.isObj else { return nil }
+        return StatusView(symbol: v["symbol"]?.strOr("") ?? "", type: v["type"]?.strOr("") ?? "",
+                          modifier: v["modifier"]?.strOr("") ?? "")
+    }
+
     public var jv: JV {
         let o = JV.obj(["symbol": .str(symbol), "type": .str(type)])
         if !modifier.isEmpty { o.set("modifier", .str(modifier)) }

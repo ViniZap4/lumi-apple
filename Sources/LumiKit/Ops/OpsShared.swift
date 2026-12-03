@@ -28,11 +28,12 @@ extension Ops {
         var est: Double?
         var created: GS = ""
         var done: GS = ""
+        var cancelled: GS = ""
         var id: GS = ""
 
         func isZero() -> Bool {
             due.isEmpty && time.isEmpty && priority.isEmpty && tags.isEmpty && assignees.isEmpty &&
-                est == nil && created.isEmpty && done.isEmpty && id.isEmpty
+                est == nil && created.isEmpty && done.isEmpty && cancelled.isEmpty && id.isEmpty
         }
 
         /// JSON form (every field omitempty).
@@ -46,6 +47,7 @@ extension Ops {
             if let est { o.set("est", .num(est)) }
             if !created.isEmpty { o.set("created", .str(created)) }
             if !done.isEmpty { o.set("done", .str(done)) }
+            if !cancelled.isEmpty { o.set("cancelled", .str(cancelled)) }
             if !id.isEmpty { o.set("id", .str(id)) }
             return o
         }
@@ -72,6 +74,8 @@ extension Ops {
         var est = Nullable()
         var created = Nullable()
         var done = Nullable()
+        /// The ❌ stamp (status changes; not a card.setMeta arg).
+        var cancelled = Nullable()
         var tags: AddRemove?
         var assignees: AddRemove?
     }
@@ -114,7 +118,12 @@ extension Ops {
         var checkOffset = -1
         /// Byte length of the checkbox character.
         var checkLen = 0
+        /// Done under the default registry (DONE / CANCELLED).
         var checked = false
+        /// The status character ("" without a checkbox).
+        var status: GS = ""
+        /// "" or ! ? * (compound marker).
+        var modifier: GS = ""
         /// After marker + checkbox.
         var textStart = 0
         /// End of the last line's content (no EOL).

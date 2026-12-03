@@ -17,9 +17,12 @@ extension Ops {
         /// Absolute offset of the item content (after marker / checkbox).
         var contentStart = 0
         var task = false
-        /// Absolute offset of the checkbox char.
+        /// Absolute offset of the checkbox (status) char.
         var box = -1
         var boxLen = 0
+        var status: GS = ""
+        var mod: GS = ""
+        /// Done under the default registry (DONE / CANCELLED).
         var checked = false
         /// Heading level (0 when not a heading).
         var heading = 0
@@ -68,13 +71,14 @@ extension Ops {
                 ml.marker = l.s.s(m[4], m[5])
                 var cs = m[1]
                 let rest = l.s.from(cs)
-                if rest.count >= 3 && rest[0] == ch("[") && rest[2] == ch("]") &&
-                    (rest.count == 3 || rest[3] == ch(" ") || rest[3] == ch("\t")) && rest[1] != ch("\n") {
+                if let cb = parseCheckbox(rest, 0) {
                     ml.task = true
-                    ml.box = l.start + cs + 1
-                    ml.boxLen = 1
-                    ml.checked = rest[1] != ch(" ")
-                    cs += 3
+                    ml.box = l.start + cs + cb.box
+                    ml.boxLen = cb.boxLen
+                    ml.status = cb.symbol
+                    ml.mod = cb.modifier
+                    ml.checked = StatusSet.default.of(cb.symbol).isDone
+                    cs += cb.end
                     if cs < l.s.count && (l.s[cs] == ch(" ") || l.s[cs] == ch("\t")) { cs += 1 }
                 }
                 ml.contentStart = l.start + cs
@@ -189,7 +193,11 @@ extension Ops {
     static func taskResult(_ t: GS, _ ctx: OpCtx, _ lineIdx: Int) -> JV {
         let ls = scanMarkdown(t)
         if lineIdx < ls.count && isTask(ls[lineIdx]) {
-            return .obj(["task": lineAddrOf(ls, lineIdx, isTask).jv, "checked": .bool(ls[lineIdx].checked)])
+            let l = ls[lineIdx]
+            let set = ctx.statuses
+            let res = JV.obj(["task": lineAddrOf(ls, lineIdx, isTask).jv, "checked": .bool(set.of(l.status).isDone)])
+            if let v = statusView(set, l.status, l.mod) { res.set("status", v.jv) }
+            return res
         }
         return .emptyObj()
     }
@@ -201,31 +209,28 @@ extension Ops {
         try needMarkdown(ctx)
         let ls = scanMarkdown(text)
         let i = try resolveLine(text, ls, task, isTask, ctx)
+        let set = ctx.statuses
+        let cur = set.of(ls[i].status)
+        if !cur.isTask { throw errf(errInvalidArgs, "[\(cur.symbol)] is not a task status; use task.setStatus") }
+        let want = checked ?? !cur.isDone
+        var sym = cur.symbol
+        if want != cur.isDone { sym = want ? set.doneSymbol : set.todoSymbol }
+        return try planTaskStatusChange(text, ls, i, sym, nil, ctx)
+    }
+
+    /// Rewrite task i's status character (and modifier when mod != nil),
+    /// stamp ✅/❌ when ctx.stamp, and insert the next occurrence of a
+    /// recurring task that enters DONE (SPEC-DATES §3.4).
+    static func planTaskStatusChange(_ text: GS, _ ls: [MdLine], _ i: Int, _ sym: GS, _ mod: GS?, _ ctx: OpCtx) throws -> Plan {
         let l = ls[i]
-        let want = checked ?? !l.checked
-        var es: [OpEdit] = []
-        if want != l.checked {
-            es.append(OpEdit(l.box, l.box + l.boxLen, want ? "x" : " "))
-            if ctx.stampOn {
-                var chg = MetaChange()
-                let m = metaOf(l.s)
-                if want && m.done.isEmpty {
-                    chg.done = Nullable(set: true, null: false, s: ctx.todayDate)
-                } else if !want && !m.done.isEmpty {
-                    chg.done = Nullable(set: true, null: true, s: "")
-                }
-                if let le = try? planLineMeta(l.s, chg), !le.isEmpty {
-                    es += shift(le, l.start)
-                }
-            }
-        }
-        // Recurrence (SPEC-DATES §4): checking a recurring task inserts its
-        // next occurrence above it, in the same plan (one undo step).
+        let set = ctx.statuses
+        let from = set.of(l.status), to = set.of(sym)
+        var es = statusEdits(l.s, l.start, l.box - l.start, l.boxLen, l.status, l.mod, sym, mod, from, to, ctx)
         var at = i
         var recurred = false
-        if want && !l.checked, let nx = nextOccurrenceLines([l.s], ctx.todayDate) {
+        if to.type == TaskStatus.done && !from.isDone, let nx = nextOccurrenceLines([l.s], ctx.todayDate) {
             let rel = l.box - l.start
-            let c = nx[0].upTo(rel) + " " + nx[0].from(rel + l.boxLen)
+            let c = nx[0].upTo(rel) + set.todoSymbol + nx[0].from(rel + l.boxLen)
             es.append(OpEdit(l.start, l.start, c + eolOf(text)))
             recurred = true
             at = i + 1
@@ -574,8 +579,9 @@ extension Ops {
                 let h = hash(l.s)
                 let addr = LineAddr(id: lineID(l.s), h: h, n: occ[h] ?? 0)
                 occ[h, default: 0] += 1
-                let tk = JV.obj(["addr": addr.jv, "text": .str(t.s(l.contentStart, l.cEnd)), "checked": .bool(l.checked),
+                let tk = JV.obj(["addr": addr.jv, "text": .str(t.s(l.contentStart, l.cEnd)), "checked": .bool(ctx.statuses.of(l.status).isDone),
                                  "line": .int(i + 1), "depth": .int(indentWidth(l.s) / 2)])
+                if let sv = statusView(ctx.statuses, l.status, l.mod) { tk.set("status", sv.jv) }
                 let m = metaOf(l.s)
                 if !m.isZero() { tk.set("meta", m.jv) }
                 tasks.append(tk)
