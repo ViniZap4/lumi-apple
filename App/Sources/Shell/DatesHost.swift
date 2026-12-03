@@ -2,39 +2,33 @@ import SwiftUI
 import LumiKit
 import LumiUI
 
-/// The agenda / calendar surface over the shell (Space d a, Space d c):
-/// a large floating panel; keys go to `handleDatesKey`.
-struct DatesHost: View {
+/// Agenda / Calendário as the view of a pane (`Space d a`, `Space d c`,
+/// `:agenda`, `:calendario`; owner 2026-12-03): no sheet over the shell.
+/// Keys reach it through `handleDatesPaneKey` while its pane has focus.
+struct DatesPane: View {
+    let leaf: PaneLeafID
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    @FocusState private var focused: Bool
 
     var body: some View {
         @Bindable var d = appState.dates
-        let entries = d.tab == .agenda ? appState.agendaEntriesForList : d.entries
-        DatesSurfaceView(entries: entries, today: d.today, title: "Agenda · \(appState.openBook?.name ?? "")",
-                         loading: d.loading, tab: $d.tab, mode: $d.mode, anchor: $d.anchor, selection: $d.selection,
-                         actions: appState.datesActions, onToday: { appState.openDaily() }, onClose: { appState.closeDates() })
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
-            .shadow(color: .black.opacity(theme.isDark ? 0.45 : 0.18), radius: 24, y: 8)
-            .frame(maxWidth: 980, maxHeight: 720)
-            .padding(.horizontal, 40).padding(.vertical, 50)
-            .focusable()
-            .focusEffectDisabled()
-            .focused($focused)
-            .onAppear { focused = true }
-            .onKeyPress(phases: .down) { press in
-                let key: String
-                switch press.key {
-                case .escape: key = "Escape"
-                case .return: key = "Enter"
-                case .downArrow: key = "ArrowDown"
-                case .upArrow: key = "ArrowUp"
-                case .tab: key = "Tab"
-                default: key = press.characters
-                }
-                return appState.handleDatesKey(key, control: press.modifiers.contains(.control)) ? .handled : .ignored
+        let tab = appState.paneSurfaces[leaf] ?? .calendar
+        Group {
+            if tab == .agenda {
+                DatesSurfaceView(entries: appState.agendaEntriesForList, today: d.today, title: "Agenda · \(appState.openBook?.name ?? "")",
+                                 loading: d.loading,
+                                 tab: Binding(get: { .agenda }, set: { t in appState.withMotion(.standard) { appState.paneSurfaces[leaf] = t } }),
+                                 mode: $d.mode, anchor: $d.anchor, selection: $d.selection,
+                                 actions: appState.datesActions, onToday: { appState.openDaily() }, onClose: { appState.closeDates(leaf) })
+            } else {
+                CalendarPaneView(entries: d.entries, today: d.today, loading: d.loading, cursor: $d.cursor, filter: $d.filter,
+                                 quickAdd: $d.quickAdd, actions: appState.calendarActions, dailyPreview: appState.dailyPreview(d.cursor.day),
+                                 weekNumbers: UserDefaults.standard.bool(forKey: "lumi.calendar.weekNumbers"), filterFocusTick: d.filterFocusTick,
+                                 onAgenda: { appState.withMotion(.standard) { appState.paneSurfaces[leaf] = .agenda } })
             }
+        }
+        .id(tab)
+        .transition(appState.transition(.opacity.combined(with: .scale(scale: 0.985))))
+        .background(theme.background)
     }
 }

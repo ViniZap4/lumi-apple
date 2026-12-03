@@ -498,6 +498,60 @@ public enum AgendaOps {
     }
 }
 
+public extension AgendaOps {
+    /// The ops that move an item to a day and (optionally) a time "HH:MM":
+    /// a note writes one datetime; a task / card its due day, then its
+    /// time. Several ops on one line: the second needs the line's fresh
+    /// address, so `retime(text:…)` plans them in sequence.
+    static func retimeOps(_ it: Ops.AgendaItem, day: String, time: String?) -> [OpRequest] {
+        if it.kind == "note" {
+            let f = rescheduleField(it)
+            return [setField(it, f, time.map { day + "T" + $0 } ?? day)]
+        }
+        var ops: [OpRequest] = []
+        if it.date.str != day { ops.append(reschedule(it, to: day)) }
+        if let time { ops.append(setField(it, "time", time)) }
+        return ops
+    }
+
+    /// Plan a retime on a whole note's text (inline frontmatter): the text
+    /// after, one gesture (the host applies it as one minimal edit, one
+    /// undo). Throws the planner's error.
+    static func retime(text: String, path: String, item: Ops.AgendaItem, day: String, time: String?, today: String) throws -> String {
+        var cur = text
+        var it = item
+        let ops = retimeOps(item, day: day, time: time)
+        for (i, op) in ops.enumerated() {
+            if i > 0 {
+                // The item again, from the edited text (same order in the note).
+                let q = Ops.AgendaQuery(from: GS(AgendaCalendar.add(day, -180)), to: GS(AgendaCalendar.add(day, 180)),
+                                        done: true, overdue: true, undated: true)
+                let fresh = try LocalAgenda.read(texts: [path: cur], paths: [path], query: q, today: today, daily: nil)
+                guard let f = fresh.first(where: { $0.kind == it.kind && $0.line == it.line }) ?? fresh.first(where: { $0.title == it.title })
+                else { break }
+                it = f
+                let again = retimeOps(it, day: day, time: time).last!
+                cur = try apply(again, cur, path: path, today: today)
+                continue
+            }
+            cur = try apply(op, cur, path: path, today: today)
+        }
+        return cur
+    }
+
+    private static func apply(_ op: OpRequest, _ text: String, path: String, today: String) throws -> String {
+        let ctx = OpCtx(kind: Ops.kindOfPath(GS(path), GS(text)), frontmatter: "inline", meta: Ops.readFrontmatter(GS(text)), today: GS(today))
+        let out = try Ops.run(op.name, GS(text), op.args, ctx)
+        var after = try OpsEdits.applyWire(text, out.edits)
+        if let m = out.meta, !m.isEmpty {
+            let c = OpCtx(kind: "markdown", frontmatter: "inline", meta: Ops.readFrontmatter(GS(after)), today: GS(today))
+            let mo = try Ops.run("note.meta.set", GS(after), m.jv, c)
+            after = try OpsEdits.applyWire(after, mo.edits)
+        }
+        return after
+    }
+}
+
 /// App-wide hooks of the dates layer (the host installs them once).
 @MainActor
 public enum DatesHooks {

@@ -218,6 +218,8 @@ final class AppState {
     var templatePicker: TemplatePickerRequest?
     /// Agenda / calendar of the open book (SPEC-DATES §7.3).
     let dates = DatesState()
+    /// Panes showing Agenda / Calendário instead of their note.
+    var paneSurfaces: [PaneLeafID: DatesSurfaceView.Tab] = [:]
     /// A project create dialog over the shell (no project pane in focus).
     var projectSheet: ProjectSheetModel?
     /// The Projeto note view per pane (Space P … switches its tab).

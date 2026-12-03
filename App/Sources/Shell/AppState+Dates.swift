@@ -24,26 +24,58 @@ final class DatesState {
     var today = AgendaCalendar.today()
     /// The open book's date settings (daily folder, zone).
     var settings = BookDateSettings()
+    /// The calendar pane's cursor (view, day, hour, item), filter and
+    /// pending quick add (redesign 2026-12-03).
+    var cursor = CalendarCursor(day: AgendaCalendar.today())
+    var filter = CalendarFilter()
+    var quickAdd: CalendarQuickAdd?
+    var filterFocusTick = 0
     @ObservationIgnored var loadTask: Task<Void, Never>?
 }
 
 extension AppState {
     // MARK: Open / close
 
-    func openDates(_ tab: DatesSurfaceView.Tab) {
+    /// Agenda / Calendário open like a view in the focused pane (`split`:
+    /// beside it), not over the shell. The tab stays with the pane.
+    func openDates(_ tab: DatesSurfaceView.Tab, split: Bool = false) {
         guard openBook != nil else {
             showToast("Abra um livro para ver a agenda", tone: .warning)
             return
         }
+        hideInicio()
+        if showFloatingExplorer { closeFloatingExplorer(restore: false) }
         dates.tab = tab
         dates.today = AgendaCalendar.today()
-        if !dates.isOpen { dates.anchor = dates.today }
-        withMotion(.standard) { dates.isOpen = true }
+        if !dates.isOpen { dates.cursor = CalendarCursor(day: dates.today, view: dates.cursor.view) }
+        var leaf = isNoteOpen ? focusedLeaf : primaryLeaf
+        if split, isNoteOpen, let p = panePath(focusedLeaf) {
+            splitPane(.vertical, note: p, view: .reading, target: focusedLeaf)
+            leaf = focusedLeaf
+        }
+        withMotion(.standard) {
+            paneSurfaces[leaf] = tab
+            dates.isOpen = true
+        }
         reloadAgenda()
     }
 
-    func closeDates() {
-        withMotion(.fast) { dates.isOpen = false }
+    /// Close the dates view of a pane (the focused one), back to its note.
+    func closeDates(_ leaf: PaneLeafID? = nil) {
+        let l = leaf ?? (paneSurfaces[focusedLeaf] != nil ? focusedLeaf : paneSurfaces.keys.first)
+        withMotion(.fast) {
+            if let l { paneSurfaces[l] = nil }
+            dates.isOpen = !paneSurfaces.isEmpty
+            dates.quickAdd = nil
+        }
+    }
+
+    /// The dates view a pane shows, if any.
+    func paneSurface(_ leaf: PaneLeafID) -> DatesSurfaceView.Tab? {
+        guard let t = paneSurfaces[leaf] else { return nil }
+        // Without a note open only the primary pane exists.
+        if !isNoteOpen, leaf != primaryLeaf { return nil }
+        return t
     }
 
     // MARK: Read
@@ -203,8 +235,8 @@ extension AppState {
     // MARK: Open
 
     func openAgendaItem(_ e: AgendaEntry, split: Bool) {
-        closeDates()
         let path = e.item.note.str
+        if !split { closeDates() }
         openNoteIn(path, where: split ? .vsplit : .current, from: focusedLeaf)
     }
 
@@ -274,30 +306,179 @@ extension AppState {
         }
     }
 
-    // MARK: Keys inside the surface
+    // MARK: Calendar writes
+
+    var calendarActions: CalendarActions {
+        CalendarActions(
+            base: datesActions,
+            retime: { [weak self] e, day, time in self?.retimeAgendaItem(e, day: day, time: time) },
+            // Notes' end time is not on agenda.read's wire yet: no resize.
+            resize: nil,
+            quickAdd: { [weak self] day, minute, title in self?.quickAddTask(day: day, minute: minute, title: title) }
+        )
+    }
+
+    /// Drag / `+` `-` / `>` `<`: a new day and time in one gesture (local
+    /// and live notes: one planned edit, one undo; else the executor).
+    func retimeAgendaItem(_ e: AgendaEntry, day: String, time: String?) {
+        let path = e.item.note.str
+        let label = "Remarcada para \(AgendaCalendar.shortLabel(day))\(time.map { " " + $0 } ?? "")"
+        defer { reminders.replanSoon() }
+        if case .local = explorer.source, let text = liveNoteText(path) {
+            do {
+                let after = try AgendaOps.retime(text: text, path: path, item: e.item, day: day, time: time, today: dates.today)
+                guard after != text, let edit = TextDiff.edit(from: text, to: after) else { return }
+                if applyNoteEdits(path, [edit], before: text) {
+                    showToast(label, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+                        guard let self, self.liveNoteText(path) == after, let back = TextDiff.edit(from: after, to: text) else { return }
+                        if self.applyNoteEdits(path, [back], before: after) { self.showToast("Desfeito", tone: .info) }
+                        self.reloadAgenda()
+                    })
+                } else {
+                    showToast("A nota mudou; tente de novo", tone: .warning)
+                }
+            } catch let err as OpError {
+                showToast(err.messagePT, tone: .warning)
+            } catch {}
+            reloadAgenda()
+            return
+        }
+        // Server books: one op per call (the second needs the fresh line).
+        let ops = AgendaOps.retimeOps(e.item, day: day, time: time)
+        guard let first = ops.first else { return }
+        applyDateOp(first, to: e, done: label)
+        if ops.count > 1 { showToast("Dia remarcado; arraste de novo para ajustar a hora", tone: .info) }
+    }
+
+    /// Quick add: a task on that day (and time) in the day's daily note.
+    func quickAddTask(day: String, minute: Int?, title: String) {
+        let text = minute.map { "\(title) [due:: \(day) \(CalendarTiming.hm($0))]" } ?? "\(title) 📅 \(day)"
+        let op = OpRequest("task.add", .obj(["text": .str(GS(text))]))
+        switch explorer.source {
+        case let .local(root):
+            let settings = BookDateSettings.load(root: root)
+            let scan = LinkOps.scanLocalBook(root: root)
+            do {
+                let r = try LocalAgenda.dailyOpen(date: day, texts: scan.texts, paths: scan.paths, daily: settings.daily)
+                if let t = r.create {
+                    guard can("note.create") else { return }
+                    let url = try LumiOpenURL.localNoteURL(r.path, in: root)
+                    try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try Data(t.utf8).write(to: url, options: .withoutOverwriting)
+                    explorer.rescanLocal()
+                }
+                guard let cur = liveNoteText(r.path), let out = planned(op, path: r.path, text: cur, frontmatter: "inline") else { return }
+                if applyNoteEdits(r.path, out.edits.reversed().map(\.textEdit), before: cur) {
+                    showToast("Tarefa criada em \(NoteTree.stem(r.path))", tone: .success)
+                }
+            } catch let e as OpError {
+                showToast(e.messagePT, tone: .warning)
+            } catch {
+                showToast("Não foi possível criar a tarefa", tone: .warning)
+            }
+            reloadAgenda()
+        case let .remote(vaultID):
+            guard requireOnline("criar a tarefa") else { return }
+            let executor = opsExecutor
+            Task { @MainActor [weak self] in
+                do {
+                    let r = try await executor.dailyOpen(vaultID: vaultID, date: day)
+                    guard let self else { return }
+                    if r.created { await self.remoteVaultsStore.selectVault(vaultID) }
+                    self.runHeadlessOps(vaultID: vaultID, [OpCall(op: op.name, note: r.noteID ?? r.path, args: op.args)], done: "Tarefa criada")
+                    self.reloadAgenda(soon: true)
+                } catch {
+                    self?.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
+                }
+            }
+        case .none:
+            break
+        }
+    }
+
+    /// The day view's daily note text (when the book has one that day).
+    func dailyPreview(_ day: String) -> String? {
+        guard let p = dates.entries.first(where: { $0.item.kind == "daily" && $0.day == day })?.item.note.str else { return nil }
+        return liveNoteText(p)
+    }
+
+    // MARK: Keys inside the pane
+
+    /// The calendar's items on the cursor day, in display order (Tab).
+    private var cursorDayItems: [String] {
+        let es = dates.filter.isEmpty ? dates.entries : dates.entries.filter { dates.filter.matches($0) }
+        let day = dates.cursor.day
+        let spans = es.filter { e in CalendarTiming.of(e).map { $0.isSpan && $0.first <= day && $0.last >= day } ?? false }
+        return (spans + CalendarLayout.singles(es, on: day)).map(\.id)
+    }
+
+    /// A key while the focused pane shows the agenda / calendar. False:
+    /// the shell gets it (leader, `:`, `?`, `f` hints, `-`).
+    func handleDatesPaneKey(_ k: KeyStroke) -> Bool {
+        guard let tab = paneSurface(focusedLeaf), !k.command else { return false }
+        if dates.quickAdd != nil { return false }
+        let key: String
+        switch k.special {
+        case .escape: key = "Escape"
+        case .enter: key = "Enter"
+        case .down: key = tab == .agenda ? "ArrowDown" : "Down"
+        case .up: key = tab == .agenda ? "ArrowUp" : "Up"
+        case .left: key = "Left"
+        case .right: key = "Right"
+        case .tab: key = "Tab"
+        case .some: return false
+        case nil:
+            guard let c = k.chars, !k.control || c == "v" else { return false }
+            key = c
+        }
+        if tab == .agenda {
+            if key == "q" { closeDates(focusedLeaf); return true }
+            return handleDatesKey(key, control: k.control)
+        }
+        let today = dates.today
+        var c = dates.cursor
+        guard let cmd = c.handle(key, today: today, items: cursorDayItems, shift: Self.shiftHeld) else { return false }
+        let entry = { (id: String) in self.dates.entries.first { $0.id == id } }
+        withMotion(.fast) { dates.cursor = c }
+        switch cmd {
+        case .none: break
+        case let .open(id, split): if let e = entry(id) { openAgendaItem(e, split: split) }
+        case let .openDaily(day, _): openDaily(day)
+        case let .quickAdd(day, minute): withMotion(.standard) { dates.quickAdd = CalendarQuickAdd(day: day, minute: minute) }
+        case let .toggle(id): if let e = entry(id) { toggleAgendaItem(e) }
+        case let .moveDays(id, n):
+            if let e = entry(id), let d = e.day { rescheduleAgendaItem(e, to: AgendaCalendar.add(d, n)) }
+        case let .moveMinutes(id, n):
+            if let e = entry(id), let t = CalendarTiming.of(e), let s = t.start {
+                retimeAgendaItem(e, day: t.first, time: CalendarTiming.hm(max(0, s + n)))
+            } else {
+                showToast("Sem horário: arraste para a grade da semana", tone: .info)
+            }
+        case .focusFilter: dates.filterFocusTick += 1
+        case .close: closeDates(focusedLeaf)
+        }
+        return true
+    }
 
     /// j/k move, x toggle, Enter open, ⌃v split, t/m/n/d quick dates,
-    /// w month↔week, [ ] navigate, T today, Tab agenda↔calendar, Esc.
+    /// Tab → calendar, Esc closes (the agenda pane).
     func handleDatesKey(_ key: String, control: Bool) -> Bool {
-        let list = dates.tab == .agenda ? AgendaSection.group(agendaEntriesForList, today: dates.today).flatMap(\.1) : []
+        let list = AgendaSection.group(agendaEntriesForList, today: dates.today).flatMap(\.1)
         let idx = list.firstIndex { $0.id == dates.selection }
         let cur = idx.map { list[$0] }
         switch key {
-        case "Escape": closeDates()
+        case "Escape": closeDates(focusedLeaf)
         case "j", "ArrowDown": if !list.isEmpty { dates.selection = list[min(list.count - 1, (idx ?? -1) + 1)].id }
         case "k", "ArrowUp": if !list.isEmpty { dates.selection = list[max(0, (idx ?? 1) - 1)].id }
         case "x": if let cur { toggleAgendaItem(cur) }
         case "Enter": if let cur { openAgendaItem(cur, split: false) }
+        case "o": if let cur { openAgendaItem(cur, split: true) }
         case "v" where control: if let cur { openAgendaItem(cur, split: true) }
         case "t": if let cur { rescheduleAgendaItem(cur, to: QuickDate.today.date(today: dates.today)) }
         case "m": if let cur { rescheduleAgendaItem(cur, to: QuickDate.tomorrow.date(today: dates.today)) }
         case "n": if let cur { rescheduleAgendaItem(cur, to: QuickDate.nextWeek.date(today: dates.today)) }
         case "d": if let cur { rescheduleAgendaItem(cur, to: nil) }
-        case "w": dates.tab = .calendar; dates.mode = dates.mode == .month ? .week : .month
-        case "[": dates.anchor = dates.mode == .month ? AgendaCalendar.addMonths(dates.anchor, -1) : AgendaCalendar.add(dates.anchor, -7)
-        case "]": dates.anchor = dates.mode == .month ? AgendaCalendar.addMonths(dates.anchor, 1) : AgendaCalendar.add(dates.anchor, 7)
-        case "T": dates.anchor = dates.today
-        case "Tab": dates.tab = dates.tab == .agenda ? .calendar : .agenda
+        case "Tab": withMotion(.standard) { paneSurfaces[focusedLeaf] = .calendar }
         default: return false
         }
         return true

@@ -12,13 +12,21 @@ struct NoteArea: View {
     var body: some View {
         let tree = appState.visibleLayout
         if tree.notePanes.count <= 1 {
-            PrimaryNoteContent()
-                .registerPaneFrame(tree.mainLeaf)
+            Group {
+                if appState.paneSurface(tree.mainLeaf) != nil {
+                    DatesPane(leaf: tree.mainLeaf)
+                } else {
+                    PrimaryNoteContent()
+                }
+            }
+            .registerPaneFrame(tree.mainLeaf)
         } else {
             PaneLayoutView(root: tree.root, focused: appState.focusedLeaf, showsFocus: true, zoomed: appState.zoomedLeaf,
                            onResize: { path, i, at in appState.resizeDivider(path: path, index: i, at: at) }) { id, content in
                 Group {
-                    if id == tree.mainLeaf {
+                    if appState.paneSurface(id) != nil {
+                        DatesPane(leaf: id)
+                    } else if id == tree.mainLeaf {
                         VStack(spacing: 0) {
                             NoteBar().zenHidden()
                             PrimaryNoteContent()

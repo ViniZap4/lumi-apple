@@ -317,17 +317,6 @@ struct ShellMain: View {
                 .transition(appState.transition(.opacity))
             }
         }
-        .overlay {
-            if appState.dates.isOpen {
-                ZStack {
-                    Color.black.opacity(theme.isDark ? 0.38 : 0.16)
-                        .ignoresSafeArea()
-                        .onTapGesture { appState.closeDates() }
-                    DatesHost()
-                }
-                .transition(appState.transition(.opacity.combined(with: .scale(scale: 0.98))))
-            }
-        }
         .animation(appState.animation(.fast), value: appState.showPalette)
         .animation(appState.animation(.fast), value: appState.templatePicker?.id)
         .animation(appState.animation(.fast), value: appState.showHelp)
@@ -374,6 +363,9 @@ struct ShellMain: View {
         if appState.inicio.shown {
             InicioHost()
                 .transition(appState.transition(.opacity.combined(with: .offset(y: -6))))
+        } else if !appState.isNoteOpen, appState.paneSurface(appState.primaryLeaf) != nil {
+            DatesPane(leaf: appState.primaryLeaf)
+                .transition(appState.transition(.opacity.combined(with: .scale(scale: 0.985))))
         } else if appState.isNoteOpen {
             NoteArea()
                 .transition(appState.transition(.opacity.combined(with: .offset(y: 8))))

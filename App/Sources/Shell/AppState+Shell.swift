@@ -276,6 +276,11 @@ extension AppState {
         if explorer.pendingDelete != nil { return handleDeleteConfirm(k) }
         if explorer.prompt != nil { return false }
         if inicioVisible, !dates.isOpen { return handleInicioKey(k) }
+        // A pane showing the agenda / calendar takes its keys first.
+        if paneSurface(focusedLeaf) != nil, keymap.pendingDisplay.isEmpty, !(k.control && k.chars?.lowercased() == "w"),
+           focusedPane != .sidebar, handleDatesPaneKey(k) {
+            return true
+        }
 
         keymap.ctrlHJKLPanes = preferences.ctrlHJKLPanes
         keymap.leader = preferences.parsedVimrc.leader.count == 1 ? preferences.parsedVimrc.leader.first! : "\\"

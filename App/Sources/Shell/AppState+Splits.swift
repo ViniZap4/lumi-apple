@@ -382,6 +382,7 @@ extension AppState {
 
     /// Show another note in a secondary pane (link followed "here").
     func setPaneNote(_ id: PaneLeafID, path: String) {
+        if paneSurfaces[id] != nil { closeDates(id) }
         let view = paneView(id)
         withMotion(.fast) { noteLayout.setContent(.note(path: path, view: view.isEditing ? view : .reading), for: id) }
         persistLayout()
@@ -524,8 +525,8 @@ extension AppState {
         case "follow": followLinkInFocusedPane(.current)
         case "hover": hoverFromKeyboard()
         case "links": performLinksCommand(arg)
-        case "agenda": openDates(.agenda)
-        case "calendario", "calendário", "calendar": openDates(.calendar)
+        case "agenda": openDates(.agenda, split: arg == "o" || arg == "split")
+        case "calendario", "calendário", "calendar": openDates(.calendar, split: arg == "o" || arg == "split")
         case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
         case "inicio": showInicio()
         case "projeto": _ = performProjectEx(arg.isEmpty ? "projeto" : arg)

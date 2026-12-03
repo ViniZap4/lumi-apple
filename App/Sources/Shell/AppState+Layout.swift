@@ -88,6 +88,8 @@ extension AppState {
     /// there is no such note.
     @discardableResult
     func openNote(atPath path: String, edit: Bool? = nil) -> Bool {
+        // The note replaces the agenda / calendar the primary pane showed.
+        if paneSurfaces[primaryLeaf] != nil { closeDates(primaryLeaf) }
         let wantsEdit = edit ?? isEditing
         // Boards and canvases always open in Reading (SPEC-PARTE2 §5a).
         let changed = path != openNotePath
