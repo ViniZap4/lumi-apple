@@ -361,12 +361,12 @@ struct AIGateTests {
 
 // MARK: - Tool catalog
 
-@Suite("AI tool catalog (registry 1.5.0)")
+@Suite("AI tool catalog (registry 1.6.0)")
 struct AIToolCatalogTests {
     @Test("one tool per registry op, MCP alias names, byte-stable, $defs inlined")
     func catalog() {
         #expect(AIToolCatalog.all.count == OpsRegistry.entries.count)
-        #expect(OpsRegistry.version == "1.5.0")
+        #expect(OpsRegistry.version == "1.6.0")
         #expect(AIToolCatalog.spec(named: "lumi_read_note")?.op == "note.read")
         let again = OpsRegistry.entries.map(AIToolCatalog.spec)
         #expect(again == AIToolCatalog.all)
