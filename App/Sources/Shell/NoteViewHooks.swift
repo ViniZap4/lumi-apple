@@ -24,6 +24,8 @@ struct NoteViewContext {
     let kind: NoteKind
     /// Book-relative path (`boards/q3.md`, `maps/plan.canvas`).
     let notePath: String
+    /// The pane it renders in.
+    let leaf: PaneLeafID
     /// Server note id (bound books) or the path (local books).
     let noteID: String
     let title: String
@@ -159,7 +161,7 @@ extension AppState {
         // during a swap and must not share a fan-out view or a handle.
         let owner = { (host: String) in "view\(leaf.raw)~\(host)" }
         return NoteViewContext(
-            view: view, kind: kind, notePath: path, noteID: noteID, title: title, text: text,
+            view: view, kind: kind, notePath: path, leaf: leaf, noteID: noteID, title: title, text: text,
             isFocused: focusedLeaf == leaf, isReadOnly: !canWritePane(path), isRemote: !explorer.isLocal,
             openLink: { [weak self] href, target in self?.openLink(href, where: target, from: leaf) },
             routeURL: { [weak self] url in

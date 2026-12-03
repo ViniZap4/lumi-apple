@@ -584,7 +584,8 @@ public extension VimState {
 
     /// The project sheet and its create flows (SPEC-PROJECTS §4,
     /// SPEC-KEYMAP §3.1): `Space P p/b/l/s/r/i/g`, `Space n p/s/m/e/i`.
-    static let projectMaps: [VimrcMap] = ["Pp", "Pb", "Pl", "Ps", "Pr", "Pi", "Pg", "np", "ns", "nm", "ne", "ni"].map {
+    static let projectMaps: [VimrcMap] = ["Pp", "Pb", "Pl", "Ps", "Pr", "Pi", "Pg", "Pop", "Pob", "Pos", "Por", "Poi", "Pog",
+                                           "np", "ns", "nm", "ne", "ni"].map {
         VimrcMap(mode: .normal, lhs: "<Space>" + $0, rhs: ":lumi \($0)<CR>", noremap: true, line: 0, leader: false)
     }
 

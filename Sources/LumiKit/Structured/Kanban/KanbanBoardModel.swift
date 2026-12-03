@@ -126,6 +126,11 @@ public final class KanbanBoardModel {
     /// Writes a frontmatter change of an external-meta note. Without it
     /// such a note's WIP limits cannot change here.
     @ObservationIgnored public var onMetaPatch: ((MetaPatch) -> Void)?
+    /// A project board (projects v2): every card is an issue note. The
+    /// host moves an issue card with `issue.move` (the status follows the
+    /// lane, one changeset) and opens the issue note on Enter. nil: a
+    /// plain board.
+    @ObservationIgnored public var project: KanbanProjectHooks?
     /// The last text change came from a peer.
     public private(set) var lastChangeRemote = false
     /// Bumped when the view should move keyboard focus back to the board.
@@ -363,6 +368,12 @@ public final class KanbanBoardModel {
     /// Move a card (by key) to (toLane, toIndex) — keys, drag and drop.
     public func moveCard(key: String, toLane: Int, toIndex: Int) {
         guard needsNoFilter() else { return }
+        if let project, board.lanes.indices.contains(toLane), let c = findByKey(Kanban.parse(doc.read()), key),
+           project.move(c.text, board.lanes[toLane].title, toIndex) {
+            focusKey = key
+            cursor = KanbanCursor(lane: toLane, card: toIndex)
+            return
+        }
         exec(reading: true) { b in
             guard let c = findByKey(b, key) else { return nil }
             return .moveCard(lane: c.lane, card: c.index, toLane: toLane, toIndex: toIndex)
@@ -462,6 +473,17 @@ public final class KanbanBoardModel {
             }
             if lane >= 0 { focusAfter(lane, index) }
         case let .new(laneIdx, _, index):
+            // A project board: the card is a new issue note (issue.create
+            // with board + index, one changeset).
+            if let project, let add = project.add, let l = laneByAnchor(Kanban.parse(doc.read()), laneIdx),
+               add(text.trimmingCharacters(in: .whitespacesAndNewlines), l.title, index) {
+                if keepAdding {
+                    editing = .new(lane: l.index, laneStart: l.start, index: index + 1)
+                    editAnchor = doc.anchor(l.start)
+                    draft = ""
+                }
+                return
+            }
             var li = -1
             let anchor = editAnchor
             exec { b in
@@ -813,7 +835,10 @@ public final class KanbanBoardModel {
         case .newLane: startNewLane()
         case .edit:
             // Enter opens the card's detail panel; `i` edits inline.
-            if let vm { if e.key == "Enter" && isEditable { openDetail(vm) } else { startEdit(vm) } }
+            if let vm {
+                if e.key == "Enter", let project, project.openIssue(vm.card.text) { break }
+                if e.key == "Enter" && isEditable { openDetail(vm) } else { startEdit(vm) }
+            }
         case .toggle:
             if !canMoveCards { flash(readOnlyNotice) } else if let vm { toggle(vm) }
         case .delete:
@@ -978,4 +1003,22 @@ public final class KanbanDragPointer {
     /// Lean with horizontal velocity, degrees (≤ 7).
     public var lean: Double = 0
     public init() {}
+}
+
+/// What a project board asks its host (projects v2).
+public struct KanbanProjectHooks {
+    /// Move the issue a card links to a lane (title) at an index; false
+    /// when the card is no issue (the board moves it as a plain card).
+    public var move: @MainActor (_ cardText: String, _ toLane: String, _ toIndex: Int) -> Bool
+    /// Open the issue note a card links; false when it links none.
+    public var openIssue: @MainActor (_ cardText: String) -> Bool
+    /// A card typed into a lane at an index becomes an issue (title).
+    public var add: (@MainActor (_ title: String, _ lane: String, _ index: Int) -> Bool)?
+
+    public init(move: @escaping @MainActor (String, String, Int) -> Bool, openIssue: @escaping @MainActor (String) -> Bool,
+                add: (@MainActor (String, String, Int) -> Bool)? = nil) {
+        self.move = move
+        self.openIssue = openIssue
+        self.add = add
+    }
 }

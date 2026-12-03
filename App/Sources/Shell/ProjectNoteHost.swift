@@ -342,3 +342,110 @@ struct ProjectPickerOverlay: View {
         appState.openProjectNote(request.projects[i].path, view: request.view, plan: request.plan, split: request.split)
     }
 }
+
+// MARK: - Project boards (backlog, sprints): every card is an issue note
+
+extension AppState {
+    /// The project of a board when it is one of its boards (backlog.md,
+    /// sprints/*.md), else nil.
+    func projectOfBoard(_ path: String) -> String? {
+        let name = (path as NSString).lastPathComponent.lowercased()
+        let parent = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent.lowercased()
+        guard name == "backlog.md" || parent == "sprints" else { return nil }
+        return projectFolderPath(for: path)
+    }
+
+    /// The first link of a card's text (markdown or wiki) → a book path.
+    func cardIssuePath(_ cardText: String, leaf: PaneLeafID) -> String? {
+        let first = cardText.split(separator: "\n", omittingEmptySubsequences: false).first.map(String.init) ?? cardText
+        var href: String?
+        var wiki = false
+        if let r = first.range(of: #"\[\[([^\]|#]+)"#, options: .regularExpression) {
+            href = String(first[r].dropFirst(2))
+            wiki = true
+        } else if let r = first.range(of: #"\]\(<?([^)>]+)>?\)"#, options: .regularExpression) {
+            href = String(first[r]).replacingOccurrences(of: "](", with: "").trimmingCharacters(in: CharacterSet(charactersIn: "<>)"))
+        }
+        guard let href, case let .note(n) = classifyLink(href, from: leaf, wiki: wiki) else { return nil }
+        let path = n.path.isEmpty ? n.id : n.path
+        let file = (path as NSString).lastPathComponent
+        return file.range(of: #"^[A-Z][A-Z0-9]{1,9}-\d+( .*)?\.md$"#, options: .regularExpression) != nil ? path : nil
+    }
+
+    /// The hooks a project board's kanban model gets.
+    func kanbanProjectHooks(boardPath: String, leaf: PaneLeafID) -> KanbanProjectHooks? {
+        guard projectOfBoard(boardPath) != nil else { return nil }
+        return KanbanProjectHooks(
+            move: { [weak self] text, lane, index in
+                guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
+                let backend = AppProjectBackend(app: self, source: self.explorer.source)
+                Task { @MainActor [weak self] in
+                    do {
+                        _ = try await backend.runMulti("issue.move", args: .obj(["issue": .str(GS(issue)), "board": .str(GS(boardPath)),
+                                                                                 "to_lane": .str(GS(lane)), "to_index": .int(index)]))
+                        for m in self?.projectPanes.values ?? [:].values { await m.changed() }
+                    } catch {
+                        self?.showToast(ProjectError.message(error, fallback: "Não foi possível mover a issue."), tone: .warning)
+                    }
+                }
+                return true
+            },
+            openIssue: { [weak self] text in
+                guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
+                self.openNoteIn(issue, where: .current, from: leaf)
+                return true
+            },
+            add: { [weak self] title, lane, index in
+                guard let self, let project = self.projectOfBoard(boardPath) else { return false }
+                let backend = AppProjectBackend(app: self, source: self.explorer.source)
+                let args = JV.obj(["project": .str(GS(ProjectPaths.dir(of: project))), "title": .str(GS(title)),
+                                   "board": .str(GS(boardPath)), "lane": .str(GS(lane)), "index": .int(index)])
+                Task { @MainActor [weak self] in
+                    do {
+                        let r = try await backend.runMulti("issue.create", args: args)
+                        if case .local = self?.explorer.source { self?.explorer.rescanLocal() }
+                        self?.showToast("Issue criada: \(r?.pmString("key") ?? title)", tone: .success)
+                    } catch {
+                        self?.showToast(ProjectError.message(error, fallback: "Não foi possível criar a issue."), tone: .warning)
+                    }
+                }
+                return true
+            }
+        )
+    }
+}
+
+/// The thin bar over a project board: project › board, "abrir projeto" (g p).
+struct ProjectBoardBar: View {
+    let project: String
+    let board: String
+    let onOpen: () -> Void
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        HStack(spacing: 6) {
+            Image(systemName: "square.stack.3d.up").font(.system(size: 10, weight: .medium)).foregroundStyle(theme.accent)
+            Text(NoteTree.stem(ProjectPaths.dir(of: project)).isEmpty ? "Projeto" : (ProjectPaths.dir(of: project) as NSString).lastPathComponent)
+                .font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
+            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(ramp.ink3)
+            Text(NoteTree.stem(board) == "backlog" ? "Backlog" : NoteTree.stem(board))
+                .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
+            Text("· cada cartão é uma issue").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+            Spacer()
+            Button(action: onOpen) {
+                HStack(spacing: 4) {
+                    Text("abrir projeto")
+                    Text("g p").font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
+                }
+                .font(.system(size: LumiType.xxs, weight: .medium))
+            }
+            .buttonStyle(.plain)
+            .foregroundStyle(theme.accent)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 28)
+        .background(ramp.surface1.opacity(0.6))
+        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+    }
+}

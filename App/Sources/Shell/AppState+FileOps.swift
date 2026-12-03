@@ -57,9 +57,11 @@ extension AppState {
             promoteTaskAtCaret()
         case .toggleTask:
             toggleTaskAtCaret()
-        case .project, .projectBacklog, .projectPlan, .projectSprint, .projectRoadmap, .projectIssues, .projectReports:
+        case .project, .projectBacklog, .projectPlan, .projectSprint, .projectRoadmap, .projectIssues, .projectReports,
+             .projectSplit, .projectBacklogSplit, .projectSprintSplit, .projectRoadmapSplit, .projectIssuesSplit, .projectReportsSplit:
             let v = command.projectView!
-            openProjects(ProjectOpenRequest(view: ProjectViewKind(rawValue: v.view) ?? .home, plan: v.plan))
+            if dates.isOpen, paneSurface(focusedLeaf) != nil, !command.projectSplitOpen { closeDates(focusedLeaf) }
+            navigateToProject(view: ProjectViewKind(rawValue: v.view) ?? .home, plan: v.plan, split: command.projectSplitOpen)
         case .newProject, .newSprint, .newMilestone, .newEpic, .newIssue:
             openProjects(ProjectOpenRequest(create: command.projectCreate.flatMap(ProjectCreateKind.init(rawValue:))))
         case .aiAsk:

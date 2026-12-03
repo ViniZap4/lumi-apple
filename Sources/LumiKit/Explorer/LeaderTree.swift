@@ -48,6 +48,13 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case projectRoadmap = "Pr"
     case projectIssues = "Pi"
     case projectReports = "Pg"
+    /// `Space P o p/b/s/r/i/g`: the same, in a vertical split.
+    case projectSplit = "Pop"
+    case projectBacklogSplit = "Pob"
+    case projectSprintSplit = "Pos"
+    case projectRoadmapSplit = "Por"
+    case projectIssuesSplit = "Poi"
+    case projectReportsSplit = "Pog"
     /// `Space n p/s/m/e/i`: new project / sprint / milestone / epic / issue.
     case newProject = "np"
     case newSprint = "ns"
@@ -73,9 +80,18 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
         case .projectRoadmap: return ("roadmap", false)
         case .projectIssues: return ("issues", false)
         case .projectReports: return ("reports", false)
+        case .projectSplit: return ("home", false)
+        case .projectBacklogSplit: return ("backlog", false)
+        case .projectSprintSplit: return ("sprint", false)
+        case .projectRoadmapSplit: return ("roadmap", false)
+        case .projectIssuesSplit: return ("issues", false)
+        case .projectReportsSplit: return ("reports", false)
         default: return nil
         }
     }
+
+    /// `Space P o …`: open the project tab in a vertical split.
+    public var projectSplitOpen: Bool { rawValue.hasPrefix("Po") }
 
     /// The create dialog, for `Space n p/s/m/e/i`.
     public var projectCreate: String? {

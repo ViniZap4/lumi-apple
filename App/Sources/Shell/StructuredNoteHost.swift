@@ -117,6 +117,9 @@ extension AppState {
     }
 }
 
+/// A pending `g` (for `g p` over the board's own keys).
+final class GPending { var g = false }
+
 /// Board / Canvas for one pane.
 struct StructuredPane: View {
     let context: NoteViewContext
@@ -129,6 +132,40 @@ struct StructuredPane: View {
     @State private var host = UUID().uuidString
 
     var body: some View {
+        VStack(spacing: 0) {
+            if context.kind == .kanban, let project = appState.projectOfBoard(context.notePath) {
+                ProjectBoardBar(project: project, board: context.notePath) {
+                    appState.openProjectNote(project, view: .home)
+                }
+            }
+            boardBody
+        }
+    }
+
+    /// `g p` on a project board opens its project (the keymap's
+    /// board.read/board.edit state project).
+    private func projectKeys(_ h: ((StructuredKey) -> Bool)?) -> ((StructuredKey) -> Bool)? {
+        guard let h, context.kind == .kanban, let project = appState.projectOfBoard(context.notePath) else { return h }
+        let gate = GPending()
+        return { [weak appState] k in
+            if gate.g {
+                gate.g = false
+                if k.key == "p", !k.ctrl, !k.meta {
+                    appState?.openProjectNote(project, view: .home)
+                    return true
+                }
+                _ = h(StructuredKey("g"))
+                return h(k)
+            }
+            if k.key == "g", !k.ctrl, !k.meta, !k.shift {
+                gate.g = true
+                return true
+            }
+            return h(k)
+        }
+    }
+
+    private var boardBody: some View {
         Group {
             if context.isRemote {
                 StructuredNoteView(
@@ -144,7 +181,7 @@ struct StructuredPane: View {
                     // One header row per pane (space pass): the pane
                     // header / note bar shows the title and view switch.
                     embedded: true,
-                    keySink: { [host] h in context.registerKeys(host, h) },
+                    keySink: { [host] h in context.registerKeys(host, projectKeys(h)) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest,
                     canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
@@ -155,7 +192,8 @@ struct StructuredPane: View {
                     onLinkURL: { context.routeURL($0) },
                     linkHover: context.linkHover,
                     uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
-                    listAttachments: { await appState.attachmentPaths() }
+                    listAttachments: { await appState.attachmentPaths() },
+                    project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil
                 )
                 .id(context.noteID)
                 .task(id: context.noteID) {
@@ -175,14 +213,15 @@ struct StructuredPane: View {
                     // One header row per pane (space pass): the pane
                     // header / note bar shows the title and view switch.
                     embedded: true,
-                    keySink: { [host] h in context.registerKeys(host, h) },
+                    keySink: { [host] h in context.registerKeys(host, projectKeys(h)) },
                     readOnly: context.view == .reading,
                     onMode: modeRequest,
                     canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
                     onLinkURL: { context.routeURL($0) },
                     linkHover: context.linkHover,
                     uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
-                    listAttachments: { await appState.attachmentPaths() }
+                    listAttachments: { await appState.attachmentPaths() },
+                    project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil
                 )
             } else {
                 NoteSkeleton()

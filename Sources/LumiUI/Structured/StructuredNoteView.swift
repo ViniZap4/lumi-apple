@@ -168,6 +168,7 @@ public struct StructuredNoteView: View {
     let meta: AuditJSONValue?
     /// Writes a board's frontmatter change (`note.meta.set` semantics).
     let onMetaPatch: ((MetaPatch) -> Void)?
+    let project: KanbanProjectHooks?
     /// Follow a link written in a card / text node (resolved by the host
     /// from this note's path: shortest path, heading / block fragments).
     /// nil: links in cards stay plain SwiftUI links.
@@ -204,8 +205,10 @@ public struct StructuredNoteView: View {
         onLinkURL: ((URL) -> Void)? = nil,
         linkHover: MarkdownLinkHover? = nil,
         uploadAttachment: (@MainActor (String, Data) async -> String?)? = nil,
-        listAttachments: (@MainActor () async -> [String])? = nil
+        listAttachments: (@MainActor () async -> [String])? = nil,
+        project: KanbanProjectHooks? = nil
     ) {
+        self.project = project
         self.uploadAttachment = uploadAttachment
         self.listAttachments = listAttachments
         self.onLinkURL = onLinkURL
@@ -258,6 +261,7 @@ public struct StructuredNoteView: View {
         }
         .onAppear {
             state.readOnly = readOnly
+            state.kanban?.project = project
             state.start(source)
             wire()
             let inner: ((StructuredKey) -> Bool)? = state.kanban.map { k in { k.handleKey($0) } }
