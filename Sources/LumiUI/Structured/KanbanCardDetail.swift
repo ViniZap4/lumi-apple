@@ -21,12 +21,14 @@ struct KanbanCardDetail: View {
     @State private var body_ = ""
     @State private var time = ""
     @State private var estimate = ""
+    @State private var remindTime = ""
+    @State private var customRule = ""
     @State private var newTag = ""
     @State private var newAssignee = ""
     @State private var confirmDelete = false
     @FocusState private var field: Field?
 
-    enum Field: Hashable { case title, body, time, estimate, tag, assignee }
+    enum Field: Hashable { case title, body, time, estimate, tag, assignee, remindTime, rule }
 
     /// The live card (its key changes with every edit; the model follows it).
     private var cur: KanbanBoardModel.CardVM { model.detailCard ?? vm }
@@ -144,6 +146,14 @@ struct KanbanCardDetail: View {
                 }
             }
             GridRow {
+                label("Lembrete", "bell")
+                reminderRow
+            }
+            GridRow {
+                label("Repetir", "repeat")
+                recurrenceRow
+            }
+            GridRow {
                 label("Prioridade", "flag")
                 Picker("", selection: Binding(get: { meta.priority ?? "" }, set: { p in
                     model.setMeta(cur, KanbanMetaChange(priority: .some(p.isEmpty ? nil : p)))
@@ -182,6 +192,81 @@ struct KanbanCardDetail: View {
             }
         }
         .font(.callout)
+    }
+
+    private var dates: Ops.Dates { model.dates(cur) }
+
+    /// `(@date time)`: a date picker plus a time; quick "no prazo".
+    @ViewBuilder
+    private var reminderRow: some View {
+        let r = dates.remind.str
+        HStack(spacing: 6) {
+            if !r.isEmpty, let d = Self.date(String(r.prefix(10))) {
+                DatePicker("", selection: Binding(get: { d }, set: { setRemind(Self.iso($0), remindTimeValue) }), displayedComponents: .date)
+                    .labelsHidden()
+                    .datePickerStyle(.field)
+                    .environment(\.locale, Locale(identifier: "pt_BR"))
+                TextField("09:00", text: $remindTime)
+                    .textFieldStyle(.roundedBorder)
+                    .frame(width: 62)
+                    .focused($field, equals: .remindTime)
+                    .onSubmit { commit(.remindTime) }
+                clearButton { model.setDate(cur, field: "remind", value: nil) }
+            } else {
+                if let due = meta.due {
+                    quiet("No prazo") { setRemind(due, meta.time ?? "09:00") }
+                }
+                quiet("Hoje") { setRemind(today, "18:00") }
+                quiet("Amanhã") { setRemind(Self.iso(Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()), "09:00") }
+            }
+        }
+    }
+
+    private var remindTimeValue: String? {
+        let t = remindTime.trimmingCharacters(in: .whitespaces)
+        return t.isEmpty ? nil : t
+    }
+
+    static let rules: [(String, String)] = [
+        ("every day", "Todo dia"), ("every weekday", "Dias úteis"), ("every week", "Toda semana"),
+        ("every 2 weeks", "A cada 2 semanas"), ("every month", "Todo mês"), ("every year", "Todo ano"),
+    ]
+
+    /// `🔁 rule` (Tasks-compatible): common rules, or one typed.
+    private var recurrenceRow: some View {
+        let rule = dates.recurrence.str
+        return HStack(spacing: 6) {
+            Menu {
+                Button("Não repetir") { if !rule.isEmpty { model.setDate(cur, field: "recurrence", value: nil) } }
+                Divider()
+                ForEach(Self.rules, id: \.0) { r in
+                    Button(r.1) { model.setDate(cur, field: "recurrence", value: r.0) }
+                }
+            } label: {
+                Text(rule.isEmpty ? "Não repetir" : Self.ruleLabel(rule))
+            }
+            .menuStyle(.borderlessButton)
+            .fixedSize()
+            TextField("every monday, friday", text: $customRule)
+                .textFieldStyle(.roundedBorder)
+                .frame(width: 150)
+                .focused($field, equals: .rule)
+                .onSubmit { commit(.rule) }
+        }
+        .help(meta.due == nil && rule.isEmpty ? "A repetição parte do prazo: defina um prazo" : "Ao concluir, o próximo cartão nasce acima deste")
+    }
+
+    /// pt-BR label of a rule ("every 2 weeks when done" → "A cada 2 semanas, após concluir").
+    static func ruleLabel(_ rule: String) -> String {
+        let lower = rule.lowercased()
+        let whenDone = lower.hasSuffix("when done")
+        let base = whenDone ? String(lower.dropLast("when done".count)).trimmingCharacters(in: .whitespaces) : lower
+        let label = rules.first { $0.0 == base }?.1 ?? rule
+        return whenDone && label != rule ? label + ", após concluir" : label
+    }
+
+    private func setRemind(_ day: String, _ time: String?) {
+        model.setDate(cur, field: "remind", value: time.map { day + " " + $0 } ?? day)
     }
 
     private var bodyField: some View {
@@ -342,6 +427,9 @@ struct KanbanCardDetail: View {
         if !(keepFocused && field == .title) { title = m.title }
         if !(keepFocused && field == .body) { body_ = m.body }
         if !(keepFocused && field == .time) { time = m.time ?? "" }
+        let r = dates.remind.str
+        if !(keepFocused && field == .remindTime) { remindTime = r.count > 11 ? String(r.dropFirst(11)) : "" }
+        if !(keepFocused && field == .rule) { customRule = "" }
         if !(keepFocused && field == .estimate) { estimate = m.estimate.map { KanbanCardMeta.estimateLabel($0).components(separatedBy: " ")[0] } ?? "" }
     }
 
@@ -374,6 +462,26 @@ struct KanbanCardDetail: View {
             } else {
                 model.flash("Estimativa: um número")
                 load(keepFocused: false)
+            }
+        case .remindTime:
+            let r = dates.remind.str
+            guard !r.isEmpty else { return }
+            let t = remindTime.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty || t.range(of: #"^\d{1,2}:\d{2}$"#, options: .regularExpression) != nil {
+                let v = String(r.prefix(10)) + (t.isEmpty ? "" : " " + t)
+                if v != r { model.setDate(cur, field: "remind", value: v) }
+            } else {
+                model.flash("Hora no formato 09:00")
+                load(keepFocused: false)
+            }
+        case .rule:
+            let t = customRule.trimmingCharacters(in: .whitespaces)
+            guard !t.isEmpty else { return }
+            if Ops.parseRecurrence(GS(t)) != nil {
+                model.setDate(cur, field: "recurrence", value: t)
+                customRule = ""
+            } else {
+                model.flash("Regra: every day, every 2 weeks, every monday…")
             }
         case .tag:
             let tags = Self.words(newTag, strip: "#").filter { !meta.tags.contains($0) }

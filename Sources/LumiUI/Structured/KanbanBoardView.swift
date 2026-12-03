@@ -71,6 +71,9 @@ public struct KanbanBoardView: View {
                 toolbar
                 Divider().overlay(theme.separator)
             }
+            if model.showCalendar {
+                BoardCalendar(model: model, today: today)
+            } else {
             ScrollViewReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
                     HStack(alignment: .top, spacing: 12) {
@@ -105,6 +108,7 @@ public struct KanbanBoardView: View {
                     guard model.drag == nil, model.lanes.indices.contains(c.lane) else { return }
                     withAnimation(StructuredStyle.animation(animates)) { proxy.scrollTo(model.lanes[c.lane].id) }
                 }
+            }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -148,7 +152,7 @@ public struct KanbanBoardView: View {
     /// is something to show.
     @ViewBuilder
     private var floatingTools: some View {
-        if status != nil || model.pending != nil || model.filterOpen || !model.filter.isEmpty || onSource != nil {
+        do {
             HStack(spacing: 10) { toolItems }
                 .padding(.horizontal, 10).padding(.vertical, 5)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.background.opacity(0.92)))
@@ -192,10 +196,40 @@ public struct KanbanBoardView: View {
                 .background(RoundedRectangle(cornerRadius: 6).fill(theme.overlayBackground))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(theme.border, lineWidth: 0.5))
             }
+            dateTools
             if let onSource {
                 ViewToggle(selection: "Board", onSource: onSource)
             }
         }
+    }
+
+    /// "Vencendo" / "Atrasados" filter and the "Calendário" toggle
+    /// (SPEC-DATES §7.3).
+    @ViewBuilder
+    private var dateTools: some View {
+        Menu {
+            ForEach(KanbanBoardModel.DueFilter.allCases, id: \.self) { f in
+                Button { model.dueFilter = f } label: {
+                    if model.dueFilter == f { Label(f.title, systemImage: "checkmark") } else { Text(f.title) }
+                }
+            }
+        } label: {
+            Label(model.dueFilter == .all ? "Prazos" : model.dueFilter.title, systemImage: "clock.badge.exclamationmark")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(model.dueFilter == .all ? theme.textDim : model.dueFilter == .overdue ? theme.error : theme.warning)
+        }
+        .menuStyle(.borderlessButton)
+        .fixedSize()
+        .help("Filtrar por prazo: Vencendo (até 2 dias) / Atrasados")
+        Button {
+            withAnimation(StructuredStyle.animation(animates)) { model.showCalendar.toggle() }
+        } label: {
+            Label("Calendário", systemImage: model.showCalendar ? "rectangle.split.3x1" : "calendar")
+                .font(.caption.weight(.medium))
+                .foregroundStyle(model.showCalendar ? theme.accent : theme.textDim)
+        }
+        .buttonStyle(.plain)
+        .help(model.showCalendar ? "Voltar ao quadro" : "Ver os cartões no calendário")
     }
 
     // MARK: - Lanes
@@ -446,7 +480,7 @@ public struct KanbanBoardView: View {
         } else {
             KanbanCardView(card: vm.card, meta: vm.meta, today: today, focused: isFocused,
                            selected: model.detailCard?.id == vm.id,
-                           confirming: model.confirmKey == vm.id, editable: model.isEditable,
+                           confirming: model.confirmKey == vm.id, editable: model.canMoveCards,
                            onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) })
                 .equatable()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.cardFrames[vm.id] = $0 }
@@ -815,5 +849,47 @@ struct ViewToggle: View {
                 .background(RoundedRectangle(cornerRadius: 5).fill(active ? theme.background : .clear))
         }
         .buttonStyle(.plain)
+    }
+}
+
+
+/// The board's cards on the calendar (the board's "Calendário" toggle):
+/// drag a card to another day = `date.set` due on the card (Reading too,
+/// like a card move).
+struct BoardCalendar: View {
+    let model: KanbanBoardModel
+    let today: String
+    @State private var mode: CalendarMode = .month
+    @State private var anchor = ""
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let entries = model.agendaItems().filter { !$0.date.isEmpty }.map { AgendaEntry(item: $0, bookID: "board") }
+        let a = anchor.isEmpty ? today : anchor
+        VStack(spacing: 8) {
+            HStack(spacing: 10) {
+                Picker("", selection: $mode) { ForEach(CalendarMode.allCases, id: \.self) { Text($0.title).tag($0) } }
+                    .pickerStyle(.segmented).labelsHidden().frame(width: 120)
+                Button { anchor = mode == .month ? AgendaCalendar.addMonths(a, -1) : AgendaCalendar.add(a, -7) } label: { Image(systemName: "chevron.left") }
+                    .buttonStyle(.plain)
+                Text(AgendaCalendar.monthTitle(a)).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                Button { anchor = mode == .month ? AgendaCalendar.addMonths(a, 1) : AgendaCalendar.add(a, 7) } label: { Image(systemName: "chevron.right") }
+                    .buttonStyle(.plain)
+                Button("Hoje") { anchor = today }.buttonStyle(.plain).foregroundStyle(theme.accent)
+                Spacer()
+                Text(entries.isEmpty ? "Nenhum cartão com prazo" : "\(entries.count) cartões com data")
+                    .font(.caption).foregroundStyle(theme.textDim)
+            }
+            .foregroundStyle(theme.textDim)
+            ScrollView {
+                CalendarGridView(entries: entries, today: today, mode: mode, anchor: a, actions: AgendaActions(
+                    toggle: { _ in },
+                    reschedule: { e, day in model.run(AgendaOps.reschedule(e.item, to: day), reading: true) },
+                    open: { _, _ in },
+                    openDay: { _ in }
+                ))
+            }
+        }
+        .padding(16)
     }
 }

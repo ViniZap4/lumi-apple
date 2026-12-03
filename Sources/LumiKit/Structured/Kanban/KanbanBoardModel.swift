@@ -196,6 +196,7 @@ public final class KanbanBoardModel {
     private func rebuild() {
         let ks = Self.keys(of: board)
         let needle = filter.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let today = dueFilter == .all ? "" : todayProvider()
         let wip = wipLimits ?? externalMeta.map(KanbanCardMeta.wipLimits(meta:))
             ?? (board.frontmatter != nil ? KanbanCardMeta.wipLimits(board.text) : [:])
         // Metadata is parsed once per distinct card text, not per render.
@@ -206,7 +207,8 @@ public final class KanbanBoardModel {
                 id: ks.lanes[li], lane: lane,
                 cards: lane.cards.enumerated()
                     .map { ci, c in CardVM(id: ks.cards[li][ci], card: c, meta: metas[c.text]) }
-                    .filter { needle.isEmpty || $0.card.text.lowercased().contains(needle) },
+                    .filter { needle.isEmpty || $0.card.text.lowercased().contains(needle) }
+                    .filter { dueFilter == .all || Self.matchesDue($0, dueFilter, today) },
                 total: lane.cards.count,
                 wip: wip[lane.title]
             )
@@ -222,7 +224,17 @@ public final class KanbanBoardModel {
 
     public var shape: [Int] { lanes.map(\.cards.count) }
 
-    public var isFiltering: Bool { !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+    /// "Vencendo": undone, due today … in two days; "Atrasados": undone,
+    /// due before today.
+    static func matchesDue(_ vm: CardVM, _ f: DueFilter, _ today: String) -> Bool {
+        guard !vm.card.checked, let due = vm.meta.due else { return false }
+        let level = KanbanCardMeta.dueLevel(due, today: today)
+        return f == .overdue ? level == .overdue : level == .soon
+    }
+
+    public var isFiltering: Bool {
+        !filter.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || dueFilter != .all
+    }
 
     /// The focused (lane, card): follows `focusKey` through any change.
     public var cur: KanbanCursor {
@@ -240,10 +252,33 @@ public final class KanbanBoardModel {
         return lanes[c.lane].cards[c.card]
     }
 
-    /// Reading mode (SPEC-PARTE2 §5a): navigate, focus, follow links —
-    /// never an edit, a move, a delete or a checkbox toggle.
+    /// Reading mode (SPEC-PARTE2 §5a): navigate, focus, follow links,
+    /// move cards and toggle their checkbox (owner 2026-12-02: explicit,
+    /// undoable gestures) — never a text edit, an add or a delete.
     public var readOnly = false
     public var isEditable: Bool { doc.isEditable && !readOnly }
+    /// Card moves and checkbox toggles: also in Reading.
+    public var canMoveCards: Bool { doc.isEditable }
+
+    /// The board's due filter (toolbar "Vencendo" / "Atrasados").
+    public enum DueFilter: String, Sendable, CaseIterable {
+        case all, soon, overdue
+        public var title: String {
+            switch self {
+            case .all: return "Todos"
+            case .soon: return "Vencendo"
+            case .overdue: return "Atrasados"
+            }
+        }
+    }
+    public var dueFilter: DueFilter = .all { didSet { if dueFilter != oldValue { rebuild() } } }
+    /// A reminder was just set here (the host asks for notification
+    /// permission the first time; SPEC-DATES reminders).
+    @ObservationIgnored public var onReminderSet: (() -> Void)?
+    /// The board's "Calendário" toggle: the cards on the calendar.
+    public var showCalendar = false
+    /// Today for the due filter (tests pin it).
+    @ObservationIgnored public var todayProvider: () -> String = { KanbanCardMeta.today() }
     var readOnlyNotice: String { readOnly ? "Reading — e to edit" : "Read-only" }
 
     public func setCursor(_ c: KanbanCursor) {
@@ -269,8 +304,8 @@ public final class KanbanBoardModel {
     /// Plan against the CURRENT text with the lumi-ops/1 planner and apply
     /// in one `lumi:op` transaction.
     @discardableResult
-    func exec(_ build: (KanbanBoard) -> KanbanOp?) -> Bool {
-        guard isEditable else {
+    func exec(reading: Bool = false, _ build: (KanbanBoard) -> KanbanOp?) -> Bool {
+        guard reading ? canMoveCards : isEditable else {
             flash(readOnlyNotice)
             return false
         }
@@ -316,7 +351,7 @@ public final class KanbanBoardModel {
     /// Move a card (by key) to (toLane, toIndex) — keys, drag and drop.
     public func moveCard(key: String, toLane: Int, toIndex: Int) {
         guard needsNoFilter() else { return }
-        exec { b in
+        exec(reading: true) { b in
             guard let c = findByKey(b, key) else { return nil }
             return .moveCard(lane: c.lane, card: c.index, toLane: toLane, toIndex: toIndex)
         }
@@ -331,7 +366,7 @@ public final class KanbanBoardModel {
     }
 
     public func toggle(_ vm: CardVM) {
-        guard exec({ b in
+        guard exec(reading: true, { b in
             guard let c = findByKey(b, vm.id) else { return nil }
             return .toggleCard(lane: c.lane, card: c.index)
         }) else { return }
@@ -478,8 +513,8 @@ public final class KanbanBoardModel {
     /// Run one card op on the detail card (or `vm`), addressed by key,
     /// and keep the panel and the focus on it.
     @discardableResult
-    private func cardOp(_ vm: CardVM, _ build: (KanbanCard) -> OpRequest?) -> Bool {
-        guard isEditable else {
+    private func cardOp(_ vm: CardVM, reading: Bool = false, _ build: (KanbanCard) -> OpRequest?) -> Bool {
+        guard reading ? canMoveCards : isEditable else {
             flash(readOnlyNotice)
             return false
         }
@@ -569,7 +604,45 @@ public final class KanbanBoardModel {
     /// `card.toggle` from the panel / the card's checkbox.
     @discardableResult
     public func toggleDone(_ vm: CardVM) -> Bool {
-        cardOp(vm) { c in address(c).map { OpRequest("card.toggle", .obj(["card": $0])) } }
+        cardOp(vm, reading: true) { c in address(c).map { OpRequest("card.toggle", .obj(["card": $0])) } }
+    }
+
+    /// The card's dates (every line; SPEC-DATES §1).
+    public func dates(_ vm: CardVM) -> Ops.Dates {
+        var d = Ops.Dates()
+        for l in vm.card.text.split(separator: "\n", omittingEmptySubsequences: false) { d.merge(Ops.datesOf(GS(String(l)))) }
+        return d
+    }
+
+    /// `date.set` on a card: due, time, remind, recurrence, … (nil clears).
+    @discardableResult
+    public func setDate(_ vm: CardVM, field: String, value: String?) -> Bool {
+        if field == "remind", value != nil { onReminderSet?() }
+        return cardOp(vm) { c in
+            address(c).map { a in
+                OpRequest("date.set", .obj(["target": a, "field": .str(GS(field)), "value": value.map { .str(GS($0)) } ?? .null]))
+            }
+        }
+    }
+
+    /// Apply a planned request built elsewhere (the board calendar's
+    /// reschedule): one `lumi:op` transaction; Reading allowed for
+    /// date moves like card moves.
+    @discardableResult
+    public func run(_ req: OpRequest, reading: Bool = false) -> Bool {
+        guard reading ? canMoveCards : isEditable else {
+            flash(readOnlyNotice)
+            return false
+        }
+        do { return try applyOps([req]).changed } catch let e as OpError {
+            flash(e.messagePT)
+            return false
+        } catch { return false }
+    }
+
+    /// The board's cards as agenda items (the calendar toggle).
+    public func agendaItems(path: String = "board.md") -> [Ops.AgendaItem] {
+        Ops.agendaNote(GS(path), NoteIn(text: GS(doc.read()), kind: "board"), OpCtx(frontmatter: doc.opsFrontmatter == "inline" ? "inline" : "external"))
     }
 
     /// `card.archive`: under `## Archive` after `***` (Obsidian Kanban).
@@ -689,14 +762,15 @@ public final class KanbanBoardModel {
             // Enter opens the card's detail panel; `i` edits inline.
             if let vm { if e.key == "Enter" && isEditable { openDetail(vm) } else { startEdit(vm) } }
         case .toggle:
-            if !isEditable { flash(readOnlyNotice) } else if let vm { toggle(vm) }
+            if !canMoveCards { flash(readOnlyNotice) } else if let vm { toggle(vm) }
         case .delete:
             if let vm { requestDelete(vm) }
         case .filter: filterOpen = true
         case .rename: startRename(lane: cur.lane)
         case let .moveLane(toIndex): moveLane(from: cur.lane, toIndex: toIndex)
-        case .undo: if isEditable { doc.undo() } else { flash(readOnlyNotice) }
-        case .redo: if isEditable { doc.redo() } else { flash(readOnlyNotice) }
+        // Moves and toggles happen in Reading too, so their undo does.
+        case .undo: if canMoveCards { doc.undo() } else { flash(readOnlyNotice) }
+        case .redo: if canMoveCards { doc.redo() } else { flash(readOnlyNotice) }
         case .escape:
             if !filter.isEmpty || filterOpen {
                 filter = ""
@@ -724,10 +798,11 @@ public final class KanbanBoardModel {
     // MARK: - Drag and drop
 
     /// Press on a card / lane header: focus it; a drag starts on movement.
-    public func canDrag() -> Bool { isEditable && !isFiltering && editing == nil }
+    /// Card drags work in Reading too; lane drags only in Edit.
+    public func canDrag() -> Bool { canMoveCards && !isFiltering && editing == nil }
 
     public func beginDrag(_ d: Drag) {
-        guard canDrag() else { return }
+        guard canDrag(), d.kind == .card || isEditable else { return }
         pointer.location = d.location
         pointer.lean = 0
         drag = d

@@ -46,13 +46,22 @@ struct StructuredModesTests {
         return out
     }()
 
-    @Test("a board in Reading never emits an edit, whatever the keys and calls")
+    /// Card texts with the checkbox state erased, sorted: what Reading
+    /// must never change (moves reorder, toggles flip the box).
+    static func cardTexts(_ text: String) -> [String] {
+        Kanban.parse(text).lanes.flatMap(\.cards).map {
+            $0.text.replacingOccurrences(of: "[x]", with: "[ ]").replacingOccurrences(of: "[X]", with: "[ ]")
+        }.sorted()
+    }
+
+    @Test("a board in Reading only moves cards and toggles them, whatever the keys and calls (owner 2026-12-02)")
     func kanbanReadingNeverEdits() throws {
         let text = try Fixtures.text("kanban/basic.md")
         let doc = CountingText(text)
         let m = KanbanBoardModel(doc: doc)
         m.readOnly = true
-        #expect(!m.isEditable && !m.canDrag())
+        #expect(!m.isEditable && m.canDrag() && m.canMoveCards)
+        let lanes = Kanban.parse(text).lanes.map(\.title)
         for lane in 0..<max(1, m.lanes.count) {
             for card in -1..<3 {
                 m.setCursor(KanbanCursor(lane: lane, card: card))
@@ -63,17 +72,29 @@ struct StructuredModesTests {
             }
         }
         if let vm = m.lanes.first?.cards.first {
-            m.toggle(vm)
             m.requestDelete(vm)
             m.handleKey(StructuredKey("y"))
             m.startEdit(vm)
-            m.moveCard(key: vm.id, toLane: 1, toIndex: 0)
+            m.setTitle(vm, "outro título")
         }
         m.moveLane(from: 0, toIndex: 1)
         m.commitEdit()
-        #expect(doc.applies == 0 && doc.undos == 0)
-        #expect(doc.text == text)
+        #expect(Kanban.parse(doc.text).lanes.map(\.title) == lanes)
+        #expect(Self.cardTexts(doc.text) == Self.cardTexts(text))
         #expect(m.editing == nil)
+    }
+
+    @Test("Reading: a card move and a toggle are one op each")
+    func kanbanReadingMovesAndToggles() throws {
+        let doc = CountingText(try Fixtures.text("kanban/basic.md"))
+        let m = KanbanBoardModel(doc: doc)
+        m.readOnly = true
+        let vm = try #require(m.lanes.first?.cards.first)
+        m.toggle(vm)
+        #expect(doc.applies == 1)
+        let again = try #require(m.lanes.first?.cards.first)
+        m.moveCard(key: again.id, toLane: 1, toIndex: 0)
+        #expect(doc.applies == 2)
     }
 
     @Test("the same board in Edit does edit (the guard is the mode)")
