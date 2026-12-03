@@ -264,6 +264,7 @@ struct RemoteNoteDetailView: View {
 
     @ViewBuilder
     private var viewMode: some View {
+        TableViewGate(leaf: appState.primaryLeaf, path: listRow.path.isEmpty ? listRow.id : listRow.path, revision: readText.count) {
         ReadModeScroll(jkEnabled: appState.preferences.jkScrollInView) {
             MarkdownReader(
                 title: displayTitle,
@@ -288,6 +289,7 @@ struct RemoteNoteDetailView: View {
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+        }
         }
         .id(listRow.id)
     }

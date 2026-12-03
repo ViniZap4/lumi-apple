@@ -94,6 +94,7 @@ struct NoteDetailView: View {
     private func content(editor: EditorState) -> some View {
         switch appState.noteRoute {
         case .reader:
+            TableViewGate(leaf: appState.primaryLeaf, path: entry.relativePath, revision: editor.currentText.count) {
             ReadModeScroll(jkEnabled: appState.preferences.jkScrollInView) {
                 MarkdownReader(
                     title: displayTitle,
@@ -119,6 +120,7 @@ struct NoteDetailView: View {
             // Note content resolves in by bands, top first, 70 ms after
             // the old page left (sequential, never a cross-fade of text).
             .lumiReveal(trigger: entry.relativePath)
+            }
             // Per-note identity: new entry → fresh scroll-host coord,
             // fresh stagger cascade for the header / blocks inside the
             // reader. Combined with `.animation(value: entry.relativePath)`

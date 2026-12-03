@@ -250,7 +250,7 @@ struct PMHints: View {
     }
 }
 
-extension ProjectSheetModel {
+public extension ProjectSheetModel {
     /// Fire-and-forget from a SwiftUI action.
     func run(_ f: @escaping @MainActor (ProjectSheetModel) async -> Void) {
         Task { @MainActor in await f(self) }

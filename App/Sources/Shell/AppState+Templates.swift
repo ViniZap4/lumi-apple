@@ -544,6 +544,17 @@ extension AppState {
 
     private func localTemplateOp(_ op: String, args: JV, root: URL, bookName: String, live: Bool,
                                  settings: BookDateSettings) async -> TemplateResult<TemplateCreated?> {
+        switch await runLocalMultiOp(op, args: args, root: root, bookName: bookName, live: live, settings: settings) {
+        case let .failure(m): return .failure(m)
+        case let .success(r): return .success(TemplateCreated.from(result: r))
+        }
+    }
+
+    /// Plan multi-note op `op` over a local book and write it (new files
+    /// create-only; rewrites through the live path when `live`). The
+    /// op's result, or a pt-BR message.
+    func runLocalMultiOp(_ op: String, args: JV, root: URL, bookName: String, live: Bool,
+                         settings: BookDateSettings) async -> TemplateResult<JV?> {
         var liveTexts: [String: String] = [:]
         if live {
             flushLocalDocs()
@@ -602,8 +613,8 @@ extension AppState {
                 }
             }
         }
-        if live { explorer.rescanLocal(reveal: plan.creates.first?.path) }
-        return .success(TemplateCreated.from(result: plan.result))
+        if live, !plan.creates.isEmpty { explorer.rescanLocal(reveal: plan.creates.first?.path) }
+        return .success(plan.result)
     }
 
     /// A server book's listing after an executor create (the first page,

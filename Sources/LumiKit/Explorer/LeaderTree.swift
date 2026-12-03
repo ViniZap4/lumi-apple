@@ -39,9 +39,52 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// `:inicio` and the palette's "Início".
     case goHome = "gh"
 
+    /// `Space P p/b/l/s/r/i/g`: the project sheet (SPEC-PROJECTS §4;
+    /// capital P because `Space p` is the split preview).
+    case project = "Pp"
+    case projectBacklog = "Pb"
+    case projectPlan = "Pl"
+    case projectSprint = "Ps"
+    case projectRoadmap = "Pr"
+    case projectIssues = "Pi"
+    case projectReports = "Pg"
+    /// `Space n p/s/m/e/i`: new project / sprint / milestone / epic / issue.
+    case newProject = "np"
+    case newSprint = "ns"
+    case newMilestone = "nm"
+    case newEpic = "ne"
+    case newIssue = "ni"
+
+    /// The project sheet's view, for `Space P …`.
+    public var projectView: (view: String, plan: Bool)? {
+        switch self {
+        case .project: return ("home", false)
+        case .projectBacklog: return ("backlog", false)
+        case .projectPlan: return ("backlog", true)
+        case .projectSprint: return ("sprint", false)
+        case .projectRoadmap: return ("roadmap", false)
+        case .projectIssues: return ("issues", false)
+        case .projectReports: return ("reports", false)
+        default: return nil
+        }
+    }
+
+    /// The create dialog, for `Space n p/s/m/e/i`.
+    public var projectCreate: String? {
+        switch self {
+        case .newProject: return "project"
+        case .newSprint: return "sprint"
+        case .newMilestone: return "milestone"
+        case .newEpic: return "epic"
+        case .newIssue: return "issue"
+        default: return nil
+        }
+    }
+
     /// Commands that only read (no note.create needed to run them).
     public var readOnly: Bool {
         self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
+            || projectView != nil
     }
 
     /// Needs the focused editor's caret (`Space i t`, `t n`, `t t`).

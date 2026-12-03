@@ -218,6 +218,10 @@ final class AppState {
     var templatePicker: TemplatePickerRequest?
     /// Agenda / calendar of the open book (SPEC-DATES §7.3).
     let dates = DatesState()
+    /// The project sheet (SPEC-PROJECTS §4), when open.
+    var projectSheet: ProjectSheetModel?
+    /// The project last shown per book id (this launch).
+    @ObservationIgnored var lastProjectPath: [String: String] = [:]
     /// Início (HOME.md): the launch screen across books.
     let inicio = InicioState()
     /// Recents across books on this device (Início; never synced).

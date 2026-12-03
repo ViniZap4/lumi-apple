@@ -57,6 +57,11 @@ extension AppState {
             promoteTaskAtCaret()
         case .toggleTask:
             toggleTaskAtCaret()
+        case .project, .projectBacklog, .projectPlan, .projectSprint, .projectRoadmap, .projectIssues, .projectReports:
+            let v = command.projectView!
+            openProjects(ProjectOpenRequest(view: ProjectViewKind(rawValue: v.view) ?? .home, plan: v.plan))
+        case .newProject, .newSprint, .newMilestone, .newEpic, .newIssue:
+            openProjects(ProjectOpenRequest(create: command.projectCreate.flatMap(ProjectCreateKind.init(rawValue:))))
         }
     }
 

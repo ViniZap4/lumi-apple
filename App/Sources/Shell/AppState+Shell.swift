@@ -259,6 +259,7 @@ extension AppState {
         if showPalette { return false }
         // The template picker owns its keys (fields and list).
         if templatePicker != nil { return false }
+        if projectSheet != nil { return handleProjectKey(k) }
         if hintSession != nil { return handleHintKey(k) }
         if hoverCard != nil, handleHoverKey(k) { return true }
         if showFloatingExplorer, !showHelp { return handleFloatingKey(k) }
