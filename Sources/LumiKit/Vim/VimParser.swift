@@ -393,9 +393,9 @@ extension VimEngine {
             case "&": return done(.repeatSubstitute(allLines: true))
             case "f" where !visual: return done(.host("follow"))
             // Task statuses (SPEC-KEYMAP editor.normal `gt` task.toggle,
-            // SPEC-PROJECTS §2.3 `gs` status picker on a task line).
+            // `gS` status picker on a task line; `gs` stays sync.details).
             case "t" where !visual: return done(.host("task-toggle"))
-            case "s" where !visual: return done(.host("task-status"))
+            case "S" where !visual: return done(.host("task-status"))
             default: return .invalid
             }
         case "z":

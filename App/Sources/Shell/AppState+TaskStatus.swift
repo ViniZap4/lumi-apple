@@ -36,10 +36,10 @@ extension AppState {
         editor.applyOpEdits(edits)
     }
 
-    /// `gs` on a task line: the status picker under the caret.
+    /// `gS` on a task line: the status picker under the caret.
     func pickTaskStatusAtCaret() {
         guard let (editor, m) = taskAtCaret() else {
-            openSyncDetailsFromEditor()
+            showToast("gS: coloque o cursor numa tarefa para escolher o status.", tone: .info)
             return
         }
         guard editor.isEditable else {
