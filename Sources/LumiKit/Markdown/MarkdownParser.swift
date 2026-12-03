@@ -489,17 +489,11 @@ public enum MarkdownParser {
             return .callout(c)
         case let .unorderedList(items):
             return .unorderedList(items: items.map { item in
-                ListItemContent(
-                    checkbox: item.checkbox,
-                    blocks: item.blocks.map { liftDisplayMath(in: $0) }
-                )
+                item.with(blocks: item.blocks.map { liftDisplayMath(in: $0) })
             })
         case let .orderedList(start, items):
             return .orderedList(start: start, items: items.map { item in
-                ListItemContent(
-                    checkbox: item.checkbox,
-                    blocks: item.blocks.map { liftDisplayMath(in: $0) }
-                )
+                item.with(blocks: item.blocks.map { liftDisplayMath(in: $0) })
             })
         default:
             return block
@@ -878,7 +872,16 @@ public enum MarkdownParser {
             @unknown default: return nil
             }
         }()
-        let blocks = item.children.compactMap { convertBlock($0, context: context) }
+        var blocks = item.children.compactMap { convertBlock($0, context: context) }
+        if checkbox == nil, let (marker, rest) = TaskStatusText.stripMarker(blocks.first) {
+            // LFM 1.3: `[/]`, `[-]`, `[x!]`… (cmark-gfm knows only `[ ]`/`[x]`).
+            blocks[0] = rest
+            let set = OpsLive.activeStatuses
+            let done = set.of(GS(marker.symbol)).isDone
+            let plain = marker.modifier.isEmpty && (marker.symbol == " " || marker.symbol == "x" || marker.symbol == "X")
+            return ListItemContent(checkbox: done ? .checked : .unchecked, blocks: blocks,
+                                   status: plain ? nil : marker.symbol, modifier: marker.modifier.isEmpty ? nil : marker.modifier)
+        }
         return ListItemContent(checkbox: checkbox, blocks: blocks)
     }
 

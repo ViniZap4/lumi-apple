@@ -907,9 +907,9 @@ enum MarkdownCalloutKey {
         case let .blockQuote(blocks):
             return .blockQuote(blocks: blocks.map { flip($0, toggled) })
         case let .unorderedList(items):
-            return .unorderedList(items: items.map { ListItemContent(checkbox: $0.checkbox, blocks: $0.blocks.map { flip($0, toggled) }) })
+            return .unorderedList(items: items.map { $0.with(blocks: $0.blocks.map { flip($0, toggled) }) })
         case let .orderedList(start, items):
-            return .orderedList(start: start, items: items.map { ListItemContent(checkbox: $0.checkbox, blocks: $0.blocks.map { flip($0, toggled) }) })
+            return .orderedList(start: start, items: items.map { $0.with(blocks: $0.blocks.map { flip($0, toggled) }) })
         default:
             return block
         }

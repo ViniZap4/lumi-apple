@@ -158,32 +158,102 @@ public enum OpsLive {
 
 // MARK: - Task toggles (Reading, Live Preview, split preview)
 
-public extension MarkdownTasks {
-    /// Toggle task `index` (the reader's N-th checkbox) through the
-    /// `task.toggle` planner (SPEC-OPS §7.2): a sequential edit list for
-    /// ONE `lumi:op` transaction. Task markers the op grammar does not
-    /// address (a task inside a blockquote) keep the single-character
-    /// toggle. Nil when there is no such task.
-    static func toggleEdits(in src: String, index: Int) -> [TextEdit]? {
-        let all = markers(in: src)
-        guard index >= 0, index < all.count else { return nil }
-        return toggleEdits(in: src, markerOffset: all[index])
+/// A status change of one task marker (SPEC-PROJECTS §2.3): advance to
+/// `next` (a click), set a symbol and/or a modifier (the picker), or the
+/// done toggle (`x`, `gt`).
+public enum TaskStatusChange: Sendable, Equatable {
+    case cycle
+    case toggle
+    /// `symbol` nil keeps the status; `modifier` nil keeps the modifier,
+    /// "" clears it.
+    case set(symbol: String?, modifier: String?)
+
+    /// The args of `task.setStatus` / `card.setStatus` (nil for `toggle`).
+    public var statusArgs: JV? {
+        switch self {
+        case .cycle: return .obj(["cycle": .bool(true)])
+        case .toggle: return nil
+        case let .set(symbol, modifier):
+            let o = JV.emptyObj()
+            if let symbol { o.set("symbol", .str(symbol)) }
+            if let modifier { o.set("modifier", .str(modifier)) }
+            return o
+        }
     }
 
-    /// The same for the task whose checkbox character is at UTF-16 offset
+    /// The op and its args for `addrKey` (`task` / `card`) = `addr`.
+    public func op(_ addrKey: String, _ addr: JV, board: Bool) -> OpRequest {
+        switch self {
+        case .toggle:
+            return OpRequest(board ? "card.toggle" : "task.toggle", .obj([GS(addrKey): addr]))
+        default:
+            let a = statusArgs ?? .emptyObj()
+            a.set(GS(addrKey), addr)
+            return OpRequest(board ? "card.setStatus" : "task.setStatus", a)
+        }
+    }
+}
+
+public extension MarkdownTasks {
+    /// Advance task `index` (the reader's N-th marker) to its next status:
+    /// a click (SPEC-PROJECTS §2.3), through `task.setStatus {cycle}` as
+    /// ONE `lumi:op` transaction. Nil when there is no such task.
+    static func toggleEdits(in src: String, index: Int) -> [TextEdit]? {
+        statusEdits(in: src, index: index, change: .cycle)
+    }
+
+    /// The same for the task whose status character is at UTF-16 offset
     /// `marker`.
     static func toggleEdits(in src: String, markerOffset marker: Int) -> [TextEdit]? {
+        statusEdits(in: src, markerOffset: marker, change: .cycle)
+    }
+
+    /// Change task `index`'s status (cycle, picker, done toggle).
+    static func statusEdits(in src: String, index: Int, change: TaskStatusChange) -> [TextEdit]? {
+        let all = markers(in: src)
+        guard index >= 0, index < all.count else { return nil }
+        return statusEdits(in: src, markerOffset: all[index], change: change)
+    }
+
+    /// Change the status of the task whose status character is at UTF-16
+    /// offset `marker`: the planner (stamps, recurrence, the book's
+    /// registry) when the op grammar addresses the line, else a direct
+    /// edit of the marker (a task inside a blockquote).
+    static func statusEdits(in src: String, markerOffset marker: Int, change: TaskStatusChange) -> [TextEdit]? {
         if let addr = OpsLive.taskAddress(src, markerOffset: marker) {
             // Stamps follow the text's own YAML (local files); server
             // bodies carry none.
             let ctx = OpsLive.context(kind: "markdown", frontmatter: "inline", meta: Ops.readFrontmatter(GS(src)))
-            if let r = try? OpsLive.plan([OpRequest("task.toggle", .obj(["task": addr]))], text: src, ctx: ctx) {
-                return r.sequential
+            if let r = try? OpsLive.plan([change.op("task", addr, board: false)], text: src, ctx: ctx) {
+                return r.changed ? r.sequential : nil
             }
         }
+        return directStatusEdits(src, markerOffset: marker, change: change)
+    }
+
+    /// The marker edit alone (no stamps): what a line the planner cannot
+    /// address gets.
+    static func directStatusEdits(_ src: String, markerOffset marker: Int, change: TaskStatusChange) -> [TextEdit]? {
         let ns = src as NSString
-        guard marker >= 1, marker < ns.length else { return nil }
-        return LivePreview.taskToggle(ns, at: marker - 1).map { [$0] }
+        guard marker >= 1, marker < ns.length, ns.character(at: marker - 1) == 91 else { return nil }
+        let lineEnd = ns.range(of: "\n", options: [], range: NSRange(location: marker, length: ns.length - marker)).location
+        let rest = ns.substring(with: NSRange(location: marker - 1, length: (lineEnd == NSNotFound ? ns.length : lineEnd) - marker + 1))
+        guard let m = TaskStatusText.marker(atStartOf: rest) else { return nil }
+        let set = OpsLive.activeStatuses
+        let cur = set.of(GS(m.symbol))
+        var symbol = m.symbol, modifier = m.modifier
+        switch change {
+        case .cycle: symbol = cur.next.str
+        case .toggle:
+            guard cur.isTask else { return nil }
+            symbol = (cur.isDone ? set.todoSymbol : set.doneSymbol).str
+        case let .set(s, mod):
+            if let s { symbol = s }
+            if let mod { modifier = mod }
+        }
+        let new = symbol + modifier
+        guard new != m.symbol + m.modifier else { return nil }
+        return [TextEdit(location: marker, length: (m.symbol + m.modifier).utf16.count, replacement: new)]
     }
 }
 
@@ -193,5 +263,10 @@ public extension LivePreview {
     static func taskToggleOp(_ text: String, at location: Int) -> [TextEdit]? {
         guard taskToggle(text as NSString, at: location) != nil else { return nil }
         return MarkdownTasks.toggleEdits(in: text, markerOffset: location + 1)
+    }
+
+    /// A status change of the task marker whose `[` is at `location`.
+    static func taskStatusOp(_ text: String, at location: Int, change: TaskStatusChange) -> [TextEdit]? {
+        MarkdownTasks.statusEdits(in: text, markerOffset: location + 1, change: change)
     }
 }

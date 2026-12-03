@@ -99,10 +99,32 @@ public struct MarkdownFootnote: Sendable, Hashable {
 public struct ListItemContent: Sendable, Hashable {
     public let checkbox: ListItemCheckbox?
     public let blocks: [MarkdownBlock]
+    /// The status character of a non-plain marker (`/`, `-`, `>`…; LFM
+    /// 1.3 §3.4), nil for `[ ]` / `[x]` / `[X]` without a modifier.
+    public let status: String?
+    /// The compound marker's modifier (`!`, `?`, `*`), nil when none.
+    public let modifier: String?
 
-    public init(checkbox: ListItemCheckbox?, blocks: [MarkdownBlock]) {
+    public init(checkbox: ListItemCheckbox?, blocks: [MarkdownBlock], status: String? = nil, modifier: String? = nil) {
         self.checkbox = checkbox
         self.blocks = blocks
+        self.status = status
+        self.modifier = modifier
+    }
+
+    /// The same item with other blocks (status kept).
+    public func with(blocks: [MarkdownBlock]) -> ListItemContent {
+        ListItemContent(checkbox: checkbox, blocks: blocks, status: status, modifier: modifier)
+    }
+
+    /// The marker's status character (`" "`, `"x"` for plain items).
+    public var statusSymbol: String? {
+        if let status { return status }
+        switch checkbox {
+        case .checked: return "x"
+        case .unchecked: return " "
+        case nil: return nil
+        }
     }
 }
 

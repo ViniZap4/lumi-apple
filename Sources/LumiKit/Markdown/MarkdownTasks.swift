@@ -7,7 +7,7 @@ import Foundation
 /// N-th checkbox is the N-th marker here.
 public enum MarkdownTasks {
     private static let taskLine = try! NSRegularExpression(
-        pattern: "^(\\s*(?:>\\s*)*(?:[-*+]|\\d{1,9}[.)])\\s+)\\[([ xX])\\](?=\\s|$)"
+        pattern: "^(\\s*(?:>\\s*)*(?:[-*+]|\\d{1,9}[.)])\\s+)\\[([^\\[\\]\\r\\n\\x{10000}-\\x{10FFFF}])([!?*])?\\](?=\\s|$)"
     )
     private static let fence = try! NSRegularExpression(pattern: "^\\s{0,3}(`{3,}|~{3,})")
 
@@ -33,33 +33,49 @@ public enum MarkdownTasks {
         return out
     }
 
-    /// UTF-16 offsets of the character inside each task marker, in
-    /// document order.
-    public static func markers(in src: String) -> [Int] {
-        var out: [Int] = []
+    /// One task marker in source: where its status character is, the
+    /// marker itself and its 0-based line.
+    public struct Located: Equatable, Sendable {
+        /// UTF-16 offset of the status character (after `[`).
+        public var offset: Int
+        public var marker: TaskStatusText.Marker
+        public var line: Int
+    }
+
+    /// Every task marker (any status, compound markers included; LFM 1.3
+    /// §3.4), in document order.
+    public static func located(in src: String) -> [Located] {
+        var out: [Located] = []
         let lines = src.components(separatedBy: "\n")
         let code = codeLines(lines)
         var offset = 0
         for (i, line) in lines.enumerated() {
             let ns = line as NSString
             if !code[i], let m = taskLine.firstMatch(in: line, range: NSRange(location: 0, length: ns.length)) {
-                out.append(offset + m.range(at: 1).length + 1)
+                let mod = m.range(at: 3).location == NSNotFound ? "" : ns.substring(with: m.range(at: 3))
+                out.append(Located(offset: offset + m.range(at: 1).length + 1,
+                                   marker: .init(symbol: ns.substring(with: m.range(at: 2)), modifier: mod), line: i))
             }
             offset += ns.length + 1
         }
         return out
     }
 
-    /// The ranged edit (one UTF-16 unit) that toggles task `index`, or
-    /// nil when there is no such task.
-    public static func toggle(in src: String, index: Int) -> TextEdit? {
-        let all = markers(in: src)
+    /// UTF-16 offsets of the character inside each task marker, in
+    /// document order.
+    public static func markers(in src: String) -> [Int] { located(in: src).map(\.offset) }
+
+    /// The ranged edit (one UTF-16 unit) that advances task `index` to its
+    /// `next` status in `set` (`[ ]` ⇄ `[x]` under the defaults; the
+    /// modifier stays), or nil when there is no such task or the status
+    /// does not move.
+    public static func toggle(in src: String, index: Int, statuses set: StatusSet = .default) -> TextEdit? {
+        let all = located(in: src)
         guard index >= 0, index < all.count else { return nil }
-        let pos = all[index]
-        let ns = src as NSString
-        guard pos < ns.length else { return nil }
-        let current = ns.substring(with: NSRange(location: pos, length: 1))
-        return TextEdit(location: pos, length: 1, replacement: current == " " ? "x" : " ")
+        let t = all[index]
+        let next = set.of(GS(t.marker.symbol)).next.str
+        guard next != t.marker.symbol, !next.isEmpty else { return nil }
+        return TextEdit(location: t.offset, length: t.marker.symbol.utf16.count, replacement: next)
     }
 }
 

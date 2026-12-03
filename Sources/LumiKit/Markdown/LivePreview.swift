@@ -64,6 +64,17 @@ public struct LiveListItem: Hashable, Sendable {
     public var checked: Bool
     /// Nesting level from the indent (0 = top).
     public var level: Int
+    /// The marker's length in UTF-16 units (`[ ]` 3, `[x!]` 4).
+    public var taskLength: Int = 3
+    /// The status character (`" "`, `"x"`, `"/"`…; LFM 1.3).
+    public var taskSymbol: String = ""
+    /// The compound marker's modifier ("" when none).
+    public var taskModifier: String = ""
+
+    /// A non-plain marker (a status other than ` `/`x`/`X`, or a modifier).
+    public var hasStatus: Bool {
+        taskOffset != nil && !TaskStatusText.Marker(symbol: taskSymbol, modifier: taskModifier).isPlain
+    }
 }
 
 /// The `>` prefix of a line inside a blockquote or callout.
@@ -130,7 +141,8 @@ public enum LiveInline: Hashable, Sendable {
     case footnote
     /// A bullet marker (`-`): kept for its width, drawn as `•`.
     case bullet
-    /// A task marker `[ ]`: kept for its width, drawn as a checkbox.
+    /// A task marker `[ ]`: kept for its width, drawn as a checkbox (or
+    /// the status icon of a non-plain marker, LFM 1.3).
     case taskBox(checked: Bool)
 }
 
@@ -505,15 +517,15 @@ public extension LivePreview {
                 if let task = item.taskOffset {
                     // `- ` hides; `[ ]` stays (transparent) as the box's room.
                     plan.spans.append(LiveSpan(NSRange(location: item.markerOffset, length: task - item.markerOffset), .hide))
-                    plan.spans.append(LiveSpan(NSRange(location: task, length: 3), .taskBox(checked: item.checked)))
+                    plan.spans.append(LiveSpan(NSRange(location: task, length: item.taskLength), .taskBox(checked: item.checked)))
                 } else if !item.ordered {
                     plan.spans.append(LiveSpan(NSRange(location: item.markerOffset, length: item.markerLength), .bullet))
                 }
             } else {
-                let len = (item.taskOffset.map { $0 + 3 } ?? item.markerOffset + item.markerLength) - item.markerOffset
+                let len = (item.taskOffset.map { $0 + item.taskLength } ?? item.markerOffset + item.markerLength) - item.markerOffset
                 plan.spans.append(LiveSpan(NSRange(location: item.markerOffset, length: len), .marker))
             }
-            inlineFrom = item.taskOffset.map { $0 + 3 } ?? (item.markerOffset + item.markerLength)
+            inlineFrom = item.taskOffset.map { $0 + item.taskLength } ?? (item.markerOffset + item.markerLength)
         case .text:
             break
         }
@@ -532,13 +544,13 @@ public extension LivePreview {
     /// no task marker there.
     static func taskToggle(_ text: NSString, at location: Int) -> TextEdit? {
         guard location >= 0, location + 3 <= text.length else { return nil }
-        let a = text.character(at: location), b = text.character(at: location + 1), c = text.character(at: location + 2)
-        guard a == 91, c == 93 else { return nil }  // [ ]
-        switch b {
-        case 32: return TextEdit(location: location + 1, length: 1, replacement: "x")
-        case 120, 88: return TextEdit(location: location + 1, length: 1, replacement: " ")
-        default: return nil
-        }
+        let rest = text.substring(with: NSRange(location: location, length: min(6, text.length - location)))
+        guard let m = TaskStatusText.marker(atStartOf: rest) else { return nil }
+        // Any status advances to its `next` (SPEC-PROJECTS §2.3); the
+        // modifier stays.
+        let next = OpsLive.activeStatuses.of(GS(m.symbol)).next.str
+        guard next != m.symbol else { return nil }
+        return TextEdit(location: location + 1, length: m.symbol.utf16.count, replacement: next)
     }
 }
 
@@ -852,11 +864,28 @@ extension LivePreview {
                                             taskOffset: nil, checked: false, level: indent / 2)
                     var q = after
                     while q < content.endIndex, content[q] == 32 { q += 1 }
-                    if q + 3 <= content.endIndex, content[q] == 91, content[q + 2] == 93,
-                       content[q + 1] == 32 || content[q + 1] == 120 || content[q + 1] == 88,
-                       q + 3 == content.endIndex || content[q + 3] == 32 {
-                        item.taskOffset = off + (q - base)
-                        item.checked = content[q + 1] != 32
+                    // `[s]` or `[sm]` (LFM 1.3): a BMP status that is not
+                    // `[`, `]` or a line break, an optional `! ? *`, then a
+                    // space, a tab or the end of the line.
+                    if q + 3 <= content.endIndex, content[q] == 91 {
+                        let st = content[q + 1]
+                        var close = q + 2
+                        var mod = ""
+                        if close < content.endIndex, content[close] == 33 || content[close] == 63 || content[close] == 42,
+                           close + 1 < content.endIndex, content[close + 1] == 93 {
+                            mod = String(utf16CodeUnits: [content[close]], count: 1)
+                            close += 1
+                        }
+                        let bmp = st < 0xD800 || st > 0xDFFF
+                        if bmp, st != 91, st != 93, st != 10, st != 13, close < content.endIndex, content[close] == 93,
+                           close + 1 == content.endIndex || content[close + 1] == 32 || content[close + 1] == 9 {
+                            let sym = String(utf16CodeUnits: [st], count: 1)
+                            item.taskOffset = off + (q - base)
+                            item.taskLength = close + 1 - q
+                            item.taskSymbol = sym
+                            item.taskModifier = mod
+                            item.checked = OpsLive.activeStatuses.of(GS(sym)).isDone
+                        }
                     }
                     return .list(item)
                 }
