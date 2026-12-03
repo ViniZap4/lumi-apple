@@ -154,7 +154,7 @@ extension Ops {
     }
 
     /// The line index just past item i's nested lines.
-    fileprivate static func subtreeEnd(_ ls: [MdLine], _ i: Int) -> Int {
+    static func subtreeEnd(_ ls: [MdLine], _ i: Int) -> Int {
         let base = expandTabs(ls[i].indent).count
         var j = i + 1
         while j < ls.count {
@@ -176,7 +176,7 @@ extension Ops {
 
     fileprivate static func expandTabs(_ s: GS) -> GS { GoStr.replaceAll(s, "\t", "    ") }
 
-    fileprivate static func indentWidth(_ s: GS) -> Int {
+    static func indentWidth(_ s: GS) -> Int {
         var w = 0
         for c in s.b {
             if c == ch(" ") { w += 1 } else if c == ch("\t") { w += 4 } else { return w }
@@ -245,7 +245,7 @@ extension Ops {
 
     /// Where a new block goes at the end of heading's section (or the
     /// document), and the separator needed.
-    fileprivate static func sectionInsert(_ t: GS, _ ls: [MdLine], _ heading: GS, _ wantList: Bool) throws -> (Int, GS) {
+    static func sectionInsert(_ t: GS, _ ls: [MdLine], _ heading: GS, _ wantList: Bool) throws -> (Int, GS) {
         var from = 0, to = ls.count
         var headLine = -1
         if !heading.isEmpty {

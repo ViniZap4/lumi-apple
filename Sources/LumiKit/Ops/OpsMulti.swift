@@ -138,21 +138,6 @@ extension Ops {
 
     // MARK: creates
 
-    static func planNoteCreate(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
-        let a = try OpArgs(raw, ["path", "text", "meta"])
-        let apath = try a.str("path"), atext = try a.str("text")
-        let ameta = try a.map("meta")
-        if GoStr.hasSuffix(GoStr.toLower(GoStr.trimSpace(apath)), ".canvas") {
-            throw errf(errInvalidArgs, "note.create makes markdown notes; use canvas.create for \"\(apath)\"")
-        }
-        let p = try cleanPath(apath, ".md")
-        if exists(input, p) { throw errf(errConflict, "\(p) exists") }
-        if let ameta, !ameta.obj.isEmpty { try validateMetaPatch(MetaPatch(set: ameta)) }
-        var body = GoStr.replacer([("\r\n", "\n"), ("\r", "\n")], atext)
-        if !body.isEmpty && !GoStr.hasSuffix(body, "\n") { body += "\n" }
-        return ([createStep(p, "markdown", body, ameta, ctx)], .obj(["path": .str(p)]))
-    }
-
     static func planBoardCreate(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
         let a = try OpArgs(raw, ["path", "lanes", "complete"])
         let apath = try a.str("path")
@@ -526,11 +511,12 @@ extension Ops {
     }
 
     static func planCardPromote(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
-        let a = try OpArgs(raw, ["board", "card", "title", "folder", "key"])
+        let a = try OpArgs(raw, ["board", "card", "title", "folder", "key", "template"])
         let aboard = try a.str("board")
         let addr = try CardAddr.decode(a.raw("card"), "card")
         let atitle = try a.str("title"), afolder = try a.str("folder")
         var key = try a.str("key")
+        let atemplate = try a.str("template")
         let (b, bn, bctx) = try boardOf(input, aboard, ctx)
         let c = try resolveCard(b, bctx, addr)
         let first = firstLine(b, c)
@@ -548,17 +534,30 @@ extension Ops {
         plain += content.from(last)
         var title = oneLine(atitle)
         if title.isEmpty { title = GoStr.join(GoStr.fields(plain), " ") }
-        title = GoStr.trimSpace(regexReplaceAll(reFileUnsafe, title, " "))
-        title = GoStr.join(GoStr.fields(title), " ")
-        let rs = GoStr.runes(title)
-        if rs.count > 80 { title = GoStr.trimSpace(title.upTo(rs[80].i)) }
+        title = promoteTitle(title)
         if title.isEmpty { throw errf(errInvalidArgs, "the card has no title; pass title") }
         let root = projectRoot(input, aboard)
         if key.isEmpty && !root.isEmpty, let pn = input.notes[pathJoin(root, "project.md")] {
             key = metaStr(noteMeta(pn, ctx), "key")
         }
-        var folder = afolder
-        if folder.isEmpty { folder = root.isEmpty ? pathDir(aboard) : pathJoin(root, "notas") }
+        // folder: the argument, else the project's notas, else the rule
+        // marked promote_target, else the board's folder
+        var folder = GoStr.trim(afolder, "/")
+        if folder.isEmpty {
+            let k = promoteRule(ctx.rules)
+            if !root.isEmpty {
+                folder = pathJoin(root, "notas")
+            } else if k >= 0 {
+                folder = ruleFolder(ctx.rules[k].folder)
+            } else {
+                folder = pathDir(aboard)
+            }
+        }
+        if folder == "." { folder = "" }
+        let rule = ctx.matchRule(folder)
+        let (tplPath, tpl) = try promoteTemplate(input, ctx, atemplate, rule)
+        var vars = ctx.templateVars(title, folder)
+        vars.task = GoStr.join(GoStr.fields(plain), " ")
         var name = title
         if !key.isEmpty {
             if !reProjectKey.matches(key) { throw errf(errInvalidArgs, "invalid project key \"\(key)\"") }
@@ -569,26 +568,37 @@ extension Ops {
                 if let m = re.find(p), let v = GoStr.atoi(m[2]), v > n { n = v }
             }
             name = key + "-" + GoStr.itoa(n + 1) + " " + title
+        } else if let rule, !rule.name.isEmpty {
+            name = ruleFileName(rule.name, vars)
         }
         let np = try cleanPath(pathJoin(folder, name), ".md")
         if exists(input, np) { throw errf(errConflict, "\(np) exists") }
-        // new note
-        let m = metaOf(content)
-        let meta = JV.obj(["title": .str(title), "status": .str(b.lanes[c.lane].title)])
-        if !m.due.isEmpty { meta.set("due", .str(m.due)) }
-        if !m.assignees.isEmpty { meta.set("assignee", .str(m.assignees[0])) }
-        var body: GS = "# " + title + "\n"
-        let parts = GoStr.splitN(c.text, "\n", 2)
-        if parts.count == 2 && !GoStr.trimSpace(parts[1]).isEmpty {
-            body += "\n" + GoStr.trimRight(parts[1], " \t\n") + "\n"
-        }
-        var steps = [createStep(np, "markdown", body, meta, ctx)]
-        // the card becomes a link + its tokens + ^id
         var id = cardID(b, c)
         if id.isEmpty {
             id = bctx.nextBlockID()
             ctx.idn = bctx.idn
         }
+        vars.source = sourceLink(input, ctx, np, aboard, agendaNoteTitle(aboard, noteMeta(bn, bctx)), id)
+        // new note
+        let m = metaOf(content)
+        let meta = JV.obj(["title": .str(title), "status": .str(b.lanes[c.lane].title)])
+        if !m.due.isEmpty { meta.set("due", .str(m.due)) }
+        if !m.assignees.isEmpty { meta.set("assignee", .str(m.assignees[0])) }
+        var cont = GS()
+        let parts = GoStr.splitN(c.text, "\n", 2)
+        if parts.count == 2 && !GoStr.trimSpace(parts[1]).isEmpty {
+            cont = GoStr.trimRight(parts[1], " \t\n") + "\n"
+        }
+        var cr = TplCreate(path: np, kind: "markdown", tplPath: tplPath, tpl: tpl, vars: vars, own: meta)
+        if tpl != nil {
+            cr.extra = cont
+        } else {
+            cr.fallback = "# " + title + "\n"
+            if !cont.isEmpty { cr.fallback += "\n" + cont }
+        }
+        let (st, cur) = try cr.build(ctx)
+        var steps = [st]
+        // the card becomes a link + its tokens + ^id
         let link = promoteLink(input, ctx, aboard, np, title)
         var repl: GS = link
         if !kept.isEmpty { repl += " " + GoStr.join(kept, " ") }
@@ -597,7 +607,10 @@ extension Ops {
         if let e = OpsEdits.diffRange(b.text.s(c.textStart, c.textEnd), repl, c.textStart) { es.append(e) }
         steps.append(RawStep(note: aboard, text: bn.text, edits: es))
         let addr2 = CardAddr(id: id, lane: b.lanes[c.lane].title, h: hash(b.text.s(c.start, c.textStart) + repl), i: c.index)
-        return (steps, .obj(["note": .str(np), "link": .str(link), "card": addr2.jv]))
+        let res = JV.obj(["note": .str(np), "link": .str(link), "card": addr2.jv])
+        if !tplPath.isEmpty { res.set("template", .str(tplPath)) }
+        if cur >= 0 { res.set("cursor", .int(cur)) }
+        return (steps, res)
     }
 
     /// The card's link to the promoted note in ctx.link_style: markdown
