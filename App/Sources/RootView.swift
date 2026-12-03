@@ -281,7 +281,8 @@ struct ShellMain: View {
         .environment(\.lumiAttachmentUploader, appState.editorAttachmentUploader)
         .environment(\.lumiSuggestOptions, SuggestOptions(words: appState.preferences.suggestWords,
                                                          snippets: appState.preferences.suggestSnippets,
-                                                         closers: appState.preferences.suggestClosers))
+                                                         closers: appState.preferences.suggestClosers,
+                                                         linkFormat: appState.preferences.linkFormat))
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in
@@ -378,6 +379,14 @@ private struct OfflinePrompts: ViewModifier {
                     Text("\(prompt.pending) note\(prompt.pending == 1 ? " has" : "s have") offline edits not sent yet. They stay on this device and sync after you sign in again as \(prompt.key.description).")
                 case .remove:
                     Text("\(prompt.pending) note\(prompt.pending == 1 ? " has" : "s have") offline edits not sent yet. Removing the account deletes every offline copy of its books from this device.")
+                }
+            }
+            .sheet(item: Binding(get: { appState.linksPrompt }, set: { appState.linksPrompt = $0 })) { prompt in
+                LinksPromptSheet(prompt: prompt) { on in
+                    appState.linksPrompt = nil
+                    prompt.run(on)
+                } onCancel: {
+                    appState.linksPrompt = nil
                 }
             }
             .confirmationDialog(

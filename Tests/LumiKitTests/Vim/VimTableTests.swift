@@ -644,6 +644,8 @@ struct VimExTableTests {
         #expect(eff(":explore<CR>") == .host("explore"))
         #expect(eff(":follow<CR>") == .host("follow"))
         #expect(eff(":hover<CR>") == .host("hover"))
+        #expect(eff(":links convert<CR>") == .host("links convert"))
+        #expect(eff(":links convert book<CR>") == .host("links convert book"))
         #expect(eff(":q<CR>") == .close(force: false))
     }
 

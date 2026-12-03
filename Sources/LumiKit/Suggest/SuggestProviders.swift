@@ -77,13 +77,17 @@ public struct SuggestOptions: Sendable, Hashable {
     /// snippet menu (batch 2026-12-02 #12; vectors
     /// `snippet.bare-slash.*`). Off only to pin the old behaviour.
     public var bareSlash: Bool
+    /// "Formato dos links": overrides the view's when set.
+    public var linkFormat: LinkFormat?
 
-    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil, bareSlash: Bool = true) {
+    public init(words: Bool = true, snippets: Bool = true, closers: Bool = true, now: Date? = nil, bareSlash: Bool = true,
+                linkFormat: LinkFormat? = nil) {
         self.words = words
         self.snippets = snippets
         self.closers = closers
         self.now = now
         self.bareSlash = bareSlash
+        self.linkFormat = linkFormat
     }
 
     public static let all = SuggestOptions()
@@ -99,20 +103,31 @@ public struct SuggestIndexView: Sendable {
     public var selfFacts: NoteFacts?
     /// Words of the open note (scanned off the typing path).
     public var openWords: WordTable
+    /// What accepting a note / heading / block writes (CONTRACT links §2).
+    public var linkFormat: LinkFormat
 
-    public init(index: SuggestIndex, selfPath: String? = nil, selfFacts: NoteFacts? = nil, openWords: WordTable = .empty) {
+    public init(index: SuggestIndex, selfPath: String? = nil, selfFacts: NoteFacts? = nil, openWords: WordTable = .empty,
+                linkFormat: LinkFormat = .markdown) {
         self.index = index
         self.selfPath = selfPath
         self.selfFacts = selfFacts
         self.openWords = openWords
+        self.linkFormat = linkFormat
     }
 
     /// The index with the edited note's facts taken from its live text
     /// (caret line left out, so a half-typed `#ta` never suggests itself).
-    public static func editing(_ index: SuggestIndex, selfPath: String?, text: String, caretLine: Int) -> SuggestIndexView {
+    public static func editing(_ index: SuggestIndex, selfPath: String?, text: String, caretLine: Int,
+                               linkFormat: LinkFormat = .markdown) -> SuggestIndexView {
         let facts = SuggestScan.scan(text, path: selfPath ?? "", skipLine: caretLine, words: false)
         let merged = selfPath.map { index.setting(facts, for: $0) } ?? index.setting(facts, for: "\u{1}self")
-        return SuggestIndexView(index: merged, selfPath: selfPath, selfFacts: facts)
+        return SuggestIndexView(index: merged, selfPath: selfPath, selfFacts: facts, linkFormat: linkFormat)
+    }
+
+    /// The link a note accept writes (markdown: relative to this note).
+    func noteLink(_ n: SuggestNote, fragment: String? = nil) -> String {
+        LinkWriter.link(linkFormat, path: n.bookPath, title: n.displayTitle, fragment: fragment,
+                        from: selfPath ?? "", paths: notes.map(\.bookPath))
     }
 
     var notes: [SuggestNote] { index.notes }
@@ -138,7 +153,9 @@ public enum SuggestProviders {
     /// Most items a result carries (the popup shows 8 at a time).
     public static let maxItems = 40
 
-    public static func suggest(_ inp: SuggestInput, _ idx: SuggestIndexView, options: SuggestOptions = .all) -> SuggestResult? {
+    public static func suggest(_ inp: SuggestInput, _ view: SuggestIndexView, options: SuggestOptions = .all) -> SuggestResult? {
+        var idx = view
+        if let f = options.linkFormat { idx.linkFormat = f }
         if inp.fmAbove != nil { return frontmatter(inp, idx) }
         if inp.inCode {
             // An unclosed backtick run reads as code here (the line has an
@@ -234,10 +251,8 @@ public enum SuggestProviders {
         if inp.before.dropLast(q.count + 2).hasSuffix("!") { return nil }
         let from = inp.pos - u16(q) - 2
         let to = inp.after.hasPrefix("]]") ? inp.pos + 2 : inp.pos
-        let fromPath = idx.selfPath ?? ""
         let items = linkCandidates(idx, query: q).map {
-            SuggestItem(kind: .note, label: $0.displayTitle, detail: folder($0.bookPath),
-                        insert: SuggestLinks.markdownLink($0.displayTitle, from: fromPath, to: $0.bookPath))
+            SuggestItem(kind: .note, label: $0.displayTitle, detail: folder($0.bookPath), insert: idx.noteLink($0))
         }
         return items.isEmpty ? nil : SuggestResult(from: from, to: to, items: items)
     }
@@ -279,7 +294,7 @@ public enum SuggestProviders {
             let from = inp.pos - u16(q) - 3
             return SuggestResult(from: from, to: to, items: cands.map {
                 SuggestItem(kind: .note, label: $0.displayTitle, detail: folder($0.bookPath),
-                            insert: SuggestLinks.markdownLink($0.displayTitle, from: fromPath, to: $0.bookPath))
+                            insert: LinkWriter.markdown(label: $0.displayTitle, path: $0.bookPath, from: fromPath))
             })
         }
         return SuggestResult(from: inp.pos - u16(q), to: to, items: cands.map {
@@ -309,10 +324,32 @@ public enum SuggestProviders {
         let close = closeWiki(inp.after)
         var seen = Set<String>()
         let list = (block ? facts.blocks : facts.headings).filter { seen.insert($0).inserted }
+        // Markdown format: the whole `[[target#…` becomes the explicit
+        // link (CONTRACT links §2); wiki keeps completing the subpath.
+        let whole = idx.linkFormat == .markdown
+        let wholeFrom = inp.pos - u16(m[0] ?? "")
+        let wholeTo = inp.after.hasPrefix("]]") ? inp.pos + 2 : inp.pos
+        let ownNote = target.trimmingCharacters(in: .whitespaces).isEmpty
+        func explicit(_ frag: String) -> String {
+            if ownNote {
+                let label = frag.hasPrefix("^") ? NoteTree.stem(note.bookPath) : frag
+                return "[\(LinkWriter.escapeLabel(label))](\(LinkWriter.destination("", fragment: frag)))"
+            }
+            return idx.noteLink(note, fragment: frag)
+        }
         let items = rank(list, q) { [$0] }.map { h -> SuggestItem in
-            if block { return SuggestItem(kind: .block, label: "^" + h, insert: h + close) }
-            let clean = String(h.map { "[]|#^".contains($0) ? " " : $0 }).trimmingCharacters(in: .whitespaces)
-            return SuggestItem(kind: .heading, label: h, insert: clean + close)
+            var item: SuggestItem
+            if block {
+                item = SuggestItem(kind: .block, label: "^" + h, insert: whole ? explicit("^" + h) : h + close)
+            } else {
+                let clean = String(h.map { "[]|#^".contains($0) ? " " : $0 }).trimmingCharacters(in: .whitespaces)
+                item = SuggestItem(kind: .heading, label: h, insert: whole ? explicit(h) : clean + close)
+            }
+            if whole {
+                item.spanFrom = wholeFrom
+                item.spanTo = wholeTo
+            }
+            return item
         }
         return items.isEmpty ? nil : SuggestResult(from: inp.pos - u16(q), to: inp.pos, items: items)
     }
@@ -336,8 +373,9 @@ public enum SuggestProviders {
         struct Cand { var item: SuggestItem; var keys: [String] }
         var cands: [Cand] = []
         for n in byRecent(idx.notes) where !idx.isSelf(n) && !n.bookPath.lowercased().hasSuffix(".canvas") {
+            // Transclusions always name the full path (CONTRACT links §2).
             cands.append(Cand(item: SuggestItem(kind: .note, label: n.displayTitle, detail: folder(n.bookPath),
-                                                insert: wikiName(n, among: idx.notes) + close),
+                                                insert: n.linkTarget + close),
                               keys: [n.displayTitle, n.bookPath]))
         }
         for p in idx.index.media {
@@ -600,11 +638,12 @@ public enum SuggestLinks {
     }
 
     public static func markdownLink(_ label: String, from: String, to: String) -> String {
-        "[\(escapeLabel(label))](\(destination(from: from, to: to)))"
+        LinkWriter.markdown(label: label, path: to, from: from)
     }
 
+    /// The `[label](` destination (`<…>` around spaces and parens).
     public static func destination(from: String, to: String) -> String {
-        encodePath(relativeNotePath(from: from, to: to))
+        LinkWriter.destination(relativeNotePath(from: from, to: to))
     }
 
     static func normalize(_ p: String) -> String {

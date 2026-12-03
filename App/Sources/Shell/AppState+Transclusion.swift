@@ -148,19 +148,21 @@ extension AppState {
 
     // MARK: Copy-link commands (`Space y h`, `Space y b`, the `#` hover)
 
-    /// How a note is written in a wikilink: its file name when that is
-    /// unique in the book, else its path (no `.md`).
+    /// How a note is written in a wikilink: the shortest unambiguous
+    /// path (no `.md`).
     func wikiName(_ path: String) -> String {
-        var p = path
-        if p.lowercased().hasSuffix(".md") { p.removeLast(3) }
-        let base = NoteTree.baseName(p)
-        let same = linkNotes.filter { NoteTree.baseName(NoteTree.stem(transclusionKey($0))).lowercased() == base.lowercased() }
-        return same.count <= 1 ? base : p
+        LinkWriter.wikiTarget(path, paths: linkNotes.map(LinkRouting.notePath))
     }
 
-    /// A heading as a wikilink subpath (no `#`, `|`, `[`, `]`).
-    private func subpathText(_ heading: String) -> String {
-        heading.filter { !"#|[]".contains($0) }.trimmingCharacters(in: .whitespaces)
+    /// A link to note `path` (+ heading / `^id`) in the user's format
+    /// (CONTRACT links §2). `from` = the note it is written in; nil (the
+    /// pasteboard) roots a markdown link at the book (`/a/b.md`).
+    func writeLink(to path: String, fragment: String? = nil, alias: String? = nil, from: String?) -> String {
+        let notes = linkNotes
+        let clean = NoteTree.normalizePath(path)
+        let title = notes.first { LinkRouting.notePath($0) == clean }?.title
+        return LinkWriter.link(preferences.linkFormat, path: clean, title: LinkWriter.title(path: clean, title: title),
+                               fragment: fragment, alias: alias, from: from, paths: notes.map(LinkRouting.notePath))
     }
 
     func copyLinkToPasteboard(_ s: String) {
@@ -175,7 +177,7 @@ extension AppState {
     /// `#` clicked beside a heading (⌥ → transclusion).
     func copyHeadingLink(_ heading: String, embed: Bool, leaf: PaneLeafID?) {
         guard let path = panePath(leaf ?? focusedLeaf) else { return }
-        let link = (embed ? "!" : "") + "[[\(wikiName(path))#\(subpathText(heading))]]"
+        let link = embed ? LinkWriter.embed(path: path, fragment: heading) : writeLink(to: path, fragment: heading, from: nil)
         copyLinkToPasteboard(link)
         showToast("Link copiado")
     }
@@ -208,7 +210,7 @@ extension AppState {
             showToast("nenhum título aqui", tone: .warning)
             return
         }
-        copyLinkToPasteboard("[[\(wikiName(path))#\(subpathText(h.text))]]")
+        copyLinkToPasteboard(writeLink(to: path, fragment: h.text, from: nil))
         showToast("Link copiado")
     }
 
@@ -242,7 +244,7 @@ extension AppState {
             }
             id = existing
         }
-        copyLinkToPasteboard("[[\(wikiName(path))#^\(id)]]")
+        copyLinkToPasteboard(writeLink(to: path, fragment: "^" + id, from: nil))
         showToast("Link copiado")
     }
 }

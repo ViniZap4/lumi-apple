@@ -342,6 +342,14 @@ public final class LumiPreferences {
         }
     }
 
+    /// "Formato dos links": what every link lumi writes looks like
+    /// (`[[` accept, `Space y h`/`y b`, drag a note, card promote, canvas).
+    /// Markdown (explicit relative path) by default; wiki is Obsidian style.
+    /// Same key as the TUI's `config.yaml` (`link_format`).
+    public var linkFormat: LinkFormat {
+        didSet { store.set(Keys.linkFormat, linkFormat.rawValue) }
+    }
+
     /// Per-device `.vimrc` — the safe subset (mappings, leader, a few
     /// `set` options), parsed and never executed (`Vimrc`). Saved to
     /// `~/.config/lumi/apple.vimrc`; editors pick up `parsedVimrc`.
@@ -412,6 +420,7 @@ public final class LumiPreferences {
         self.ctrlHJKLPanes = store.bool(Keys.ctrlHJKLPanes) ?? true
         self.hoverPreviews = store.bool(Keys.hoverPreviews) ?? true
         self.previewReturnMovesCursor = store.bool(Keys.previewReturnMovesCursor) ?? false
+        self.linkFormat = LinkFormat(rawValue: store.string(Keys.linkFormat) ?? "") ?? .markdown
         let rawTheme = store.string(Keys.themeMode) ?? ThemeMode.auto.rawValue
         self.themeMode = ThemeMode(rawValue: rawTheme) ?? .auto
         let rc = (try? String(contentsOf: store.vimrcURL, encoding: .utf8)).map(Vimrc.sanitize) ?? ""
@@ -491,6 +500,7 @@ public final class LumiPreferences {
         static let readingMeasure = "reading_measure"
         static let density = "density"
         static let hrStyle = "hr_style"
+        static let linkFormat = "link_format"
     }
 
     /// UserDefaults keys used by builds <= F.36. Kept here only for the

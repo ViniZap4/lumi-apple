@@ -302,6 +302,13 @@ struct SettingsSheet: View {
                 detail: "Oferece o fechamento de **, *, ==, ~~, `, $ e links digitados à mão (Tab aceita).",
                 isOn: $prefs.suggestClosers
             )
+            pickerRow(
+                title: "Formato dos links",
+                detail: "O que o lumi escreve ao aceitar [[, copiar um link (Space y h / y b), arrastar uma nota ou promover um cartão. Markdown aponta o caminho exato e funciona fora do lumi; wikilinks continuam sendo lidos nos dois casos.",
+                selection: $prefs.linkFormat,
+                options: LinkFormat.allCases,
+                label: { $0.label }
+            )
             toggleRow(
                 title: "Markdown syntax color",
                 detail: "Highlight headings, code, bold, links while editing.",

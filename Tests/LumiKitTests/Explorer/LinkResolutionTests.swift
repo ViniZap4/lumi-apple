@@ -90,12 +90,41 @@ struct LinkResolutionTests {
         #expect(LinkRouting.classify(notes, from: "Comece aqui.md", href: "Inexistente", wiki: true) == .missing("Inexistente"))
     }
 
-    @Test("markdown hrefs: exact relative, then shortest path; missing paths are decoded")
+    @Test("markdown hrefs are exact (CONTRACT links §1): note folder, `/` = root, `../`; no shortest path")
     func markdownHrefs() {
-        let n = LinkRouting.classify(notes, from: "Comece aqui.md", href: "Texto%20e%20cita%C3%A7%C3%B5es.md")
-        #expect(n == .note(ExplorerNote(id: "Formatação/Texto e citações.md", path: "Formatação/Texto e citações.md")))
+        let texto = LinkTarget.note(ExplorerNote(id: "Formatação/Texto e citações.md", path: "Formatação/Texto e citações.md"))
+        #expect(LinkRouting.classify(notes, from: "Comece aqui.md", href: "Formata%C3%A7%C3%A3o/Texto%20e%20cita%C3%A7%C3%B5es.md") == texto)
+        #expect(LinkRouting.classify(notes, from: "Comece aqui.md", href: "Formatação/Texto e citações.md#Citações") == texto)
+        #expect(LinkRouting.classify(notes, from: "Componentes/Usando componentes.md",
+                                     href: "../Formatação/Texto e citações.md") == texto)
+        #expect(LinkRouting.classify(notes, from: "Componentes/Usando componentes.md",
+                                     href: "/Formatação/Texto e citações.md") == texto)
+        // A bare basename from another folder is not searched for.
+        #expect(LinkRouting.classify(notes, from: "Comece aqui.md", href: "Texto%20e%20cita%C3%A7%C3%B5es.md")
+                == .missing("Texto e citações.md"))
+        // Relative to the note's folder first: `Nota.md` from `b/` is `b/Nota.md`.
+        #expect(LinkRouting.classify(notes, from: "b/x.md", href: "Nota.md") == .note(ExplorerNote(id: "b/Nota.md", path: "b/Nota.md")))
+        #expect(LinkRouting.classify(notes, from: "b/x.md", href: "/Nota.md") == .note(ExplorerNote(id: "Nota.md", path: "Nota.md")))
+        // No extension: `.md`, then `.canvas`.
+        #expect(LinkRouting.classify(notes, from: "Projetos/x.md", href: "Mapa")
+                == .note(ExplorerNote(id: "Projetos/Mapa.canvas", path: "Projetos/Mapa.canvas")))
         let m = LinkRouting.classify(notes, from: "Comece aqui.md", href: "Sem%20nota.md")
         #expect(m == .missing("Sem nota.md"))
+    }
+
+    @Test("ambiguous wikilinks: every candidate at the winning tier (CONTRACT links §1)")
+    func ambiguity() {
+        let c = LinkRouting.resolveLinkCandidates("Dup", from: "Comece aqui.md", paths: paths)
+        #expect(c.path == "a/Dup.md")
+        #expect(Set(c.candidates) == ["a/Dup.md", "b/c/Dup.md"])
+        // An exact relative / root hit is never ambiguous.
+        #expect(LinkRouting.resolveLinkCandidates("Nota", from: "b/x.md", paths: paths).candidates == ["b/Nota.md"])
+        #expect(LinkRouting.resolveLinkCandidates("Nota", from: "", paths: paths).candidates == ["Nota.md"])
+        #expect(LinkRouting.resolveLinkCandidates("c/Dup", from: "", paths: paths).candidates == ["b/c/Dup.md"])
+        var idx = LinkBookIndex(paths: paths)
+        #expect(idx.notice("Dup#Título|alias", from: "") == "Ambíguo: 2 notas com este nome — converter em link explícito")
+        #expect(idx.notice("Texto e citações", from: "") == nil)
+        #expect(idx.notice("Inexistente", from: "") == nil)
     }
 
     @Test("rendered wiki destinations resolve to URLs without double encoding")

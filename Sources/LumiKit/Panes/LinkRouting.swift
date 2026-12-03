@@ -117,20 +117,33 @@ public enum LinkRouting {
         return path + ".md"
     }
 
-    /// The note an href points at: the exact path (case-sensitive, then
-    /// not), then the shortest-path rules (an Obsidian markdown link
-    /// `[x](Nota.md)` written by basename).
+    /// The note a markdown href points at. Markdown links are exact
+    /// (CONTRACT links §1): relative to the linking note's folder, a
+    /// leading `/` = the book root, `../` climbs; no shortest-path
+    /// search. The path as written (NFC, case-sensitive, then not); an
+    /// href without an extension also tries `.canvas`.
     public static func findNoteByHref(_ notes: [ExplorerNote], from fromPath: String, _ href: String) -> ExplorerNote? {
         guard let target = resolveNoteHref(href, from: fromPath) else { return nil }
-        if let n = notes.first(where: { notePath($0) == target })
-            ?? notes.first(where: { notePath($0).lowercased() == target.lowercased() }) {
-            return n
+        var wants = [nfc(target)]
+        if let raw = LivePreview.noteHref(href), (rawFile(raw) as NSString).pathExtension.isEmpty,
+           target.lowercased().hasSuffix(".md") {
+            wants.append(nfc(String(target.dropLast(3)) + ".canvas"))
         }
-        guard var s = LivePreview.noteHref(href) else { return nil }
+        for want in wants {
+            if let n = notes.first(where: { nfc(notePath($0)) == want }) { return n }
+        }
+        for want in wants {
+            let low = want.lowercased()
+            if let n = notes.first(where: { nfc(notePath($0)).lowercased() == low }) { return n }
+        }
+        return nil
+    }
+
+    /// The file part of an href (no fragment / query, decoded).
+    public static func rawFile(_ href: String) -> String {
+        var s = href
         if let i = s.firstIndex(where: { $0 == "#" || $0 == "?" }) { s = String(s[..<i]) }
-        guard !s.contains("..") else { return nil }
-        guard let path = resolveLinkPath(s, from: fromPath, paths: notes.map(notePath)) else { return nil }
-        return notes.first { notePath($0) == path }
+        return s.removingPercentEncoding ?? s
     }
 
     /// Classify an href found in note `fromPath`. `wiki` = the `[[…]]`

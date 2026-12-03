@@ -1,0 +1,369 @@
+import Foundation
+import LumiKit
+import LumiUI
+
+// MARK: - Converting links (CONTRACT links §3, `links.convert`)
+//
+// One note: planned on the note's live text and applied through its live
+// path (editor → one `lumi:op` transaction, a local document, a server
+// session's fan-out); a server note without a session goes to the
+// executor. The whole book: local books plan over the files on disk and
+// apply note by note ("Desfazer" restores them); server books ask the
+// executor for a dry run (the preview), then run it as one changeset
+// ("Desfazer" reverts it).
+
+/// The preview the converter and the explorer move show before writing.
+struct LinksPrompt: Identifiable {
+    let id = UUID()
+    var title: String
+    var summary: String
+    var skipped: [LinkSkip] = []
+    /// A checkbox (note.move: "Atualizar N links em M notas").
+    var toggle: String?
+    var toggleOn = true
+    var confirm: String
+    var run: @MainActor (_ toggleOn: Bool) -> Void
+}
+
+extension AppState {
+    /// A local book: texts carry their frontmatter (planner `inline`).
+    var linkBookInline: Bool {
+        if case .local = explorer.source { return true }
+        return false
+    }
+
+    var linkPaths: [String] { linkNotes.map(LinkRouting.notePath) }
+
+    /// The planner input: `loaded` texts plus a title stand-in for every
+    /// other note (link labels read titles).
+    func linkTexts(loaded: [String: String]) -> [String: (text: String, meta: JV?)] {
+        var out: [String: (text: String, meta: JV?)] = [:]
+        let inline = linkBookInline
+        for n in linkNotes {
+            let p = LinkRouting.notePath(n)
+            guard loaded[p] == nil else { continue }
+            let t = LinkOps.titleOnly(n.title, inline: inline)
+            if !t.text.isEmpty || t.meta != nil { out[p] = t }
+        }
+        for (p, t) in loaded { out[p] = (t, nil) }
+        return out
+    }
+
+    /// The editor showing `path` in edit mode, if any.
+    func editingEditor(for path: String) -> VimController? {
+        let leaves = [focusedLeaf] + noteLayout.leaves
+        for l in leaves where panePath(l) == path {
+            if let e = paneEditor(l), e.isEditable { return e }
+        }
+        return nil
+    }
+
+    /// The current text of note `path` on a path edits can be applied
+    /// to (editor, local document or file, server session); nil when a
+    /// server note has no live session.
+    func liveNoteText(_ path: String) -> String? {
+        if let e = editingEditor(for: path) { return e.buffer.text }
+        switch explorer.source {
+        case let .local(root):
+            if let doc = localDocs.peek(path) { return doc.currentText }
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
+            return try? String(contentsOf: url, encoding: .utf8)
+        case let .remote(vault):
+            guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
+                  let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced, s.isEditable else { return nil }
+            return s.text
+        case .none:
+            return nil
+        }
+    }
+
+    /// Apply sequential `edits` (planned on `before`) to note `path`
+    /// through its live path; false when the text moved on or nothing
+    /// live holds the note.
+    @discardableResult
+    func applyNoteEdits(_ path: String, _ edits: [TextEdit], before: String) -> Bool {
+        if edits.isEmpty { return true }
+        if let e = editingEditor(for: path) {
+            guard e.buffer.text == before else { return false }
+            e.applyOpEdits(edits)
+            return true
+        }
+        switch explorer.source {
+        case let .local(root):
+            if let doc = localDocs.peek(path) {
+                guard doc.currentText == before else { return false }
+                doc.currentText = TextEdit.apply(edits, to: before)
+                doc.save()
+                return true
+            }
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
+                  let cur = try? String(contentsOf: url, encoding: .utf8), cur == before else { return false }
+            do {
+                try Data(TextEdit.apply(edits, to: before).utf8).write(to: url, options: .atomic)
+                return true
+            } catch {
+                return false
+            }
+        case let .remote(vault):
+            guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
+                  let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable, s.text == before
+            else { return false }
+            fanout(for: s).applyExternal(edits, asOp: true)
+            return true
+        case .none:
+            return false
+        }
+    }
+
+    static func linkCount(_ n: Int) -> String { n == 1 ? "1 link" : "\(n) links" }
+    static func noteCount(_ n: Int) -> String { n == 1 ? "1 nota" : "\(n) notas" }
+
+    private func convertTitle(_ to: LinkFormat) -> String {
+        to == .markdown ? "Converter wikilinks em links markdown" : "Converter links markdown em wikilinks"
+    }
+
+    // MARK: One note
+
+    /// Palette "Converter wikilinks em links markdown (nota)", `:links convert`.
+    func convertLinksInFocusedNote(to format: LinkFormat = .markdown) {
+        guard let path = panePath(focusedLeaf) else {
+            showToast("abra uma nota primeiro", tone: .warning)
+            return
+        }
+        guard path.lowercased().hasSuffix(".md") else {
+            showToast("só notas markdown têm links para converter", tone: .warning)
+            return
+        }
+        guard canWritePane(path) else {
+            showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+            return
+        }
+        guard let text = liveNoteText(path) else {
+            if case let .remote(vault) = explorer.source {
+                remoteLinksConvert(vaultID: vault, note: path, to: format)
+            } else {
+                showToast("não deu para ler a nota", tone: .warning)
+            }
+            return
+        }
+        let plan: LinkPlan
+        do {
+            plan = try LinkOps.convert(to: format, note: path, texts: linkTexts(loaded: [path: text]), paths: linkPaths,
+                                       inline: linkBookInline)
+        } catch {
+            showToast((error as? OpError)?.messagePT ?? "não deu para planejar a conversão", tone: .warning)
+            return
+        }
+        guard plan.converted > 0 else {
+            showToast(plan.skipped.isEmpty ? "Nenhum link para converter nesta nota"
+                      : "Nada convertido: \(Self.linkCount(plan.skipped.count)) ignorados (ambíguos ou sem nota)", tone: .info)
+            return
+        }
+        linksPrompt = LinksPrompt(
+            title: convertTitle(format),
+            summary: "\(Self.linkCount(plan.converted)) nesta nota."
+                + (plan.skipped.isEmpty ? "" : " \(plan.skipped.count) ficam como estão."),
+            skipped: plan.skipped, confirm: "Converter"
+        ) { [weak self] _ in self?.applyNoteConvert(path: path, to: format) }
+    }
+
+    /// Re-plan on the text as it is now and apply (one undo step).
+    private func applyNoteConvert(path: String, to format: LinkFormat) {
+        guard let text = liveNoteText(path),
+              let plan = try? LinkOps.convert(to: format, note: path, texts: linkTexts(loaded: [path: text]), paths: linkPaths,
+                                              inline: linkBookInline),
+              let n = plan.changed.first else {
+            showToast("nada para converter", tone: .info)
+            return
+        }
+        if applyNoteEdits(path, n.edits, before: text) {
+            showToast("\(Self.linkCount(plan.converted)) convertidos", tone: .success)
+        } else if case let .remote(vault) = explorer.source {
+            remoteLinksConvert(vaultID: vault, note: path, to: format)
+        } else {
+            showToast("a nota mudou — tente de novo", tone: .warning)
+        }
+    }
+
+    // MARK: The whole book
+
+    /// Palette "… (livro todo)", `:links convert book`.
+    func convertLinksInBook(to format: LinkFormat = .markdown) {
+        switch explorer.source {
+        case let .local(root):
+            flushLocalDocs()
+            let plan: LinkPlan
+            do { plan = try localBookConvertPlan(root: root, to: format) } catch {
+                showToast((error as? OpError)?.messagePT ?? "não deu para planejar a conversão", tone: .warning)
+                return
+            }
+            guard plan.converted > 0 else {
+                showToast("Nenhum link para converter no livro", tone: .info)
+                return
+            }
+            linksPrompt = LinksPrompt(
+                title: convertTitle(format) + " (livro todo)",
+                summary: "\(Self.linkCount(plan.converted)) em \(Self.noteCount(plan.changed.count))."
+                    + (plan.skipped.isEmpty ? "" : " \(plan.skipped.count) ficam como estão."),
+                skipped: plan.skipped, confirm: "Converter tudo"
+            ) { [weak self] _ in self?.applyLocalBookConvert(root: root, to: format) }
+        case let .remote(vault):
+            guard can(NoteCapability.edit) else {
+                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+                return
+            }
+            remoteLinksConvert(vaultID: vault, note: nil, to: format)
+        case .none:
+            showToast("abra um livro primeiro", tone: .warning)
+        }
+    }
+
+    /// Unsaved local edits reach the disk before a book-wide plan.
+    func flushLocalDocs() {
+        for p in linkPaths { if let d = localDocs.peek(p), d.isDirty { d.save() } }
+    }
+
+    private func localBookConvertPlan(root: URL, to format: LinkFormat) throws -> LinkPlan {
+        let scan = LinkOps.scanLocalBook(root: root)
+        var texts = scan.texts
+        for p in texts.keys { if let live = liveNoteText(p) { texts[p] = live } }
+        return try LinkOps.convert(to: format, note: nil, texts: texts.mapValues { ($0, nil) }, paths: scan.paths, inline: true)
+    }
+
+    private func applyLocalBookConvert(root: URL, to format: LinkFormat) {
+        flushLocalDocs()
+        guard let plan = try? localBookConvertPlan(root: root, to: format) else { return }
+        var done: [LinkPlan.NoteEdits] = []
+        var missed = 0
+        for n in plan.changed {
+            if applyNoteEdits(n.path, n.edits, before: n.before) { done.append(n) } else { missed += 1 }
+        }
+        let text = "\(Self.linkCount(plan.converted)) convertidos em \(Self.noteCount(done.count))"
+            + (missed > 0 ? " (\(missed) notas mudaram e ficaram de fora)" : "")
+        showToast(text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+            self?.undoLocalLinkEdits(done)
+        })
+    }
+
+    /// Undo a local book-wide rewrite: each note still holding what we
+    /// wrote gets its inverse (minimal edits, like the forward ones).
+    func undoLocalLinkEdits(_ notes: [LinkPlan.NoteEdits]) {
+        var restored = 0
+        for n in notes {
+            let path = n.moveTo ?? n.path
+            if let cur = liveNoteText(path), cur == n.after, applyNoteEdits(path, n.inverse, before: n.after) { restored += 1 }
+        }
+        showToast(restored == notes.count ? "Desfeito" : "Desfeito em parte", tone: .info)
+    }
+
+    // MARK: Server books (executor)
+
+    /// `links.convert` on the executor: a dry run for the preview, then
+    /// one changeset ("Desfazer" reverts it).
+    func remoteLinksConvert(vaultID: UUID, note: String?, to format: LinkFormat, targets: [String]? = nil) {
+        let args = JV.emptyObj()
+        args.set("to", .str(GS(format.rawValue)))
+        args.set("scope", .str(note == nil ? "book" : "note"))
+        if let note { args.set("note", .str(GS(note))) }
+        if let targets { args.set("targets", .arr(targets.map { .obj(["text": .str(GS($0))]) })) }
+        let call = OpCall(op: "links.convert", args: args)
+        let executor = opsExecutor
+        let title = convertTitle(format) + (note == nil ? " (livro todo)" : "")
+        Task { @MainActor [weak self] in
+            let dry: OpsResponse
+            do { dry = try await executor.run(vaultID: vaultID, ops: [call], dryRun: true) } catch {
+                self?.showToast(Self.opsTransportMessage(error), tone: .warning)
+                return
+            }
+            guard let self else { return }
+            if let e = dry.firstError {
+                self.showToast(e.messagePT, tone: .warning)
+                return
+            }
+            let r = dry.results.first?.result
+            let converted = Int(r?["converted"]?.n ?? 0)
+            let changed = Int(r?["notes_changed"]?.n ?? 0)
+            let skipped = (r?["skipped"]?.arr ?? []).map {
+                LinkSkip(note: $0["note"]?.s.str ?? "", line: Int($0["line"]?.n ?? 0), text: $0["text"]?.s.str ?? "",
+                         reason: $0["reason"]?.s.str ?? "")
+            }
+            guard converted > 0 else {
+                self.showToast("Nenhum link para converter", tone: .info)
+                return
+            }
+            let done = "\(Self.linkCount(converted)) convertidos"
+            if targets != nil {
+                self.runHeadlessOps(vaultID: vaultID, [call], done: done)
+                return
+            }
+            self.linksPrompt = LinksPrompt(
+                title: title,
+                summary: "\(Self.linkCount(converted)) em \(Self.noteCount(changed))."
+                    + (skipped.isEmpty ? "" : " \(skipped.count) ficam como estão."),
+                skipped: skipped, confirm: note == nil ? "Converter tudo" : "Converter"
+            ) { [weak self] _ in self?.runHeadlessOps(vaultID: vaultID, [call], done: done) }
+        }
+    }
+
+    // MARK: One link (hover card)
+
+    /// The hover card's "converter em link markdown" for a wikilink
+    /// written in an editable note; nil hides the action.
+    func hoverConvertAction(_ source: HoverLinkSource) -> (() -> Void)? {
+        guard source.path.lowercased().hasSuffix(".md"), canWritePane(source.path),
+              LinkRouting.findNoteByWiki(linkNotes, source.target, from: source.path) != nil else { return nil }
+        return { [weak self] in
+            self?.closeHoverCard(restoreFocus: true)
+            self?.convertSingleLink(source)
+        }
+    }
+
+    /// Every `[[target…]]` of the note becomes the markdown link to the
+    /// note the resolver picked (ambiguous ones too: the card named it).
+    func convertSingleLink(_ source: HoverLinkSource) {
+        guard let picked = LinkRouting.findNoteByWiki(linkNotes, source.target, from: source.path) else {
+            showToast("nenhuma nota com este nome", tone: .warning)
+            return
+        }
+        let to = LinkRouting.notePath(picked)
+        let title = LinkWriter.title(path: to, title: picked.title)
+        if let text = liveNoteText(source.path) {
+            let edits = LinkOps.convertPicked(in: text, target: source.target, to: to, title: title, from: source.path)
+            guard !edits.isEmpty else {
+                showToast("link não encontrado na nota", tone: .warning)
+                return
+            }
+            if applyNoteEdits(source.path, edits, before: text) {
+                showToast(edits.count == 1 ? "Link convertido" : "\(Self.linkCount(edits.count)) convertidos", tone: .success)
+                return
+            }
+        }
+        // A server note without a session: the executor (it skips an
+        // ambiguous name — open the note to convert that one).
+        if case let .remote(vault) = explorer.source {
+            let leaf = ([focusedLeaf] + noteLayout.leaves).first { panePath($0) == source.path }
+            let sources = LinkOps.wikiSources(in: paneText(leaf), target: source.target)
+            remoteLinksConvert(vaultID: vault, note: source.path, to: .markdown,
+                               targets: sources.isEmpty ? ["[[" + source.target + "]]"] : sources)
+        } else {
+            showToast("a nota mudou — tente de novo", tone: .warning)
+        }
+    }
+
+    // MARK: Commands
+
+    /// `:links convert [book] [wiki]`.
+    func performLinksCommand(_ arg: String) {
+        let words = arg.lowercased().split(separator: " ").map(String.init)
+        guard words.first == "convert" || words.first == "converter" else {
+            showToast(":links convert [book] [wiki]", tone: .info)
+            return
+        }
+        let format: LinkFormat = words.contains("wiki") ? .wiki : .markdown
+        if words.contains("book") || words.contains("livro") {
+            convertLinksInBook(to: format)
+        } else {
+            convertLinksInFocusedNote(to: format)
+        }
+    }
+}

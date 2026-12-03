@@ -53,20 +53,34 @@ extension LinkRouting {
     /// then code-point order. Compared on NFC; returns the path as listed.
     public static func resolveLinkPath(_ rawTarget: String, from fromPath: String, paths: [String],
                                        extensions: [String] = ["md", "canvas"]) -> String? {
-        let raw = linkTargetPath(rawTarget)
-        let dec = decodeTarget(raw)
-        let index = PathIndex(paths)
-        let exts = extensions.map { $0.hasPrefix(".") ? $0 : "." + $0 }
-        if let hit = resolveOne(index, fromPath, dec, exts) { return hit }
-        return dec != raw ? resolveOne(index, fromPath, raw, exts) : nil
+        resolveLinkCandidates(rawTarget, from: fromPath, paths: paths, extensions: extensions).path
     }
 
-    struct PathIndex {
+    /// `resolveLinkPath` plus every candidate at the winning tier: one
+    /// for an exact (relative / root) hit, several when a bare name
+    /// matches more than one note by suffix (CONTRACT links §1: the
+    /// link is ambiguous; the resolver still picks one).
+    public static func resolveLinkCandidates(_ rawTarget: String, from fromPath: String, paths: [String],
+                                             extensions: [String] = ["md", "canvas"]) -> (path: String?, candidates: [String]) {
+        resolveLinkCandidates(rawTarget, from: fromPath, index: PathIndex(paths), extensions: extensions)
+    }
+
+    static func resolveLinkCandidates(_ rawTarget: String, from fromPath: String, index: PathIndex,
+                                      extensions: [String] = ["md", "canvas"]) -> (path: String?, candidates: [String]) {
+        let raw = linkTargetPath(rawTarget)
+        let dec = decodeTarget(raw)
+        let exts = extensions.map { $0.hasPrefix(".") ? $0 : "." + $0 }
+        let a = resolveOne(index, fromPath, dec, exts)
+        if a.path != nil || dec == raw { return a }
+        return resolveOne(index, fromPath, raw, exts)
+    }
+
+    public struct PathIndex: Sendable {
         var exact: [String: String] = [:]
         var lower: [String: String] = [:]
         var all: [(path: String, clean: String, lower: String)] = []
 
-        init(_ paths: [String]) {
+        public init(_ paths: [String]) {
             for p in paths {
                 let clean = LinkRouting.nfc(LinkRouting.joinPath("", p))
                 guard !clean.isEmpty else { continue }
@@ -78,10 +92,10 @@ extension LinkRouting {
         }
     }
 
-    static func resolveOne(_ index: PathIndex, _ fromPath: String, _ t: String, _ exts: [String]) -> String? {
+    static func resolveOne(_ index: PathIndex, _ fromPath: String, _ t: String, _ exts: [String]) -> (path: String?, candidates: [String]) {
         guard !t.isEmpty, !t.hasPrefix("//"),
               t.range(of: "^[A-Za-z][A-Za-z0-9+.-]*:", options: .regularExpression) == nil,
-              !t.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return nil }
+              !t.unicodeScalars.contains(where: { $0.value < 0x20 || $0.value == 0x7F }) else { return (nil, []) }
         let rooted = t.hasPrefix("/")
         let explicit = t.range(of: #"^\.\.?(/|$)"#, options: .regularExpression) != nil
             || t.range(of: #"(^|/)\.\.(/|$)"#, options: .regularExpression) != nil
@@ -92,13 +106,13 @@ extension LinkRouting {
         let fromDir = fromClean.contains("/") ? NoteTree.dirOf(fromClean) : ""
         let rel = rooted ? nil : nfc(joinPath(fromDir, t))
         let root = nfc(joinPath("", t))
-        guard !root.isEmpty else { return nil }
+        guard !root.isEmpty else { return (nil, []) }
         for ci in [false, true] {
             func get(_ p: String) -> String? { ci ? index.lower[p.lowercased()] : index.exact[p] }
-            if let rel, !rel.isEmpty { for p in names(rel) { if let hit = get(p) { return hit } } }
-            if !explicit { for p in names(root) { if let hit = get(p) { return hit } } }
+            if let rel, !rel.isEmpty { for p in names(rel) { if let hit = get(p) { return (hit, [hit]) } } }
+            if !explicit { for p in names(root) { if let hit = get(p) { return (hit, [hit]) } } }
         }
-        if rooted || explicit { return nil }
+        if rooted || explicit { return (nil, []) }
         for ci in [false, true] {
             let want = names(root).map { ci ? $0.lowercased() : $0 }
             var found: [(path: String, clean: String)] = []
@@ -106,10 +120,21 @@ extension LinkRouting {
                 let p = ci ? e.lower : e.clean
                 if want.contains(where: { p == $0 || p.hasSuffix("/" + $0) }) { found.append((e.path, e.clean)) }
             }
-            if found.count == 1 { return found[0].path }
-            if found.count > 1 { return pickAmbiguous(found, fromDir: fromDir, want: want, ci: ci) }
+            if found.count == 1 { return (found[0].path, [found[0].path]) }
+            if found.count > 1 {
+                let pick = pickAmbiguous(found, fromDir: fromDir, want: want, ci: ci)
+                // The tier is the winner's extension: `Nota.md` beside
+                // `Nota.canvas` is not ambiguous (`.md` ranks first).
+                let rank = extRank(found.first { $0.path == pick }?.clean ?? pick, want: want, ci: ci)
+                return (pick, found.filter { extRank($0.clean, want: want, ci: ci) == rank }.map(\.path))
+            }
         }
-        return nil
+        return (nil, [])
+    }
+
+    static func extRank(_ p: String, want: [String], ci: Bool) -> Int {
+        let q = ci ? p.lowercased() : p
+        return want.firstIndex { q == $0 || q.hasSuffix("/" + $0) } ?? want.count
     }
 
     static func pickAmbiguous(_ found: [(path: String, clean: String)], fromDir: String, want: [String], ci: Bool) -> String {
@@ -135,5 +160,47 @@ extension LinkRouting {
             return Array(a.clean.utf16).lexicographicallyPrecedes(Array(b.clean.utf16))
         }
         return sorted[0].path
+    }
+}
+
+// MARK: - Ambiguous wikilinks (CONTRACT links §1)
+
+/// The open book's paths, indexed once, with the wikilink candidates
+/// memoised per (from, target): the reader and Live Preview ask for
+/// every link they draw.
+public struct LinkBookIndex: Sendable {
+    public let paths: [String]
+    let index: LinkRouting.PathIndex
+    var memo: [String: [String]] = [:]
+
+    public init(paths: [String]) {
+        self.paths = paths
+        self.index = LinkRouting.PathIndex(paths)
+    }
+
+    /// Every note `[[target]]` written in `from` could mean at the
+    /// winning tier (the first is not necessarily the one picked).
+    public mutating func candidates(_ target: String, from: String) -> [String] {
+        let key = from + "\u{1}" + target
+        if let hit = memo[key] { return hit }
+        let c = LinkRouting.resolveLinkCandidates(target, from: from, index: index).candidates
+        if memo.count > 4096 { memo.removeAll() }
+        memo[key] = c
+        return c
+    }
+
+    /// The notice for a wikilink target, nil when it is not ambiguous.
+    public mutating func notice(_ target: String, from: String) -> String? {
+        let name = LinkRouting.wikiName(target)
+        guard !name.isEmpty else { return nil }
+        let n = candidates(name, from: from).count
+        return n > 1 ? LinkRouting.ambiguityNotice(count: n) : nil
+    }
+}
+
+extension LinkRouting {
+    /// "Ambíguo: 2 notas com este nome — converter em link explícito".
+    public static func ambiguityNotice(count: Int) -> String {
+        "Ambíguo: \(count) notas com este nome — converter em link explícito"
     }
 }

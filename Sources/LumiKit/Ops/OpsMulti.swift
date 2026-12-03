@@ -142,6 +142,9 @@ extension Ops {
         let a = try OpArgs(raw, ["path", "text", "meta"])
         let apath = try a.str("path"), atext = try a.str("text")
         let ameta = try a.map("meta")
+        if GoStr.hasSuffix(GoStr.toLower(GoStr.trimSpace(apath)), ".canvas") {
+            throw errf(errInvalidArgs, "note.create makes markdown notes; use canvas.create for \"\(apath)\"")
+        }
         let p = try cleanPath(apath, ".md")
         if exists(input, p) { throw errf(errConflict, "\(p) exists") }
         if let ameta, !ameta.obj.isEmpty { try validateMetaPatch(MetaPatch(set: ameta)) }
@@ -586,13 +589,24 @@ extension Ops {
             id = bctx.nextBlockID()
             ctx.idn = bctx.idn
         }
-        var repl: GS = "[[" + name + "]]"
+        let link = promoteLink(input, ctx, aboard, np, title)
+        var repl: GS = link
         if !kept.isEmpty { repl += " " + GoStr.join(kept, " ") }
         repl += " ^" + id
         var es: [OpEdit] = []
         if let e = OpsEdits.diffRange(b.text.s(c.textStart, c.textEnd), repl, c.textStart) { es.append(e) }
         steps.append(RawStep(note: aboard, text: bn.text, edits: es))
         let addr2 = CardAddr(id: id, lane: b.lanes[c.lane].title, h: hash(b.text.s(c.start, c.textStart) + repl), i: c.index)
-        return (steps, .obj(["note": .str(np), "link": .str("[[" + name + "]]"), "card": addr2.jv]))
+        return (steps, .obj(["note": .str(np), "link": .str(link), "card": addr2.jv]))
+    }
+
+    /// The card's link to the promoted note in ctx.link_style: markdown
+    /// (default) or the shortest unambiguous wikilink.
+    static func promoteLink(_ input: MultiIn, _ ctx: OpCtx, _ board: GS, _ np: GS, _ title: GS) -> GS {
+        if ctx.linkStyle == linkStyleWiki {
+            let ix = LinkIndex(linkFiles(input) + [np])
+            if let t = ix.shortestWikiTarget(board, np) { return "[[" + t + "]]" }
+        }
+        return markdownLink(board, np, title, "", false)
     }
 }

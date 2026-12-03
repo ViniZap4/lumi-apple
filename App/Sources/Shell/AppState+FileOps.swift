@@ -174,7 +174,56 @@ extension AppState {
 
     // MARK: Rename
 
+    /// `r`: a note whose file path changes goes through `note.move` with
+    /// the link preview (CONTRACT links §4); folders and title-only
+    /// renames keep the plain path.
     private func rename(_ entry: ExplorerEntry, to input: String) async {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard entry.kind == .note, !name.isEmpty else { await plainRename(entry, to: input); return }
+        let dir = NoteTree.dirOf(entry.path)
+        var target: String?
+        var then: (@MainActor () async -> Void)?
+        switch explorer.source {
+        case .local:
+            let lower = entry.path.lowercased()
+            let file: String
+            if lower.hasSuffix(".canvas") {
+                file = FileOperations.canvasFileName(name)
+            } else if lower.hasSuffix(".md") {
+                file = FileOperations.slugify(name) + ".md"
+            } else {
+                file = name
+            }
+            target = (dir.isEmpty ? "" : dir + "/") + file
+        case .remote:
+            if NoteKind.isCanvasPath(entry.path) {
+                let rel = NoteTree.normalizePath(dir.isEmpty ? name : dir + "/" + name)
+                let folder = NoteTree.dirOf(rel)
+                target = (folder.isEmpty ? "" : folder + "/") + FileOperations.canvasFileName(NoteTree.baseName(rel))
+            } else if name.contains("/"), let note = entry.note {
+                let rel = NoteTree.normalizePath(dir.isEmpty ? name : dir + "/" + name)
+                target = (NoteTree.dirOf(rel).isEmpty ? "" : NoteTree.dirOf(rel) + "/") + NoteTree.baseName(entry.path)
+                let title = NoteTree.stem(rel)
+                then = { [weak self] in
+                    guard let self, title != note.title else { return }
+                    _ = try? await self.remoteVaultsStore.updateNoteMeta(noteID: note.id, title: title)
+                    self.explorer.updateRemote(notes: self.remoteVaultsStore.notes, loading: false)
+                }
+            }
+        case .none:
+            break
+        }
+        guard let target, NoteTree.normalizePath(target) != NoteTree.normalizePath(entry.path) else {
+            await plainRename(entry, to: input)
+            return
+        }
+        let verb = NoteTree.dirOf(target) == dir ? "Renomear" : "Mover"
+        moveNoteRewritingLinks(from: entry.path, to: target, verb: verb, then: then) { [weak self] in
+            await self?.plainRename(entry, to: input)
+        }
+    }
+
+    private func plainRename(_ entry: ExplorerEntry, to input: String) async {
         switch explorer.source {
         case .local:
             guard let url = explorer.localURL(for: entry) else { return }

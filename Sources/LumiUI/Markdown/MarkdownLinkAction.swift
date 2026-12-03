@@ -48,3 +48,27 @@ public struct MarkdownLinkHover {
 public extension EnvironmentValues {
     @Entry var markdownLinkHover: MarkdownLinkHover? = nil
 }
+
+/// A quiet warning on a note link (CONTRACT links §1: an ambiguous
+/// wikilink — "Ambíguo: 2 notas com este nome — converter em link
+/// explícito"). The reader asks with the rendered URL, the Live Preview
+/// editor with the link's href; nil = no notice. Never blocks: the link
+/// still opens the note the resolver picked.
+public struct MarkdownLinkNotice {
+    public let url: @MainActor (URL) -> String?
+    public let href: @MainActor (String) -> String?
+
+    public init(url: @escaping @MainActor (URL) -> String?, href: @escaping @MainActor (String) -> String?) {
+        self.url = url
+        self.href = href
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var markdownLinkNotice: MarkdownLinkNotice? = nil
+}
+
+public extension NSAttributedString.Key {
+    /// The notice text of a decorated link (tooltip / hover card).
+    static let lumiLinkNotice = NSAttributedString.Key("lumi.link.notice")
+}

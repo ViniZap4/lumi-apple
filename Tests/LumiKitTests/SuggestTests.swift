@@ -31,9 +31,9 @@ struct SuggestTests {
         "inbox.md": "Inbox #projeto and #2026 and `#code` [x](#anchor)\n![a](../media/clip.mp4)\n",
     ]
 
-    static func view(_ self: String? = "me.md", text: String = "", line: Int = -1) -> SuggestIndexView {
+    static func view(_ self: String? = "me.md", text: String = "", line: Int = -1, format: LinkFormat = .markdown) -> SuggestIndexView {
         let idx = SuggestIndex.build(notes: notes, texts: texts, files: ["img/cover.png", "docs/manual.pdf"])
-        return SuggestIndexView.editing(idx, selfPath: self, text: text, caretLine: line)
+        return SuggestIndexView.editing(idx, selfPath: self, text: text, caretLine: line, linkFormat: format)
     }
 
     /// Text with `|` marking the caret → (text, caret).
@@ -49,8 +49,11 @@ struct SuggestTests {
         return (SuggestProviders.suggest(inp, v ?? view(text: text as String, line: line)), text)
     }
 
-    static func accept(_ marked: String, _ pick: (SuggestItem) -> Bool = { _ in true }) -> (String, TextEdit?, Int)? {
-        let (r, text) = run(marked)
+    static func accept(_ marked: String, format: LinkFormat = .markdown,
+                       _ pick: (SuggestItem) -> Bool = { _ in true }) -> (String, TextEdit?, Int)? {
+        let (t, caret) = at(marked)
+        let line = t.substring(to: caret).filter { $0 == "\n" }.count
+        let (r, text) = run(marked, view: view(text: t as String, line: line, format: format))
         guard let r, let item = r.items.first(where: pick), let plan = SuggestAcceptPlan.make(item, result: r, in: text) else { return nil }
         let out = NSMutableString(string: text as String)
         if let e = plan.edit { out.replaceCharacters(in: e.range, with: e.replacement) }
@@ -94,11 +97,19 @@ struct SuggestTests {
         #expect(caret == ("x [Lumi roadmap](projects/lumi.md)" as NSString).length)
     }
 
-    @Test("[[ link from a nested note is relative and percent-encoded")
+    @Test("[[ link from a nested note is relative; spaces wrap the destination in <…>")
     func relative() {
         #expect(SuggestLinks.relativeNotePath(from: "a/b/x.md", to: "a/c/y z.md") == "../c/y z.md")
-        #expect(SuggestLinks.markdownLink("A [b]", from: "a/b/x.md", to: "a/c/y z.md") == "[A \\[b\\]](../c/y%20z.md)")
+        #expect(SuggestLinks.markdownLink("A [b]", from: "a/b/x.md", to: "a/c/y z.md") == "[A \\[b\\]](<../c/y z.md>)")
         #expect(SuggestLinks.relativeNotePath(from: "x.md", to: "p/q.md") == "p/q.md")
+    }
+
+    @Test("wiki format: [[ accept writes the shortest unambiguous wikilink")
+    func wikiFormat() throws {
+        let (out, _, _) = try #require(Self.accept("x [[road|]] y", format: .wiki))
+        #expect(out == "x [[lumi]] y")
+        let (h, _, _) = try #require(Self.accept("[[Lumi roadmap#fa|]]", format: .wiki))
+        #expect(h == "[[Lumi roadmap#Fase 3  lumi]]")
     }
 
     @Test("escaped \\[[ and code are not triggers")
@@ -113,11 +124,14 @@ struct SuggestTests {
     func headings() throws {
         let (r, _) = Self.run("[[projects/lumi#|")
         #expect(try #require(r).items.map(\.label) == ["Roadmap", "Fase 3 #lumi"])
-        // Title resolution, `]]` reused, `#` sanitised out of the insert.
+        // Markdown format (default): the whole `[[t#…` becomes the
+        // explicit link, the heading as written, `]]` consumed.
         let (out, _, _) = try #require(Self.accept("[[Lumi roadmap#fa|]]"))
-        #expect(out == "[[Lumi roadmap#Fase 3  lumi]]")
+        #expect(out == "[Fase 3 #lumi](<projects/lumi.md#Fase 3 #lumi>)")
         let (b, _) = Self.run("[[lumi#^|")
-        #expect(try #require(b).items.map(\.insert) == ["bloco-1]]"])
+        #expect(try #require(b).items.map(\.insert) == ["[Lumi roadmap](projects/lumi.md#^bloco-1)"])
+        let (bw, _) = Self.run("[[lumi#^|", view: Self.view(format: .wiki))
+        #expect(try #require(bw).items.map(\.insert) == ["bloco-1]]"])
         let text = "# Top\n## Sub\n[[#|"
         let (own, _) = Self.run(text, view: Self.view(text: text, line: 2))
         #expect(try #require(own).items.map(\.label) == ["Top", "Sub"])

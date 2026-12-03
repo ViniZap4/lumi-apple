@@ -255,6 +255,14 @@ struct CommandPalette: View {
                     aliases: "copy link block reference ^id bloco referência") {
                     appState.runLeader(.copyBlockLink)
                 }
+                cmd("links-convert-note", "Converter wikilinks em links markdown (nota)", ":links convert",
+                    aliases: "convert wikilinks markdown links explicit path converter nota") {
+                    appState.convertLinksInFocusedNote()
+                }
+            }
+            cmd("links-convert-book", "Converter wikilinks em links markdown (livro todo)", ":links convert book",
+                aliases: "convert wikilinks markdown links explicit path converter livro book all") {
+                appState.convertLinksInBook()
             }
             cmd("hidden", appState.preferences.explorerShowHidden ? "Hide hidden files" : "Show hidden files", ".", aliases: "dotfiles") {
                 appState.preferences.explorerShowHidden.toggle()
