@@ -80,6 +80,7 @@ extension AppState {
                 }.value
                 guard let self, !Task.isCancelled else { return }
                 self.dates.settings = settings
+                self.applyBookSettings(settings)
                 self.dates.entries = items.map { AgendaEntry(item: $0, bookID: book.id, bookName: "") }
                 self.dates.loading = false
             }
@@ -90,9 +91,11 @@ extension AppState {
                 if soon { try? await Task.sleep(for: .milliseconds(400)) }
                 do {
                     let items = try await executor.agenda(vaultID: vaultID, query: query)
-                    let settings = (try? await client.bookSettings(vaultID: vaultID)) ?? BookDateSettings()
+                    let fetched = try? await client.bookSettings(vaultID: vaultID)
+                    let settings = fetched ?? BookDateSettings()
                     guard let self, !Task.isCancelled else { return }
                     self.dates.settings = settings
+                    if let fetched { self.applyBookSettings(fetched) }
                     self.dates.entries = items.map { AgendaEntry(item: $0, bookID: book.id, vaultID: vaultID) }
                 } catch {
                     guard let self, !Task.isCancelled else { return }

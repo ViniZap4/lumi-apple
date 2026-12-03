@@ -25,6 +25,7 @@ extension AppState {
         sync.onAIChangeset = { [weak self] key, event in
             self?.receiveAIChangeset(event, from: key)
         }
+        installBookSettingsFeed()
         sync.onAIPolicyChanged = { [weak self] book in
             Task { [weak self] in await self?.refreshAIPolicy(book) }
         }

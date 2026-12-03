@@ -45,6 +45,9 @@ public final class BooksSyncEngine {
     @ObservationIgnored public var onAIChangeset: ((AccountKey, AIChangesetEvent) -> Void)?
     /// `vault.updated` with `ai_policy` in `fields`: the banner refreshes.
     @ObservationIgnored public var onAIPolicyChanged: ((Book) -> Void)?
+    /// A bound book's settings changed (`vault.updated` with `settings`:
+    /// templates, folder rules, task statuses, daily notes).
+    @ObservationIgnored public var onSettingsChanged: ((Book) -> Void)?
 
     @ObservationIgnored public let accounts: AccountsStore
     @ObservationIgnored public let registry: BooksRegistry
@@ -242,6 +245,7 @@ public final class BooksSyncEngine {
             }
         case .vaultUpdated(let vid, let fields):
             if fields.contains("ai_policy"), let b = boundBook(vid, via: key) { onAIPolicyChanged?(b) }
+            if fields.contains("settings"), let b = boundBook(vid, via: key) { onSettingsChanged?(b) }
             guard let b = boundBook(vid, via: key), let uuid = b.vaultUUID,
                   let client = accounts.client(for: key) else { return }
             if let detail = try? await client.vaultDetail(id: uuid) {

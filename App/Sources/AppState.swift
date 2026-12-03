@@ -76,6 +76,17 @@ final class AppState {
     /// edits the very same buffer.
     var editor = EditorState()
 
+    /// The open book's settings (daily notes, templates folder, folder
+    /// rules, task statuses): `.lumi/book.yaml` or the server's
+    /// `GET /api/vaults/:vault/settings`. Mirrored into
+    /// `OpsLive.activeBook` for planners and renderers.
+    var bookSettings = BookDateSettings() {
+        didSet { OpsLive.activeBook = bookSettings }
+    }
+    /// Bumped when the open book's status registry changes (views that
+    /// draw statuses re-render).
+    var statusRegistryVersion = 0
+
     /// Every account this device is signed into, keyed by
     /// (server_url, username). One API client per account — there is no
     /// global "current session" (SPEC-LIVROS §2.2).
@@ -500,6 +511,7 @@ final class AppState {
             selectedVaultID = book.id
             explorer.openLocal(root: session.rootURL, showHidden: preferences.explorerShowHidden)
             attachmentBookChanged()
+            refreshBookSettings()
             showLastNoteOrHome(book, explore: explore)
         case .bound:
             setSession(nil)
@@ -517,6 +529,7 @@ final class AppState {
             attachmentBookChanged()
             Task { [weak self] in await self?.refreshAIPolicy(book) }
             remoteVaultsStore.setClient(client, account: key)
+            refreshBookSettings()
             await remoteVaultsStore.refresh()
             await remoteVaultsStore.selectVault(vault)
             // The explorer needs the whole tree, not the first page.

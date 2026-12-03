@@ -41,7 +41,32 @@ public enum OpsLive {
         cal.timeZone = timeZone
         let c = cal.dateComponents([.year, .month, .day], from: today)
         let day = String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
-        return OpCtx(kind: GS(kind), frontmatter: GS(frontmatter), meta: meta, today: GS(day), seed: GS(seed))
+        let ctx = OpCtx(kind: GS(kind), frontmatter: GS(frontmatter), meta: meta, today: GS(day), seed: GS(seed))
+        activeBook.fill(ctx)
+        return ctx
+    }
+
+    private static let activeLock = NSLock()
+    nonisolated(unsafe) private static var activeStore = BookDateSettings()
+    nonisolated(unsafe) private static var activeSet = StatusSet.default
+
+    /// The open book's settings (daily notes, templates folder, folder
+    /// rules, task statuses): every live planning context carries them
+    /// (SPEC-TEMPLATES §4.1, SPEC-PROJECTS §2.1) and renderers draw task
+    /// statuses with its registry. The app sets it when a book opens and
+    /// when its settings change.
+    public static var activeBook: BookDateSettings {
+        get { activeLock.lock(); defer { activeLock.unlock() }; return activeStore }
+        set {
+            let set = newValue.statusSet
+            activeLock.lock(); activeStore = newValue; activeSet = set; activeLock.unlock()
+        }
+    }
+
+    /// The open book's status registry.
+    public static var activeStatuses: StatusSet {
+        activeLock.lock(); defer { activeLock.unlock() }
+        return activeSet
     }
 
     /// Plan a batch against `text`: each op against the text the previous
