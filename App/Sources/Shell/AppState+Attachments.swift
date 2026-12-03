@@ -39,12 +39,26 @@ extension AppState {
     /// current book at call time).
     func installAttachmentSource() {
         AttachmentCenter.shared.source = makeAttachmentSource()
+        FaviconCenter.shared.source = makeFaviconSource()
     }
 
     /// Re-point the source at the book now open (local root changes).
     func attachmentBookChanged() {
         LocalFileList.shared.reset()
         AttachmentCenter.shared.source = makeAttachmentSource()
+        FaviconCenter.shared.source = makeFaviconSource()
+    }
+
+    /// Favicons before external links (batch 1203): only a server book
+    /// asks, and only its own server (`GET /api/favicons/:host` with this
+    /// account's token; the linked site is never contacted). A local-only
+    /// book has no source: every link shows the generic globe.
+    private func makeFaviconSource() -> FaviconSource? {
+        guard case .remote = explorer.source else { return nil }
+        return FaviconSource { [weak self] host in
+            guard let self, let a = await self.remoteVaultsStore.attachments() else { return nil }
+            return await FaviconStore.shared.favicon(host: host, server: a.client.baseURL, token: a.client.token)
+        }
     }
 
     private func makeAttachmentSource() -> AttachmentSource {

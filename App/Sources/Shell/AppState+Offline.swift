@@ -87,6 +87,8 @@ extension AppState {
         remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason)
         // LGPD: cached attachment bytes and temp media copies go too.
         AttachmentCenter.shared.purge()
+        FaviconCenter.shared.purge()
+        Task { await FaviconStore.shared.clear() }
         refreshPendingReplicas()
         let stranded = (replicas?.recovered(account: account) ?? []).filter {
             !$0.uploadable && (vaultID == nil || $0.vaultID == vaultID)

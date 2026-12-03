@@ -351,7 +351,8 @@ struct BlockView: View {
     @ViewBuilder
     private func headingView(level: Int, inline: [InlineNode]) -> some View {
         if let trackedLinks, InlineRenderer.containsLink(inline) {
-            LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks)
+            LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks,
+                             iconSide: LinkFavicon.side(fontSize: headingSize(level) * scale), iconTint: theme.textDim)
                 .font(headingFont(level))
                 .foregroundStyle(Color(MarkdownPalette.shared(theme).heading(level)))
                 .padding(.top, (level <= 2 ? 8 : 4) * scale)
@@ -368,7 +369,8 @@ struct BlockView: View {
         if let trackedLinks, InlineRenderer.containsLink(inline) {
             // The host follows these links (board cards, canvas nodes):
             // hover reports them; no text selection over its gestures.
-            LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks)
+            LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks,
+                             iconSide: LinkFavicon.side(fontSize: 15 * scale), iconTint: theme.textDim)
                 .font(markdownBodyFont(size: 15 * scale, weight: .regular, family: fontFamily))
                 .foregroundStyle(theme.text)
                 .lineSpacing(3 * scale)
@@ -382,7 +384,7 @@ struct BlockView: View {
 
     @ViewBuilder
     private func plainHeading(level: Int, attributed: AttributedString) -> some View {
-        Text(attributed)
+        proseText(attributed, fontSize: headingSize(level) * scale)
             .font(headingFont(level))
             .foregroundStyle(Color(MarkdownPalette.shared(theme).heading(level)))
             .padding(.top, (level <= 2 ? 8 : 4) * scale)
@@ -393,13 +395,20 @@ struct BlockView: View {
 
     @ViewBuilder
     private func plainParagraph(attributed: AttributedString) -> some View {
-        Text(attributed)
+        proseText(attributed, fontSize: 15 * scale)
             .font(markdownBodyFont(size: 15 * scale, weight: .regular, family: fontFamily))
             .foregroundStyle(theme.text)
             .textSelection(.enabled)
             .lineSpacing(3 * scale)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    /// The text, with a site icon before each external link (favicon
+    /// or globe, `LinkFavicon`).
+    private func proseText(_ attributed: AttributedString, fontSize: CGFloat) -> Text {
+        guard LinkFavicon.hasExternal(attributed) else { return Text(attributed) }
+        return LinkFavicon.compose(attributed, side: LinkFavicon.side(fontSize: fontSize), dim: theme.textDim) { piece, _ in Text(piece) }
     }
 
     private func headingSize(_ level: Int) -> CGFloat {

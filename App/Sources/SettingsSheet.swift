@@ -239,6 +239,11 @@ struct SettingsSheet: View {
                 label: { $0.label }
             )
             toggleRow(
+                title: "Mostrar ícones de sites nos links",
+                detail: "Um ícone do site antes de cada link externo, buscado pelo servidor do livro (o Mac nunca contata o site). Desligado, ou num livro só deste Mac: um globo.",
+                isOn: $prefs.showLinkFavicons
+            )
+            toggleRow(
                 title: "Animate transitions",
                 detail: "Short fades and slides between explorer, reader and editor, splits and overlays.",
                 isOn: $prefs.contentAnimations

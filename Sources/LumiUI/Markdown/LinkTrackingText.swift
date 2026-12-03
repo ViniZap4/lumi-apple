@@ -69,13 +69,19 @@ struct LinkRunRecorder: TextRenderer {
 struct LinkTrackingText: View {
     let attributed: AttributedString
     let hover: MarkdownLinkHover
+    /// Site icon before external links (nil: none).
+    var iconSide: CGFloat? = nil
+    var iconTint: Color = .secondary
     @State private var box: LinkRunBox
     @State private var global: CGRect = .zero
     @State private var local: CGSize = .zero
 
-    init(attributed: AttributedString, hover: MarkdownLinkHover, box: LinkRunBox = LinkRunBox()) {
+    init(attributed: AttributedString, hover: MarkdownLinkHover, iconSide: CGFloat? = nil, iconTint: Color = .secondary,
+         box: LinkRunBox = LinkRunBox()) {
         self.attributed = attributed
         self.hover = hover
+        self.iconSide = iconSide
+        self.iconTint = iconTint
         _box = State(initialValue: box)
     }
 
@@ -95,8 +101,20 @@ struct LinkTrackingText: View {
         return out
     }
 
+    /// `segmented`, with a site icon before each external link.
+    @MainActor
+    static func segmented(_ attributed: AttributedString, iconSide: CGFloat?, iconTint: Color) -> Text {
+        guard let iconSide, LinkFavicon.hasExternal(attributed) else { return segmented(attributed) }
+        return LinkFavicon.compose(attributed, side: iconSide, dim: iconTint) { piece, url in
+            var p = piece
+            guard let url else { return Text(p) }
+            p.link = nil
+            return Text(p).customAttribute(LinkMark(url: url))
+        }
+    }
+
     var body: some View {
-        Self.segmented(attributed)
+        Self.segmented(attributed, iconSide: iconSide, iconTint: iconTint)
             .textRenderer(LinkRunRecorder(box: box))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { global = $0 }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { local = $0 }
