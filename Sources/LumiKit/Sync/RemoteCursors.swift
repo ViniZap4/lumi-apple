@@ -64,6 +64,14 @@ public struct YRelativePosition: Sendable, Hashable {
         return n.uint64Value
     }
 
+    /// The JSON object Yjs serialises (`JSON.stringify` of a
+    /// `RelativePosition`): every key present, `null` where unset —
+    /// Yjs reads `rpos.item !== null`, so a missing key would break it.
+    public var jsonObject: [String: Any] {
+        func id(_ v: YItemID?) -> Any { v.map { ["client": $0.client, "clock": $0.clock] as [String: Any] } ?? NSNull() }
+        return ["type": id(type), "tname": tname.map { $0 as Any } ?? NSNull(), "item": id(item), "assoc": assoc]
+    }
+
     /// Sticks to the character on its left (`assoc < 0`).
     public var sticksLeft: Bool { assoc < 0 }
 
@@ -79,6 +87,8 @@ public struct PeerCursorState: Sendable, Equatable {
     public let colorLight: String
     public let anchor: YRelativePosition
     public let head: YRelativePosition
+    /// The peer's editing mode (awareness `mode`; caret shape).
+    public var mode: PeerMode = .none
 }
 
 /// A remote collaborator's caret and selection resolved to UTF-16
@@ -92,15 +102,18 @@ public struct RemoteCursor: Sendable, Equatable, Identifiable {
     public let colorLight: String
     public var anchor: Int
     public var head: Int
+    /// The peer's editing mode: block / underline / line caret.
+    public var mode: PeerMode
     public var id: UInt64 { clientID }
 
-    public init(clientID: UInt64, name: String, color: String, colorLight: String, anchor: Int, head: Int) {
+    public init(clientID: UInt64, name: String, color: String, colorLight: String, anchor: Int, head: Int, mode: PeerMode = .none) {
         self.clientID = clientID
         self.name = name
         self.color = color
         self.colorLight = colorLight
         self.anchor = anchor
         self.head = head
+        self.mode = mode
     }
 
     /// The selected span (empty for a bare caret).
@@ -195,7 +208,8 @@ extension AwarenessState {
             else { return nil }
             let user = obj["user"] as? [String: Any]
             let light = (user?["colorLight"] as? String) ?? peer.color + "33"
-            return PeerCursorState(peer: peer, colorLight: light, anchor: anchor, head: head)
+            return PeerCursorState(peer: peer, colorLight: light, anchor: anchor, head: head,
+                                   mode: PeerMode(awareness: obj["mode"]))
         }
         .sorted { $0.peer.clientID < $1.peer.clientID }
     }

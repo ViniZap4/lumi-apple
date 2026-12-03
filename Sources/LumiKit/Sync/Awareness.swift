@@ -114,8 +114,11 @@ public struct AwarenessUser: Sendable, Equatable {
         return palette[idx]
     }
 
-    /// JSON state (keys sorted for stable bytes).
-    func stateJSON() -> String {
+    /// JSON state (keys sorted for stable bytes): `user`, plus the
+    /// caret as y-codemirror publishes it (`cursor: {anchor, head}`,
+    /// Yjs relative positions) and the editing mode (`mode`,
+    /// CRDT-CLIENT-PROTOCOL §4.5) once the editor reported them.
+    func stateJSON(cursor: (anchor: YRelativePosition, head: YRelativePosition)? = nil, mode: PeerMode? = nil) -> String {
         let color = Self.color(for: username)
         let user: [String: String] = [
             "name": displayName.isEmpty ? username : displayName,
@@ -124,7 +127,10 @@ public struct AwarenessUser: Sendable, Equatable {
             "username": username,
             "client": "apple",
         ]
-        let data = (try? JSONSerialization.data(withJSONObject: ["user": user], options: [.sortedKeys])) ?? Data("{}".utf8)
+        var state: [String: Any] = ["user": user]
+        if let cursor { state["cursor"] = ["anchor": cursor.anchor.jsonObject, "head": cursor.head.jsonObject] }
+        if let mode { state["mode"] = mode.rawValue }
+        let data = (try? JSONSerialization.data(withJSONObject: state, options: [.sortedKeys])) ?? Data("{}".utf8)
         return String(decoding: data, as: UTF8.self)
     }
 }

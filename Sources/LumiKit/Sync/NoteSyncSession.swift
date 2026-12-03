@@ -37,7 +37,7 @@ import Observation
 /// update sent before it reached the server.
 @Observable
 @MainActor
-public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
+public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, PresencePublishing {
     public let vaultID: UUID
     public let noteID: String
 
@@ -126,6 +126,12 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
     @ObservationIgnored private let cursorFeed = RemoteCursorBroadcaster()
     @ObservationIgnored private var cursorStates: [PeerCursorState] = []
     @ObservationIgnored private var cursorResolveScheduled = false
+    @ObservationIgnored private let localUser: AwarenessUser?
+    @ObservationIgnored private var wantedPresence: LocalPresence?
+    @ObservationIgnored private var sentPresence: LocalPresence?
+    @ObservationIgnored private var sentPresenceRevision = -1
+    @ObservationIgnored private var lastPresenceAt = Date.distantPast
+    @ObservationIgnored private var presenceScheduled = false
 
     public init(
         vaultID: UUID,
@@ -145,7 +151,9 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
         // mirror rebuild must be able to drop the doc).
         self.replica = mode == .read ? nil : replica
         self.awareness = AwarenessState(clientID: awarenessClientID)
-        if let user {
+        // Read sessions publish no presence (CRDT protocol §2.3).
+        self.localUser = mode == .read ? nil : user
+        if let user = localUser {
             _ = awareness.setLocal(user.stateJSON())
         }
         if let replica = self.replica {
@@ -637,6 +645,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
                     replica?.checkpoint()
                 }
                 phase = .live
+                // A caret reported before the first sync goes out now.
+                if sentPresence == nil, wantedPresence != nil { flushPresence() }
             case YProtocol.syncUpdate:
                 guard lineageVerified else { return }
                 applyRemoteUpdate(msg.body)
@@ -794,8 +804,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
             // received yet) keeps its last place.
             guard let a = resolved[2 * i] ?? prev?.anchor, let h = resolved[2 * i + 1] ?? prev?.head else { continue }
             let c = RemoteCursor(clientID: id, name: s.peer.name, color: s.peer.color, colorLight: s.colorLight,
-                                 anchor: min(max(0, a), length), head: min(max(0, h), length))
-            if prev?.anchor != c.anchor || prev?.head != c.head { moved.insert(id) }
+                                 anchor: min(max(0, a), length), head: min(max(0, h), length), mode: s.mode)
+            if prev?.anchor != c.anchor || prev?.head != c.head || prev?.mode != c.mode { moved.insert(id) }
             cursors.append(c)
         }
         cursorFeed.send(RemoteCursorUpdate(cursors: cursors, moved: moved))
@@ -814,6 +824,53 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource {
 
     /// The awareness clientID this session announces (tests / debugging).
     public var awarenessClientID: UInt64 { awareness.clientID }
+    /// The local awareness state as sent (tests).
+    var awarenessLocalJSONForTests: String? { awareness.localJSON }
+
+    // MARK: - Local presence (caret + mode, CRDT protocol §4.5)
+
+    /// Mode / caret changes reach awareness at most this often; the
+    /// latest value always lands.
+    nonisolated static let presenceThrottle: TimeInterval = 0.1
+
+    private struct LocalPresence: Equatable {
+        var anchor: Int
+        var head: Int
+        var mode: PeerMode
+    }
+
+    /// The local editor's selection and mode. Throttled; each publish
+    /// costs one scratch clone of the replica (relative positions).
+    public func publishPresence(anchor: Int, head: Int, mode: PeerMode) {
+        guard localUser != nil, !destroyed else { return }
+        wantedPresence = LocalPresence(anchor: anchor, head: head, mode: mode)
+        guard !presenceScheduled else { return }
+        let wait = max(0, lastPresenceAt.addingTimeInterval(Self.presenceThrottle).timeIntervalSinceNow)
+        if wait == 0 {
+            flushPresence()
+            return
+        }
+        presenceScheduled = true
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
+            guard let self else { return }
+            self.presenceScheduled = false
+            self.flushPresence()
+        }
+    }
+
+    /// Send the wanted presence now (tests call it directly).
+    func flushPresence(now: Date = Date()) {
+        guard let user = localUser, !destroyed, hasSynced, let want = wantedPresence else { return }
+        guard want != sentPresence || revision != sentPresenceRevision else { return }
+        let rel = crdt.relativePositions(at: [want.anchor, want.head])
+        guard let a = rel[0], let h = rel[1] else { return }
+        sentPresence = want
+        sentPresenceRevision = revision
+        lastPresenceAt = now
+        let update = awareness.setLocal(user.stateJSON(cursor: (a, h), mode: want.mode), now: now)
+        if transportOpen, let transport { transport.send(YProtocol.encodeAwareness(update)) }
+    }
 }
 
 #endif

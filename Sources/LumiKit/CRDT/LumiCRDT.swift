@@ -227,6 +227,68 @@ public final class LumiCRDT {
         return out
     }
 
+    /// Yjs `createRelativePositionFromTypeIndex(ytext, index)` (assoc 0)
+    /// for each UTF-16 index: the ID of the character at the index, or
+    /// the end of the root type at/after the end. IDs name the server's
+    /// real client IDs (§15), so peers resolve them.
+    ///
+    /// yswift 0.2.1 exposes no item IDs: one scratch clone, and each
+    /// distinct index (highest first, so earlier ones stay valid)
+    /// deletes its character there — the transaction's delete set is
+    /// exactly that character's ID. The replica is never touched. Nil
+    /// for an index the probe cannot name. Callers throttle (never per
+    /// keystroke).
+    public func relativePositions(at indexes: [Int]) -> [YRelativePosition?] {
+        let length = self.length
+        var out = [YRelativePosition?](repeating: nil, count: indexes.count)
+        var wanted = Set<Int>()
+        for (i, idx) in indexes.enumerated() {
+            if idx >= length {
+                out[i] = YRelativePosition(item: nil, tname: Self.textName, assoc: 0)
+            } else if idx >= 0 {
+                wanted.insert(idx)
+            }
+        }
+        guard !wanted.isEmpty else { return out }
+        let scratch = YDocument()
+        let text = scratch.getOrCreateText(named: Self.textName)
+        let state = encodeStateAsUpdate()
+        scratch.transactSync { txn in try? txn.transactionApplyUpdate(update: Array(state)) }
+        var found: [Int: YItemID] = [:]
+        for idx in wanted.sorted(by: >) {
+            let raw: Data = scratch.transactSync { txn in
+                text.removeRange(start: UInt32(idx), length: 1, in: txn)
+                return Data(txn.transactionEncodeUpdate())
+            }
+            guard let real = try? clientIDs.outgoing(update: raw),
+                  let id = Self.firstDeleted(real) else { continue }
+            found[idx] = id
+        }
+        for (i, idx) in indexes.enumerated() where idx >= 0 && idx < length {
+            if let id = found[idx] { out[i] = YRelativePosition(item: id, tname: Self.textName, assoc: 0) }
+        }
+        return out
+    }
+
+    /// First `(client, clock)` of a lib0-v1 update's delete set when the
+    /// update carries no structs (a pure deletion).
+    static func firstDeleted(_ update: Data) -> YItemID? {
+        do {
+            var off = 0
+            let (structClients, k0) = try YProtocol.readVarUint(update, offset: off); off += k0
+            guard structClients == 0 else { return nil }
+            let (dsClients, k1) = try YProtocol.readVarUint(update, offset: off); off += k1
+            guard dsClients >= 1 else { return nil }
+            let (client, k2) = try YProtocol.readVarUint(update, offset: off); off += k2
+            let (ranges, k3) = try YProtocol.readVarUint(update, offset: off); off += k3
+            guard ranges >= 1 else { return nil }
+            let (clock, _) = try YProtocol.readVarUint(update, offset: off)
+            return YItemID(client: client, clock: clock)
+        } catch {
+            return nil
+        }
+    }
+
     /// lib0-v1 update with no structs and a delete set of exactly one
     /// character `(client, clock)`.
     static func deleteSetUpdate(client: UInt64, clock: UInt64) -> Data {

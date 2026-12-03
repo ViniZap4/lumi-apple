@@ -103,3 +103,10 @@ extension DocumentFanout.View: RemoteCursorSource {
         (hubDocument as? RemoteCursorSource)?.observeRemoteCursors(handler) ?? RemoteCursorObservation(handler)
     }
 }
+
+extension DocumentFanout.View: PresencePublishing {
+    /// Every pane of the note publishes through the shared session.
+    public func publishPresence(anchor: Int, head: Int, mode: PeerMode) {
+        (hubDocument as? PresencePublishing)?.publishPresence(anchor: anchor, head: head, mode: mode)
+    }
+}
