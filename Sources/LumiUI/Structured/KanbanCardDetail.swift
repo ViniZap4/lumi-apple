@@ -115,7 +115,7 @@ struct KanbanCardDetail: View {
     private var fields: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             GridRow {
-                label("Prazo", "calendar")
+                label("Prazo", DateIcon.due.symbol)
                 HStack(spacing: 6) {
                     if let due = meta.due, let d = Self.date(due) {
                         DatePicker("", selection: Binding(get: { d }, set: { setDue(Self.iso($0)) }), displayedComponents: .date)
@@ -135,7 +135,7 @@ struct KanbanCardDetail: View {
                 }
             }
             GridRow {
-                label("Hora", "clock")
+                label("Hora", DateIcon.time.symbol)
                 HStack(spacing: 6) {
                     TextField("14:00", text: $time)
                         .textFieldStyle(.roundedBorder)
@@ -146,11 +146,11 @@ struct KanbanCardDetail: View {
                 }
             }
             GridRow {
-                label("Lembrete", "bell")
+                label("Lembrete", DateIcon.remind.symbol)
                 reminderRow
             }
             GridRow {
-                label("Repetir", "repeat")
+                label("Repetir", DateIcon.recurrence.symbol)
                 recurrenceRow
             }
             GridRow {

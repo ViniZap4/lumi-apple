@@ -26,9 +26,10 @@ public struct AgendaActions {
     }
 }
 
-/// A small date chip ("hoje", "12 dez 14:00", bell for reminders, ↻).
+/// A small date chip ("hoje", "12 dez 14:00"): a `DateIcon` line glyph
+/// and the label, in the chip's tone.
 public struct DateChip: View {
-    public enum Kind: Sendable { case due, remind, recurrence, time }
+    public typealias Kind = DateIcon
     let text: String
     let kind: Kind
     let tone: Color?
@@ -40,35 +41,38 @@ public struct DateChip: View {
         self.tone = tone
     }
 
-    private var icon: String {
-        switch kind {
-        case .due: return "calendar"
-        case .remind: return "bell"
-        case .recurrence: return "repeat"
-        case .time: return "clock"
-        }
-    }
-
     public var body: some View {
         let c = tone ?? theme.textDim
-        Label(text, systemImage: icon)
-            .labelStyle(.titleAndIcon)
-            .font(.system(size: 10.5, weight: .medium))
-            .foregroundStyle(c)
-            .padding(.horizontal, 6).padding(.vertical, 2)
-            .background(Capsule().fill(c.opacity(0.12)))
-            .lineLimit(1)
+        HStack(spacing: 3) {
+            kind.image()
+            if !text.isEmpty { Text(text) }
+        }
+        .font(.system(size: 10.5, weight: .medium))
+        .foregroundStyle(c)
+        .padding(.horizontal, 6).padding(.vertical, 2)
+        .background(Capsule().fill(c.opacity(0.12)))
+        .lineLimit(1)
+        .help(text.isEmpty ? kind.label : text)
     }
 
     /// Chips for a typed date view (canvas nodes, cards): due (toned by
-    /// closeness), reminder, recurrence.
+    /// closeness; overdue gets its own glyph), scheduled, start,
+    /// reminder, recurrence.
     @MainActor @ViewBuilder
     public static func chips(_ d: Ops.Dates, today: String, theme: ThemeTokens) -> some View {
         let due = d.due.isEmpty ? d.primary.str : d.due.str
         if !due.isEmpty {
             let level = KanbanCardMeta.dueLevel(due, today: today)
+            let done = !d.done.isEmpty || !d.cancelled.isEmpty
             let label = KanbanCardMeta.dueLabel(due, today: today) + (d.time.isEmpty ? "" : " " + d.time.str)
-            DateChip(label, tone: level == .overdue ? theme.error : level == .soon ? theme.warning : nil)
+            DateChip(label, kind: !done && level == .overdue ? .overdue : .due,
+                     tone: done ? nil : level == .overdue ? theme.error : level == .soon ? theme.warning : nil)
+        }
+        if !d.scheduled.isEmpty, d.scheduled.str != due {
+            DateChip(KanbanCardMeta.dueLabel(d.scheduled.str, today: today), kind: .scheduled)
+        }
+        if !d.start.isEmpty, d.start.str != due {
+            DateChip(KanbanCardMeta.dueLabel(d.start.str, today: today), kind: .start)
         }
         if !d.remind.isEmpty {
             let r = d.remind.str
@@ -211,6 +215,7 @@ struct AgendaRow: View {
                     if !it.date.isEmpty {
                         let level = KanbanCardMeta.dueLevel(it.date.str, today: today)
                         DateChip(KanbanCardMeta.dueLabel(it.date.str, today: today),
+                                 kind: it.overdue ? .overdue : .due,
                                  tone: it.overdue ? theme.error : level == .soon ? theme.warning : nil)
                     }
                     if !it.time.isEmpty { DateChip(it.time.str, kind: .time) }
@@ -409,7 +414,7 @@ public struct CalendarGridView: View {
     private func pill(_ e: AgendaEntry) -> some View {
         let tint = AgendaTint.of(e, theme)
         return HStack(spacing: 3) {
-            if !e.item.remind.isEmpty { Image(systemName: "bell.fill").font(.system(size: 8)) }
+            if !e.item.remind.isEmpty { DateIcon.remind.image(size: 9) }
             if e.item.kind == "task" || e.item.kind == "card" {
                 Image(systemName: e.item.done ? "checkmark.circle.fill" : "circle").font(.system(size: 8))
             }
