@@ -236,11 +236,26 @@ struct PMPill: View {
 }
 
 /// A key hint line at the bottom of a view.
+/// The project note view draws its own legend line: the per-view hint
+/// lines step aside there.
+struct PMHintsHiddenKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    var pmHintsHidden: Bool {
+        get { self[PMHintsHiddenKey.self] }
+        set { self[PMHintsHiddenKey.self] = newValue }
+    }
+}
+
 struct PMHints: View {
     let text: String
     @Environment(\.theme) private var theme
+    @Environment(\.pmHintsHidden) private var hidden
 
     var body: some View {
+        if !hidden { line }
+    }
+
+    private var line: some View {
         Text(text)
             .font(.system(size: LumiType.xxs))
             .foregroundStyle(theme.ramp.ink3)

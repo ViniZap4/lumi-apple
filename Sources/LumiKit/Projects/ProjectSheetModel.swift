@@ -924,7 +924,8 @@ public final class ProjectSheetModel {
             if let p = rows[cursor] { onOpen(p, split) }
             else if view == .backlog { onOpen(backlogPath, split) }
             else if view == .sprint, !sprintChosen.isEmpty { onOpen(sprintChosen, split) }
-        case "x" where view == .backlog && planning, "Space":
+        // Space stays the leader (palette) everywhere; x / V pick.
+        case "x" where view == .backlog && planning:
             guard view == .backlog, planning, backlogCards.indices.contains(cursor) else { return false }
             togglePick(backlogCards[cursor].key)
         case "V":

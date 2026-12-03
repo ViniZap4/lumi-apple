@@ -120,3 +120,59 @@ struct ProjectRenderTests {
     }
 }
 #endif
+
+/// Projects v2 (2026-12-03): the project as a note view with tabs, the
+/// project board bar over a sprint board and the issue note header.
+@Suite("Projects v2 renders (offscreen)", .serialized)
+@MainActor
+struct ProjectV2RenderTests {
+    static let size = NSSize(width: 1180, height: 760)
+
+    func shoot<V: View>(_ v: V, _ name: String, theme: LumiTheme, size: NSSize = size) throws {
+        let h = StructuredRenderTests.host(v.lumiMotion(.reduced), theme: theme, size: size)
+        StructuredRenderTests.settle(h, 0.6)
+        try StructuredRenderTests.png(h, "mac-\(name)-\(theme.tokens.isDark ? "dark" : "light")")
+    }
+
+    @Test("project tabs (Projeto, Sprint, Issues) as a note view", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func tabs(theme: LumiTheme) async throws {
+        let b = MemoryProjectBackend(texts: ProjectDemoBook.files(today: ProjectRenderTests.today), today: ProjectRenderTests.today)
+        let m = ProjectSheetModel(backend: b)
+        m.embedded = true
+        await m.start(want: nil, view: .home)
+        try shoot(ProjectSheetView(model: m), "project-tabs-home", theme: theme)
+        await m.show(.sprint)
+        m.cursor = 2
+        try shoot(ProjectSheetView(model: m), "project-tabs-sprint", theme: theme)
+        await m.show(.issues)
+        m.issueRow = 1
+        try shoot(ProjectSheetView(model: m), "project-tabs-issues", theme: theme)
+    }
+
+    @Test("project board with its bar", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func board(theme: LumiTheme) throws {
+        let files = ProjectDemoBook.files(today: ProjectRenderTests.today)
+        let path = try #require(files.keys.sorted().first { $0.hasSuffix("/sprints/S2.md") })
+        let text = try #require(files[path])
+        let project = try #require(files.keys.first { $0.hasSuffix("project.md") })
+        let v = VStack(spacing: 0) {
+            ProjectBoardBar(project: project, board: path) {}
+            StructuredNoteView(kind: .kanban, title: "S2", body: text, source: .local(MemoryLiveText(text)), embedded: true, canEdit: true)
+        }
+        try shoot(v, "project-board", theme: theme)
+    }
+
+    @Test("issue note header", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func issueHeader(theme: LumiTheme) throws {
+        let fm = try JV.parse(#"{"lumi":"issue","title":"Modo offline","status":"Fazendo","assignee":"ana","est":5,"priority":"alta","start":"2026-12-01","due":"2026-12-10","labels":["sync","mobile"],"epic":"[Offline](../epicos/Offline.md)","sprint":"[[S2]]"}"#)
+        let fields = IssueField.from(fm)
+        #expect(fields.first { $0.key == "epic" }?.value == "Offline")
+        #expect(fields.first { $0.key == "assignee" }?.value == "@ana")
+        let body = MarkdownView(MarkdownParser.parse("# APP-6 Modo offline\n\nGuardar as notas abertas para editar sem rede.\n\n## Critérios\n\n- [ ] abrir sem rede\n- [ ] juntar ao voltar\n"))
+        let v = VStack(spacing: 0) {
+            IssuePropertiesHeader(path: "Lumi App/notas/APP-6 Modo offline.md", issueKey: "APP-6", fields: fields) { _, _ in }
+            ScrollView { body.padding(28).frame(maxWidth: 860, alignment: .leading) }
+        }
+        try shoot(v, "issue-header", theme: theme, size: NSSize(width: 1000, height: 560))
+    }
+}

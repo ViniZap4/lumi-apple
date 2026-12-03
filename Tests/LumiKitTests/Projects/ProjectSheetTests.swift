@@ -108,7 +108,8 @@ struct ProjectSheetTests {
         // x selects the card under the cursor; j moves.
         #expect(m.handleKey("x"))
         m.handleKey("j"); m.handleKey("j"); m.handleKey("j")
-        m.handleKey("Space")
+        #expect(m.handleKey("Space") == false) // the leader
+        m.handleKey("x")
         #expect(m.selected.count == 2)
         #expect(m.pickedEst == 8)
         #expect(m.planTargetUsed == 23)

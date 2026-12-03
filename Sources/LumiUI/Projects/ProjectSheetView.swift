@@ -32,6 +32,7 @@ public struct ProjectSheetView: View {
                                                   : .opacity.combined(with: .offset(y: 6))))
             }
             .clipped()
+            .environment(\.pmHintsHidden, model.embedded)
             .animation(motion.animation(model.embedded ? .snappy : .gentle), value: model.view)
             if model.embedded { legend }
         }
@@ -111,6 +112,7 @@ public struct ProjectSheetView: View {
                                 }
                             }
                         }
+                        .fixedSize()
                         .contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)

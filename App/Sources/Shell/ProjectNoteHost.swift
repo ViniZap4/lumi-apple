@@ -415,37 +415,3 @@ extension AppState {
     }
 }
 
-/// The thin bar over a project board: project › board, "abrir projeto" (g p).
-struct ProjectBoardBar: View {
-    let project: String
-    let board: String
-    let onOpen: () -> Void
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        let ramp = theme.ramp
-        HStack(spacing: 6) {
-            Image(systemName: "square.stack.3d.up").font(.system(size: 10, weight: .medium)).foregroundStyle(theme.accent)
-            Text(NoteTree.stem(ProjectPaths.dir(of: project)).isEmpty ? "Projeto" : (ProjectPaths.dir(of: project) as NSString).lastPathComponent)
-                .font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
-            Image(systemName: "chevron.right").font(.system(size: 8, weight: .bold)).foregroundStyle(ramp.ink3)
-            Text(NoteTree.stem(board) == "backlog" ? "Backlog" : NoteTree.stem(board))
-                .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
-            Text("· cada cartão é uma issue").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
-            Spacer()
-            Button(action: onOpen) {
-                HStack(spacing: 4) {
-                    Text("abrir projeto")
-                    Text("g p").font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
-                }
-                .font(.system(size: LumiType.xxs, weight: .medium))
-            }
-            .buttonStyle(.plain)
-            .foregroundStyle(theme.accent)
-        }
-        .padding(.horizontal, 14)
-        .frame(height: 28)
-        .background(ramp.surface1.opacity(0.6))
-        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
-    }
-}
