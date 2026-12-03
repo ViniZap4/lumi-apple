@@ -99,22 +99,22 @@ extension Ops {
         let set = ctx.statuses
         let first = firstLine(b, c)
         var es: [OpEdit] = []
-        let from: TaskStatus
+        let from = c.hasCheckbox ? set.of(c.status) : set.of(" ")
+        let copy0 = set.of(sym).type == TaskStatus.done && !from.isDone ? nextCardOccurrence(b, c, ctx.todayDate) : nil
+        let sctx = copy0 != nil ? ctx.stamped() : ctx // the completed occurrence keeps its ✅
         if c.hasCheckbox {
-            from = set.of(c.status)
             let to = set.of(sym)
-            es = statusEdits(first, c.start, c.checkOffset - c.start, c.checkLen, c.status, c.modifier, sym, mod, from, to, ctx)
+            es = statusEdits(first, c.start, c.checkOffset - c.start, c.checkLen, c.status, c.modifier, sym, mod, from, to, sctx)
         } else {
-            from = set.of(" ")
             let m = mod ?? ""
             es.append(OpEdit(c.textStart, c.textStart, "[" + sym + m + "] "))
             // stamps on the line as it will read after the insert
             let to = set.of(sym)
-            let st = statusEdits(first, c.start, 0, 0, sym, m, sym, nil, from, to, ctx)
+            let st = statusEdits(first, c.start, 0, 0, sym, m, sym, nil, from, to, sctx)
             if !st.isEmpty { es += st }
         }
         var idx = c.index, recurred = false
-        if set.of(sym).type == TaskStatus.done && !from.isDone, let copyText = nextCardOccurrence(b, c, ctx.todayDate) {
+        if let copyText = copy0 {
             es.append(OpEdit(c.start, c.start, copyText + b.eol))
             idx = c.index + 1
             recurred = true

@@ -117,6 +117,9 @@ public final class OpCtx: @unchecked Sendable {
     }
     var statusSetCache: StatusSet?
     var idn = 0
+    /// The note's whole text in inline mode (its frontmatter stands in for
+    /// meta in stampOn).
+    var text: GS = ""
 
     public init(kind: GS = "", frontmatter: GS = "", meta: JV? = nil, today: GS = "", seed: GS = "",
                 stamp: Bool? = nil, path: GS = "", linkStyle: GS = "") {
@@ -142,6 +145,7 @@ public final class OpCtx: @unchecked Sendable {
         c.template = template
         c.taskStatuses = taskStatuses
         c.idn = idn
+        c.text = text
         return c
     }
 
@@ -174,7 +178,18 @@ public final class OpCtx: @unchecked Sendable {
 
     var stampOn: Bool {
         if let stamp { return stamp }
-        return meta?["lumi"]?.strOr("") == "sprint"
+        var m = meta
+        if m == nil && inline && !text.isEmpty { m = Ops.readFrontmatter(text) } // the note's own frontmatter
+        return m?["lumi"]?.strOr("") == "sprint"
+    }
+
+    /// ctx with stamps on: a recurring item entering DONE is always
+    /// stamped ✅ (SPEC-DATES §3.4), whatever stamp says.
+    func stamped() -> OpCtx {
+        if stampOn { return self }
+        let c = copy()
+        c.stamp = true
+        return c
     }
 
     var todayDate: GS {

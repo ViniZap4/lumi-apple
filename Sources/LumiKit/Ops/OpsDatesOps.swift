@@ -437,6 +437,9 @@ extension Ops {
         /// The unresolved links of a task or card's text (not on the wire;
         /// linkAgenda resolves them).
         var links: [AgendaLink] = []
+        /// A note item's frontmatter status (closeAgendaByWorkflow closes
+        /// it when it is its project's last workflow lane; not on the wire).
+        var noteStatus: GS = ""
 
         public init() {}
 
@@ -512,7 +515,9 @@ extension Ops {
             if t.field == "assignee" { people.append(t.value) }
             cut.append(OpEdit(t.start, t.end, ""))
         }
-        cut.sort { $0.from < $1.from }
+        // links read as their labels (embeds stay as written)
+        for l in scanLinks(s, 0) where !l.embed { cut.append(OpEdit(l.start, l.end, linkLabelText(l))) }
+        cut = stableSorted(cut) { $0.from < $1.from }
         var b = GS()
         var last = 0
         for e in cut {
@@ -521,6 +526,7 @@ extension Ops {
                 continue
             }
             b += s.s(last, e.from)
+            b += e.insert
             last = e.to
         }
         b += s.from(last)
@@ -532,6 +538,41 @@ extension Ops {
         }
         collapsed += b.from(prev)
         return (GoStr.trimSpace(collapsed), tags, people)
+    }
+
+    /// What a link reads as in plain text.
+    static func linkLabelText(_ l: LinkRef) -> GS {
+        if !l.wiki { return unescapeMD(l.label) }
+        if l.hasAlias && !GoStr.trimSpace(l.alias).isEmpty { return GoStr.trimSpace(l.alias) }
+        if !l.target.isEmpty { return l.target }
+        return l.frag
+    }
+
+    /// The folder and workflow lanes of a project note (<dir>/project.md,
+    /// `lumi: project`, a non-empty workflow).
+    public static func projectWorkflow(_ p: GS, _ n: NoteIn, _ ctx: OpCtx) -> (dir: GS, workflow: [GS])? {
+        if p != "project.md" && !GoStr.hasSuffix(p, "/project.md") { return nil }
+        let meta = noteMeta(n, noteCtx(ctx, p, n))
+        if metaStr(meta, "lumi") != "project" { return nil }
+        let wf = stringList(meta?["workflow"])
+        if wf.isEmpty { return nil }
+        return (dirOfPath(p), wf)
+    }
+
+    /// Mark done every "note" item whose status is the last workflow lane
+    /// of the nearest enclosing project (SPEC-DATES §3.2).
+    public static func closeAgendaByWorkflow(_ items: inout [AgendaItem], _ workflows: [GS: [GS]]) {
+        if workflows.isEmpty { return }
+        for i in items.indices {
+            let it = items[i]
+            if it.kind != "note" || it.done || it.noteStatus.isEmpty { continue }
+            var best: GS = "", found = false
+            for d in workflows.keys where (d.isEmpty || GoStr.hasPrefix(it.note, d + "/")) && (!found || d.count > best.count) {
+                best = d
+                found = true
+            }
+            if found && statusCloses(it.noteStatus, workflows[best]!) { items[i].done = true }
+        }
     }
 
     static func agendaNoteTitle(_ p: GS, _ meta: JV?) -> GS {
@@ -573,7 +614,10 @@ extension Ops {
                 it.addr = .obj(["note": .bool(true)])
                 it.setDates(fd)
                 if it.date.isEmpty && !fd.end.isEmpty { it.date = fd.end }
-                if let s = meta?["status"], s.isStr, s.s == "done" || s.s == "closed" { it.done = true }
+                if let s = meta?["status"], s.isStr {
+                    it.noteStatus = s.s
+                    it.done = statusCloses(s.s, [])
+                }
                 add(it)
             }
         }
@@ -790,7 +834,12 @@ extension Ops {
     static func planAgendaRead(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
         let q = try parseAgendaQuery(raw)
         var all: [AgendaItem] = []
-        for k in input.notes.keys.sorted() { all += agendaNote(k, input.notes[k]!, ctx) }
+        var wfs: [GS: [GS]] = [:]
+        for k in input.notes.keys.sorted() {
+            all += agendaNote(k, input.notes[k]!, ctx)
+            if let w = projectWorkflow(k, input.notes[k]!, ctx) { wfs[w.dir] = w.workflow }
+        }
+        closeAgendaByWorkflow(&all, wfs)
         linkAgenda(&all, linkFiles(input))
         let (items, trunc) = filterAgenda(all, q, ctx.todayDate)
         return ([], agendaResult(q, ctx.todayDate, items, trunc))

@@ -12,6 +12,7 @@ extension Ops {
         c.kind = n.kind
         if c.kind.isEmpty { c.kind = kindOfPath(p, n.text) }
         c.meta = n.meta
+        c.text = c.inline ? n.text : ""
         return c
     }
 
@@ -502,8 +503,14 @@ extension Ops {
         title = promoteTitle(title)
         if title.isEmpty { throw errf(errInvalidArgs, "the card has no title; pass title") }
         let root = projectRoot(input, aboard)
-        if key.isEmpty && !root.isEmpty, let pn = input.notes[pathJoin(root, "project.md")] {
-            key = metaStr(noteMeta(pn, ctx), "key")
+        var project: GS = ""
+        if !root.isEmpty {
+            let pf = pathJoin(root, "project.md")
+            if let pn = input.notes[pf] {
+                let pm = noteMeta(pn, ctx)
+                if key.isEmpty { key = metaStr(pm, "key") }
+                project = pmTitle(pf, pm)
+            }
         }
         // folder: the argument, else the project's notas, else the rule
         // marked promote_target, else the board's folder
@@ -532,7 +539,11 @@ extension Ops {
             for p in all {
                 if let m = re.find(p), let v = GoStr.atoi(m[2]), v > n { n = v }
             }
-            name = key + "-" + GoStr.itoa(n + 1) + " " + title
+            let ik = key + "-" + GoStr.itoa(n + 1)
+            name = ik + " " + title
+            // a KEY-n note is an issue (SPEC-PROJECTS §3), as issue.create
+            if project.isEmpty { project = key }
+            vars = issueVars(vars, ik, project)
         } else if let rule, !rule.name.isEmpty {
             name = ruleFileName(rule.name, vars)
         }
@@ -547,6 +558,7 @@ extension Ops {
         // new note
         let m = metaOf(content)
         let meta = JV.obj(["title": .str(title), "status": .str(b.lanes[c.lane].title)])
+        if !vars.key.isEmpty { meta.set("lumi", .str("issue")) }
         if !m.due.isEmpty { meta.set("due", .str(m.due)) }
         if !m.assignees.isEmpty { meta.set("assignee", .str(m.assignees[0])) }
         var cont = GS()

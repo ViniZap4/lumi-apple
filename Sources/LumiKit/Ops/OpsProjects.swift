@@ -24,12 +24,34 @@ extension Ops {
     static let projectEpics: GS = "epicos"
     static let projectIssues: GS = "notas"
 
-    /// The frontmatter statuses that close an issue, an epic or a
-    /// milestone (lowercase; the project's last workflow lane too).
+    /// The frontmatter statuses that close a note: an issue, an epic, a
+    /// milestone or any dated note of the agenda (SPEC-PROJECTS §1,
+    /// SPEC-DATES §3.2). Compared folded (foldStatus).
     static let closedWords: Set<GS> = [
-        "done", "closed", "feito", "concluído", "concluido",
-        "fechado", "cancelado", "cancelled", "canceled", "resolvido",
+        "done", "closed", "feito", "feita",
+        "concluido", "concluida", "fechado", "fechada",
+        "resolvido", "resolvida",
+        "cancelado", "cancelada", "canceled", "cancelled",
+        "arquivado", "arquivada",
     ]
+
+    /// A status compared case- and accent-insensitively: NFD without its
+    /// combining marks (ccc > 0), lowercased, trimmed.
+    public static func foldStatus(_ s: GS) -> GS {
+        let d = nfdKey(GoStr.trimSpace(s))
+        var u = String.UnicodeScalarView()
+        for sc in d.str.unicodeScalars where sc.properties.canonicalCombiningClass.rawValue == 0 { u.append(sc) }
+        return GoStr.toLower(GS(String(u)))
+    }
+
+    /// Whether a note's frontmatter status closes it: a closing word, or
+    /// the last (Complete) lane of its project's workflow (folded alike).
+    public static func statusCloses(_ status: GS, _ workflow: [GS]) -> Bool {
+        let f = foldStatus(status)
+        if f.isEmpty { return false }
+        if closedWords.contains(f) { return true }
+        return !workflow.isEmpty && foldStatus(workflow[workflow.count - 1]) == f
+    }
 
     /// A loaded project folder.
     final class PmProject {
@@ -39,8 +61,8 @@ extension Ops {
         var file: GS = ""
         var meta: JV?
         var key: GS = ""
-        /// Closing statuses (closedWords + the last workflow lane).
-        var closed = Set<GS>()
+        /// The project's workflow lanes (the last one closes).
+        var workflow: [GS] = []
         // notes of the folder, by role (sorted paths)
         var backlog: GS = ""
         var sprints: [GS] = []
@@ -109,9 +131,7 @@ extension Ops {
         let lumi = metaStr(p.meta, "lumi")
         if !lumi.isEmpty && lumi != "project" { throw errf(errInvalidArgs, "\(p.file) is not a project (lumi: \(lumi))") }
         p.key = metaStr(p.meta, "key")
-        p.closed = closedWords
-        let wf = stringList(p.meta?["workflow"])
-        if !wf.isEmpty { p.closed.insert(GoStr.toLower(wf[wf.count - 1])) }
+        p.workflow = stringList(p.meta?["workflow"])
         let prefix: GS = dir.isEmpty ? "" : dir + "/"
         for k in input.notes.keys.sorted() {
             if !GoStr.hasPrefix(k, prefix) || !GoStr.hasSuffix(k, ".md") { continue }
@@ -257,7 +277,7 @@ extension Ops {
 
         /// aberto | concluído | atrasado (computed, never written).
         func stateOf(_ status: GS, _ due: GS) -> GS {
-            if p.closed.contains(GoStr.toLower(status)) { return "concluído" }
+            if statusCloses(status, p.workflow) { return "concluído" }
             if !due.isEmpty && due < today { return "atrasado" }
             return "aberto"
         }
@@ -396,7 +416,7 @@ extension Ops {
             }
         }
         for i in m.issues {
-            i.done = p.closed.contains(GoStr.toLower(i.status)) || (i.card?.done ?? false)
+            i.done = statusCloses(i.status, p.workflow) || (i.card?.done ?? false)
         }
         return m
     }
@@ -824,15 +844,44 @@ extension Ops {
         let (tp, tn) = try resolveTemplate(input, tplArg, ctx)
         var (tb, tmeta, tkind) = templateParts(tp, tn, ctx)
         if tkind != "markdown" { throw errf(errInvalidArgs, "the template \(tp) is not a markdown note") }
-        let vars = ctx.templateVars(title, folder)
-        tb = GoStr.replacer([("{{key}}", key), ("{{project}}", pmTitle(p.file, p.meta))], normEOL(tb))
-        var body = renderTemplateB(tb, vars).0
-        let d = GoStr.trimSpace(desc)
-        if !d.isEmpty { body = GoStr.trimRight(body, "\n") + "\n\n" + d + "\n" }
+        let vars = issueVars(ctx.templateVars(title, folder), key, pmTitle(p.file, p.meta))
+        tb = normEOL(tb)
+        let (rendered, cur) = renderTemplateB(tb, vars)
+        let body = issueBody(rendered, cur, desc)
         for kv in renderMeta(tmeta, vars).obj where !meta.has(kv.k) && metaKeys.contains(kv.k) {
             meta.set(kv.k, kv.v)
         }
         return (body, tp, ruleTpl)
+    }
+
+    /// The template variables of a new issue: {{key}} is the KEY-n,
+    /// {{project}} the project's title (SPEC-PROJECTS §3).
+    static func issueVars(_ v0: TemplateVars, _ key: GS, _ project: GS) -> TemplateVars {
+        var v = v0
+        v.key = key
+        v.project = project
+        return v
+    }
+
+    /// Place issue.create's body in the rendered template: at the first
+    /// {{cursor}}; else at the end of the first "Descrição" section (any
+    /// level, case and accents ignored); else after the template.
+    static func issueBody(_ tpl: GS, _ cursor: Int, _ body: GS) -> GS {
+        let d = GoStr.trim(normEOL(body), "\n")
+        if GoStr.trimSpace(d).isEmpty { return tpl }
+        if cursor >= 0 { return tpl.upTo(cursor) + d + tpl.from(cursor) }
+        let ls = scanMarkdown(tpl)
+        for l in ls where l.heading > 0 && !l.inFence && foldStatus(l.headingText) == "descricao" {
+            guard let (at, pre) = try? sectionInsert(tpl, ls, l.headingText, false) else { break }
+            let eol = eolOf(tpl)
+            var ins = pre + d + eol
+            let rest = tpl.from(at)
+            let lead = GoStr.trimLeft(rest, " \t")
+            if !GoStr.trimSpace(rest).isEmpty && !GoStr.hasPrefix(lead, "\n") && !GoStr.hasPrefix(lead, "\r\n") { ins += eol }
+            return tpl.upTo(at) + ins + rest
+        }
+        if GoStr.trimSpace(tpl).isEmpty { return d + "\n" }
+        return GoStr.trimRight(tpl, "\n") + "\n\n" + d + "\n"
     }
 
     // MARK: issue.set
