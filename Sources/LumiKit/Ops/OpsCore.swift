@@ -94,10 +94,14 @@ public final class OpCtx: @unchecked Sendable {
     public var stamp: Bool?
     /// The note path.
     public var path: GS
+    /// How planners write links to notes (card.promote): "markdown"
+    /// (default) or "wiki". Clients pass their `link_format`.
+    public var linkStyle: GS = ""
     var idn = 0
 
     public init(kind: GS = "", frontmatter: GS = "", meta: JV? = nil, today: GS = "", seed: GS = "",
-                stamp: Bool? = nil, path: GS = "") {
+                stamp: Bool? = nil, path: GS = "", linkStyle: GS = "") {
+        self.linkStyle = linkStyle
         self.kind = kind
         self.frontmatter = frontmatter
         self.meta = meta
@@ -109,7 +113,8 @@ public final class OpCtx: @unchecked Sendable {
 
     /// A copy (Go passes Ctx by value into Run).
     public func copy() -> OpCtx {
-        let c = OpCtx(kind: kind, frontmatter: frontmatter, meta: meta, today: today, seed: seed, stamp: stamp, path: path)
+        let c = OpCtx(kind: kind, frontmatter: frontmatter, meta: meta, today: today, seed: seed, stamp: stamp, path: path,
+                      linkStyle: linkStyle)
         c.idn = idn
         return c
     }
@@ -125,6 +130,7 @@ public final class OpCtx: @unchecked Sendable {
         c.seed = v["seed"]?.strOr("") ?? ""
         if let s = v["stamp"], s.isBool { c.stamp = s.b }
         c.path = v["path"]?.strOr("") ?? ""
+        c.linkStyle = v["link_style"]?.strOr("") ?? ""
         return c
     }
 
@@ -245,6 +251,9 @@ public final class MultiIn: @unchecked Sendable {
 public struct OpStep: @unchecked Sendable {
     public var note: GS
     public var create: Bool
+    /// note.move: the note's file is renamed to this path; the edits apply
+    /// to its text whatever its path.
+    public var moveTo: GS = ""
     public var kind: GS
     public var edits: [WireEdit]
     public var inverse: [WireEdit]
@@ -255,6 +264,7 @@ public struct OpStep: @unchecked Sendable {
         let o = JV.emptyObj()
         o.set("note", .str(note))
         if create { o.set("create", .bool(true)) }
+        if !moveTo.isEmpty { o.set("move_to", .str(moveTo)) }
         if !kind.isEmpty { o.set("kind", .str(kind)) }
         o.set("edits", .arr(edits.map(\.jv)))
         o.set("inverse", .arr(inverse.map(\.jv)))
@@ -280,6 +290,8 @@ public struct RawStep {
     var meta: MetaPatch?
     /// Current meta, for the inverse (nil: the note's).
     var cur: JV?
+    /// note.move: the new path.
+    var moveTo: GS = ""
 }
 
 // MARK: - Hashing, ids, small helpers

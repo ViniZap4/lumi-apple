@@ -180,9 +180,15 @@ struct OpsVectorTests {
                 continue
             }
             if (try? OpsEdits.applyWire(next, s.inverse)) != cur { fails.append("step \(i) (\(s.note)): inverse does not restore") }
-            texts[s.note] = next
-            if expect["outputs"]?[s.note]?.s != next {
-                fails.append("step \(i) (\(s.note)): output \(next.str.debugDescription), want \(expect["outputs"]?[s.note]?.s.str.debugDescription ?? "nil")")
+            var key = s.note
+            if !s.moveTo.isEmpty {
+                // note.move: the file is renamed; its text continues at the new path.
+                texts[s.note] = nil
+                key = s.moveTo
+            }
+            texts[key] = next
+            if expect["outputs"]?[key]?.s != next {
+                fails.append("step \(i) (\(key)): output \(next.str.debugDescription), want \(expect["outputs"]?[key]?.s.str.debugDescription ?? "nil")")
             }
         }
         var lastInsert = -1, firstDelete = out.steps.count

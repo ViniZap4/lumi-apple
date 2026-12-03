@@ -48,6 +48,8 @@ extension Ops {
     /// Multi-note planners, by registry name.
     static let multiPlanners: [String: MultiPlanner] = [
         "note.create": planNoteCreate,
+        "note.move": planNoteMove,
+        "links.convert": planLinksConvert,
         "board.create": planBoardCreate,
         "canvas.create": planCanvasCreate,
         "card.promote": planCardPromote,
@@ -80,6 +82,7 @@ extension Ops {
         if ctx.frontmatter != frontmatterExternal && ctx.frontmatter != frontmatterInline {
             throw errf(errInvalidArgs, "ctx.frontmatter must be external or inline")
         }
+        try checkLinkStyle(ctx)
         let plan: Plan
         do { plan = try p(text, args, ctx) } catch { throw asOpError(error) }
         let es: [OpEdit]
@@ -105,6 +108,7 @@ extension Ops {
         guard let p = multiPlanners[name] else { throw errf(errUnknownOp, "unknown op \"\(name)\"") }
         let ctx = ctxIn.copy()
         if ctx.frontmatter.isEmpty { ctx.frontmatter = frontmatterExternal }
+        try checkLinkStyle(ctx)
         let steps: [RawStep]
         let res: JV?
         do { (steps, res) = try p(input, args, ctx) } catch { throw asOpError(error) }
@@ -114,7 +118,7 @@ extension Ops {
             do { es = try OpsEdits.normalize(s.text, s.edits) } catch {
                 throw OpError(code: "internal", message: "planner produced bad edits for \(s.note): \(error)")
             }
-            var st = OpStep(note: s.note, create: s.create, kind: s.kind, edits: OpsEdits.toWire(s.text, es),
+            var st = OpStep(note: s.note, create: s.create, moveTo: s.moveTo, kind: s.kind, edits: OpsEdits.toWire(s.text, es),
                             inverse: OpsEdits.toWire(OpsEdits.apply(s.text, es), OpsEdits.inverse(s.text, es)))
             if let m = s.meta, !m.isEmpty {
                 st.meta = m
