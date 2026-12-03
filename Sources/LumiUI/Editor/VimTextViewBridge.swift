@@ -979,6 +979,9 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     /// Re-resolve the cursor shape for the current mode and move the
     /// overlay to the cursor's cell.
     func updateCursor() {
+        // Peers follow the focused editor's caret and mode (a second
+        // pane on the same note must not fight over it).
+        if isEditorFocused { controller?.publishPresence() }
         guard let controller, controller.vimEnabled else {
             cursorView.isHidden = true
             stopBlink()
@@ -1414,6 +1417,23 @@ extension VimAppKitTextView: RemoteCaretGeometry {
     }
 
     var remoteTextLength: Int { (string as NSString).length }
+
+    var remoteText: NSString { string as NSString }
+
+    func remoteCharacterCell(at offset: Int, eol: Bool) -> (rect: CGRect, glyph: NSAttributedString?)? {
+        let ns = string as NSString
+        guard offset >= 0, offset <= ns.length else { return nil }
+        if eol || offset >= ns.length {
+            return cellRect(for: NSRange(location: offset, length: 0)).map { ($0, nil) }
+        }
+        let len = offset + 1 < ns.length && UTF16.isLeadSurrogate(ns.character(at: offset)) ? 2 : 1
+        let range = NSRange(location: offset, length: len)
+        guard let rect = cellRect(for: range) else { return nil }
+        let text = ns.substring(with: range)
+        guard text != "\t" else { return (rect, nil) }
+        let font = (textStorage?.attribute(.font, at: offset, effectiveRange: nil) as? NSFont) ?? editorFont
+        return (rect, NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: RemoteNameTagView.ink]))
+    }
 }
 
 #elseif canImport(UIKit)
@@ -1781,6 +1801,7 @@ final class VimUIKitTextView: UITextView, EditorTextSurface {
     }
 
     func updateCursor() {
+        if isFirstResponder { controller?.publishPresence() }
         guard let controller, controller.vimEnabled else {
             cursorView.isHidden = true
             stopBlink()

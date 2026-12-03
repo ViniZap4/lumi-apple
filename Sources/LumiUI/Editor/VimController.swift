@@ -744,6 +744,41 @@ public final class VimController {
         return NSRange(location: from, length: to - from)
     }
 
+    /// The selection peers see (CRDT-CLIENT-PROTOCOL §4.5), in
+    /// y-codemirror's terms: positions between characters, and a
+    /// visual selection that includes the character under the cursor —
+    /// forward, `head` sits after it; backward, `anchor` sits after the
+    /// anchor character. Peers draw their block on `head - 1` / `head`.
+    public var presenceSelection: (anchor: Int, head: Int) {
+        guard vimEnabled else {
+            let sel = surface?.currentSelection ?? NSRange(location: cursorUTF16Offset, length: 0)
+            return (sel.location, NSMaxRange(sel))
+        }
+        guard case let .visual(kind, anchor) = state.mode else {
+            return (cursorUTF16Offset, cursorUTF16Offset)
+        }
+        let cursor = buffer.cursor
+        let count = buffer.text.count
+        let forward = cursor >= anchor
+        switch kind {
+        case .characterwise, .block:
+            return forward
+                ? (utf16Offset(of: anchor), utf16Offset(of: min(count, cursor + 1)))
+                : (utf16Offset(of: min(count, anchor + 1)), utf16Offset(of: cursor))
+        case .linewise:
+            let range = selectionUTF16Range
+            return forward ? (range.location, NSMaxRange(range)) : (NSMaxRange(range), range.location)
+        }
+    }
+
+    /// Tell peers where this editor's caret is and its shape (throttled
+    /// by the session). Read-only / local notes publish nothing.
+    func publishPresence() {
+        guard let doc = document, doc.isEditable, let presence = doc as? PresencePublishing else { return }
+        let sel = presenceSelection
+        presence.publishPresence(anchor: sel.anchor, head: sel.head, mode: PeerMode(vim: state.mode, vimEnabled: vimEnabled))
+    }
+
     /// Native selection to show: the visual range (character / line
     /// visual) or a caret at the cursor. The cursor itself is drawn by
     /// the editor's cursor overlay (block / bar / underline).

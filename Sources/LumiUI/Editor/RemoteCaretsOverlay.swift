@@ -6,14 +6,18 @@ import AppKit
 import QuartzCore
 
 // Remote collaborators in the Mac editor (Source and Live Preview),
-// matching the web's y-codemirror look (NoteEditor.svelte `.cm-ySelection*`
-// + app.css `peer-*` keyframes; DESIGN-LANGUAGE §6.6):
-//   - a 2 px caret in the peer's colour with a 6 px head dot ringed in the
-//     editor background;
+// matching the web (lib/remote-presence.ts + editor-theme.ts
+// `.cm-ySelection*` / `.cm-peer-*`; DESIGN-LANGUAGE §6.6):
+//   - the caret keeps the PEER's editing mode (awareness `mode`,
+//     CRDT-CLIENT-PROTOCOL §4.5): a block over the character in vim
+//     NORMAL / VISUAL (the character re-drawn in dark ink), an underline
+//     in REPLACE, a 2 px line with a 6 px head dot (ringed in the editor
+//     background) in INSERT or without vim;
 //   - their selection tinted with `colorLight`;
 //   - a name tag (dark ink on the peer colour) that pops in on bouncy at
-//     every move of the peer, holds ~2.2 s and fades; hovering the caret
-//     shows it again;
+//     every move of the peer, holds 1.5 s and fades; hovering the caret
+//     shows it again. It hangs below the caret on the first visible
+//     line instead of peeking out above the viewport;
 //   - a caret idle for 12 s dims to 45 %.
 // The caret GLIDES on the named glide spring (≤ 220 ms) only when the
 // peer moved; when it shifts because the local user typed it snaps (the
@@ -35,10 +39,10 @@ func remoteColor(_ hex: String) -> NSColor {
                    blue: CGFloat(v & 0xFF) / 255, alpha: 1)
 }
 
-/// Timings shared with the web (`peer-label` 3.2 s with a 0.4 s delay,
-/// 70 % hold ≈ 2.2 s; `peer-caret-idle` 12 s, 80 % hold).
+/// Timings shared with the web (remote-presence.ts `LABEL_HOLD_MS`
+/// 1.5 s, `IDLE_MS` 12 s).
 enum RemoteCaretTiming {
-    static let tagHold: TimeInterval = 2.2
+    static let tagHold: TimeInterval = 1.5
     static let tagFade: TimeInterval = 0.4
     static let idleHold: TimeInterval = 9.6
     static let idleFade: TimeInterval = 2.4
@@ -63,11 +67,16 @@ final class RemoteSelectionView: NSView {
     }
 }
 
-/// One peer's caret: 2 px bar + head dot.
+/// One peer's caret in their mode's shape: a 2 px bar + head dot, a
+/// block over the character (re-drawn in dark ink) or an underline.
 final class RemoteCaretView: NSView {
     var color: NSColor = .systemBlue { didSet { needsDisplay = true } }
     var ring: NSColor = .textBackgroundColor { didSet { needsDisplay = true } }
-    /// Local geometry: the bar sits at x 4…6 from y `top` down.
+    var shape: PeerCaretShape = .bar { didSet { if shape != oldValue { needsDisplay = true } } }
+    /// The covered character (block), drawn in `RemoteNameTagView.ink`.
+    var glyph: NSAttributedString? { didSet { if glyph != oldValue { needsDisplay = true } } }
+    /// Local geometry: the bar sits at x 4…6 from y `top` down; a block
+    /// / underline fills x `inset`… for the cell's width.
     static let inset: CGFloat = 5
     static let top: CGFloat = 6
 
@@ -75,18 +84,42 @@ final class RemoteCaretView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    override func draw(_ dirtyRect: NSRect) {
-        color.setFill()
-        NSRect(x: Self.inset - 1, y: Self.top, width: 2, height: max(0, bounds.height - Self.top)).fill()
-        ring.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: 10, height: 10)).fill()
-        color.setFill()
-        NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 6, height: 6)).fill()
+    /// The covered cell in local coordinates.
+    var cellRect: CGRect {
+        CGRect(x: Self.inset, y: Self.top, width: max(0, bounds.width - Self.inset * 2), height: max(0, bounds.height - Self.top))
     }
 
-    /// Frame for a caret cell (the insertion point at `cell.minX`).
-    static func frame(for cell: CGRect) -> CGRect {
-        CGRect(x: cell.minX - inset, y: cell.minY - top, width: inset * 2, height: cell.height + top)
+    override func draw(_ dirtyRect: NSRect) {
+        switch shape {
+        case .bar:
+            color.setFill()
+            NSRect(x: Self.inset - 1, y: Self.top, width: 2, height: max(0, bounds.height - Self.top)).fill()
+            ring.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 0, y: 0, width: 10, height: 10)).fill()
+            color.setFill()
+            NSBezierPath(ovalIn: NSRect(x: 2, y: 2, width: 6, height: 6)).fill()
+        case .block:
+            let r = cellRect
+            color.withAlphaComponent(0.82 * color.alphaComponent).setFill()
+            NSBezierPath(roundedRect: r, xRadius: 1, yRadius: 1).fill()
+            if let glyph {
+                NSGraphicsContext.saveGraphicsState()
+                NSBezierPath(rect: r).addClip()
+                glyph.draw(at: r.origin)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+        case .underline:
+            let r = cellRect
+            color.setFill()
+            NSRect(x: r.minX, y: r.maxY - 2, width: r.width, height: 2).fill()
+        }
+    }
+
+    /// Frame for a caret cell: the insertion point at `cell.minX` (bar)
+    /// or the whole character cell (block / underline).
+    static func frame(for cell: CGRect, shape: PeerCaretShape = .bar) -> CGRect {
+        let width = shape == .bar ? 0 : cell.width
+        return CGRect(x: cell.minX - inset, y: cell.minY - top, width: width + inset * 2, height: cell.height + top)
     }
 }
 
@@ -149,6 +182,12 @@ final class RemoteNameTagView: NSView {
 protocol RemoteCaretGeometry: AnyObject {
     /// Insertion-point cell for a UTF-16 offset (view coordinates).
     func remoteCaretCell(at offset: Int) -> CGRect?
+    /// The character cell a block / underline covers at `offset` (one
+    /// space wide when `eol`), and the character in its font (nil at
+    /// line end and for tabs).
+    func remoteCharacterCell(at offset: Int, eol: Bool) -> (rect: CGRect, glyph: NSAttributedString?)?
+    /// The note text (UTF-16), for the caret shape rules.
+    var remoteText: NSString { get }
     /// Line-fragment rects covering a UTF-16 range (view coordinates).
     func remoteSelectionRects(_ range: NSRange) -> [CGRect]
     var remoteTextLength: Int { get }
@@ -219,6 +258,7 @@ final class RemoteCaretsOverlay {
             let fresh = peers[c.clientID] == nil
             p.cursor = c
             p.caret.color = remoteColor(c.color)
+            p.caret.shape = c.mode.shape
             p.tag.color = remoteColor(c.color)
             p.tag.name = c.name
             peers[c.clientID] = p
@@ -276,21 +316,35 @@ final class RemoteCaretsOverlay {
 
     private func place(_ id: UInt64, animated: Bool) {
         guard let p = peers[id], let geometry else { return }
-        let head = min(max(0, p.cursor.head), geometry.remoteTextLength)
-        guard let cell = geometry.remoteCaretCell(at: head) else {
+        let length = geometry.remoteTextLength
+        let anchor = min(max(0, p.cursor.anchor), length)
+        let head = min(max(0, p.cursor.head), length)
+        let shape = PeerCaretCell(mode: p.cursor.mode, anchor: anchor, head: head, text: geometry.remoteText)
+        var cell: CGRect?
+        var glyph: NSAttributedString?
+        if shape.shape == .bar {
+            cell = geometry.remoteCaretCell(at: head)
+        } else if let c = geometry.remoteCharacterCell(at: shape.at, eol: shape.eol) {
+            cell = c.rect
+            glyph = c.glyph
+        }
+        guard let cell else {
             p.caret.isHidden = true
             p.tag.isHidden = true
             return
         }
         p.caret.isHidden = false
         p.tag.isHidden = false
-        let caretFrame = RemoteCaretView.frame(for: cell)
+        p.caret.glyph = glyph
+        let caretFrame = RemoteCaretView.frame(for: cell, shape: shape.shape)
         let tagSize = RemoteNameTagView.size(for: p.cursor.name)
         let pad = RemoteNameTagView.shadowPad
         // Above the line (web `top: -1.55em`), or below it when the
-        // caret is on the first visual line.
+        // caret is on the first VISIBLE line (the clip view would cut
+        // it off, or it would peek out under the chrome above).
+        let visibleTop = host?.visibleRect.minY ?? 0
         var tagY = cell.minY + 1 - RemoteNameTagView.height - pad
-        if tagY + pad < 0 { tagY = cell.maxY - 1 - pad }
+        if tagY + pad < max(0, visibleTop) { tagY = cell.maxY - 1 - pad }
         var tagX = cell.minX - 2 - pad
         if let host, tagX + tagSize.width > host.bounds.maxX { tagX = max(0, host.bounds.maxX - tagSize.width) }
         let tagFrame = CGRect(origin: CGPoint(x: tagX, y: tagY), size: tagSize)
