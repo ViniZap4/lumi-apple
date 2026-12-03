@@ -26,6 +26,15 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// `Space n d`: today's daily note (SPEC-KEYMAP §3.1 "new daily").
     case newDaily = "nd"
 
+    /// `Space n t`: "Nova nota a partir de modelo…" (SPEC-TEMPLATES §6.2).
+    case newFromTemplate = "nt"
+    /// `Space i t`: "Inserir modelo…" at the editor's caret.
+    case insertTemplate = "it"
+    /// `Space t n`: "Transformar tarefa em nota" (the caret's task).
+    case promoteTask = "tn"
+    /// `Space t t`: toggle the caret's task (SPEC-KEYMAP §3.1).
+    case toggleTask = "tt"
+
     /// `Space g h`: back to Início (HOME.md, owner 2026-12-03); also
     /// `:inicio` and the palette's "Início".
     case goHome = "gh"
@@ -34,6 +43,13 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     public var readOnly: Bool {
         self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
     }
+
+    /// Needs the focused editor's caret (`Space i t`, `t n`, `t t`).
+    public var editorOnly: Bool { self == .insertTemplate || self == .promoteTask || self == .toggleTask }
+
+    /// Needs `note.create` (the palette runs the others with `note.edit`
+    /// or less; their handlers check the rest).
+    public var needsCreate: Bool { !readOnly && self != .insertTemplate && self != .toggleTask }
 
     /// Runs with no book open (Início is not a book's).
     public var needsBook: Bool { self != .goHome }

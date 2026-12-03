@@ -121,10 +121,13 @@ public struct OpsExecutorClient: Sendable {
         self.retryDelay = retryDelay
     }
 
-    /// Run ops on one vault.
+    /// Run ops on one vault. `linkStyle` (SPEC-OPS §10.1) is sent only
+    /// when it is `wiki`, so older servers keep working.
     public func run(vaultID: UUID, ops: [OpCall], idempotencyKey: String = ULID.make(),
-                    dryRun: Bool = false, includeEdits: Bool = false) async throws(LumiAPIError) -> OpsResponse {
-        let body = Self.requestBody(ops: ops, idempotencyKey: idempotencyKey, dryRun: dryRun, includeEdits: includeEdits)
+                    dryRun: Bool = false, includeEdits: Bool = false,
+                    linkStyle: LinkFormat = .markdown) async throws(LumiAPIError) -> OpsResponse {
+        let body = Self.requestBody(ops: ops, idempotencyKey: idempotencyKey, dryRun: dryRun, includeEdits: includeEdits,
+                                    linkStyle: linkStyle)
         let path = "/api/vaults/\(vaultID.uuidString.lowercased())/ops"
         return try await send(path: path, body: body)
     }
@@ -135,11 +138,13 @@ public struct OpsExecutorClient: Sendable {
         return try await send(path: "/api/changesets/\(id)/revert", body: Data("{}".utf8))
     }
 
-    static func requestBody(ops: [OpCall], idempotencyKey: String, dryRun: Bool, includeEdits: Bool) -> Data {
+    static func requestBody(ops: [OpCall], idempotencyKey: String, dryRun: Bool, includeEdits: Bool,
+                            linkStyle: LinkFormat = .markdown) -> Data {
         var obj: [String: Any] = [
             "idempotency_key": idempotencyKey,
             "ops": ops.map(\.jv.foundation),
         ]
+        if linkStyle == .wiki { obj["link_style"] = "wiki" }
         if dryRun { obj["dry_run"] = true }
         if includeEdits { obj["include_edits"] = true }
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
