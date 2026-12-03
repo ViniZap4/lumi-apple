@@ -11,7 +11,7 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Section: String, CaseIterable, Identifiable {
-        case general, appearance, editor, vim, navigation, chrome, calendar, ai
+        case general, appearance, editor, vim, navigation, chrome, calendar, tasks, ai
         var id: String { rawValue }
         var label: String {
             switch self {
@@ -22,6 +22,7 @@ struct SettingsSheet: View {
             case .navigation: return "Navigation"
             case .chrome: return "Chrome"
             case .calendar: return "Calendário"
+            case .tasks: return "Tarefas"
             case .ai: return "IA e agentes"
             }
         }
@@ -34,6 +35,7 @@ struct SettingsSheet: View {
             case .navigation: return "rectangle.3.group"
             case .chrome: return "macwindow"
             case .calendar: return "calendar"
+            case .tasks: return "checklist"
             case .ai: return "sparkles"
             }
         }
@@ -138,6 +140,7 @@ struct SettingsSheet: View {
                 case .navigation: navigationSection
                 case .chrome: chromeSection
                 case .calendar: CalendarSettingsView()
+                case .tasks: TaskStatusSettingsView()
                 case .ai: AIAgentsSettingsView()
                 }
             }
@@ -170,6 +173,7 @@ struct SettingsSheet: View {
         case .navigation: return "tree browser preview density"
         case .chrome: return "what's shown around the content — bars, badges"
         case .calendar: return "lembretes, nota diária e fuso do livro, assinaturas de calendário (.ics)"
+        case .tasks: return "status das tarefas do livro: [ ] [x] [/] [-] [!] … e modificadores [x!]"
         case .ai: return "tokens de agente (lumi mcp), consentimentos"
         }
     }
