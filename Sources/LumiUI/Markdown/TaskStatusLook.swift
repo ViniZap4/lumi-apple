@@ -119,3 +119,44 @@ public struct TaskStatusGlyph: View {
             .accessibilityLabel(resolved.label)
     }
 }
+
+/// The status picker as SwiftUI menu items (context menus on cards,
+/// agenda rows, Início): the book's statuses and the modifiers.
+public struct TaskStatusPickerItems: View {
+    let symbol: String
+    let modifier: String
+    let pick: (TaskStatusChange) -> Void
+    let set: StatusSet
+
+    public init(symbol: String, modifier: String, set: StatusSet = OpsLive.activeStatuses, pick: @escaping (TaskStatusChange) -> Void) {
+        self.symbol = symbol
+        self.modifier = modifier
+        self.set = set
+        self.pick = pick
+    }
+
+    public var body: some View {
+        Menu("Status") {
+            ForEach(set.list, id: \.symbol) { st in
+                Button {
+                    pick(.set(symbol: st.symbol.str, modifier: nil))
+                } label: {
+                    Label("\(st.name.str)  [\(st.symbol.str)]\(st.symbol.str == symbol ? "  ✓" : "")",
+                          systemImage: TaskStatusLook.symbol(st.icon.str))
+                }
+            }
+            Divider()
+            ForEach(TaskModifier.all, id: \.symbol) { m in
+                Button {
+                    pick(.set(symbol: nil, modifier: m.symbol.str))
+                } label: {
+                    Label("\(m.name.str)\(m.symbol.str == modifier ? "  ✓" : "")",
+                          systemImage: TaskStatusLook.modifierSymbol(m.symbol.str) ?? "circle")
+                }
+            }
+            if !modifier.isEmpty {
+                Button("Sem modificador") { pick(.set(symbol: nil, modifier: "")) }
+            }
+        }
+    }
+}

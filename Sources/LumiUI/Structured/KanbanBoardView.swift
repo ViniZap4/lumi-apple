@@ -514,7 +514,8 @@ public struct KanbanBoardView: View {
                            selected: model.detailCard?.id == vm.id,
                            confirming: model.confirmKey == vm.id, editable: model.canMoveCards,
                            showCheckbox: model.showCheckboxes,
-                           onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) })
+                           onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) },
+                           onStatus: { change in model.setCursor(KanbanCursor(lane: li, card: ci)); model.setStatus(vm, change) })
                 .equatable()
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.cardFrames[vm.id] = $0 }
                 .contentShape(Rectangle())
@@ -677,6 +678,9 @@ struct KanbanCardView: View, Equatable {
     /// by default, done is the complete lane; `x` / `gt` still toggle.
     var showCheckbox: Bool = false
     let onToggle: () -> Void
+    /// Status changes (click on a status icon cycles; the context menu
+    /// picks; SPEC-PROJECTS §2.3). nil = read-only.
+    var onStatus: ((TaskStatusChange) -> Void)?
     @Environment(\.theme) private var theme
     @State private var hovering = false
 
@@ -689,12 +693,21 @@ struct KanbanCardView: View, Equatable {
     /// is under the pointer / focused (it was noise on every card, #20).
     private var showBox: Bool { card.checked || ((hovering || focused) && editable) }
     /// The box takes room only when the board opted in.
-    private var hasBox: Bool { card.hasCheckbox && showCheckbox }
+    private var hasBox: Bool { card.hasCheckbox && (showCheckbox || card.hasStatus) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(alignment: .top, spacing: 6) {
-                if hasBox {
+                if card.hasStatus {
+                    // Non-plain markers always show (the status is content).
+                    Button { onStatus?(.cycle) } label: {
+                        TaskStatusGlyph(symbol: card.checkChar, modifier: card.checkModifier, size: 13)
+                    }
+                    .buttonStyle(.plain)
+                    .padding(.top, 1)
+                    .allowsHitTesting(editable && onStatus != nil)
+                    .help(TaskStatusLook.resolve(card.checkChar, modifier: card.checkModifier).label + " — clique avança, botão direito escolhe")
+                } else if hasBox {
                     Button(action: onToggle) {
                         Image(systemName: card.checked ? "checkmark.circle.fill" : "circle")
                             .font(.system(size: 13))
@@ -710,6 +723,11 @@ struct KanbanCardView: View, Equatable {
                 CompactProse(text: meta.title.isEmpty ? card.text.components(separatedBy: "\n").first ?? "" : meta.title)
                     .opacity(card.checked ? 0.55 : 1)
                     .strikethrough(card.checked, color: theme.textDim)
+            }
+            .contextMenu {
+                if editable, let onStatus {
+                    TaskStatusPickerItems(symbol: card.hasCheckbox ? card.checkChar : " ", modifier: card.checkModifier, pick: onStatus)
+                }
             }
             if meta.hasChips || !meta.body.isEmpty {
                 KanbanChips(meta: meta, today: today, done: card.checked)

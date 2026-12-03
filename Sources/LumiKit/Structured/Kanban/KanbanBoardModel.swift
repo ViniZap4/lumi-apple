@@ -619,6 +619,15 @@ public final class KanbanBoardModel {
         cardOp(vm, reading: true) { c in address(c).map { OpRequest("card.toggle", .obj(["card": $0])) } }
     }
 
+    /// `card.setStatus` (a click cycles, the picker sets; SPEC-PROJECTS
+    /// §2.3). A card without a checkbox gains `[<symbol>] `.
+    @discardableResult
+    public func setStatus(_ vm: CardVM, _ change: TaskStatusChange) -> Bool {
+        let ok = cardOp(vm, reading: true) { c in address(c).map { change.op("card", $0, board: true) } }
+        if ok { focusAfter(vm.card.lane, vm.card.index) }
+        return ok
+    }
+
     /// The card's dates (every line; SPEC-DATES §1).
     public func dates(_ vm: CardVM) -> Ops.Dates {
         var d = Ops.Dates()

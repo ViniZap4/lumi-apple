@@ -39,6 +39,13 @@ public struct KanbanCard: Sendable, Equatable {
     public var text: String
     /// Indentation of continuation lines (common prefix), "" if single line.
     public var indent: String
+    /// The compound marker's modifier (`!`, `?`, `*`), "" when none.
+    public var checkModifier: String = ""
+
+    /// A non-plain status marker (shown even when the board hides boxes).
+    public var hasStatus: Bool {
+        hasCheckbox && !TaskStatusText.Marker(symbol: checkChar, modifier: checkModifier).isPlain
+    }
 }
 
 public struct KanbanLane: Sendable, Equatable {
@@ -144,7 +151,8 @@ public enum Kanban {
     static let fmOpen = Rx("^---[ \\t]*$")
     static let fmClose = Rx("^(?:---|\\.\\.\\.)[ \\t]*$")
     static let lane = Rx("^##(?:[ \\t]+(.*?))?[ \\t]*$")
-    static let item = Rx("^([-*+])[ \\t]+(?:\\[(.)\\](?=[ \\t]|$)[ \\t]?)?")
+    /// `[s]` or a compound `[sm]` (LFM 1.3, SPEC-PROJECTS §2.2).
+    static let item = Rx("^([-*+])[ \\t]+(?:\\[([^\\[\\]\\r\\n])([!?*])?\\](?=[ \\t]|$)[ \\t]?)?")
     static let itemNoBox = Rx("^([-*+])[ \\t]+")
     static let settingsRx = Rx("^%%[ \\t]*kanban:settings")
     static let archive = Rx("^\\*\\*\\*[ \\t]*$")
@@ -340,14 +348,15 @@ public enum Kanban {
                 let hasCheckbox = boxChar != nil
                 let checkOffset = hasCheckbox ? l.start + (ls.substring(to: matchLen) as NSString).range(of: "[").location + 1 : -1
                 let marker = im.group(1, in: l.s) ?? "-"
-                let card = KanbanCard(
+                var card = KanbanCard(
                     index: ln.cards.count, lane: ln.index, start: l.start, end: lines[last].end,
                     raw: ns.substring(with: NSRange(location: l.start, length: lines[last].end - l.start)),
                     marker: marker, hasCheckbox: hasCheckbox, checkOffset: checkOffset,
-                    checkChar: boxChar ?? " ", checked: hasCheckbox && boxChar != " ",
+                    checkChar: boxChar ?? " ", checked: hasCheckbox && OpsLive.activeStatuses.of(GS(boxChar ?? " ")).isDone,
                     textStart: l.start + matchLen, textEnd: lines[last].cEnd,
                     text: textLines.joined(separator: "\n"), indent: ind
                 )
+                if hasCheckbox { card.checkModifier = im.group(3, in: l.s) ?? "" }
                 if let idx = markerCounts.firstIndex(where: { $0.0 == marker }) {
                     markerCounts[idx].1 += 1
                 } else {
