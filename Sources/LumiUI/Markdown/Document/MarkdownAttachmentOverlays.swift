@@ -148,7 +148,7 @@ final class MarkdownAttachmentOverlays {
                 x: rect.minX + origin.x,
                 y: rect.minY + origin.y,
                 width: rect.width,
-                height: attachment.height
+                height: attachment.height(at: rect.width)
             ).integral
             if var entry = mounted[key] {
                 if entry.width != frame.width || mountedGeneration[key] != environmentGeneration || entry.tableAnchor != anchor {
@@ -157,6 +157,11 @@ final class MarkdownAttachmentOverlays {
                     update(entry.host, attachment: attachment, width: frame.width, anchor: anchor)
                     mounted[key] = entry
                     mountedGeneration[key] = environmentGeneration
+                    // A new width (pane resize, split preview) wraps the
+                    // content differently: measure now, not a frame late.
+                    if record(height: measure(entry.host, width: frame.width), for: attachment, width: frame.width) {
+                        heightsChanged = true
+                    }
                 }
                 if entry.view.frame != frame { entry.view.frame = frame }
             } else {
@@ -170,7 +175,7 @@ final class MarkdownAttachmentOverlays {
                 // right here, so content with a known size lands at its
                 // real height on the very first pass.
                 if record(height: measure(host, width: frame.width), for: attachment, width: frame.width) {
-                    entry.view.frame.size.height = attachment.height
+                    entry.view.frame.size.height = attachment.height(at: frame.width)
                     heightsChanged = true
                 }
             }
@@ -223,14 +228,16 @@ final class MarkdownAttachmentOverlays {
         guard height > 1, height.isFinite else { return false }
         let rounded = ceil(height)
         MarkdownAttachmentHeightCache.store(rounded, for: attachment.payload, width: width, scale: environment.style.scale)
-        guard abs(rounded - attachment.height) > 0.5 else { return false }
-        attachment.height = rounded
-        return true
+        // Per width: the same attachment may sit in another view (split
+        // preview, another pane) at another width.
+        return attachment.setHeight(rounded, at: width)
     }
 
-    private func reported(height: CGFloat, for attachment: MarkdownBlockAttachment) {
-        guard let entry = mounted[ObjectIdentifier(attachment)] else { return }
-        if record(height: height, for: attachment, width: entry.width) {
+    private func reported(height: CGFloat, for attachment: MarkdownBlockAttachment, width: CGFloat) {
+        // A late report from a root laid out at a width this view has
+        // since left must not set the current width's slot.
+        guard let entry = mounted[ObjectIdentifier(attachment)], entry.width == width else { return }
+        if record(height: height, for: attachment, width: width) {
             scheduleInvalidation()
         }
     }
@@ -276,7 +283,7 @@ final class MarkdownAttachmentOverlays {
             tableAnchor: anchor,
             onHeight: { [weak self, weak attachment] height in
                 guard let self, let attachment else { return }
-                self.reported(height: height, for: attachment)
+                self.reported(height: height, for: attachment, width: width)
             }
         )
     }
@@ -302,7 +309,13 @@ final class MarkdownAttachmentOverlays {
 
     private func measure(_ host: Host, width: CGFloat) -> CGFloat {
         #if canImport(AppKit)
-        return host.fittingSize.height
+        // The host runs with no sizing options (its frame is ours), which
+        // makes `fittingSize` zero: measure the natural height once with
+        // the intrinsic size on, then hand the frame back.
+        host.sizingOptions = [.intrinsicContentSize]
+        let h = host.fittingSize.height
+        host.sizingOptions = []
+        return h
         #else
         return host.sizeThatFits(in: CGSize(width: width, height: .greatestFiniteMagnitude)).height
         #endif

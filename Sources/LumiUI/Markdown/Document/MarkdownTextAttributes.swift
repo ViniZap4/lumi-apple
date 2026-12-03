@@ -183,6 +183,40 @@ final class MarkdownBlockAttachment: NSTextAttachment {
     /// Last known natural height. Seeded from the shared height cache or
     /// a per-kind estimate, corrected once the hosted view measures.
     var height: CGFloat
+    /// Measured heights per laid-out width (rounded points). One
+    /// attachment is shared by every view that renders the same block
+    /// (the fragment cache): the reader, a split preview and a resized
+    /// pane lay it out at different widths, and a wrapping table or code
+    /// block is a different height at each. A single `height` let the
+    /// last view to measure decide the others' slot, so a narrower view
+    /// drew the table over the paragraph below it (owner report
+    /// 2026-12-03, "Agenda e datas").
+    private var heightsByWidth: [Int: CGFloat] = [:]
+
+    private let heightsLock = NSLock()
+
+    /// The height to reserve at `width`: measured at that width, else the
+    /// last known height (any width).
+    func height(at width: CGFloat) -> CGFloat {
+        heightsLock.lock()
+        defer { heightsLock.unlock() }
+        // ±1 pt: the hosted frame is the slot made integral.
+        let w = Int(width.rounded())
+        return heightsByWidth[w] ?? heightsByWidth[w + 1] ?? heightsByWidth[w - 1] ?? height
+    }
+
+    /// Record the natural height measured at `width`. True when the slot
+    /// at that width changed.
+    @discardableResult
+    func setHeight(_ h: CGFloat, at width: CGFloat) -> Bool {
+        let old = height(at: width)
+        let w = Int(width.rounded())
+        heightsLock.lock()
+        heightsByWidth[w] = h
+        heightsLock.unlock()
+        height = h
+        return abs(old - h) > 0.5
+    }
     /// Text the attachment stands for, used by VoiceOver.
     let spokenText: String
     /// Rendered at the top level of the note (not in a list, quote or
@@ -235,7 +269,8 @@ final class MarkdownBlockAttachment: NSTextAttachment {
         proposedLineFragment: CGRect,
         position: CGPoint
     ) -> CGRect {
-        CGRect(x: 0, y: 0, width: max(1, proposedLineFragment.width), height: max(1, height))
+        let w = max(1, proposedLineFragment.width)
+        return CGRect(x: 0, y: 0, width: w, height: max(1, height(at: w)))
     }
 
     // Nothing to draw — the hosted view sits on top of this rect.
