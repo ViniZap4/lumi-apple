@@ -167,139 +167,79 @@ public final class LumiCRDT {
         return try result.get()
     }
 
-    // MARK: - Relative positions
+    // MARK: - Relative positions (read-only, CRDT protocol §4.5)
 
     /// Resolve Yjs relative positions (a peer's awareness `cursor`) to
     /// UTF-16 offsets in the current text — Yjs
     /// `createAbsolutePositionFromRelativePosition`. Nil when a position
-    /// cannot be resolved here: another type, an item we have not
-    /// received yet, or a deleted character.
+    /// cannot be resolved here: another type, or an item we have not
+    /// received yet. A deleted character resolves to where it was.
     ///
-    /// yswift 0.2.1 exposes neither StickyIndex nor item IDs, so this
-    /// never touches the replica: it clones the doc into a scratch
-    /// replica and, for each distinct item, applies a delete-set-only
-    /// update removing exactly that character — the delta yrs reports
-    /// (`retain r, delete 1`) is its index. Deletions accumulate in the
-    /// scratch doc and are mapped back to original offsets. One clone
-    /// per call; callers coalesce (never per keystroke).
+    /// Never mutates a YDoc (crash 2026-12-03): reads the cached
+    /// `YTextItemIndex` of the current state.
     public func resolve(_ positions: [YRelativePosition]) -> [Int?] {
         guard !positions.isEmpty else { return [] }
-        let length = self.length
-        var out = [Int?](repeating: nil, count: positions.count)
-        var wanted: [YItemID] = []
-        var seen = Set<YItemID>()
-        for (i, p) in positions.enumerated() where p.addresses(rootText: Self.textName) {
-            guard let item = p.item else {
-                out[i] = p.assoc >= 0 ? length : 0
-                continue
-            }
-            if seen.insert(item).inserted { wanted.append(item) }
+        readOnlyDepth += 1
+        defer { readOnlyDepth -= 1 }
+        let index = itemIndex()
+        let length = index?.length ?? self.length
+        return positions.map { p -> Int? in
+            guard p.addresses(rootText: Self.textName) else { return nil }
+            guard let item = p.item else { return p.assoc >= 0 ? length : 0 }
+            // Peers name real IDs; this replica stores them aliased (§15).
+            let local = YItemID(client: ClientIDMap.alias32(item.client), clock: item.clock)
+            return index?.index(of: local, assoc: p.assoc).map { min(length, $0) }
         }
-        guard !wanted.isEmpty else { return out }
-
-        let scratch = YDocument()
-        let text = scratch.getOrCreateText(named: Self.textName)
-        let collector = DeltaCollector()
-        let sub = text.observe { collector.record($0) }
-        defer { sub.cancel() }
-        let state = encodeStateAsUpdate()
-        scratch.transactSync { txn in try? txn.transactionApplyUpdate(update: Array(state)) }
-
-        var removed: [Int] = [] // original offsets, ascending
-        var found: [YItemID: Int] = [:]
-        for id in wanted {
-            collector.begin()
-            let probe = Self.deleteSetUpdate(client: id.client, clock: id.clock)
-            scratch.transactSync { txn in try? txn.transactionApplyUpdate(update: Array(probe)) }
-            let edits = collector.end()
-            guard edits.count == 1, let e = edits.first, e.length == 1, e.replacement.isEmpty else { continue }
-            var original = e.location
-            for d in removed {
-                if d <= original { original += 1 } else { break }
-            }
-            found[id] = original
-            removed.insert(original, at: removed.firstIndex { $0 > original } ?? removed.count)
-        }
-        for (i, p) in positions.enumerated() {
-            guard let item = p.item, let idx = found[item], p.addresses(rootText: Self.textName) else { continue }
-            out[i] = min(length, idx + (p.assoc < 0 ? 1 : 0))
-        }
-        return out
     }
 
     /// Yjs `createRelativePositionFromTypeIndex(ytext, index)` (assoc 0)
     /// for each UTF-16 index: the ID of the character at the index, or
     /// the end of the root type at/after the end. IDs name the server's
-    /// real client IDs (§15), so peers resolve them.
+    /// real client IDs (§15), so peers resolve them. Nil for a negative
+    /// index or when the state cannot be read.
     ///
-    /// yswift 0.2.1 exposes no item IDs: one scratch clone, and each
-    /// distinct index (highest first, so earlier ones stay valid)
-    /// deletes its character there — the transaction's delete set is
-    /// exactly that character's ID. The replica is never touched. Nil
-    /// for an index the probe cannot name. Callers throttle (never per
-    /// keystroke).
+    /// Never mutates a YDoc (crash 2026-12-03: the old scratch-delete
+    /// probe split a surrogate pair and yrs panicked on commit). One
+    /// state encode per call; the item index is rebuilt only when the
+    /// state changed, then each lookup is a binary search.
     public func relativePositions(at indexes: [Int]) -> [YRelativePosition?] {
-        let length = self.length
-        var out = [YRelativePosition?](repeating: nil, count: indexes.count)
-        var wanted = Set<Int>()
-        for (i, idx) in indexes.enumerated() {
-            if idx >= length {
-                out[i] = YRelativePosition(item: nil, tname: Self.textName, assoc: 0)
-            } else if idx >= 0 {
-                wanted.insert(idx)
-            }
+        readOnlyDepth += 1
+        defer { readOnlyDepth -= 1 }
+        let index = itemIndex()
+        let length = index?.length ?? self.length
+        return indexes.map { idx -> YRelativePosition? in
+            guard idx >= 0 else { return nil }
+            if idx >= length { return YRelativePosition(item: nil, tname: Self.textName, assoc: 0) }
+            guard let id = index?.id(at: idx) else { return nil }
+            return YRelativePosition(item: YItemID(client: clientIDs.real(id.client), clock: id.clock),
+                                     tname: Self.textName, assoc: 0)
         }
-        guard !wanted.isEmpty else { return out }
-        let scratch = YDocument()
-        let text = scratch.getOrCreateText(named: Self.textName)
+    }
+
+    /// The item index of the current state, cached by the state bytes
+    /// (a delete changes only the delete set, not the state vector).
+    /// Nil when the state uses something the reader does not model or
+    /// the rebuilt text disagrees with the replica: no caret beats a
+    /// wrong one.
+    private func itemIndex() -> YTextItemIndex? {
         let state = encodeStateAsUpdate()
-        scratch.transactSync { txn in try? txn.transactionApplyUpdate(update: Array(state)) }
-        var found: [Int: YItemID] = [:]
-        for idx in wanted.sorted(by: >) {
-            let raw: Data = scratch.transactSync { txn in
-                text.removeRange(start: UInt32(idx), length: 1, in: txn)
-                return Data(txn.transactionEncodeUpdate())
-            }
-            guard let real = try? clientIDs.outgoing(update: raw),
-                  let id = Self.firstDeleted(real) else { continue }
-            found[idx] = id
+        if let cache = itemIndexCache, cache.state == state { return cache.index }
+        var index = YTextItemIndex(state: state, rootName: Self.textName)
+        if let built = index, built.utf16.elementsEqual(text.utf16) == false {
+            assertionFailure("YTextItemIndex disagrees with the replica text")
+            index = nil
         }
-        for (i, idx) in indexes.enumerated() where idx >= 0 && idx < length {
-            if let id = found[idx] { out[i] = YRelativePosition(item: id, tname: Self.textName, assoc: 0) }
-        }
-        return out
+        itemIndexCache = (state, index)
+        return index
     }
 
-    /// First `(client, clock)` of a lib0-v1 update's delete set when the
-    /// update carries no structs (a pure deletion).
-    static func firstDeleted(_ update: Data) -> YItemID? {
-        do {
-            var off = 0
-            let (structClients, k0) = try YProtocol.readVarUint(update, offset: off); off += k0
-            guard structClients == 0 else { return nil }
-            let (dsClients, k1) = try YProtocol.readVarUint(update, offset: off); off += k1
-            guard dsClients >= 1 else { return nil }
-            let (client, k2) = try YProtocol.readVarUint(update, offset: off); off += k2
-            let (ranges, k3) = try YProtocol.readVarUint(update, offset: off); off += k3
-            guard ranges >= 1 else { return nil }
-            let (clock, _) = try YProtocol.readVarUint(update, offset: off)
-            return YItemID(client: client, clock: clock)
-        } catch {
-            return nil
-        }
-    }
+    /// Presence reads in progress; every mutating entry point asserts it
+    /// is zero (debug), so presence can never reach a yrs write.
+    private var readOnlyDepth = 0
+    private var itemIndexCache: (state: Data, index: YTextItemIndex?)?
 
-    /// lib0-v1 update with no structs and a delete set of exactly one
-    /// character `(client, clock)`.
-    static func deleteSetUpdate(client: UInt64, clock: UInt64) -> Data {
-        var d = Data()
-        YProtocol.writeVarUint(0, into: &d)      // no struct clients
-        YProtocol.writeVarUint(1, into: &d)      // one delete-set client
-        YProtocol.writeVarUint(client, into: &d)
-        YProtocol.writeVarUint(1, into: &d)      // one range
-        YProtocol.writeVarUint(clock, into: &d)
-        YProtocol.writeVarUint(1, into: &d)      // length 1
-        return d
+    private func assertMutable(_ function: StaticString = #function) {
+        assert(readOnlyDepth == 0, "\(function): presence code must never mutate the replica")
     }
 
     // MARK: - Remote
@@ -309,6 +249,7 @@ public final class LumiCRDT {
     /// edits for the editor; empty when nothing changed (V13).
     @discardableResult
     public func applyRemote(update: Data) throws -> [TextEdit] {
+        assertMutable()
         guard !update.isEmpty else { return [] }
         clientIDs.learn(update: update)
         collector.begin()
@@ -340,6 +281,7 @@ public final class LumiCRDT {
     /// and return the update to send.
     @discardableResult
     public func applyLocal(_ edits: [TextEdit], origin: LocalOrigin = .editor) -> LocalEditResult {
+        assertMutable()
         let live = edits.filter { !$0.isNoOp }
         guard !live.isEmpty else { return LocalEditResult(update: Data(), applied: true) }
         noteLocalChange()
@@ -369,6 +311,7 @@ public final class LumiCRDT {
     /// transaction. Never delete-all + insert-all (V6/V7).
     @discardableResult
     public func replaceText(with newText: String) -> (edit: TextEdit?, update: Data) {
+        assertMutable()
         noteLocalChange()
         let ytext = self.ytext
         defer { attributeAddedItems() }
@@ -390,6 +333,7 @@ public final class LumiCRDT {
     /// synced replica. Explicit user action only. Returns nil when the
     /// replica is not empty.
     public func initialiseFromFile(_ body: String) -> Data? {
+        assertMutable()
         let ytext = self.ytext
         let update = doc.transactSync(origin: Self.initOrigin) { txn -> Data? in
             guard ytext.length(in: txn) == 0, !body.isEmpty else { return nil }
@@ -430,6 +374,7 @@ public final class LumiCRDT {
     }
 
     private func runUndo(items: Int, _ step: (YUndoManager<UndoMeta>) throws -> Bool) -> ReplicaChange {
+        assertMutable()
         let before = rawStateVector()
         collector.begin()
         for _ in 0..<items {

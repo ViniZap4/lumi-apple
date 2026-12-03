@@ -72,6 +72,39 @@ public struct YRelativePosition: Sendable, Hashable {
         return ["type": id(type), "tname": tname.map { $0 as Any } ?? NSNull(), "item": id(item), "assoc": assoc]
     }
 
+    /// Yjs `encodeRelativePosition` (lib0 v1): `0, ID` for an item,
+    /// `1, varString` for a root type name, `2, ID` for a nested type,
+    /// then `assoc` as a signed varint. Nil for a position with no
+    /// anchor.
+    public func encoded() -> Data? {
+        var d = Data()
+        if let item {
+            d.append(0)
+            YProtocol.writeVarUint(item.client, into: &d)
+            YProtocol.writeVarUint(item.clock, into: &d)
+        } else if let tname {
+            d.append(1)
+            let utf8 = Data(tname.utf8)
+            YProtocol.writeVarUint(UInt64(utf8.count), into: &d)
+            d.append(utf8)
+        } else if let type {
+            d.append(2)
+            YProtocol.writeVarUint(type.client, into: &d)
+            YProtocol.writeVarUint(type.clock, into: &d)
+        } else {
+            return nil
+        }
+        // lib0 writeVarInt: sign in bit 6 of the first byte.
+        var n = UInt64(assoc.magnitude)
+        d.append((n > 0x3f ? 0x80 : 0) | (assoc < 0 ? 0x40 : 0) | UInt8(n & 0x3f))
+        n >>= 6
+        while n > 0 {
+            d.append((n > 0x7f ? 0x80 : 0) | UInt8(n & 0x7f))
+            n >>= 7
+        }
+        return d
+    }
+
     /// Sticks to the character on its left (`assoc < 0`).
     public var sticksLeft: Bool { assoc < 0 }
 
