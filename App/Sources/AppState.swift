@@ -212,6 +212,10 @@ final class AppState {
     var showHelp = false
     /// Members / roles / invites / audit / rename / delete for the open book.
     var showBookSettings = false
+    /// The book settings tab to open on ("Pastas" from the palette).
+    var bookSettingsTab: BookSettingsTab = .general
+    /// The template picker (SPEC-TEMPLATES §6.2), when open.
+    var templatePicker: TemplatePickerRequest?
     /// Agenda / calendar of the open book (SPEC-DATES §7.3).
     let dates = DatesState()
     /// Início (HOME.md): the launch screen across books.
@@ -448,6 +452,7 @@ final class AppState {
         }
         reminders.start()
         DatesHooks.onReminderSet = { [weak self] in self?.reminders.requestPermissionIfNeeded() }
+        TemplateHooks.onPromoteCard = { [weak self] in self?.promoteCardFromBoard($0) }
         // "Ao abrir o lumi" (HOME.md): Início by default; a deep link that
         // arrived first keeps its target.
         if launchedByLink {

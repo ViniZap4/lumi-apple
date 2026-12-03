@@ -11,6 +11,8 @@ extension AppState {
             showToast("you can't create notes in this book (note.create)", tone: .warning)
             return
         }
+        // The folder rules may have changed on the server (§6.1).
+        if case .remote = explorer.source { refreshBookSettings() }
         explorer.prompt = .init(kind: .create, text: "")
     }
 
@@ -47,6 +49,14 @@ extension AppState {
             openDaily()
         case .goHome:
             showInicio()
+        case .newFromTemplate:
+            beginNewFromTemplate()
+        case .insertTemplate:
+            beginInsertTemplate()
+        case .promoteTask:
+            promoteTaskAtCaret()
+        case .toggleTask:
+            toggleTaskAtCaret()
         }
     }
 
@@ -122,6 +132,9 @@ extension AppState {
         let isFolder = !board && input.hasSuffix("/")
         let rel = NoteTree.normalizePath(dir.isEmpty ? input : dir + "/" + input)
         guard !rel.isEmpty else { return }
+        // A folder rule (SPEC-TEMPLATES §3) names, fills or shapes the
+        // note: note.create instead of the plain create.
+        if !isFolder, await createByRule(rel: rel, board: board) { return }
         switch explorer.source {
         case .local:
             guard let target = explorer.localDirURL(isFolder ? rel : NoteTree.dirOf(rel)) else { return }

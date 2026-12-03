@@ -537,7 +537,8 @@ struct InicioHost: View {
                     action: { appState.runInicioAction($0) },
                     newBook: { appState.showNewBook = true },
                     linkBook: { appState.showLinkFolder = true },
-                    select: { n in appState.withMotion(.travel) { appState.inicio.nav = n } }
+                    select: { n in appState.withMotion(.travel) { appState.inicio.nav = n } },
+                    promote: { appState.promoteAgendaEntry($0) }
                 ),
                 filter: s.filter, filterTyping: s.filterTyping,
                 recentsScope: appState.inicioRecentsBook.flatMap { appState.books.book($0)?.name } ?? "Todos os livros"

@@ -118,7 +118,8 @@ extension AppState {
             toggle: { [weak self] e in self?.toggleAgendaItem(e) },
             reschedule: { [weak self] e, day in self?.rescheduleAgendaItem(e, to: day) },
             open: { [weak self] e, split in self?.openAgendaItem(e, split: split) },
-            openDay: { [weak self] day in self?.openDaily(day) }
+            openDay: { [weak self] day in self?.openDaily(day) },
+            promote: { [weak self] e in self?.promoteAgendaEntry(e) }
         )
     }
 

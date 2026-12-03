@@ -355,6 +355,8 @@ struct KanbanCardDetail: View {
                 HStack(spacing: 14) {
                     Button { model.archive(cur) } label: { Label("Arquivar", systemImage: "archivebox") }
                         .help("Move para ## Archive (desfaz com u)")
+                    Button { model.requestPromote(cur) } label: { Label("Promover a nota…", systemImage: "doc.badge.plus") }
+                        .help("Cria uma nota a partir do cartão (com um modelo) e troca o cartão por um link")
                     Spacer()
                     Button(role: .destructive) { confirmDelete = true } label: { Label("Excluir", systemImage: "trash") }
                         .foregroundStyle(theme.error)
