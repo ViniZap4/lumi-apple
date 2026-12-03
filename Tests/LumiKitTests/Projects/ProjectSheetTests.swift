@@ -388,3 +388,29 @@ struct ProjectMathTests {
         #expect(r.cells == ["title": "APP-1 L", "est": "3", "updated_at": "2026-12-01"])
     }
 }
+
+@Suite("Project keys (SPEC-KEYMAP §3.1)")
+struct ProjectLeaderTests {
+    @Test func leaderTree() {
+        #expect(LeaderCommand.forPaletteQuery("Pp")?.projectView?.view == "home")
+        #expect(LeaderCommand.forPaletteQuery("Pl")?.projectView?.plan == true)
+        #expect(LeaderCommand.forPaletteQuery("Pg")?.projectView?.view == "reports")
+        #expect(LeaderCommand.forPaletteQuery("pp") == nil) // Space p stays the split preview
+        for (q, k) in [("np", "project"), ("ns", "sprint"), ("nm", "milestone"), ("ne", "epic"), ("ni", "issue")] {
+            #expect(LeaderCommand.forPaletteQuery(q)?.projectCreate == k)
+            #expect(LeaderCommand.forPaletteQuery(q)?.needsCreate == true)
+        }
+        #expect(LeaderCommand.project.readOnly)
+        for v in ProjectViewKind.allCases {
+            #expect(LeaderCommand(rawValue: "P" + v.leaderKey)?.projectView?.view == v.rawValue)
+        }
+    }
+
+    @Test func editorMaps() {
+        let lhs = Set(VimState.defaultLeaderMaps.map(\.lhs))
+        for k in ["Pp", "Pb", "Pl", "Ps", "Pr", "Pi", "Pg", "np", "ns", "nm", "ne", "ni"] {
+            #expect(lhs.contains("<Space>" + k))
+        }
+        #expect(VimState.projectMaps.first?.rhs == ":lumi Pp<CR>")
+    }
+}
