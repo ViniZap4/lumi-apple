@@ -25,11 +25,15 @@ public struct TemplateVars: Equatable, Sendable {
     public var folder: GS
     public var source: GS
     public var task: GS
+    /// A new issue's KEY-n and its project's title (issue.create,
+    /// card.promote into a project); "" = left as written.
+    public var key: GS
+    public var project: GS
     /// Escape values for the inside of a JSON string (.canvas templates).
     public var json: Bool
 
     public init(title: GS = "", date: GS = "", time: GS = "", dateFormat: GS = "", book: GS = "",
-                folder: GS = "", source: GS = "", task: GS = "", json: Bool = false) {
+                folder: GS = "", source: GS = "", task: GS = "", key: GS = "", project: GS = "", json: Bool = false) {
         self.title = title
         self.date = date
         self.time = time
@@ -38,6 +42,8 @@ public struct TemplateVars: Equatable, Sendable {
         self.folder = folder
         self.source = source
         self.task = task
+        self.key = key
+        self.project = project
         self.json = json
     }
 
@@ -47,6 +53,7 @@ public struct TemplateVars: Equatable, Sendable {
         func g(_ k: GS) -> GS { v[k]?.strOr("") ?? "" }
         return TemplateVars(title: g("title"), date: g("date"), time: g("time"), dateFormat: g("date_format"),
                             book: g("book"), folder: g("folder"), source: g("source"), task: g("task"),
+                            key: g("key"), project: g("project"),
                             json: v["json"]?.isBool == true && v["json"]!.b)
     }
 }
@@ -180,7 +187,7 @@ extension Ops {
             var val = GS()
             var ok = true
             switch name {
-            case "title", "book", "folder", "source", "task":
+            case "title", "book", "folder", "source", "task", "key", "project":
                 if hasFmt {
                     ok = false
                     break
@@ -190,6 +197,8 @@ extension Ops {
                 case "book": (val, ok) = (v.book, !v.book.isEmpty)
                 case "folder": val = v.folder
                 case "source": val = v.source
+                case "key": (val, ok) = (v.key, !v.key.isEmpty)
+                case "project": (val, ok) = (v.project, !v.project.isEmpty)
                 default: val = v.task
                 }
                 if ok && v.json {

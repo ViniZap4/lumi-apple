@@ -225,10 +225,12 @@ extension Ops {
         let l = ls[i]
         let set = ctx.statuses
         let from = set.of(l.status), to = set.of(sym)
-        var es = statusEdits(l.s, l.start, l.box - l.start, l.boxLen, l.status, l.mod, sym, mod, from, to, ctx)
+        let nx0 = to.type == TaskStatus.done && !from.isDone ? nextOccurrenceLines([l.s], ctx.todayDate) : nil
+        // the completed occurrence of a recurring task keeps its ✅
+        var es = statusEdits(l.s, l.start, l.box - l.start, l.boxLen, l.status, l.mod, sym, mod, from, to, nx0 != nil ? ctx.stamped() : ctx)
         var at = i
         var recurred = false
-        if to.type == TaskStatus.done && !from.isDone, let nx = nextOccurrenceLines([l.s], ctx.todayDate) {
+        if let nx = nx0 {
             let rel = l.box - l.start
             let c = nx[0].upTo(rel) + set.todoSymbol + nx[0].from(rel + l.boxLen)
             es.append(OpEdit(l.start, l.start, c + eolOf(text)))

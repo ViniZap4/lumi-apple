@@ -104,6 +104,7 @@ extension Ops {
             throw errf(errInvalidArgs, "ctx.frontmatter must be external or inline")
         }
         try checkLinkStyle(ctx)
+        if ctx.inline { ctx.text = text }
         let plan: Plan
         do { plan = try p(text, args, ctx) } catch { throw asOpError(error) }
         let es: [OpEdit]
