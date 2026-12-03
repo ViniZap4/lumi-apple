@@ -10,21 +10,21 @@ public enum TaskStatusLook {
     public static func symbol(_ icon: String) -> String {
         switch icon {
         case "circle": return "circle"
-        case "check": return "checkmark.circle.fill"
+        case "check": return "checkmark.circle"
         case "half": return "circle.lefthalf.filled"
         case "cancel": return "xmark.circle"
         case "forward": return "arrow.forward.circle"
         case "calendar": return "calendar.circle"
-        case "alert": return "exclamationmark.circle.fill"
+        case "alert": return "exclamationmark.circle"
         case "question": return "questionmark.circle"
         case "star": return "star.fill"
-        case "quote": return "quote.opening"
+        case "quote": return "quote.bubble"
         case "info": return "info.circle"
         case "bookmark": return "bookmark.fill"
         case "idea": return "lightbulb"
         case "thumbs-up": return "hand.thumbsup"
         case "thumbs-down": return "hand.thumbsdown"
-        case "pin": return "mappin.and.ellipse"
+        case "pin": return "mappin.circle"
         default: return "circle.dashed"
         }
     }
