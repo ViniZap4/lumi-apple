@@ -7,7 +7,7 @@ extension OpsRegistry {
 {
   "$schema": "./registry.schema.json",
   "contract": "lumi-ops/1",
-  "version": "1.3.0",
+  "version": "1.5.0",
   "spec": "docs/SPEC-OPS.md",
   "$defs": {
     "date": {
@@ -354,7 +354,16 @@ extension OpsRegistry {
         "scheduled",
         "date",
         "remind",
-        "recurrence"
+        "recurrence",
+        "milestone",
+        "epic",
+        "sprint",
+        "priority",
+        "labels",
+        "target",
+        "color",
+        "est",
+        "columns"
       ]
     },
     "dateTarget": {
@@ -407,6 +416,39 @@ extension OpsRegistry {
           "required": [
             "note"
           ]
+        }
+      ]
+    },
+    "statusSymbol": {
+      "type": "string",
+      "pattern": "^[^\\[\\]\\r\\n]$",
+      "description": "one status character of the book's task_statuses (SPEC-PROJECTS §2); a space is TODO, x DONE"
+    },
+    "statusModifier": {
+      "enum": [
+        "",
+        "!",
+        "?",
+        "*"
+      ],
+      "description": "compound marker modifier: ! importante, ? dúvida, * destaque; \"\" clears"
+    },
+    "issueValue": {
+      "oneOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        },
+        {
+          "type": "null"
+        },
+        {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
         }
       ]
     }
@@ -647,7 +689,7 @@ extension OpsRegistry {
     {
       "name": "project.status",
       "version": 1,
-      "summary": "Backlog size, sprints, the current sprint and overdue cards of a project.",
+      "summary": "Backlog size, sprints, the current sprint and its health, overdue cards, milestones and epics with progress, issue counts, recent issues and the velocity of the last N closed sprints.",
       "summary_pt": "Status do projeto",
       "caps": [
         "note.read"
@@ -668,6 +710,11 @@ extension OpsRegistry {
         "properties": {
           "project": {
             "$ref": "#/$defs/path"
+          },
+          "velocity": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 26
           }
         },
         "additionalProperties": false,
@@ -679,7 +726,7 @@ extension OpsRegistry {
     {
       "name": "note.create",
       "version": 1,
-      "summary": "Create a markdown note (fails when the path exists; a .canvas path is invalid_args: use canvas.create).",
+      "summary": "Create a note (fails when the path exists). `template` renders a template (SPEC-TEMPLATES); `kind` makes a board or a canvas; the book's folder rules apply when neither is given (`rules: false` turns them off). A .canvas path needs kind canvas.",
       "summary_pt": "Nova nota",
       "caps": [
         "note.create"
@@ -712,12 +759,116 @@ extension OpsRegistry {
             "additionalProperties": {
               "$ref": "#/$defs/metaValue"
             }
+          },
+          "template": {
+            "$ref": "#/$defs/path",
+            "description": "a book path, or a bare name looked up in the templates folder then the root; without an extension .md then .canvas"
+          },
+          "kind": {
+            "enum": [
+              "note",
+              "board",
+              "canvas"
+            ]
+          },
+          "rules": {
+            "type": "boolean",
+            "description": "apply the book's folder rules (default true)"
           }
         },
         "additionalProperties": false,
         "required": [
           "path"
         ]
+      }
+    },
+    {
+      "name": "template.insert",
+      "version": 1,
+      "summary": "Insert a rendered template into the note: at a 1-based line, at a UTF-16 cursor offset, or appended at the end (default); frontmatter keys the note lacks are added and tags merged. The runner hands the template note in ctx.template. Result: the inserted range and the {{cursor}} caret.",
+      "summary_pt": "Inserir modelo",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_template_insert",
+        "cli": "template insert",
+        "ex": "template insert"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "template": {
+            "$ref": "#/$defs/path"
+          },
+          "at": {
+            "type": "object",
+            "properties": {
+              "line": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "cursor": {
+                "type": "integer",
+                "minimum": 0
+              }
+            },
+            "additionalProperties": false,
+            "anyOf": [
+              {
+                "required": [
+                  "line"
+                ]
+              },
+              {
+                "required": [
+                  "cursor"
+                ]
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "template"
+        ]
+      }
+    },
+    {
+      "name": "template.list",
+      "version": 1,
+      "summary": "Templates of the book: every .md and .canvas note under the templates folder (book setting templates.folder, default Modelos) with its kind and a short raw preview.",
+      "summary_pt": "Listar modelos",
+      "caps": [
+        "note.read"
+      ],
+      "read": true,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_template_list",
+        "cli": "template list",
+        "ex": "template list"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "folder": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "additionalProperties": false
       }
     },
     {
@@ -995,7 +1146,7 @@ extension OpsRegistry {
     {
       "name": "task.toggle",
       "version": 1,
-      "summary": "Check or uncheck a task (one-character edit). Idempotent when `checked` is given. Checking a recurring item (🔁) inserts its next occurrence above it in the same plan.",
+      "summary": "Check or uncheck a task (one-character edit): an open status becomes the first DONE status (`x`), a DONE or CANCELLED one the first TODO (space); the modifier is kept. Idempotent when `checked` is given. Checking a recurring item (🔁) inserts its next occurrence above it in the same plan.",
       "summary_pt": "Marcar tarefa",
       "caps": [
         "note.edit"
@@ -1427,7 +1578,7 @@ extension OpsRegistry {
     {
       "name": "card.promote",
       "version": 1,
-      "summary": "Promote a card to a note (`<KEY>-<n> <title>.md`); the card becomes a link (ctx.link_style: markdown by default, or wiki) with a ^id.",
+      "summary": "Promote a card to a note (`<KEY>-<n> <title>.md` in a project; else the promote-target rule's folder or the board's, named by the folder rule); `template` (else the folder rule's) renders the note; the card becomes a link (ctx.link_style: markdown by default, or wiki) with a ^id.",
       "summary_pt": "Promover a nota",
       "caps": [
         "note.create",
@@ -1464,12 +1615,61 @@ extension OpsRegistry {
           "key": {
             "type": "string",
             "pattern": "^[A-Z][A-Z0-9]{1,9}$"
+          },
+          "template": {
+            "$ref": "#/$defs/path"
           }
         },
         "additionalProperties": false,
         "required": [
           "board",
           "card"
+        ]
+      }
+    },
+    {
+      "name": "task.promote",
+      "version": 1,
+      "summary": "Turn a task (or reminder) into a note: folder = arg, else the promote-target rule, else the task's note folder; template = arg, else the folder rule's; frontmatter from the task's dates and tags, body = its nested lines; the task becomes a link (ctx.link_style) + its tokens + ^id.",
+      "summary_pt": "Transformar tarefa em nota",
+      "caps": [
+        "note.create",
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_task_promote",
+        "cli": "task promote",
+        "ex": "task promote"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "$ref": "#/$defs/path"
+          },
+          "task": {
+            "$ref": "#/$defs/lineAddr"
+          },
+          "title": {
+            "type": "string"
+          },
+          "folder": {
+            "$ref": "#/$defs/path"
+          },
+          "template": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "note",
+          "task"
         ]
       }
     },
@@ -2601,7 +2801,7 @@ extension OpsRegistry {
     {
       "name": "daily.open",
       "version": 1,
-      "summary": "The daily note of a date (default today): its path, creating it from the book's daily template when missing.",
+      "summary": "The daily note of a date (default today): its path, creating it from the book's daily template (rendered by the shared template renderer) when missing.",
       "summary_pt": "Nota do dia",
       "caps": [
         "note.create"
@@ -2682,6 +2882,443 @@ extension OpsRegistry {
         ]
       },
       "notes": "Allow-list (planner): show-checkboxes (boolean, default false). The block's other keys are never touched; a new key is appended after the last member in the file's own style; a new block goes at the end of the file with kanban-plugin = the board's format."
+    },
+    {
+      "name": "task.setStatus",
+      "version": 1,
+      "summary": "Set a task's status marker (`[/]`, `[-]`, `[x!]`…) from the book's task_statuses, or advance it to its `next` (cycle); keeps or sets the compound modifier. Stamps ✅ on DONE and ❌ on CANCELLED (ctx.stamp); entering DONE recurs (🔁).",
+      "summary_pt": "Mudar status da tarefa",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_task_set_status",
+        "cli": "task status",
+        "ex": "task status"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "$ref": "#/$defs/lineAddr"
+          },
+          "symbol": {
+            "$ref": "#/$defs/statusSymbol"
+          },
+          "cycle": {
+            "type": "boolean"
+          },
+          "modifier": {
+            "$ref": "#/$defs/statusModifier"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "task"
+        ]
+      }
+    },
+    {
+      "name": "card.setStatus",
+      "version": 1,
+      "summary": "Set a card's status marker from the book's task_statuses, or advance it to its `next` (cycle); same rules as task.setStatus.",
+      "summary_pt": "Mudar status do cartão",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "board"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_card_set_status",
+        "cli": "card status",
+        "ex": "card status"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "$ref": "#/$defs/cardAddr"
+          },
+          "symbol": {
+            "$ref": "#/$defs/statusSymbol"
+          },
+          "cycle": {
+            "type": "boolean"
+          },
+          "modifier": {
+            "$ref": "#/$defs/statusModifier"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "card"
+        ]
+      }
+    },
+    {
+      "name": "milestone.create",
+      "version": 1,
+      "summary": "Create a milestone note `<project>/milestones/<name>.md` (lumi: milestone, due, status aberto, goal).",
+      "summary_pt": "Novo marco",
+      "caps": [
+        "note.create"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_milestone_create",
+        "cli": "milestone create",
+        "ex": "milestone create"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/path"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "due": {
+            "$ref": "#/$defs/date"
+          },
+          "goal": {
+            "type": "string",
+            "maxLength": 500
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "epic.create",
+      "version": 1,
+      "summary": "Create an epic note `<project>/epicos/<name>.md` (lumi: epic, status aberto, milestone link, owner, color, start, target).",
+      "summary_pt": "Novo épico",
+      "caps": [
+        "note.create"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_epic_create",
+        "cli": "epic create",
+        "ex": "epic create"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/path"
+          },
+          "name": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "milestone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "owner": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "start": {
+            "$ref": "#/$defs/date"
+          },
+          "target": {
+            "$ref": "#/$defs/date"
+          },
+          "description": {
+            "type": "string",
+            "maxLength": 20000
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "name"
+        ]
+      }
+    },
+    {
+      "name": "issue.create",
+      "version": 1,
+      "summary": "Create an issue `<project>/notas/<KEY>-<n> <title>.md` (lumi: issue and its fields) and, unless card is false, a card linking to it at the end of the backlog's (or the sprint's) first lane or `lane`.",
+      "summary_pt": "Nova issue",
+      "caps": [
+        "note.create",
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_issue_create",
+        "cli": "issue create",
+        "ex": "issue create"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/path"
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "status": {
+            "type": "string"
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "est": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "due": {
+            "$ref": "#/$defs/date"
+          },
+          "start": {
+            "$ref": "#/$defs/date"
+          },
+          "target": {
+            "$ref": "#/$defs/date"
+          },
+          "priority": {
+            "enum": [
+              "p1",
+              "p2",
+              "p3"
+            ]
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "epic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "milestone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "sprint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "lane": {
+            "type": "string",
+            "minLength": 1
+          },
+          "body": {
+            "type": "string",
+            "maxLength": 100000
+          },
+          "card": {
+            "type": "boolean"
+          },
+          "template": {
+            "$ref": "#/$defs/path"
+          },
+          "folder": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "project",
+          "title"
+        ]
+      }
+    },
+    {
+      "name": "issue.set",
+      "version": 1,
+      "summary": "Set one field of an issue's frontmatter (title, status, assignee, est, due, start, target, priority, labels, tags, epic, milestone; null unsets). `status` also moves the issue's card to the lane of that name; `sprint` moves (or adds) its card to that sprint's first lane (null: the backlog) and is never written.",
+      "summary_pt": "Editar issue",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_issue_set",
+        "cli": "issue set",
+        "ex": "issue set"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "$ref": "#/$defs/path"
+          },
+          "field": {
+            "enum": [
+              "title",
+              "status",
+              "assignee",
+              "est",
+              "due",
+              "start",
+              "target",
+              "priority",
+              "labels",
+              "tags",
+              "epic",
+              "milestone",
+              "sprint"
+            ]
+          },
+          "value": {
+            "$ref": "#/$defs/issueValue"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "issue",
+          "field",
+          "value"
+        ]
+      }
+    },
+    {
+      "name": "issue.list",
+      "version": 1,
+      "summary": "The issues of a project (key order) with their status, done-ness, estimate, assignee, epic, milestone and the board/lane of their card; filters: open, sprint, assignee, epic, milestone, label.",
+      "summary_pt": "Issues do projeto",
+      "caps": [
+        "note.read"
+      ],
+      "read": true,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_issue_list",
+        "cli": "issue list",
+        "ex": "issue list"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/path"
+          },
+          "open": {
+            "type": "boolean"
+          },
+          "sprint": {
+            "type": "string",
+            "minLength": 1
+          },
+          "assignee": {
+            "type": "string",
+            "minLength": 1
+          },
+          "epic": {
+            "type": "string",
+            "minLength": 1
+          },
+          "milestone": {
+            "type": "string",
+            "minLength": 1
+          },
+          "label": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ]
+      }
+    },
+    {
+      "name": "roadmap.read",
+      "version": 1,
+      "summary": "Milestones, sprints and epics of a project with their dates and progress, for a timeline.",
+      "summary_pt": "Roadmap do projeto",
+      "caps": [
+        "note.read"
+      ],
+      "read": true,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_roadmap",
+        "cli": "roadmap",
+        "ex": "roadmap"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "project": {
+            "$ref": "#/$defs/path"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "project"
+        ]
+      }
     }
   ]
 }

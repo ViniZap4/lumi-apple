@@ -100,6 +100,22 @@ public final class OpCtx: @unchecked Sendable {
     /// The book's daily-note setting (daily.open, agenda.read;
     /// SPEC-DATES §5). nil = `DailyConfig.default`.
     public var daily: DailyConfig?
+    /// The wall clock in the book's zone, `YYYY-MM-DDTHH:MM[:SS]` (a zone
+    /// suffix is ignored): {{time}} in templates. "" = no clock.
+    public var now: GS = ""
+    /// The book's name ({{book}}).
+    public var book: GS = ""
+    /// The book setting `templates` (nil = folder "Modelos").
+    public var templates: TemplatesConfig?
+    /// The book's folder rules (SPEC-TEMPLATES §3).
+    public var rules: [FolderRule] = []
+    /// The template note a single-note op names (template.insert).
+    public var template: TemplateNote?
+    /// The book's status registry (SPEC-PROJECTS §2). Empty = defaults.
+    public var taskStatuses: [TaskStatus] = [] {
+        didSet { statusSetCache = nil }
+    }
+    var statusSetCache: StatusSet?
     var idn = 0
 
     public init(kind: GS = "", frontmatter: GS = "", meta: JV? = nil, today: GS = "", seed: GS = "",
@@ -119,6 +135,12 @@ public final class OpCtx: @unchecked Sendable {
         let c = OpCtx(kind: kind, frontmatter: frontmatter, meta: meta, today: today, seed: seed, stamp: stamp, path: path,
                       linkStyle: linkStyle)
         c.daily = daily
+        c.now = now
+        c.book = book
+        c.templates = templates
+        c.rules = rules
+        c.template = template
+        c.taskStatuses = taskStatuses
         c.idn = idn
         return c
     }
@@ -136,10 +158,19 @@ public final class OpCtx: @unchecked Sendable {
         c.path = v["path"]?.strOr("") ?? ""
         c.linkStyle = v["link_style"]?.strOr("") ?? ""
         if let d = v["daily"], d.isObj { c.daily = DailyConfig.from(d) }
+        c.now = v["now"]?.strOr("") ?? ""
+        c.book = v["book"]?.strOr("") ?? ""
+        c.templates = TemplatesConfig.from(v["templates"])
+        c.rules = FolderRule.list(v["rules"])
+        c.template = TemplateNote.from(v["template"])
+        c.taskStatuses = TaskStatus.list(v["task_statuses"])
         return c
     }
 
     var inline: Bool { frontmatter == Ops.frontmatterInline }
+
+    /// `^(YYYY-MM-DD)[T ](HH):(MM)(?::(SS))?` (templates.go reCtxNow).
+    static let reCtxNow = GoRegexp(#"^(\d{4}-\d{2}-\d{2})[T ](\d{2}):(\d{2})(?::(\d{2}))?"#)
 
     var stampOn: Bool {
         if let stamp { return stamp }
@@ -148,6 +179,7 @@ public final class OpCtx: @unchecked Sendable {
 
     var todayDate: GS {
         if !today.isEmpty { return today }
+        if let m = OpCtx.reCtxNow.find(now), Ops.isoDate(m[1]) { return m[1] }
         let f = DateFormatter()
         f.calendar = Calendar(identifier: .gregorian)
         f.locale = Locale(identifier: "en_US_POSIX")
