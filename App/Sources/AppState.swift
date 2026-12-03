@@ -344,6 +344,8 @@ final class AppState {
     /// Offline texts that could not be synced (access ended, upload failed):
     /// export or discard.
     var recoveryPrompt: RecoveryPrompt?
+    /// The link converter / note.move preview (CONTRACT links §3, §4).
+    var linksPrompt: LinksPrompt?
 
     // MARK: AI agents (SPEC-AI: confirmations, book policy banner)
 

@@ -523,6 +523,7 @@ extension AppState {
             if let c = LeaderCommand(rawValue: arg) { runLeader(c) } else { openPalette(commands: true) }
         case "follow": followLinkInFocusedPane(.current)
         case "hover": hoverFromKeyboard()
+        case "links": performLinksCommand(arg)
         default: return false
         }
         return true

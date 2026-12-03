@@ -721,20 +721,25 @@ public struct HoverCardView: View {
 
     /// The link's notice (ambiguous wikilink) and the convert action.
     private var noticeRow: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        VStack(alignment: .leading, spacing: 2) {
             if let notice {
-                Image(systemName: "exclamationmark.triangle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(theme.warning)
-                Text(notice)
-                    .font(ShellFont.small)
-                    .foregroundStyle(theme.textDim)
-                    .lineLimit(2)
-                    .fixedSize(horizontal: false, vertical: true)
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(.system(size: 10))
+                        .foregroundStyle(theme.warning)
+                    Text(notice)
+                        .font(ShellFont.small)
+                        .foregroundStyle(theme.textDim)
+                        .lineLimit(2)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            Spacer(minLength: 4)
-            if let onConvert { quiet("converter em link markdown", keys: nil, action: onConvert) }
+            if let onConvert {
+                quiet("converter em link markdown", keys: nil, action: onConvert)
+                    .padding(.leading, notice == nil ? -7 : 9)
+            }
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 14)
         .padding(.trailing, 8)
         .padding(.bottom, 6)

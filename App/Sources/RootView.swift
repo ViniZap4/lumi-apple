@@ -381,6 +381,14 @@ private struct OfflinePrompts: ViewModifier {
                     Text("\(prompt.pending) note\(prompt.pending == 1 ? " has" : "s have") offline edits not sent yet. Removing the account deletes every offline copy of its books from this device.")
                 }
             }
+            .sheet(item: Binding(get: { appState.linksPrompt }, set: { appState.linksPrompt = $0 })) { prompt in
+                LinksPromptSheet(prompt: prompt) { on in
+                    appState.linksPrompt = nil
+                    prompt.run(on)
+                } onCancel: {
+                    appState.linksPrompt = nil
+                }
+            }
             .confirmationDialog(
                 "Offline edits",
                 isPresented: Binding(get: { appState.recoveryPrompt != nil },

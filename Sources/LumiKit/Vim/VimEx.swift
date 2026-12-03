@@ -123,6 +123,9 @@ extension VimEngine {
             fx = .host(args.isEmpty ? "table" : "table " + args)
         case "hover":
             fx = .host("hover")
+        // `:links convert [book] [wiki]` (CONTRACT links §3).
+        case "links":
+            fx = .host(args.isEmpty ? "links" : "links " + args)
 
         case "s", "su", "sub", "substitute":
             substitute(range: range, args: argsRaw, &st, &b)

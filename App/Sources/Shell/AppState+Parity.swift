@@ -291,6 +291,23 @@ extension AppState {
         let path = NoteTree.normalizePath(path)
         let folder = NoteTree.normalizePath(folder)
         guard NoteTree.dirOf(path) != folder else { return }
+        guard explorer.tree.allNotes.contains(where: { $0.path == path }) else { return }
+        if case .remote = explorer.source {
+            guard requireOnline("moving notes") else { return }
+            guard can(NoteCapability.move) else {
+                showToast("Seu papel neste livro não permite mover notas.", tone: .warning)
+                return
+            }
+        }
+        // note.move with the link preview (CONTRACT links §4); the plain
+        // move when nothing links here or the rewrite is skipped.
+        let file = NoteTree.baseName(path)
+        moveNoteRewritingLinks(from: path, to: folder.isEmpty ? file : folder + "/" + file, verb: "Mover") { [weak self] in
+            self?.plainMoveNote(path: path, toFolder: folder)
+        }
+    }
+
+    func plainMoveNote(path: String, toFolder folder: String) {
         guard let entry = explorer.tree.allNotes.first(where: { $0.path == path }) else { return }
         switch explorer.source {
         case .local:

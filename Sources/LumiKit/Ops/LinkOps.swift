@@ -14,6 +14,13 @@ public struct LinkSkip: Sendable, Hashable {
     /// missing | ambiguous | unsupported
     public var reason: String
 
+    public init(note: String, line: Int, text: String, reason: String) {
+        self.note = note
+        self.line = line
+        self.text = text
+        self.reason = reason
+    }
+
     public var reasonPT: String {
         switch reason {
         case "missing": return "nota inexistente"
