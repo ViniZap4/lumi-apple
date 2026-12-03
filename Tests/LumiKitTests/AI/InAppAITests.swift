@@ -782,3 +782,37 @@ struct AIShellKeyTests {
         #expect(LeaderCommand.allCases.filter(\.isAI).count == 3)
     }
 }
+
+/// Live Apple Intelligence, only with `LUMI_LIVE_FM=1` on a Mac where the
+/// model is available (never in CI): the real provider end to end — a
+/// streamed correction and a native tool call through the gate.
+@Suite("Foundation Models live (LUMI_LIVE_FM=1)", .enabled(if: ProcessInfo.processInfo.environment["LUMI_LIVE_FM"] == "1"))
+@MainActor
+struct FoundationModelsLiveTests {
+    @Test("corrigir streams a proposal with hunks")
+    func suggestion() async {
+        let p = AppleFoundationProvider()
+        guard await p.availability() == .available else { return }
+        let original = "O lumi guarda as notas em markdown, num servidor proprio."
+        let s = AISuggestion(action: .corrigir, range: NSRange(location: 0, length: (original as NSString).length),
+                             original: original, provider: p)
+        s.start()
+        await s.wait()
+        print("FM proposal:", s.proposal, s.phase)
+        #expect(s.phase == .ready)
+        #expect(!s.hunks.isEmpty)
+    }
+
+    @Test("the panel reads a note through a native tool call")
+    func toolCall() async {
+        let p = AppleFoundationProvider()
+        guard await p.availability() == .available else { return }
+        let host = FakeLocalBook(["compras.md": "# Compras\n\n- [ ] leite\n- [ ] pão\n- [ ] café\n"])
+        let c = AIConversation(provider: p, executor: LocalPlannerExecutor(host: host), book: personal(), bookName: "Casa",
+                               access: .write, scope: .note(path: "compras.md", title: "Compras"))
+        c.send("Use a ferramenta lumi_read_note na nota \"compras\" e me diga quantos itens há na lista.")
+        await c.wait()
+        for e in c.entries { print("FM entry:", e.kind) }
+        #expect(c.entries.contains { if case let .tool(a) = $0.kind { return a.op == "note.read" } else { return false } })
+    }
+}
