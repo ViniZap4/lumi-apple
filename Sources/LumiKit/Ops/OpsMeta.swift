@@ -12,6 +12,9 @@ extension Ops {
         "lumi-wip", "lumi-view", "cadence", "kanban-plugin",
         // SPEC-DATES §1 (note dates)
         "scheduled", "date", "remind", "recurrence",
+        // SPEC-PROJECTS (milestones, epics, issues, table views)
+        "milestone", "epic", "sprint", "priority", "labels", "target",
+        "color", "est", "columns",
     ]
 
     /// Keys an op can never change.

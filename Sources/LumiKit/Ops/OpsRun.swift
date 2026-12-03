@@ -46,6 +46,9 @@ extension Ops {
         "outline.move": planOutlineMove,
         // SPEC-DATES
         "date.set": planDateSet,
+        // SPEC-PROJECTS
+        "task.setStatus": planTaskSetStatus,
+        "card.setStatus": planCardSetStatus,
     ]
 
     /// Multi-note planners, by registry name.

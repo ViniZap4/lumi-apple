@@ -158,7 +158,8 @@ extension Ops {
                 let cv = JV.emptyObj()
                 cv.set("addr", addrOf(b, c).jv)
                 cv.set("text", .str(c.text))
-                cv.set("checked", .bool(c.checked))
+                cv.set("checked", .bool(ctx.cardDone(c)))
+                if c.hasCheckbox, let sv = statusView(ctx.statuses, c.status, c.modifier) { cv.set("status", sv.jv) }
                 let m = metaOf(firstLine(b, c))
                 if !m.isZero() { cv.set("meta", m.jv) }
                 cards.append(cv)
@@ -267,9 +268,11 @@ extension Ops {
     /// Set a card's checkbox (toggle and moves).
     static func checkEdits(_ b: Board, _ c: Card, _ checked: Bool, _ ctx: OpCtx) -> [OpEdit] {
         var out: [OpEdit] = []
+        let set = ctx.statuses
         if c.hasCheckbox {
-            if c.checked != checked {
-                out.append(OpEdit(c.checkOffset, c.checkOffset + c.checkLen, checked ? "x" : " "))
+            let st = set.of(c.status)
+            if st.isTask && st.isDone != checked {
+                out.append(OpEdit(c.checkOffset, c.checkOffset + c.checkLen, checked ? set.doneSymbol : set.todoSymbol))
             }
         } else if checked {
             out.append(OpEdit(c.textStart, c.textStart, "[x] "))
@@ -296,22 +299,22 @@ extension Ops {
         let aChecked = try a.optBool("checked")
         let b = try needBoard(text, ctx)
         let c = try resolveCard(b, ctx, addr)
-        let want = aChecked ?? !c.checked
-        var es = checkEdits(b, c, want, ctx)
-        // Recurrence (SPEC-DATES §4): checking a recurring card inserts its
-        // next occurrence above it in the same lane, in the same plan.
-        var idx = c.index, recurred = false
-        if want && !c.checked, let copyText = nextCardOccurrence(b, c, ctx.todayDate) {
-            es.append(OpEdit(c.start, c.start, copyText + b.eol))
-            idx = c.index + 1
-            recurred = true
+        let set = ctx.statuses
+        var cur = set.of(" ")
+        if c.hasCheckbox { cur = set.of(c.status) }
+        if !cur.isTask { throw errf(errInvalidArgs, "[\(cur.symbol)] is not a task status; use card.setStatus") }
+        let want = aChecked ?? !cur.isDone
+        var sym = cur.symbol
+        if want != cur.isDone { sym = want ? set.doneSymbol : set.todoSymbol }
+        if (c.hasCheckbox && sym == cur.symbol) || (!c.hasCheckbox && !want) {
+            // no status change: the toggle still (re)stamps
+            let es = checkEdits(b, c, want, ctx)
+            let after = OpsEdits.apply(b.text, mustNorm(b.text, es))
+            let res = JV.obj(["checked": .bool(want), "card": cardAddrIn(after, b.lanes[c.lane].title, c.lane, c.index).jv])
+            if let v = statusView(set, c.status, c.modifier) { res.set("status", v.jv) }
+            return Plan(edits: es, result: res)
         }
-        let plan = Plan(edits: es)
-        let after = OpsEdits.apply(b.text, mustNorm(b.text, es))
-        let res = JV.obj(["checked": .bool(want), "card": cardAddrIn(after, b.lanes[c.lane].title, c.lane, idx).jv])
-        if recurred { res.set("next", cardAddrIn(after, b.lanes[c.lane].title, c.lane, c.index).jv) }
-        plan.result = res
-        return plan
+        return planCardStatusChange(b, c, sym, nil, ctx)
     }
 
     /// The text of a recurring card's next occurrence (unchecked, dates

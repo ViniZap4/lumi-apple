@@ -423,6 +423,9 @@ extension Ops {
         public var tags: [GS] = []
         public var assignees: [GS] = []
         public var color: GS = ""
+        /// The task/card marker when it is not plain GFM (SPEC-PROJECTS
+        /// §2): IN_PROGRESS shows as "em andamento".
+        public var status: StatusView?
         /// Server only: the note row id.
         public var noteID: GS = ""
 
@@ -453,6 +456,7 @@ extension Ops {
             if !tags.isEmpty { o.set("tags", .strs(tags)) }
             if !assignees.isEmpty { o.set("assignees", .strs(assignees)) }
             if !color.isEmpty { o.set("color", .str(color)) }
+            if let status { o.set("status", status.jv) }
             if !noteID.isEmpty { o.set("note_id", .str(noteID)) }
             return o
         }
@@ -468,6 +472,7 @@ extension Ops {
             it.lane = g("lane"); it.board = g("board"); it.priority = g("priority")
             it.tags = (v["tags"]?.arr ?? []).map(\.s); it.assignees = (v["assignees"]?.arr ?? []).map(\.s)
             it.color = g("color"); it.noteID = g("note_id")
+            it.status = StatusView.from(v["status"])
             return it
         }
     }
@@ -567,7 +572,12 @@ extension Ops {
                     it.assignees = people
                     it.lane = l.title
                     it.board = board
-                    it.done = c.checked || l.complete || !d.done.isEmpty || !d.cancelled.isEmpty
+                    it.done = nc.cardDone(c) || l.complete || !d.done.isEmpty || !d.cancelled.isEmpty
+                    if c.hasCheckbox {
+                        let st = nc.statuses.of(c.status)
+                        if !st.isTask { continue } // NON_TASK markers are not agenda items
+                        it.status = statusView(nc.statuses, c.status, c.modifier)
+                    }
                     it.setDates(d)
                     add(it)
                 }
@@ -602,8 +612,8 @@ extension Ops {
             for (i, l) in ls.enumerated() where isTask(l) {
                 let d = datesOf(l.s)
                 let (title, tags, people) = agendaTitle(text.s(l.contentStart, l.cEnd))
-                var mark = GS()
-                if l.box >= 0 { mark = text.s(l.box, l.box + l.boxLen) }
+                let st = nc.statuses.of(l.status)
+                if !st.isTask { continue } // NON_TASK markers are not agenda items
                 var it = AgendaItem()
                 it.kind = "task"
                 it.addr = lineAddrOf(ls, i, isTask).jv
@@ -611,7 +621,8 @@ extension Ops {
                 it.title = title
                 it.tags = tags
                 it.assignees = people
-                it.done = mark == "x" || mark == "X" || mark == "-" || !d.done.isEmpty || !d.cancelled.isEmpty
+                it.done = st.isDone || !d.done.isEmpty || !d.cancelled.isEmpty
+                it.status = statusView(nc.statuses, l.status, l.mod)
                 it.setDates(d)
                 add(it)
             }

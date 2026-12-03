@@ -372,7 +372,7 @@ extension Ops {
         var open: [Card] = []
         var bodies: [GS] = []
         for l in sb.lanes where !l.complete {
-            for c in l.cards where !c.checked {
+            for c in l.cards where !sctx.cardDone(c) {
                 open.append(c)
                 bodies.append(withBlockID(sb, c, ctx).0)
             }
@@ -397,7 +397,7 @@ extension Ops {
     static func cardEst(_ m: CardMeta) -> Double { m.est ?? 1 }
 
     /// sprintStatus; also returns the overdue addresses for project.status.
-    static func sprintStatus(_ b: Board, _ meta: JV?, _ today: GS) -> (JV, [CardAddr]) {
+    static func sprintStatus(_ b: Board, _ meta: JV?, _ today: GS, _ ctx: OpCtx) -> (JV, [CardAddr]) {
         let res = JV.emptyObj()
         var lanes: [JV] = []
         var total = 0.0, done = 0.0
@@ -410,7 +410,7 @@ extension Ops {
                 let e = cardEst(m)
                 est += e
                 total += e
-                let fin = l.complete || c.checked
+                let fin = l.complete || ctx.cardDone(c)
                 if fin { done += e }
                 all.append((m, fin))
                 if !fin && !m.due.isEmpty && m.due < today { overdue.append(addrOf(b, c)) }
@@ -451,7 +451,7 @@ extension Ops {
     static func planSprintStatus(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {
         _ = try OpArgs(raw, [])
         let b = try needBoard(text, ctx)
-        return Plan(result: sprintStatus(b, currentMeta(text, ctx), ctx.todayDate).0)
+        return Plan(result: sprintStatus(b, currentMeta(text, ctx), ctx.todayDate, ctx).0)
     }
 
     static func planProjectList(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
@@ -493,7 +493,7 @@ extension Ops {
             let n = input.notes[k]!
             let m = noteMeta(n, ctx)
             let b = parseKanban(n.text)
-            let (st, od) = sprintStatus(b, m, today)
+            let (st, od) = sprintStatus(b, m, today, ctx)
             let e = JV.obj(["path": .str(k), "status": m?["status"] ?? .null, "start": m?["start"] ?? .null,
                             "end": m?["end"] ?? .null, "total_est": st["total_est"]!, "done_est": st["done_est"]!])
             let s = metaStr(m, "start"), en = metaStr(m, "end")
