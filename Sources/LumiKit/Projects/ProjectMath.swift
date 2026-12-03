@@ -501,6 +501,20 @@ public enum IssueGroupBy: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+public extension IssueGroupBy {
+    /// The grouping a column offers (`gr` on it); none for the others.
+    static func of(_ c: IssueColumn) -> IssueGroupBy {
+        switch c {
+        case .status: return .status
+        case .sprint: return .sprint
+        case .epic: return .epic
+        case .milestone: return .milestone
+        case .assignee: return .assignee
+        default: return .none
+        }
+    }
+}
+
 public struct IssueQuery: Equatable, Sendable {
     public enum State: String, CaseIterable, Sendable { case open, closed, all }
     public var state: State = .open

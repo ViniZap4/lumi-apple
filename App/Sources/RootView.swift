@@ -298,14 +298,23 @@ struct ShellMain: View {
         .overlay {
             // The project sheet (SPEC-PROJECTS §4), like the agenda.
             if let model = appState.projectSheet {
-                ZStack {
+                ZStack(alignment: .top) {
                     Color.black.opacity(theme.isDark ? 0.38 : 0.16)
                         .ignoresSafeArea()
-                        .onTapGesture { appState.closeProjects() }
+                        .onTapGesture { model.cancelCreate() }
                     ProjectHost(model: model)
+                }
+                .transition(appState.transition(.opacity))
+            } else if let picker = appState.projectPicker {
+                ZStack(alignment: .top) {
+                    Color.black.opacity(theme.isDark ? 0.3 : 0.12)
+                        .ignoresSafeArea()
+                        .onTapGesture { appState.projectPicker = nil }
+                    ProjectPickerOverlay(request: picker)
+                        .padding(.top, 90)
                         .lumiEnter(.overlay(from: .top), spring: .bouncy)
                 }
-                .transition(appState.transition(.opacity.combined(with: .scale(scale: 0.98))))
+                .transition(appState.transition(.opacity))
             }
         }
         .overlay {
@@ -323,6 +332,7 @@ struct ShellMain: View {
         .animation(appState.animation(.fast), value: appState.templatePicker?.id)
         .animation(appState.animation(.fast), value: appState.showHelp)
         .animation(appState.animation(.fast), value: appState.projectSheet != nil)
+        .animation(appState.animation(.fast), value: appState.projectPicker != nil)
         .animation(appState.animation(.fast), value: appState.hintSession != nil)
         .animation(appState.animation(.standard), value: appState.preferences.showKeybindsBar)
         .lumiMotion(appState.motionPolicy)

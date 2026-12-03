@@ -218,8 +218,14 @@ final class AppState {
     var templatePicker: TemplatePickerRequest?
     /// Agenda / calendar of the open book (SPEC-DATES §7.3).
     let dates = DatesState()
-    /// The project sheet (SPEC-PROJECTS §4), when open.
+    /// A project create dialog over the shell (no project pane in focus).
     var projectSheet: ProjectSheetModel?
+    /// The Projeto note view per pane (Space P … switches its tab).
+    @ObservationIgnored var projectPanes: [PaneLeafID: ProjectSheetModel] = [:]
+    /// `Space P r` while the project note is still opening in the pane.
+    @ObservationIgnored var pendingProjectTab: PendingProjectTab?
+    /// Several projects, nothing to go by: the picker.
+    var projectPicker: ProjectPickerRequest?
     /// The project last shown per book id (this launch).
     @ObservationIgnored var lastProjectPath: [String: String] = [:]
     /// Início (HOME.md): the launch screen across books.

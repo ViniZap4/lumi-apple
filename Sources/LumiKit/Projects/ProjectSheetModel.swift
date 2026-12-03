@@ -79,6 +79,9 @@ public final class ProjectSheetModel {
     /// The host's notes changed after a create (local rescans / server
     /// listing refresh).
     @ObservationIgnored public var onCreated: (String?) -> Void = { _ in }
+    /// A create dialog closed: nil when cancelled, else what it created
+    /// (a project's `project.md`). The dialog-only host closes on it.
+    @ObservationIgnored public var onDialogClosed: (String?) -> Void = { _ in }
 
     // MARK: Sheet
 
@@ -97,8 +100,32 @@ public final class ProjectSheetModel {
     public var busy = false
     /// The row under the keyboard in list views (home, backlog, sprint).
     public var cursor = 0
-    /// A pending `g` (for `gg`).
+    /// A pending `g` (for `gg`, `gr`).
     @ObservationIgnored var pendingG = false
+    /// A pending `]` / `[` (for `]v` / `[v`).
+    @ObservationIgnored var pendingBracket: String?
+    /// A pending `y` (for `yy`) and `d` (for `dd`).
+    @ObservationIgnored var pendingY = false
+    /// A vim count typed before a motion (`7j`). `1`–`6` with no count
+    /// pending switch tabs, so counts start with `7`–`9` (or follow one).
+    @ObservationIgnored public private(set) var count = 0
+
+    /// The project shows inside a note pane (the Projeto note view):
+    /// Esc / `q` belong to the shell, not to a "close".
+    public var embedded = false
+    /// +1 when the last tab switch went right, -1 left (the shared-axis
+    /// slide direction).
+    public var tabDirection = 1
+    /// Bumped by `/`: the view focuses its filter field.
+    public var filterFocusTick = 0
+    /// Relatórios: the chart under the keyboard (`h`/`l`) and the data
+    /// table toggle (`t`).
+    public var reportChart = 0
+    public var reportTable = false
+    /// `yy`: copy a link to this path (the host formats it).
+    @ObservationIgnored public var onCopyLink: (String) -> Void = { _ in }
+    /// The tab changed (the host remembers it per pane).
+    @ObservationIgnored public var onViewChange: (ProjectViewKind) -> Void = { _ in }
 
     /// The current sprint's burndown (the home's sparkline).
     public var homeBurndown: [SprintStatusRead.BurnPoint] = []
@@ -222,8 +249,25 @@ public final class ProjectSheetModel {
         await loadView()
     }
 
+    /// Switch the tab now (the read follows): keys stay in step.
+    public func selectTab(_ v: ProjectViewKind, direction: Int? = nil) {
+        guard v != view else { return }
+        cursor = 0
+        let all = ProjectViewKind.allCases
+        tabDirection = direction ?? ((all.firstIndex(of: v) ?? 0) >= (all.firstIndex(of: view) ?? 0) ? 1 : -1)
+        view = v
+        editing = nil
+        onViewChange(v)
+        Task { await loadView() }
+    }
+
     public func show(_ v: ProjectViewKind, plan: Bool = false) async {
-        if v != view { cursor = 0 }
+        if v != view {
+            cursor = 0
+            let all = ProjectViewKind.allCases
+            tabDirection = (all.firstIndex(of: v) ?? 0) >= (all.firstIndex(of: view) ?? 0) ? 1 : -1
+            onViewChange(v)
+        }
         view = v
         if v == .backlog, plan { planning = true }
         editing = nil
@@ -597,6 +641,7 @@ public final class ProjectSheetModel {
         creating = nil
         formErrors = [:]
         formServerError = nil
+        onDialogClosed(nil)
     }
 
     /// Project name typed: suggest the key and folder (until touched).
@@ -620,13 +665,16 @@ public final class ProjectSheetModel {
             if kind == .issue, let k = r?.pmString("key") { created = "\(k) · \(created ?? "")" }
             creating = nil
             onCreated(created)
+            var closedWith = created
             if kind == .project, let pm = r?.pmString("project") {
                 projects = ProjectSummary.list(from: try await backend.runMulti("project.list", args: .emptyObj()))
                 await select(pm)
+                closedWith = pm
             } else {
                 await changed()
             }
             onFlash(ProjectFlash(text: "Criado: " + (created ?? kind.title), warn: false))
+            onDialogClosed(closedWith)
             return created
         } catch {
             formServerError = ProjectError.message(error, fallback: "Não foi possível criar.")
@@ -749,9 +797,46 @@ public final class ProjectSheetModel {
         v = max(0, min(count - 1, v + d))
     }
 
-    /// Keys of the sheet (SPEC-KEYMAP §4.3). `key` is the character or a
-    /// name (`Escape`, `Enter`, `Up`, `Down`, `Left`, `Right`, `Space`).
-    /// `command` = ⌘ held (open in a split). True when handled.
+    /// The next / previous tab (`]v` / `[v`), wrapping.
+    public func cycleView(_ d: Int) {
+        let all = ProjectViewKind.allCases
+        let i = all.firstIndex(of: view) ?? 0
+        selectTab(all[(i + d + all.count) % all.count], direction: d)
+    }
+
+    /// The path under the keyboard in the current tab, if any.
+    public var focusedPath: String? {
+        switch view {
+        case .roadmap: return roadSelected.flatMap { roadItems.indices.contains($0) ? roadItems[$0].path : nil }
+        case .issues: return issueRows.indices.contains(issueRow) ? issueRows[issueRow].path : nil
+        case .reports: return reportSprint.isEmpty ? nil : reportSprint
+        default:
+            let rows = listRowPaths
+            return rows.indices.contains(cursor) ? rows[cursor] : nil
+        }
+    }
+
+    /// The keys each tab answers (the legend line and `?`).
+    public var keyLegend: [(keys: String, label: String)] {
+        var out: [(String, String)] = [("1–6 ]v [v", "abas"), ("j k", "mover"), ("↩", "abrir"), ("o", "ao lado")]
+        switch view {
+        case .home: out += [("a", "nova issue"), ("yy", "copiar link")]
+        case .backlog:
+            out += planning ? [("V x", "marcar"), ("p", "planejar no sprint"), ("P", "no próximo"), ("Esc", "sair")]
+                : [("V", "planejar"), ("a", "nova issue"), ("yy", "copiar link")]
+        case .sprint: out += [("a", "nova issue"), ("yy", "copiar link")]
+        case .roadmap: out += [("h l", "±dia"), ("H L", "fim"), ("+ -", "zoom"), ("t", "hoje")]
+        case .issues: out += [("h l", "coluna"), ("e", "editar"), ("x", "concluir"), ("s S", "ordenar"), ("gr", "agrupar"), ("/", "filtrar")]
+        case .reports: out += [("h l", "gráfico"), ("t", "tabela")]
+        }
+        return out
+    }
+
+    /// Keys of the project view (SPEC-KEYMAP §4.3). `key` is the
+    /// character or a name (`Escape`, `Enter`, `Up`, `Down`, `Left`,
+    /// `Right`, `Space`, `C-d`, `C-u`). `command` = ⌘ held (open in a
+    /// split). True when handled; unhandled keys fall through to the
+    /// shell (leader, `:`, `?`, `f` hints, `-`).
     @discardableResult
     public func handleKey(_ key: String, command: Bool = false, shift: Bool = false) -> Bool {
         if creating != nil {
@@ -771,100 +856,186 @@ public final class ProjectSheetModel {
         }
         let g = pendingG
         pendingG = false
+        let y = pendingY
+        pendingY = false
+        if let b = pendingBracket {
+            pendingBracket = nil
+            if key == "v" {
+                cycleView(b == "]" ? 1 : -1)
+                return true
+            }
+        }
         switch key {
+        case "]", "[":
+            pendingBracket = key
+            return true
         case "Escape", "q":
+            count = 0
             if view == .sprint, closing { closing = false; return true }
             if view == .backlog, planning, key == "Escape" { Task { await togglePlanning() }; return true }
             if view == .roadmap, key == "Escape", roadSelected != nil { roadSelected = nil; return true }
+            if embedded { return false }
             onClose()
             return true
-        case "1", "2", "3", "4", "5", "6":
-            let v = ProjectViewKind.allCases[Int(key)! - 1]
-            Task { await show(v) }
+        case "1", "2", "3", "4", "5", "6" where count == 0:
+            selectTab(ProjectViewKind.allCases[Int(key)! - 1])
+            return true
+        case "0", "1", "2", "3", "4", "5", "6", "7", "8", "9":
+            if count == 0, key == "0" { return false }
+            count = min(9_999, count * 10 + Int(key)!)
+            return true
+        case "y":
+            if y {
+                if let p = focusedPath ?? path { onCopyLink(p) }
+            } else {
+                pendingY = true
+            }
+            return true
+        case "/":
+            guard view == .issues else { return false }
+            filterFocusTick += 1
             return true
         default: break
         }
+        let n = max(1, count)
+        count = 0
         switch view {
-        case .roadmap: return roadmapKey(key, shift: shift, g: g, command: command)
-        case .issues: return issuesKey(key, g: g, command: command)
-        default: return listKey(key, g: g, command: command)
+        case .roadmap: return roadmapKey(key, shift: shift, g: g, command: command, n: n)
+        case .issues: return issuesKey(key, g: g, command: command, n: n)
+        case .reports: return reportsKey(key, g: g, command: command, n: n)
+        default: return listKey(key, g: g, command: command, n: n)
         }
     }
 
-    func listKey(_ key: String, g: Bool, command: Bool) -> Bool {
+    func listKey(_ key: String, g: Bool, command: Bool, n: Int = 1) -> Bool {
         let rows = listRowPaths
         switch key {
-        case "j", "Down": move(1, count: rows.count, &cursor)
-        case "k", "Up": move(-1, count: rows.count, &cursor)
+        case "j", "Down": move(n, count: rows.count, &cursor)
+        case "k", "Up": move(-n, count: rows.count, &cursor)
+        case "C-d": move(10, count: rows.count, &cursor)
+        case "C-u": move(-10, count: rows.count, &cursor)
         case "g":
             if g { cursor = 0 } else { pendingG = true }
         case "G": cursor = max(0, rows.count - 1)
-        case "Enter", "v":
+        case "Enter", "l", "o", "v":
+            let split = key == "o" || key == "v" || command
             guard rows.indices.contains(cursor) else { return true }
-            if let p = rows[cursor] { onOpen(p, key == "v" || command) }
-            else if view == .backlog { onOpen(backlogPath, key == "v" || command) }
-            else if view == .sprint, !sprintChosen.isEmpty { onOpen(sprintChosen, key == "v" || command) }
+            if let p = rows[cursor] { onOpen(p, split) }
+            else if view == .backlog { onOpen(backlogPath, split) }
+            else if view == .sprint, !sprintChosen.isEmpty { onOpen(sprintChosen, split) }
         case "x", "Space":
             guard view == .backlog, planning, backlogCards.indices.contains(cursor) else { return false }
             togglePick(backlogCards[cursor].key)
-        case "n":
+        case "V":
+            guard view == .backlog else { return false }
+            if planning, backlogCards.indices.contains(cursor) {
+                togglePick(backlogCards[cursor].key)
+            } else {
+                Task { await togglePlanning() }
+            }
+        case "a", "n":
             beginCreate(.issue)
-        case "P":
+        case "p", "P":
             guard view == .backlog, planning else { return false }
+            if key == "P", let next = nextSprint { planTarget = next }
             Task { await planSelected() }
         default: return false
         }
         return true
     }
 
-    func roadmapKey(_ key: String, shift: Bool, g: Bool, command: Bool) -> Bool {
-        let n = roadItems.count
+    /// The sprint after the target (or the current one): `P` plans into it.
+    var nextSprint: String? {
+        let open = (status?.sprints ?? []).filter { !$0.isClosed }.map(\.path)
+        let from = planTarget.isEmpty ? status?.current : planTarget
+        guard let from, let i = open.firstIndex(of: from), i + 1 < open.count else { return open.first { $0 != from } }
+        return open[i + 1]
+    }
+
+    func roadmapKey(_ key: String, shift: Bool, g: Bool, command: Bool, n: Int = 1) -> Bool {
+        let rows = roadItems.count
+        /// `h`/`l` step: a day, a week in the weeks zoom... per the keymap:
+        /// a day in Semanas (one column = a day), a week in Meses.
+        let step = zoom == .weeks ? 1 : 7
         switch key {
-        case "j", "Down":
+        case "j", "Down", "J":
             var i = roadSelected ?? -1
-            move(1, count: n, &i)
-            roadSelected = n > 0 ? i : nil
-        case "k", "Up":
-            var i = roadSelected ?? n
-            move(-1, count: n, &i)
-            roadSelected = n > 0 ? i : nil
+            move(key == "J" ? 5 * n : n, count: rows, &i)
+            roadSelected = rows > 0 ? i : nil
+        case "k", "Up", "K":
+            var i = roadSelected ?? rows
+            move(key == "K" ? -5 * n : -n, count: rows, &i)
+            roadSelected = rows > 0 ? i : nil
         case "g":
-            if g { roadSelected = n > 0 ? 0 : nil } else { pendingG = true }
-        case "G": roadSelected = n > 0 ? n - 1 : nil
-        case "h", "Left": if let i = roadSelected { shiftRoadItem(i, days: shift ? -7 : -1) }
-        case "l", "Right": if let i = roadSelected { shiftRoadItem(i, days: shift ? 7 : 1) }
-        case "H": if let i = roadSelected { shiftRoadItem(i, days: -7) }
-        case "L": if let i = roadSelected { shiftRoadItem(i, days: 7) }
+            if g { roadSelected = rows > 0 ? 0 : nil } else { pendingG = true }
+        case "G": roadSelected = rows > 0 ? rows - 1 : nil
+        case "h", "Left": if let i = roadSelected { shiftRoadItem(i, days: -(shift ? 7 : step) * n) }
+        case "l", "Right": if let i = roadSelected { shiftRoadItem(i, days: (shift ? 7 : step) * n) }
+        case "H": if let i = roadSelected { shiftRoadItem(i, mode: .end, days: -step * n) }
+        case "L": if let i = roadSelected { shiftRoadItem(i, mode: .end, days: step * n) }
+        case "+", "=": zoom = .weeks
+        case "-", "_": zoom = .months
         case "w": zoom = .weeks
         case "m": zoom = .months
         case "t": scrollToTodayTick += 1
-        case "Enter", "v":
-            if let i = roadSelected, roadItems.indices.contains(i) { onOpen(roadItems[i].path, key == "v" || command) }
+        case "Enter", "o", "v":
+            if let i = roadSelected, roadItems.indices.contains(i) { onOpen(roadItems[i].path, key != "Enter" || command) }
         default: return false
         }
         return true
     }
 
-    func issuesKey(_ key: String, g: Bool, command: Bool) -> Bool {
+    func issuesKey(_ key: String, g: Bool, command: Bool, n: Int = 1) -> Bool {
         let rows = issueRows
         let cols = IssueColumn.allCases
         switch key {
-        case "j", "Down": move(1, count: rows.count, &issueRow)
-        case "k", "Up": move(-1, count: rows.count, &issueRow)
+        case "j", "Down": move(n, count: rows.count, &issueRow)
+        case "k", "Up": move(-n, count: rows.count, &issueRow)
+        case "C-d": move(10, count: rows.count, &issueRow)
+        case "C-u": move(-10, count: rows.count, &issueRow)
         case "g":
             if g { issueRow = 0 } else { pendingG = true }
+        case "r" where g:
+            // `gr`: group by the column under the cursor (again: ungroup).
+            let by = IssueGroupBy.of(cols[issueCol])
+            groupBy = groupBy == by ? .none : by
         case "G": issueRow = max(0, rows.count - 1)
-        case "h", "Left": move(-1, count: cols.count, &issueCol)
-        case "l", "Right": move(1, count: cols.count, &issueCol)
+        case "h", "Left": move(-n, count: cols.count, &issueCol)
+        case "l", "Right": move(n, count: cols.count, &issueCol)
         case "e":
             if rows.indices.contains(issueRow) { beginEdit(rows[issueRow], cols[issueCol]) }
+        case "x":
+            guard rows.indices.contains(issueRow), !readOnly else { return true }
+            let i = rows[issueRow]
+            Task { await setIssue(i.path, field: "status", raw: i.done ? "open" : "done") }
         case "s": sort(by: cols[issueCol], ascending: true)
         case "S": sort(by: cols[issueCol], ascending: false)
-        case "n": beginCreate(.issue)
-        case "Enter", "v":
-            if rows.indices.contains(issueRow) { onOpen(rows[issueRow].path, key == "v" || command) }
+        case "a", "n": beginCreate(.issue)
+        case "Enter", "o", "v":
+            if rows.indices.contains(issueRow) { onOpen(rows[issueRow].path, key != "Enter" || command) }
         default: return false
         }
         return true
     }
+
+    func reportsKey(_ key: String, g: Bool, command: Bool, n: Int = 1) -> Bool {
+        switch key {
+        case "h", "Left": reportChart = max(0, reportChart - n)
+        case "l", "Right": reportChart = min(Self.reportCharts - 1, reportChart + n)
+        case "t": reportTable.toggle()
+        case "j", "k":
+            // Next / previous sprint.
+            let sprints = (status?.sprints ?? []).map(\.path)
+            guard let i = sprints.firstIndex(of: reportSprint) else { return true }
+            let j = max(0, min(sprints.count - 1, i + (key == "j" ? n : -n)))
+            if j != i { Task { await chooseReportSprint(sprints[j]) } }
+        case "Enter", "o":
+            if !reportSprint.isEmpty { onOpen(reportSprint, key == "o" || command) }
+        default: return false
+        }
+        return true
+    }
+
+    /// Burndown, burn-up, velocity.
+    public static let reportCharts = 3
 }

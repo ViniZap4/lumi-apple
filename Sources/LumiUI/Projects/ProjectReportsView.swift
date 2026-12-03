@@ -17,6 +17,8 @@ struct ProjectReportsView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: LumiSpace.sp4) {
                 VelocityChart(sprints: (st?.velocity ?? []).map { ($0.name, $0.doneEst) }, average: st?.velocityAverage ?? 0)
+                    .modifier(ChartFocus(on: model.reportChart == 2))
+                if model.reportTable, let st { velocityTable(st) }
                 if !(st?.sprints ?? []).isEmpty {
                     HStack(spacing: LumiSpace.sp2) {
                         Text("Sprint").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
@@ -30,7 +32,9 @@ struct ProjectReportsView: View {
                     if let d = model.reportData {
                         HStack(alignment: .top, spacing: LumiSpace.sp3) {
                             BurndownChart(points: d.status.burndown, today: model.today, title: "Burndown · \(d.name)")
+                                .modifier(ChartFocus(on: model.reportChart == 0))
                             BurnUpChart(points: ProjectSheetModel.burnUp(d), today: model.today, title: "Burn-up · \(d.name)")
+                                .modifier(ChartFocus(on: model.reportChart == 1))
                         }
                         lanes(d)
                     } else {
@@ -41,6 +45,22 @@ struct ProjectReportsView: View {
             .padding(LumiSpace.sp4)
         }
         .foregroundStyle(ramp.ink1)
+    }
+
+    /// `t`: the numbers behind the velocity chart.
+    private func velocityTable(_ st: ProjectStatus) -> some View {
+        let ramp = theme.ramp
+        return VStack(alignment: .leading, spacing: 4) {
+            ForEach(Array(st.velocity.enumerated()), id: \.offset) { _, v in
+                HStack {
+                    Text(v.name).font(.system(size: LumiType.xs))
+                    Spacer()
+                    Text(PMFormat.est(v.doneEst)).font(.system(size: LumiType.xs).monospacedDigit()).foregroundStyle(ramp.ink2)
+                }
+            }
+        }
+        .padding(LumiSpace.sp3)
+        .background(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).fill(ramp.surface1))
     }
 
     private func lanes(_ d: SprintData) -> some View {
@@ -245,5 +265,19 @@ struct ProjectCreateDialog: View {
             if let hint { Text(hint).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3).fixedSize(horizontal: false, vertical: true) }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+/// The chart under the keyboard (`h`/`l` in Relatórios): a calm accent ring.
+struct ChartFocus: ViewModifier {
+    let on: Bool
+    @Environment(\.theme) private var theme
+    @Environment(\.lumiMotionPolicy) private var motion
+
+    func body(content: Content) -> some View {
+        content
+            .overlay(RoundedRectangle(cornerRadius: LumiRadius.lg, style: .continuous)
+                .strokeBorder(theme.accent.opacity(on ? 0.7 : 0), lineWidth: 1.5))
+            .animation(motion.animation(.snappy), value: on)
     }
 }

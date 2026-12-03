@@ -156,61 +156,19 @@ extension AppState {
 
     // MARK: Open / close
 
+    /// `Space P …`, `Space n …`, the palette: navigate to the project
+    /// note (its tab) or open a create dialog.
     func openProjects(_ req: ProjectOpenRequest) {
-        guard openBook != nil else {
-            showToast("Abra um livro para ver os projetos", tone: .warning)
-            return
-        }
-        if case .remote = explorer.source, req.create != nil || req.plan, !requireOnline("editar o projeto") { return }
-        if showFloatingExplorer { closeFloatingExplorer(restore: false) }
         if dates.isOpen { closeDates() }
-        if let m = projectSheet {
-            // Already open: switch view or open the dialog.
-            if let c = req.create { m.beginCreate(c) } else { m.run { await $0.show(req.view, plan: req.plan) } }
-            return
-        }
-        let m = ProjectSheetModel(backend: AppProjectBackend(app: self, source: explorer.source))
-        m.onClose = { [weak self] in self?.closeProjects() }
-        m.onFlash = { [weak self] f in self?.showToast(f.text, tone: f.warn ? .warning : .success) }
-        m.onOpen = { [weak self] path, split in self?.openFromProjects(path, split: split) }
-        m.onCreated = { [weak self] _ in
-            guard let self else { return }
-            if case .local = self.explorer.source { self.explorer.rescanLocal() }
-        }
-        withMotion(.standard) { projectSheet = m }
-        let want = lastProjectPath[openBook?.id ?? ""]
-            ?? openNotePath.flatMap { notePath in want(for: notePath) }
-        Task { @MainActor in
-            await m.start(want: want, view: req.view, plan: req.plan, create: req.create)
-            if let p = m.path, let id = openBook?.id { lastProjectPath[id] = p }
-        }
-    }
-
-    /// The project folder that holds the open note (a cheap guess before
-    /// project.list: the deepest ancestor with a project.md).
-    private func want(for notePath: String) -> String? {
-        let paths = Set(explorer.tree.allNotes.map(\.path))
-        var dir = NoteTree.dirOf(notePath)
-        while true {
-            let p = dir.isEmpty ? "project.md" : dir + "/project.md"
-            if paths.contains(p) { return p }
-            if dir.isEmpty { return nil }
-            dir = NoteTree.dirOf(dir)
+        if let c = req.create {
+            openProjectCreate(c)
+        } else {
+            navigateToProject(view: req.view, plan: req.plan)
         }
     }
 
     func closeProjects() {
-        if let p = projectSheet?.path, let id = openBook?.id { lastProjectPath[id] = p }
         withMotion(.fast) { projectSheet = nil }
-    }
-
-    private func openFromProjects(_ path: String, split: Bool) {
-        closeProjects()
-        if split, isNoteOpen {
-            openNoteIn(path, where: .vsplit, from: focusedLeaf)
-        } else if !openNote(atPath: path) {
-            showToast("Nota não encontrada: \(path)", tone: .warning)
-        }
     }
 
     // MARK: Keys
@@ -234,7 +192,7 @@ extension AppState {
             key = c == " " ? "Space" : c
         }
         _ = m.handleKey(key, command: false, shift: Self.shiftHeld)
-        // The sheet is modal: nothing reaches the shell behind it.
+        // The dialog is modal: nothing reaches the shell behind it.
         return true
     }
 
@@ -242,23 +200,29 @@ extension AppState {
 
     /// `:projeto`, `:backlog`, `:sprint`, `:roadmap`, `:issues`, `:relatorios`.
     func performProjectEx(_ name: String) -> Bool {
-        guard let (v, plan) = ProjectViewKind.fromEx(name) else { return false }
+        let parts = name.split(separator: " ", maxSplits: 1).map(String.init)
+        guard let first = parts.first, let (v, plan) = ProjectViewKind.fromEx(first) else { return false }
+        // `:sprint close` closes the current sprint (its tab, the confirm).
+        if v == .sprint, parts.count > 1, parts[1].trimmingCharacters(in: .whitespaces) == "close" {
+            navigateToProject(view: .sprint)
+            if let m = projectPanes[focusedLeaf] { m.run { await $0.quickClose() } }
+            return true
+        }
+        // `:roadmap months|weeks`.
+        if v == .roadmap, parts.count > 1, let m = projectPanes[focusedLeaf] {
+            m.zoom = parts[1].hasPrefix("m") ? .months : .weeks
+        }
         openProjects(ProjectOpenRequest(view: v, plan: plan))
         return true
     }
 }
 
-/// The sheet over the shell (like DatesHost).
+/// The create dialog over the shell (no project pane in focus).
 struct ProjectHost: View {
     let model: ProjectSheetModel
-    @Environment(\.theme) private var theme
 
     var body: some View {
-        ProjectSheetView(model: model)
-            .clipShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 14, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
-            .shadow(color: .black.opacity(theme.isDark ? 0.45 : 0.18), radius: 24, y: 8)
-            .frame(maxWidth: 1200, maxHeight: 860)
-            .padding(.horizontal, 40).padding(.vertical, 44)
+        ProjectCreateOverlay(model: model)
+            .padding(.horizontal, 40).padding(.vertical, 60)
     }
 }

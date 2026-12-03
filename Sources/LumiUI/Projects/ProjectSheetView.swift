@@ -10,6 +10,7 @@ public struct ProjectSheetView: View {
     @Bindable var model: ProjectSheetModel
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
+    @Namespace private var tabs
 
     public init(model: ProjectSheetModel) {
         self.model = model
@@ -24,9 +25,15 @@ public struct ProjectSheetView: View {
                 content
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                     .id(model.view)
-                    .transition(motion.transition(.opacity.combined(with: .offset(y: 6))))
+                    // Shared-axis slide: the next tab comes in from the
+                    // side it sits on (DESIGN-LANGUAGE §6, ≤ 220 ms feel
+                    // on the snappy spring; Reduce Motion → none).
+                    .transition(motion.transition(model.embedded ? Self.slide(model.tabDirection)
+                                                  : .opacity.combined(with: .offset(y: 6))))
             }
-            .animation(motion.animation(.gentle), value: model.view)
+            .clipped()
+            .animation(motion.animation(model.embedded ? .snappy : .gentle), value: model.view)
+            if model.embedded { legend }
         }
         .background(theme.background)
         .overlay {
@@ -44,7 +51,83 @@ public struct ProjectSheetView: View {
         .animation(motion.animation(.snappy), value: model.creating)
     }
 
+    static func slide(_ dir: Int) -> AnyTransition {
+        let d = CGFloat(dir >= 0 ? 1 : -1)
+        return .asymmetric(insertion: .offset(x: 28 * d).combined(with: .opacity),
+                           removal: .offset(x: -28 * d).combined(with: .opacity))
+    }
+
+    /// The tab's keys, one calm line (the shell's legend style).
+    private var legend: some View {
+        let ramp = theme.ramp
+        return HStack(spacing: LumiSpace.sp3) {
+            ForEach(Array(model.keyLegend.enumerated()), id: \.offset) { _, k in
+                HStack(spacing: 4) {
+                    Text(k.keys).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(ramp.ink2)
+                    Text(k.label).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .lineLimit(1)
+        .padding(.horizontal, LumiSpace.sp4)
+        .frame(height: 24)
+        .background(ramp.surface1.opacity(0.6))
+        .overlay(alignment: .top) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+        .animation(motion.animation(.snappy), value: model.view)
+    }
+
     private var header: some View {
+        model.embedded ? AnyView(tabHeader) : AnyView(sheetHeader)
+    }
+
+    /// The note view's header: the project's name and its six tabs (an
+    /// underline that glides between them), no close — it is a pane.
+    private var tabHeader: some View {
+        let ramp = theme.ramp
+        return HStack(spacing: LumiSpace.sp4) {
+            if let c = model.current {
+                HStack(spacing: 6) {
+                    Image(systemName: "square.stack.3d.up").font(.system(size: 11, weight: .medium)).foregroundStyle(theme.accent)
+                    Text(c.label).font(.system(size: LumiType.sm, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
+                }
+            }
+            HStack(spacing: LumiSpace.sp3) {
+                ForEach(Array(ProjectViewKind.allCases.enumerated()), id: \.offset) { i, v in
+                    let on = model.view == v
+                    Button { model.selectTab(v) } label: {
+                        VStack(spacing: 5) {
+                            HStack(spacing: 4) {
+                                Text("\(i + 1)").font(.system(size: LumiType.xxs, weight: .medium, design: .monospaced))
+                                    .foregroundStyle(on ? theme.accent : ramp.ink3)
+                                Text(v.label).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
+                                    .foregroundStyle(on ? ramp.ink1 : ramp.ink2)
+                            }
+                            ZStack {
+                                Capsule().fill(Color.clear).frame(height: 2)
+                                if on {
+                                    Capsule().fill(theme.accent).frame(height: 2)
+                                        .matchedGeometryEffect(id: "tab", in: tabs)
+                                }
+                            }
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help("\(v.label) (\(i + 1) · ]v [v · ␣P\(v.leaderKey))")
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .animation(motion.animation(.glide), value: model.view)
+            if model.loading || model.busy { ProgressView().controlSize(.small) }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, LumiSpace.sp4)
+        .padding(.top, 10)
+        .frame(height: 42)
+    }
+
+    private var sheetHeader: some View {
         let ramp = theme.ramp
         return HStack(spacing: LumiSpace.sp3) {
             if model.projects.count > 1 {
@@ -110,6 +193,24 @@ public struct ProjectSheetView: View {
             case .issues: ProjectIssuesView(model: model)
             case .reports: ProjectReportsView(model: model)
             }
+        }
+    }
+}
+
+/// Only the create dialog (Space n p/s/m/e/i with no project pane in
+/// focus): a small prompt over the shell.
+public struct ProjectCreateOverlay: View {
+    @Bindable var model: ProjectSheetModel
+    @Environment(\.theme) private var theme
+
+    public init(model: ProjectSheetModel) {
+        self.model = model
+    }
+
+    public var body: some View {
+        if let kind = model.creating {
+            ProjectCreateDialog(model: model, kind: kind)
+                .lumiEnter(.overlay(from: .top), spring: .bouncy)
         }
     }
 }

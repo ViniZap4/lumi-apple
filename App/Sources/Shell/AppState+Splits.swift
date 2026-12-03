@@ -529,7 +529,13 @@ extension AppState {
         case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
         case "inicio": showInicio()
         case "projeto": _ = performProjectEx(arg.isEmpty ? "projeto" : arg)
-        case "backlog", "sprint", "roadmap", "issues", "relatorios", "relatórios", "reports", "project": _ = performProjectEx(name)
+        case "backlog", "sprint", "roadmap", "issues", "relatorios", "relatórios", "reports", "project", "plan", "planejar":
+            _ = performProjectEx(arg.isEmpty ? name : name + " " + arg)
+        case "issue":
+            // `:issue new <título>`: create it in the project in focus.
+            let t = arg.hasPrefix("new ") ? String(arg.dropFirst(4)).trimmingCharacters(in: .whitespaces) : ""
+            openProjects(ProjectOpenRequest(create: .issue))
+            if !t.isEmpty, let m = projectSheet ?? projectPanes[focusedLeaf] { m.form.title = t }
         default: return false
         }
         return true

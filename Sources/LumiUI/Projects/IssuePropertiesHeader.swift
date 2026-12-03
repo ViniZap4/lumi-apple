@@ -1,0 +1,149 @@
+import SwiftUI
+import LumiKit
+
+// The issue note's properties header (projects v2): the issue's fields
+// above its body, each editable in place. The app wires the commit to one
+// `issue.set` per field.
+
+/// One field of the header.
+public struct IssueField: Identifiable, Equatable, Sendable {
+    public let key: String
+    public let label: String
+    public let icon: String
+    public var value: String
+    public var id: String { key }
+
+    public static let order: [(String, String, String)] = [
+        ("status", "Status", "circle.dashed"),
+        ("assignee", "Responsável", "person"),
+        ("est", "Estimativa", "number"),
+        ("priority", "Prioridade", "flag"),
+        ("start", "Início", "calendar"),
+        ("due", "Prazo", "calendar.badge.clock"),
+        ("labels", "Rótulos", "tag"),
+        ("epic", "Épico", "square.stack"),
+        ("milestone", "Marco", "flag.checkered"),
+        ("sprint", "Sprint", "arrow.triangle.2.circlepath"),
+    ]
+
+    /// The fields of an issue's frontmatter (all of them, empty ones too:
+    /// the header is where you set them).
+    public static func from(_ fm: JV) -> [IssueField] {
+        order.map { key, label, icon in
+            var v = ""
+            if let x = fm[GS(key)] {
+                if x.isArr { v = x.arr.compactMap { $0.isStr ? $0.s.str : nil }.joined(separator: ", ") }
+                else if x.isStr { v = x.s.str }
+                else if x.isNum { v = PMFormat.est(x.n) }
+            }
+            if key == "assignee", !v.isEmpty, !v.hasPrefix("@") { v = "@" + v }
+            if ["epic", "milestone", "sprint"].contains(key) { v = Self.linkName(v) }
+            return IssueField(key: key, label: label, icon: icon, value: v)
+        }
+    }
+
+    /// `[[x]]` / `[x](path)` / a path → its name.
+    public static func linkName(_ s: String) -> String {
+        var t = s.trimmingCharacters(in: .whitespaces)
+        if t.hasPrefix("[["), t.hasSuffix("]]") { t = String(t.dropFirst(2).dropLast(2)) }
+        if t.hasPrefix("["), let close = t.firstIndex(of: "]") { t = String(t[t.index(after: t.startIndex)..<close]) }
+        if let bar = t.firstIndex(of: "|") { t = String(t[..<bar]) }
+        return t.isEmpty ? "" : ProjectPaths.name(t)
+    }
+}
+
+/// The header itself.
+public struct IssuePropertiesHeader: View {
+    let path: String
+    let issueKey: String?
+    let fields: [IssueField]
+    let onCommit: (String, String) -> Void
+
+    public init(path: String, issueKey: String?, fields: [IssueField], onCommit: @escaping (String, String) -> Void) {
+        self.path = path
+        self.issueKey = issueKey
+        self.fields = fields
+        self.onCommit = onCommit
+    }
+
+    @Environment(\.theme) private var theme
+    @State private var editing: String?
+    @State private var text = ""
+    @FocusState private var focus: String?
+
+    public var body: some View {
+        let ramp = theme.ramp
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                if let issueKey {
+                    Text(issueKey)
+                        .font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced))
+                        .padding(.horizontal, 6).padding(.vertical, 2)
+                        .background(Capsule().fill(theme.accent.opacity(0.14)))
+                        .foregroundStyle(theme.accent)
+                }
+                Text("Issue").font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
+                Spacer()
+            }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
+                ForEach(fields) { f in cell(f) }
+            }
+        }
+        .padding(.horizontal, 28).padding(.vertical, 12)
+        .frame(maxWidth: 860, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .background(ramp.surface1.opacity(0.55))
+        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Propriedades da issue")
+    }
+
+    @ViewBuilder
+    private func cell(_ f: IssueField) -> some View {
+        let ramp = theme.ramp
+        HStack(spacing: 6) {
+            Image(systemName: f.icon).font(.system(size: 10, weight: .medium)).foregroundStyle(ramp.ink3).frame(width: 14)
+            Text(f.label).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+            if editing == f.key {
+                TextField(f.label, text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: LumiType.xs))
+                    .focused($focus, equals: f.key)
+                    .onSubmit { commit(f) }
+                    .onExitCommand { editing = nil }
+            } else {
+                Text(f.value.isEmpty ? "—" : f.value)
+                    .font(.system(size: LumiType.xs, weight: f.key == "status" ? .semibold : .regular).monospacedDigit())
+                    .foregroundStyle(f.value.isEmpty ? ramp.ink3 : (f.key == "status" ? statusTint(f.value) : ramp.ink1))
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8).padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: LumiRadius.sm, style: .continuous)
+            .fill(editing == f.key ? ramp.surface3 : ramp.surface2.opacity(0.6)))
+        .contentShape(Rectangle())
+        .onTapGesture { begin(f) }
+        .help("Editar \(f.label.lowercased())")
+    }
+
+    private func statusTint(_ s: String) -> Color {
+        let l = s.lowercased()
+        if ["done", "feito", "concluído", "concluida", "concluída", "fechada", "closed"].contains(l) { return theme.primary }
+        if l.contains("bloq") || l == "blocked" { return theme.warning }
+        return theme.accent
+    }
+
+    private func begin(_ f: IssueField) {
+        text = f.key == "assignee" ? String(f.value.drop(while: { $0 == "@" })) : f.value
+        editing = f.key
+        focus = f.key
+    }
+
+    private func commit(_ f: IssueField) {
+        editing = nil
+        let raw = text.trimmingCharacters(in: .whitespaces)
+        let old = f.key == "assignee" ? String(f.value.drop(while: { $0 == "@" })) : f.value
+        if raw != old { onCommit(f.key, raw) }
+    }
+}

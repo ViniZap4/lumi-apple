@@ -10,6 +10,7 @@ import LumiKit
 struct ProjectIssuesView: View {
     @Bindable var model: ProjectSheetModel
     @FocusState private var editFocused: Bool
+    @FocusState private var filterFocused: Bool
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
 
@@ -53,6 +54,7 @@ struct ProjectIssuesView: View {
         }
         .foregroundStyle(ramp.ink1)
         .onChange(of: model.editing?.path) { _, p in editFocused = p != nil }
+        .onChange(of: model.filterFocusTick) { _, _ in filterFocused = true }
     }
 
     private func filters(count: Int, est: Double) -> some View {
@@ -67,8 +69,12 @@ struct ProjectIssuesView: View {
                 Text("Todas").tag(IssueQuery.State.all)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-            TextField("Filtrar…", text: $model.query.text)
+            TextField("Filtrar… (/)", text: $model.query.text)
                 .textFieldStyle(.roundedBorder).frame(width: 130)
+                .focused($filterFocused)
+                // ↩ / Esc hand the keys back to the table (n/N, j/k).
+                .onSubmit { filterFocused = false }
+                .onExitCommand { filterFocused = false }
             menu("Responsável", value: model.query.assignee.map { "@" + $0 }, options: f.assignees.map { ($0, "@" + $0) }) { model.query.assignee = $0 }
             menu("Épico", value: model.query.epic.map(ProjectPaths.name), options: epics.map { ($0.path, $0.title) }) { model.query.epic = $0 }
             menu("Marco", value: model.query.milestone.map(ProjectPaths.name), options: milestones.map { ($0.path, $0.title) }) { model.query.milestone = $0 }

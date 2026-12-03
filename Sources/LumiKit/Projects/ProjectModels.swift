@@ -8,7 +8,7 @@ import Foundation
 
 extension JV {
     /// A non-empty string field, else nil.
-    func pmString(_ k: GS) -> String? {
+    public func pmString(_ k: GS) -> String? {
         guard let v = self[k], v.isStr, !v.s.isEmpty else { return nil }
         return v.s.str
     }

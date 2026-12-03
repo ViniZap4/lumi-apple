@@ -96,7 +96,7 @@ struct TableViewGate<Content: View>: View {
                     .onAppear { register(model) }
                     .onDisappear { appState.structuredKeySinks.set(nil, for: leaf, owner: "table:" + path) }
             } else {
-                content
+                ProjectViewGate(leaf: leaf, path: path, revision: revision) { content }
                     .overlay(alignment: .topTrailing) {
                         if model != nil { switchButton("Ver tabela", "tablecells") { showNote = false } }
                     }

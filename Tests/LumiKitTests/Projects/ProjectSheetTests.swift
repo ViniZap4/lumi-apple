@@ -257,6 +257,51 @@ struct ProjectSheetTests {
         #expect(ProjectViewKind.fromEx("relatórios")?.0 == .reports)
         #expect(ProjectViewKind.fromEx("sprint")?.0 == .sprint)
     }
+
+    @Test("note view keys: ]v/[v cycle tabs, counts move, yy copies, gr groups, Esc/q fall through when embedded")
+    func embeddedKeys() async throws {
+        let (m, _) = model()
+        m.embedded = true
+        var copied: [String] = []
+        var tabs: [ProjectViewKind] = []
+        m.onCopyLink = { copied.append($0) }
+        m.onViewChange = { tabs.append($0) }
+        await m.start(want: nil, view: .home)
+        #expect(m.handleKey("]"))
+        #expect(m.handleKey("v"))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.view == .backlog)
+        #expect(m.tabDirection == 1)
+        m.handleKey("["); m.handleKey("v"); m.handleKey("["); m.handleKey("v")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.view == .reports) // wraps
+        #expect(m.tabDirection == -1)
+        m.handleKey("5")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(m.view == .issues)
+        #expect(tabs.last == .issues)
+        // 7 starts a count; 1–6 after it extend it.
+        m.handleKey("7"); m.handleKey("j")
+        #expect(m.issueRow == 7)
+        m.handleKey("g"); m.handleKey("g")
+        #expect(m.issueRow == 0)
+        m.issueCol = IssueColumn.allCases.firstIndex(of: .sprint)!
+        m.handleKey("g"); m.handleKey("r")
+        #expect(m.groupBy == .sprint)
+        m.handleKey("g"); m.handleKey("r")
+        #expect(m.groupBy == IssueGroupBy.none)
+        m.handleKey("y"); m.handleKey("y")
+        #expect(copied == [m.issueRows[0].path])
+        let tick = m.filterFocusTick
+        #expect(m.handleKey("/"))
+        #expect(m.filterFocusTick == tick + 1)
+        // The shell keeps Esc, q, :, ?, Space.
+        #expect(m.handleKey("Escape") == false)
+        #expect(m.handleKey("q") == false)
+        #expect(m.handleKey(":") == false)
+        #expect(m.handleKey("?") == false)
+        #expect(m.handleKey("Space") == false)
+    }
 }
 
 @Suite("Project math")
@@ -413,4 +458,5 @@ struct ProjectLeaderTests {
         }
         #expect(VimState.projectMaps.first?.rhs == ":lumi Pp<CR>")
     }
+
 }
