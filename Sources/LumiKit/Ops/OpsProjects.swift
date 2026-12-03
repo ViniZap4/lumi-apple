@@ -757,13 +757,14 @@ extension Ops {
 
     static func planIssueCreate(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
         let a = try OpArgs(raw, ["project", "title", "status", "assignee", "est", "due", "start", "target", "priority",
-                                 "labels", "epic", "milestone", "sprint", "lane", "body", "card", "template", "folder"])
+                                 "labels", "epic", "milestone", "sprint", "board", "lane", "index", "body", "card", "template", "folder"])
         let project = try a.str("project"), atitle = try a.str("title"), astatus = try a.str("status")
         var fields: [(GS, JV)] = []
         for k: GS in ["assignee", "due", "start", "target", "priority", "epic", "milestone"] { fields.append((k, .str(try a.str(k)))) }
         if let x = a.raw("est"), !x.isNull { fields.append(("est", x)) }
         if let x = a.raw("labels"), !x.isNull { fields.append(("labels", x)) }
         let asprint = try a.str("sprint"), alane = try a.str("lane"), abody = try a.str("body")
+        let aboard = try a.str("board"), aindex = try a.optInt("index")
         let acard = try a.optBool("card"), atemplate = try a.str("template"), afolder = try a.optStr("folder")
         let p = try loadProject(input, project, ctx)
         if !reProjectKey.matches(p.key) { throw errf(errInvalidArgs, "\(p.file) has no valid key") }
@@ -777,9 +778,15 @@ extension Ops {
         // the card's board and lane
         let withCard = acard ?? true
         var board = p.backlog
+        if !asprint.isEmpty && !aboard.isEmpty { throw errf(errInvalidArgs, "pass sprint or board, not both") }
+        if let aindex, aindex < 0 { throw errf(errInvalidArgs, "index must be ≥ 0") }
         if !asprint.isEmpty {
             board = p.findSprint(input, ctx, asprint)
             if board.isEmpty { throw errf(errNotFound, "sprint \"\(asprint)\" not found in \(p.file)") }
+        }
+        if !aboard.isEmpty {
+            board = p.findBoard(input, ctx, aboard)
+            if board.isEmpty { throw errf(errNotFound, "board \"\(aboard)\" is not the backlog or a sprint of \(p.file)") }
         }
         var b: Board?
         var lane: Lane?
@@ -819,11 +826,13 @@ extension Ops {
             let id = bctx.nextBlockID()
             ctx.idn = bctx.idn
             let line = promoteLink(input, ctx, board, np, key + " " + title) + " ^" + id
-            let ins = insertCards(b, lane, [cardLines(line, false, b.marker, b.indent, b.eol)])
+            var at = lane.cards.count
+            if let aindex { at = min(aindex, at) }
+            let ins = insertCardAt(b, lane, at, cardLines(line, false, b.marker, b.indent, b.eol))
             steps.append(RawStep(note: board, text: bn.text, edits: [ins]))
             let after = parseKanban(OpsEdits.apply(bn.text, [ins]))
-            for l in after.lanes where l.index == lane.index && !l.cards.isEmpty {
-                res.set("card", addrOf(after, l.cards[l.cards.count - 1]).jv)
+            for l in after.lanes where l.index == lane.index && at < l.cards.count {
+                res.set("card", addrOf(after, l.cards[at]).jv)
             }
             res.set("board", .str(board))
         }

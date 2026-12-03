@@ -201,14 +201,35 @@ struct OpsVectorTests {
         if firstDelete < lastInsert { fails.append("a delete-only step (\(firstDelete)) runs before an insert step (\(lastInsert))") }
     }
 
+    /// One side of a concurrency pair (Go ops.RunOnNote): a single-note
+    /// op runs on the input; a multi-note op runs over `notes` and yields
+    /// the edits of its step on `note`.
+    static func runOnNote(_ op: String, _ input: GS, _ args: JV?, _ ctx: OpCtx, _ v: JV) throws -> OpOutput {
+        guard Ops.isMulti(op) else { return try Ops.run(op, input, args, ctx) }
+        let note = v["note"]?.s ?? GS()
+        var notes: [GS: NoteIn] = [:]
+        for kv in v["notes"]?.obj ?? [] {
+            notes[kv.k] = NoteIn(text: kv.v["text"]?.s ?? GS(), kind: kv.v["kind"]?.s ?? GS(),
+                                 meta: kv.v["meta"].flatMap { $0.isObj ? $0 : nil })
+        }
+        guard notes[note]?.text == input else { throw CancellationError() }
+        let out = try Ops.runMulti(op, MultiIn(notes: notes, paths: []), args, ctx)
+        var o = OpOutput(edits: [], inverse: [], result: out.result, meta: nil, metaInverse: nil)
+        for st in out.steps where st.note == note && !st.create {
+            o.edits = st.edits
+            o.inverse = st.inverse
+        }
+        return o
+    }
+
     static func runConcurrent(_ v: JV, _ fails: inout [String]) {
         let input = v["input"]?.s ?? GS()
         let ctx = OpCtx.from(v["ctx"])
         let expect = v["expect"] ?? .emptyObj()
         let oa: OpOutput, ob: OpOutput
         do {
-            oa = try Ops.run(v["a"]?["op"]?.s.str ?? "", input, v["a"]?["args"], ctx)
-            ob = try Ops.run(v["b"]?["op"]?.s.str ?? "", input, v["b"]?["args"], ctx)
+            oa = try runOnNote(v["a"]?["op"]?.s.str ?? "", input, v["a"]?["args"], ctx, v)
+            ob = try runOnNote(v["b"]?["op"]?.s.str ?? "", input, v["b"]?["args"], ctx, v)
         } catch {
             fails.append("plan failed: \(error)")
             return

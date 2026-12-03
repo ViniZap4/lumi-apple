@@ -78,6 +78,7 @@ extension Ops {
         "epic.create": planEpicCreate,
         "issue.create": planIssueCreate,
         "issue.set": planIssueSet,
+        "issue.move": planIssueMove,
         "roadmap.read": planRoadmapRead,
         "issue.list": planIssueList,
     ]
