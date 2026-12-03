@@ -237,15 +237,28 @@ extension AppState {
 
     /// After a book opened: its last note, else the empty home with the
     /// floating explorer open (SPEC-PARTE2 §2).
-    func showLastNoteOrHome(_ book: Book) {
+    /// "Ao abrir um livro" (HOME.md "Opening a BOOK"): the root
+    /// navigation (default), the last note's folder with it selected, or
+    /// the last note in its saved layout. `explore: false` (a deep link
+    /// opens its own target) skips the navigation.
+    func showLastNoteOrHome(_ book: Book, explore: Bool = true) {
         homeCursor = 0
-        if let last = bookMemory.lastNote(forBook: book.id) {
-            if noteExists(last), openNote(atPath: last, edit: false) { return }
-            if explorer.source != .none, !(book.kind == .bound && remoteVaultsStore.notes.isEmpty) {
-                bookMemory.forget(last, inBook: book.id)
-            }
+        guard explore else { return }
+        let last = bookMemory.lastNote(forBook: book.id)
+        let known = explorer.source != .none && !(book.kind == .bound && remoteVaultsStore.notes.isEmpty)
+        if let last, known, !noteExists(last) { bookMemory.forget(last, inBook: book.id) }
+        let target = bookOpenOverride ?? preferences.onBookOpen
+        switch BookOpenPlan.resolve(target, lastNote: last, exists: { self.noteExists($0) }) {
+        case let .note(path):
+            if openNote(atPath: path, edit: false) { return }
+            guard explorer.source != .none else { return }
+            explorer.nav.goTo("")
+            openFloatingExplorer(level: .files)
+        case let .explore(dir, select):
+            guard explorer.source != .none else { return }
+            if let select { explorer.revealPath(select) } else { explorer.nav.goTo(dir); explorer.nav.top() }
+            openFloatingExplorer(level: .files)
         }
-        if explorer.source != .none { openFloatingExplorer(level: .files) }
     }
 
     /// Recent notes of the open book that still exist.

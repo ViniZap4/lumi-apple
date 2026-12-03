@@ -203,6 +203,15 @@ final class AppState {
     var showBookSettings = false
     /// Agenda / calendar of the open book (SPEC-DATES §7.3).
     let dates = DatesState()
+    /// Início (HOME.md): the launch screen across books.
+    let inicio = InicioState()
+    /// Recents across books on this device (Início; never synced).
+    @ObservationIgnored let inicioRecents = InicioRecentsStore.shared
+    /// A lumi:// link opened this launch: it wins over "Ao abrir o lumi".
+    @ObservationIgnored var launchedByLink = false
+    /// "Última nota aberta" at launch and deep links open the book as
+    /// "Última nota, no mesmo estado" whatever "Ao abrir um livro" says.
+    @ObservationIgnored var bookOpenOverride: BookOpenTarget?
     /// Local notifications for reminders (SPEC-DATES; Shell/Reminders.swift).
     @ObservationIgnored lazy var reminders = ReminderScheduler(app: self)
     /// Small transient message (bottom of the window). Never wraps per
@@ -418,15 +427,27 @@ final class AppState {
             Task { await self.remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
             // Dates: the open agenda and the reminder plan follow the feed.
             if bookID == self.openBook?.id, self.dates.isOpen { self.reloadAgenda(soon: true) }
+            if self.inicioVisible {
+                let cache = self.inicio.cache
+                Task { await cache.invalidate(bookID) }
+                self.loadInicioToday(soon: true)
+            }
             self.reminders.replanSoon()
         }
         reminders.start()
         DatesHooks.onReminderSet = { [weak self] in self?.reminders.requestPermissionIfNeeded() }
-        if let active = books.activeBook {
+        // "Ao abrir o lumi" (HOME.md): Início by default; a deep link that
+        // arrived first keeps its target.
+        if launchedByLink {
+            // handleOpenURL already opened the book / note.
+        } else if preferences.onLaunch == .home {
+            showInicio()
+        } else if let active = books.activeBook {
+            bookOpenOverride = .lastNote
             await selectBook(active, markOpened: false)
-        } else if !books.books.isEmpty {
-            // No book yet: the overlay at the books level is the way in.
-            openFloatingExplorer(level: .books)
+            bookOpenOverride = nil
+        } else {
+            showInicio()
         }
         await sync.syncAccounts()
     }
@@ -434,14 +455,16 @@ final class AppState {
     /// Accounts changed (sign in/out/remove): restart feeds and reconcile.
     func accountsChanged() async {
         await sync.syncAccounts()
-        if let active = books.activeBook, active.kind == .bound, selectedRemoteVaultID == nil {
+        // Início on screen (HOME.md): no book opens behind it on its own.
+        if !inicio.shown, let active = books.activeBook, active.kind == .bound, selectedRemoteVaultID == nil {
             await selectBook(active, markOpened: false)
         }
     }
 
     /// Open a book: local → folder session; bound → server vault through
     /// its own account's client.
-    func selectBook(_ book: Book, markOpened: Bool = true) async {
+    func selectBook(_ book: Book, markOpened: Bool = true, explore: Bool = true) async {
+        hideInicio()
         if editor.isDirty { editor.save() }
         selectedNoteID = nil
         selectedEntry = nil
@@ -476,7 +499,7 @@ final class AppState {
             selectedVaultID = book.id
             explorer.openLocal(root: session.rootURL, showHidden: preferences.explorerShowHidden)
             attachmentBookChanged()
-            showLastNoteOrHome(book)
+            showLastNoteOrHome(book, explore: explore)
         case .bound:
             setSession(nil)
             selectedVaultID = nil
@@ -488,7 +511,7 @@ final class AppState {
                 remoteVaultsStore.clear()
                 return
             }
-            defer { if openBook?.id == book.id, !isNoteOpen { showLastNoteOrHome(book) } }
+            defer { if openBook?.id == book.id, !isNoteOpen { showLastNoteOrHome(book, explore: explore) } }
             explorer.openRemote(vaultID: vault)
             attachmentBookChanged()
             Task { [weak self] in await self?.refreshAIPolicy(book) }

@@ -195,7 +195,7 @@ struct ShellStatusLine: View {
         if appState.focusedPane == .preview { return "PREVIEW" }
         if appState.focusedPane == .sidebar { return "BOOKS" }
         switch appState.surface {
-        case .empty: return "LUMI"
+        case .empty: return "INÍCIO"
         case .explorer: return appState.explorer.prompt != nil ? "PROMPT" : "BROWSE"
         case .reader: return "READ"
         case .editor:
@@ -231,7 +231,7 @@ struct ShellStatusLine: View {
             return nav.filter.isEmpty ? dir : "\(dir)  filter: \(nav.filter)"
         }
         switch appState.surface {
-        case .empty: return "no book open"
+        case .empty: return "Início — j k · Tab · ⏎ · gb livros"
         case .explorer:
             return appState.openBook.map { "\($0.name) — - explorer · gb books" } ?? ""
         case .reader, .editor:

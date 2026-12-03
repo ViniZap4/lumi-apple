@@ -33,6 +33,8 @@ extension AppState {
     // MARK: Surface
 
     var surface: ShellSurface {
+        // Início (HOME.md) is the empty surface: no book, or `Space g h`.
+        if inicio.shown { return .empty }
         if selectedEntry != nil { return editorMode == .edit ? .editor : .reader }
         if selectedRemoteNoteID != nil { return remoteEditorMode == .edit ? .editor : .reader }
         if openBook != nil { return .explorer }
@@ -121,6 +123,7 @@ extension AppState {
             bindPrimaryLocal(path: ne.relativePath, url: ne.url)
             selectedNoteID = ne.relativePath
             selectedEntry = ne
+            hideInicio()
             applyOpenMode(edit: wantsEdit)
             syncLayoutContent()
         case let .remote(vaultID):
@@ -129,6 +132,7 @@ extension AppState {
                 remoteEditor.reset()
             }
             selectedRemoteNoteID = note.id
+            hideInicio()
             applyOpenMode(edit: wantsEdit)
             let store = remoteVaultsStore
             Task { await store.loadOpenNote(vaultID: vaultID, noteID: note.id) }
@@ -269,6 +273,7 @@ extension AppState {
         }
         if explorer.pendingDelete != nil { return handleDeleteConfirm(k) }
         if explorer.prompt != nil { return false }
+        if inicioVisible, !dates.isOpen { return handleInicioKey(k) }
 
         keymap.ctrlHJKLPanes = preferences.ctrlHJKLPanes
         keymap.leader = preferences.parsedVimrc.leader.count == 1 ? preferences.parsedVimrc.leader.first! : "\\"

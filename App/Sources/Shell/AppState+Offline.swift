@@ -166,8 +166,11 @@ extension AppState {
     /// the same account.
     func performSignOut(_ key: AccountKey) async {
         if remoteVaultsStore.replicaAccount == key { remoteVaultsStore.destroyOpenSession() }
+        // Início's recents of this account leave the device (LGPD).
+        inicioRecents.clear(account: key.description)
         await accounts.signOut(key)
         await accountsChanged()
+        reloadInicio()
     }
 
     /// Account removal wipes everything of the account on this device
@@ -181,7 +184,9 @@ extension AppState {
             discardRecovered(recovered)
         }
         refreshPendingReplicas()
+        inicioRecents.clear(account: key.description)
         await accounts.remove(key)
         await accountsChanged()
+        reloadInicio()
     }
 }

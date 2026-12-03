@@ -33,6 +33,7 @@ extension AppState {
     /// in priority order (the line fits as many as the width allows).
     var legendItems: [LegendItem] {
         let ctx = legendContext
+        if ctx == .books, inicioVisible, !showFloatingExplorer, shellPending.isEmpty { return Self.inicioLegendItems }
         switch ctx {
         case .explorer, .reader, .preview, .sidebar, .home, .hover, .books:
             var items = CommandLegend.shellItems(ctx, pending: shellPending, pane: ctx == .sidebar ? nil : paneLegendItem)

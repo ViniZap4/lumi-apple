@@ -45,6 +45,8 @@ extension AppState {
             openDates(.calendar)
         case .today, .newDaily:
             openDaily()
+        case .goHome:
+            showInicio()
         }
     }
 
@@ -290,7 +292,7 @@ extension AppState {
                 try FileOperations.delete(at: url)
                 explorer.rescanLocal()
                 pruneDeletedPanes()
-                if let book = openBook { bookMemory.forget(entry.path, inBook: book.id) }
+                if let book = openBook { bookMemory.forget(entry.path, inBook: book.id); inicioRecents.forget(path: entry.path, book: book.id) }
                 showToast("moved \(entry.name) to the Trash")
             } catch {
                 showToast(describe(error), tone: .error)
@@ -303,7 +305,7 @@ extension AppState {
                     try await remoteVaultsStore.deleteNote(noteID: note.id)
                     explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
                     pruneDeletedPanes()
-                    if let book = openBook { bookMemory.forget(entry.path, inBook: book.id) }
+                    if let book = openBook { bookMemory.forget(entry.path, inBook: book.id); inicioRecents.forget(path: entry.path, book: book.id) }
                     showToast("deleted \(entry.name)")
                 } catch {
                     showToast(describe(error), tone: .error)

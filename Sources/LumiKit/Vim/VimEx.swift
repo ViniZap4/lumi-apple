@@ -102,6 +102,9 @@ extension VimEngine {
             fx = .host("calendario")
         case "hoje", "today":
             fx = .host("hoje")
+        // Início (HOME.md): `:inicio` (also with the accent).
+        case "inicio", "início":
+            fx = .host("inicio")
         case "live":
             fx = .host("live")
         case "source":

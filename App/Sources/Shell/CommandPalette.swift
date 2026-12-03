@@ -59,7 +59,7 @@ struct CommandPalette: View {
                             query = ""
                             appState.paletteCommandMode = true
                         } else if !appState.paletteCommandMode, let c = LeaderCommand.forPaletteQuery(q),
-                                  appState.openBook != nil, c.readOnly || appState.can("note.create") {
+                                  appState.openBook != nil || !c.needsBook, c.readOnly || appState.can("note.create") {
                             // `Space n k` and the rest of the leader tree
                             // (SPEC-KEYMAP §3.1): the whole fresh query.
                             close()
@@ -234,6 +234,9 @@ struct CommandPalette: View {
             out.append(PaletteItem(id: "c:" + id, kind: .command, title: title, shortcut: shortcut, aliases: aliases, run: run))
         }
         let open = appState.openBook != nil
+        // Início (HOME.md): `Space g h`, `:inicio`.
+        cmd("inicio", "Início", LeaderCommand.goHome.hint,
+            aliases: "inicio home início começo hoje recentes livros greeting tela inicial") { appState.showInicio() }
         if open {
             if appState.can("note.create") {
                 cmd("new-note", "New note", "a " + LeaderCommand.newNote.hint, aliases: "create add nova nota") {

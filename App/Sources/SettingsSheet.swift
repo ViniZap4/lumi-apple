@@ -11,10 +11,11 @@ struct SettingsSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Section: String, CaseIterable, Identifiable {
-        case appearance, editor, vim, navigation, chrome, calendar, ai
+        case general, appearance, editor, vim, navigation, chrome, calendar, ai
         var id: String { rawValue }
         var label: String {
             switch self {
+            case .general: return "Geral"
             case .appearance: return "Appearance"
             case .editor: return "Editor"
             case .vim: return "Vim"
@@ -26,6 +27,7 @@ struct SettingsSheet: View {
         }
         var icon: String {
             switch self {
+            case .general: return "house"
             case .appearance: return "paintbrush.fill"
             case .editor: return "square.and.pencil"
             case .vim: return "command"
@@ -37,7 +39,7 @@ struct SettingsSheet: View {
         }
     }
 
-    @State private var selected: Section = .appearance
+    @State private var selected: Section = .general
 
     var body: some View {
         HStack(spacing: 0) {
@@ -129,6 +131,7 @@ struct SettingsSheet: View {
             VStack(alignment: .leading, spacing: 18) {
                 sectionHeader
                 switch selected {
+                case .general: generalSection
                 case .appearance: appearanceSection
                 case .editor: editorSection
                 case .vim: vimSection
@@ -160,6 +163,7 @@ struct SettingsSheet: View {
 
     private var headerSubtitle: String {
         switch selected {
+        case .general: return "o que o lumi mostra ao abrir o app e ao abrir um livro"
         case .appearance: return "themes, colors, light/dark mode, divider"
         case .editor: return "fonts, line numbers, syntax color, default open mode"
         case .vim: return "vim-style key bindings throughout the app"
@@ -177,6 +181,29 @@ struct SettingsSheet: View {
     // across function boundaries crosses the wires — Bindable is the
     // *property-wrapper* projection, not a Binding, and the row helpers
     // (Toggle, Picker, Stepper) need a concrete Binding<Field>.
+
+    /// Geral (HOME.md, owner 2026-12-03): "Ao abrir o lumi" and "Ao
+    /// abrir um livro". Deep links (lumi://open) always open their target.
+    @ViewBuilder
+    private var generalSection: some View {
+        @Bindable var prefs = appState.preferences
+        VStack(alignment: .leading, spacing: 14) {
+            pickerRow(
+                title: "Ao abrir o lumi",
+                detail: "Início: saudação, Hoje em todos os livros, Recentes e Livros. Última nota aberta: o livro e a nota de antes, como estavam. Links lumi:// abrem sempre o destino.",
+                selection: $prefs.onLaunch,
+                options: LaunchTarget.allCases,
+                label: { $0.label }
+            )
+            pickerRow(
+                title: "Ao abrir um livro",
+                detail: "Navegação na raiz: o explorador aberto na raiz do livro. Na pasta da última nota: o explorador nessa pasta, com a nota selecionada. Última nota, no mesmo estado: splits, painéis e modos como você deixou.",
+                selection: $prefs.onBookOpen,
+                options: BookOpenTarget.allCases,
+                label: { $0.label }
+            )
+        }
+    }
 
     @ViewBuilder
     private var appearanceSection: some View {

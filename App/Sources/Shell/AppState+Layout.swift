@@ -113,6 +113,7 @@ extension AppState {
         // carried-over editing state is markdown's, never their Source).
         if openNoteKind != .markdown, changed || edit != nil { applyOpenMode(edit: edit ?? false) }
         keymap.reset()
+        hideInicio()
         syncLayoutContent()
         return true
     }
@@ -171,7 +172,10 @@ extension AppState {
         paneVim = [:]
         paneEditors = [:]
         paneReaders = [:]
-        if let saved = layoutStore.layout(forBook: book.id) {
+        // "Ao abrir um livro" (HOME.md): only "Última nota, no mesmo
+        // estado" brings the saved splits back; the navigation modes start
+        // from a calm single pane.
+        if (bookOpenOverride ?? preferences.onBookOpen).restoresLayout, let saved = layoutStore.layout(forBook: book.id) {
             noteLayout = saved
         } else {
             var t = PaneTree()
@@ -184,7 +188,10 @@ extension AppState {
     func syncLayoutContent() {
         let content: PaneContent = openNotePath.map { .note(path: $0, view: noteViewMode) } ?? .empty
         let main = noteLayout.mainLeaf
-        if let path = openNotePath, let book = openBook { bookMemory.noteOpened(path, inBook: book.id) }
+        if let path = openNotePath, let book = openBook {
+            bookMemory.noteOpened(path, inBook: book.id)
+            recordInicioRecent(path: path, book: book)
+        }
         guard noteLayout.content(main) != content else { return }
         noteLayout.setContent(content, for: main)
         persistLayout()
@@ -279,6 +286,9 @@ extension AppState {
     /// note, bring the window forward. Anything unknown is a toast —
     /// accounts, servers and books are never added from a link.
     func handleOpenURL(_ url: URL) {
+        // A deep link opens its exact target, whatever "Ao abrir o lumi"
+        // and "Ao abrir um livro" say (HOME.md).
+        launchedByLink = true
         let request: LumiOpenURL.Request
         let target: LumiOpenURL.Target
         do {
@@ -295,7 +305,12 @@ extension AppState {
         NSApp.windows.first { $0.isVisible && $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
         #endif
         Task { @MainActor in
-            if openBook?.id != target.book.id { await selectBook(target.book) }
+            hideInicio()
+            if openBook?.id != target.book.id {
+                bookOpenOverride = .lastNote
+                await selectBook(target.book, markOpened: true, explore: false)
+                bookOpenOverride = nil
+            }
             guard let note = target.note else {
                 if isNoteOpen { closeNote() }
                 return

@@ -47,6 +47,20 @@ public final class LumiPreferences {
         public var label: String { self == .view ? "Read mode" : "Edit mode" }
     }
 
+    /// "Ao abrir o lumi" (HOME.md, owner 2026-12-03): Início (default)
+    /// or the last opened note. Same key as the TUI's `config.yaml`
+    /// (`on_launch: home|last`). Deep links always open their target.
+    public var onLaunch: LaunchTarget {
+        didSet { store.set(Keys.onLaunch, onLaunch.rawValue) }
+    }
+
+    /// "Ao abrir um livro" (HOME.md): the root navigation (default), the
+    /// last note's folder, or the last note in its saved layout. Same key
+    /// as the TUI's `config.yaml` (`on_book_open`).
+    public var onBookOpen: BookOpenTarget {
+        didSet { store.set(Keys.onBookOpen, onBookOpen.rawValue) }
+    }
+
     /// How the editor shows a note: Live Preview (default, web parity)
     /// or Source. Remembered: whatever the user picks last sticks.
     public var editMode: EditMode {
@@ -388,6 +402,8 @@ public final class LumiPreferences {
         let raw = store.string(Keys.defaultOpenMode) ?? DefaultOpenMode.view.rawValue
         self.defaultOpenMode = DefaultOpenMode(rawValue: raw) ?? .view
         self.editMode = EditMode(rawValue: store.string(Keys.editMode) ?? "") ?? .live
+        self.onLaunch = LaunchTarget.parse(store.string(Keys.onLaunch))
+        self.onBookOpen = BookOpenTarget.parse(store.string(Keys.onBookOpen))
         self.reduceMotion = store.bool(Keys.reduceMotion) ?? false
         self.showLineNumbers = store.bool(Keys.showLineNumbers) ?? false
         self.relativeLineNumbers = store.bool(Keys.relativeLineNumbers) ?? false
@@ -510,6 +526,8 @@ public final class LumiPreferences {
         static let density = "density"
         static let hrStyle = "hr_style"
         static let linkFormat = "link_format"
+        static let onLaunch = "on_launch"
+        static let onBookOpen = "on_book_open"
     }
 
     /// UserDefaults keys used by builds <= F.36. Kept here only for the

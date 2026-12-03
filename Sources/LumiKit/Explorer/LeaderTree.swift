@@ -26,8 +26,17 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// `Space n d`: today's daily note (SPEC-KEYMAP §3.1 "new daily").
     case newDaily = "nd"
 
+    /// `Space g h`: back to Início (HOME.md, owner 2026-12-03); also
+    /// `:inicio` and the palette's "Início".
+    case goHome = "gh"
+
     /// Commands that only read (no note.create needed to run them).
-    public var readOnly: Bool { self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink }
+    public var readOnly: Bool {
+        self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
+    }
+
+    /// Runs with no book open (Início is not a book's).
+    public var needsBook: Bool { self != .goHome }
 
     /// Key hint for palette rows and menus.
     public var hint: String { "␣" + rawValue }

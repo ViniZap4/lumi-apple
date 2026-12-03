@@ -7,6 +7,11 @@ struct KeymapHelpOverlay: View {
     @Environment(\.theme) private var theme
 
     static let sections: [(String, [(String, String)])] = [
+        ("Início", [
+            ("space g h  :inicio", "back to Início (palette: Início)"), ("j k", "move in a section"),
+            ("Tab  ⇧Tab", "next / previous section"), ("⏎  l", "open"), ("x", "check a Hoje item"),
+            ("⎋", "back to the open book"), ("R", "refresh Hoje"),
+        ]),
         ("Explorer (floating)", [
             ("-  <leader>e  :explore", "open it (reader, editor, home)"), ("⌘\\  toolbar", "open it (mouse)"),
             ("j k  h l  gg G", "move / folders"), ("⏎", "open here"), ("⌃v  ⌃s", "open in split / stacked"),

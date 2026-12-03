@@ -527,6 +527,7 @@ extension AppState {
         case "agenda": openDates(.agenda)
         case "calendario", "calendário", "calendar": openDates(.calendar)
         case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
+        case "inicio": showInicio()
         default: return false
         }
         return true

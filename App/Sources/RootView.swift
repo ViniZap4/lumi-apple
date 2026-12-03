@@ -60,6 +60,7 @@ struct RootView: View {
             if phase == .active {
                 appState.books.reload()
                 appState.accounts.reload()
+                if appState.inicioVisible { appState.reloadInicio() }
             }
         }
         .onChange(of: appState.accounts.revision) { _, _ in
@@ -157,6 +158,7 @@ struct ShellMain: View {
                 // Explorer ↔ reader ↔ editor: a short cross-fade with a
                 // small lift (instant under Reduce Motion).
                 .animation(appState.animation(.standard), value: appState.surface)
+                .animation(appState.animation(.standard), value: appState.inicio.shown)
             // One bottom bar: the command legend on the left, the
             // essential status compact on the right.
             ShellStatusLine().zenHidden()
@@ -228,7 +230,7 @@ struct ShellMain: View {
                 // Live | Source, split preview, settings, Done), then the
                 // sync dot last.
                 HStack(spacing: 6) {
-                    if appState.isNoteOpen, !appState.isSplit {
+                    if appState.isNoteOpen, !appState.isSplit, !appState.inicio.shown {
                         NoteBarActions()
                     }
                     ShellSyncDot()
@@ -319,7 +321,10 @@ struct ShellMain: View {
 
     @ViewBuilder
     private var content: some View {
-        if appState.isNoteOpen {
+        if appState.inicio.shown {
+            InicioHost()
+                .transition(appState.transition(.opacity.combined(with: .offset(y: -6))))
+        } else if appState.isNoteOpen {
             NoteArea()
                 .transition(appState.transition(.opacity.combined(with: .offset(y: 8))))
         } else if let vaultID = appState.selectedVaultID, let book = appState.books.book(vaultID) {
@@ -337,7 +342,9 @@ struct ShellMain: View {
                 BookUnavailableView(book: book)
             }
         } else {
-            ShellEmptyState()
+            // No book open: Início (HOME.md).
+            InicioHost()
+                .transition(appState.transition(.opacity.combined(with: .offset(y: -6))))
         }
     }
 }
