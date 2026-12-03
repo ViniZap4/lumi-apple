@@ -13,7 +13,7 @@ extension Ops {
 
     // MARK: - canvas model
 
-    fileprivate struct CanvasStyle {
+    struct CanvasStyle {
         var pretty = false
         var indent: GS = "\t"
         var trailing = false
@@ -21,7 +21,7 @@ extension Ops {
 
     fileprivate static let defaultCanvasStyle = CanvasStyle(pretty: false, indent: "\t", trailing: false)
 
-    fileprivate struct CanvasData {
+    struct CanvasData {
         var top: JV
         var nodes: [JV]
         var edges: [JV]
@@ -47,7 +47,7 @@ extension Ops {
         }
     }
 
-    fileprivate final class CanvasParse {
+    final class CanvasParse {
         var data = CanvasData(top: .emptyObj(), nodes: [], edges: [])
         /// Valid, de-duplicated.
         var nodes: [CNode] = []
@@ -63,7 +63,7 @@ extension Ops {
     }
 
     /// `v.strOr(d)` on a possibly-nil value (Go nil receiver).
-    fileprivate static func sOr(_ v: JV?, _ d: GS = "") -> GS { v?.strOr(d) ?? d }
+    static func sOr(_ v: JV?, _ d: GS = "") -> GS { v?.strOr(d) ?? d }
 
     fileprivate static func healMissingCommas(_ s: GS) -> (GS, Bool) {
         var stack: [UInt8] = []
@@ -120,7 +120,7 @@ extension Ops {
 
     fileprivate static let canvasTypes: Set<GS> = ["text", "file", "link", "group"]
 
-    fileprivate static func parseCanvasText(_ text: GS) throws -> CanvasParse {
+    static func parseCanvasText(_ text: GS) throws -> CanvasParse {
         var top: JV
         if GoStr.trimSpace(text).isEmpty {
             top = .emptyObj()
@@ -244,7 +244,7 @@ extension Ops {
     }
 
     /// Re-serialise op(data) in the file's style and diff.
-    fileprivate static func commitCanvas(_ current: GS, _ p: CanvasParse, _ d: CanvasData) -> [OpEdit] {
+    static func commitCanvas(_ current: GS, _ p: CanvasParse, _ d: CanvasData) -> [OpEdit] {
         var s = p.style
         if GoStr.trimSpace(current).isEmpty { s = defaultCanvasStyle }
         return OpsEdits.diffEdits(current, serializeCanvas(d, s))
@@ -254,14 +254,14 @@ extension Ops {
 
     // MARK: - canvas args
 
-    fileprivate static func needCanvas(_ text: GS, _ ctx: OpCtx) throws -> CanvasParse {
+    static func needCanvas(_ text: GS, _ ctx: OpCtx) throws -> CanvasParse {
         if !ctx.kind.isEmpty && ctx.kind != "canvas" {
             throw errf(errWrongKind, "op applies to canvases, note is \(ctx.kind)")
         }
         return try parseCanvasText(text)
     }
 
-    fileprivate static func staleCanvas(_ p: CanvasParse, _ message: String) -> OpError {
+    static func staleCanvas(_ p: CanvasParse, _ message: String) -> OpError {
         var e = errf(errStaleAddress, message)
         e.details = .obj(["fresh": readCanvas(p)])
         return e
@@ -593,8 +593,8 @@ extension Ops {
         let root = try a.str("root")
         let ids = try a.strList("ids") ?? []
         let gapArg = try a.optDouble("gap")
-        if algo != "grid" && algo != "tree" && algo != "radial" {
-            throw errf(errInvalidArgs, "algo is grid, tree or radial")
+        if algo != "grid" && algo != "tree" && algo != "radial" && algo != "timeline" {
+            throw errf(errInvalidArgs, "algo is grid, tree, radial or timeline")
         }
         let p = try needCanvas(text, ctx)
         var gap = canvasGap
@@ -614,7 +614,11 @@ extension Ops {
             throw staleCanvas(p, "root \"\(root)\" is not a layout target")
         }
         var pos: [GS: (Double, Double)] = [:]
-        if !targets.isEmpty { layoutNodes(algo, root, gap, targets, p.edges, &pos) }
+        if !targets.isEmpty && algo == "timeline" {
+            layoutTimeline(gap, targets, &pos)
+        } else if !targets.isEmpty {
+            layoutNodes(algo, root, gap, targets, p.edges, &pos)
+        }
         var d = p.data
         var moved = 0
         for i in d.nodes.indices {

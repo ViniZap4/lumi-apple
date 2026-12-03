@@ -97,6 +97,9 @@ public final class OpCtx: @unchecked Sendable {
     /// How planners write links to notes (card.promote): "markdown"
     /// (default) or "wiki". Clients pass their `link_format`.
     public var linkStyle: GS = ""
+    /// The book's daily-note setting (daily.open, agenda.read;
+    /// SPEC-DATES §5). nil = `DailyConfig.default`.
+    public var daily: DailyConfig?
     var idn = 0
 
     public init(kind: GS = "", frontmatter: GS = "", meta: JV? = nil, today: GS = "", seed: GS = "",
@@ -115,6 +118,7 @@ public final class OpCtx: @unchecked Sendable {
     public func copy() -> OpCtx {
         let c = OpCtx(kind: kind, frontmatter: frontmatter, meta: meta, today: today, seed: seed, stamp: stamp, path: path,
                       linkStyle: linkStyle)
+        c.daily = daily
         c.idn = idn
         return c
     }
@@ -131,6 +135,7 @@ public final class OpCtx: @unchecked Sendable {
         if let s = v["stamp"], s.isBool { c.stamp = s.b }
         c.path = v["path"]?.strOr("") ?? ""
         c.linkStyle = v["link_style"]?.strOr("") ?? ""
+        if let d = v["daily"], d.isObj { c.daily = DailyConfig.from(d) }
         return c
     }
 

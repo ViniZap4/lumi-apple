@@ -297,11 +297,39 @@ extension Ops {
         let b = try needBoard(text, ctx)
         let c = try resolveCard(b, ctx, addr)
         let want = aChecked ?? !c.checked
-        let es = checkEdits(b, c, want, ctx)
+        var es = checkEdits(b, c, want, ctx)
+        // Recurrence (SPEC-DATES §4): checking a recurring card inserts its
+        // next occurrence above it in the same lane, in the same plan.
+        var idx = c.index, recurred = false
+        if want && !c.checked, let copyText = nextCardOccurrence(b, c, ctx.todayDate) {
+            es.append(OpEdit(c.start, c.start, copyText + b.eol))
+            idx = c.index + 1
+            recurred = true
+        }
         let plan = Plan(edits: es)
         let after = OpsEdits.apply(b.text, mustNorm(b.text, es))
-        plan.result = .obj(["checked": .bool(want), "card": cardAddrIn(after, b.lanes[c.lane].title, c.lane, c.index).jv])
+        let res = JV.obj(["checked": .bool(want), "card": cardAddrIn(after, b.lanes[c.lane].title, c.lane, idx).jv])
+        if recurred { res.set("next", cardAddrIn(after, b.lanes[c.lane].title, c.lane, c.index).jv) }
+        plan.result = res
         return plan
+    }
+
+    /// The text of a recurring card's next occurrence (unchecked, dates
+    /// shifted, no ^id), or nil.
+    static func nextCardOccurrence(_ b: Board, _ c: Card, _ today: GS) -> GS? {
+        var lines = GoStr.split(cardBody(b, c), "\n")
+        var crs = [Bool](repeating: false, count: lines.count)
+        for i in lines.indices where GoStr.hasSuffix(lines[i], "\r") {
+            lines[i] = lines[i].upTo(lines[i].count - 1)
+            crs[i] = true
+        }
+        guard var nx = nextOccurrenceLines(lines, today) else { return nil }
+        if c.hasCheckbox {
+            let rel = c.checkOffset - c.start
+            nx[0] = nx[0].upTo(rel) + " " + nx[0].from(rel + c.checkLen)
+        }
+        for i in nx.indices where crs[i] { nx[i] += "\r" }
+        return GoStr.join(nx, "\n")
     }
 
     /// Normalize edits a planner built (a failure is a planner bug; Go

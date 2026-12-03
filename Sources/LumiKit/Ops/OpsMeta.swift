@@ -10,6 +10,8 @@ extension Ops {
         "title", "tags", "lumi", "status", "due", "start", "end",
         "goal", "capacity", "key", "owner", "assignee", "workflow",
         "lumi-wip", "lumi-view", "cadence", "kanban-plugin",
+        // SPEC-DATES §1 (note dates)
+        "scheduled", "date", "remind", "recurrence",
     ]
 
     /// Keys an op can never change.

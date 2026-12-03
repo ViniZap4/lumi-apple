@@ -104,7 +104,7 @@ extension Ops {
     }
 
     /// Days since epoch of a strict YYYY-MM-DD, or nil.
-    static func dayNumber(_ s: GS) -> Int? {
+    public static func dayNumber(_ s: GS) -> Int? {
         guard let (y, m, d) = parseISODate(s) else { return nil }
         return daysFromCivil(y, m, d)
     }

@@ -43,6 +43,8 @@ extension Ops {
         "outline.indent": { t, r, c in try planOutlineIndent(t, r, c, false) },
         "outline.outdent": { t, r, c in try planOutlineIndent(t, r, c, true) },
         "outline.move": planOutlineMove,
+        // SPEC-DATES
+        "date.set": planDateSet,
     ]
 
     /// Multi-note planners, by registry name.
@@ -59,6 +61,9 @@ extension Ops {
         "project.create": planProjectCreate,
         "project.list": planProjectList,
         "project.status": planProjectStatus,
+        // SPEC-DATES
+        "agenda.read": planAgendaRead,
+        "daily.open": planDailyOpen,
     ]
 
     /// Every op this package plans, sorted.

@@ -21,7 +21,8 @@ struct OpsRegistryTests {
         for e in OpsRegistry.entries {
             if e.executor == "planner" {
                 #expect(planned.contains(e.name), "\(e.name) has no Swift planner")
-                #expect(Ops.isMulti(e.name) == (e.scope == "multi"), "\(e.name) scope \(e.scope)")
+                // SPEC-DATES D1: vault-scope planners are multi-note planners.
+                #expect(Ops.isMulti(e.name) == (e.scope == "multi" || e.scope == "vault"), "\(e.name) scope \(e.scope)")
             } else {
                 #expect(!planned.contains(e.name), "\(e.name) is a server op")
             }

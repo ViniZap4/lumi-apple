@@ -111,17 +111,17 @@ extension Ops {
         return GS()
     }
 
-    fileprivate static func lineAddrOf(_ ls: [MdLine], _ i: Int, _ want: (MdLine) -> Bool) -> LineAddr {
+    static func lineAddrOf(_ ls: [MdLine], _ i: Int, _ want: (MdLine) -> Bool) -> LineAddr {
         let h = hash(ls[i].s)
         var n = 0
         for j in 0..<i where want(ls[j]) && hash(ls[j].s) == h { n += 1 }
         return LineAddr(id: lineID(ls[i].s), h: h, n: n)
     }
 
-    fileprivate static func isTask(_ l: MdLine) -> Bool { l.task && !l.inFence }
+    static func isTask(_ l: MdLine) -> Bool { l.task && !l.inFence }
     fileprivate static func isItem(_ l: MdLine) -> Bool { l.item && !l.inFence }
 
-    fileprivate static func resolveLine(_ t: GS, _ ls: [MdLine], _ a: LineAddr, _ want: (MdLine) -> Bool, _ ctx: OpCtx) throws -> Int {
+    static func resolveLine(_ t: GS, _ ls: [MdLine], _ a: LineAddr, _ want: (MdLine) -> Bool, _ ctx: OpCtx) throws -> Int {
         func stale(_ msg: String) -> OpError {
             var e = errf(errStaleAddress, msg)
             e.details = .obj(["fresh": readOutline(t, ctx)])
@@ -180,13 +180,13 @@ extension Ops {
         return w
     }
 
-    fileprivate static func needMarkdown(_ ctx: OpCtx) throws {
+    static func needMarkdown(_ ctx: OpCtx) throws {
         if ctx.kind == "canvas" { throw errf(errWrongKind, "op applies to markdown notes") }
     }
 
     // MARK: tasks
 
-    fileprivate static func taskResult(_ t: GS, _ ctx: OpCtx, _ lineIdx: Int) -> JV {
+    static func taskResult(_ t: GS, _ ctx: OpCtx, _ lineIdx: Int) -> JV {
         let ls = scanMarkdown(t)
         if lineIdx < ls.count && isTask(ls[lineIdx]) {
             return .obj(["task": lineAddrOf(ls, lineIdx, isTask).jv, "checked": .bool(ls[lineIdx].checked)])
@@ -219,8 +219,22 @@ extension Ops {
                 }
             }
         }
+        // Recurrence (SPEC-DATES §4): checking a recurring task inserts its
+        // next occurrence above it, in the same plan (one undo step).
+        var at = i
+        var recurred = false
+        if want && !l.checked, let nx = nextOccurrenceLines([l.s], ctx.todayDate) {
+            let rel = l.box - l.start
+            let c = nx[0].upTo(rel) + " " + nx[0].from(rel + l.boxLen)
+            es.append(OpEdit(l.start, l.start, c + eolOf(text)))
+            recurred = true
+            at = i + 1
+        }
         let plan = Plan(edits: es)
-        plan.result = taskResult(OpsEdits.apply(text, mustNorm(text, es)), ctx, i)
+        let after = OpsEdits.apply(text, mustNorm(text, es))
+        let res = taskResult(after, ctx, at)
+        if recurred, let r = taskResult(after, ctx, i)["task"] { res.set("next", r) }
+        plan.result = res
         return plan
     }
 

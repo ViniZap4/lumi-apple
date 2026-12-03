@@ -166,7 +166,7 @@ extension Ops {
     }
 
     /// The range removing token t from line, eating one adjacent space.
-    fileprivate static func tokenRemoval(_ line: GS, _ t: Token) -> (Int, Int) {
+    static func tokenRemoval(_ line: GS, _ t: Token) -> (Int, Int) {
         let s = t.start, e = t.end
         if s > 0 && (line[s - 1] == ch(" ") || line[s - 1] == ch("\t")) { return (s - 1, e) }
         if e < line.count && (line[e] == ch(" ") || line[e] == ch("\t")) { return (s, e + 1) }
