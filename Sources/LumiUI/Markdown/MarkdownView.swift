@@ -579,7 +579,10 @@ private struct ListRowView: View {
     /// in place for when it lands.
     @ViewBuilder
     private func markerView() -> some View {
-        if let cb = item.checkbox {
+        if let status = item.status {
+            TaskStatusGlyph(symbol: status, modifier: item.modifier ?? "", size: 14)
+                .frame(minWidth: 18, alignment: .trailing)
+        } else if let cb = item.checkbox {
             Image(systemName: cb == .checked ? "checkmark.square.fill" : "square")
                 .font(.body)
                 .foregroundStyle(cb == .checked ? theme.primary : Color(MarkdownPalette.shared(theme).checkBorder))

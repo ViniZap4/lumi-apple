@@ -11,8 +11,10 @@ struct MotionTokensTests {
     static func springsVector() throws -> [String: Any]? {
         let repo = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        for base in [repo, repo.deletingLastPathComponent()] {
-            let url = base.appendingPathComponent("spec/vectors/motion/springs.json")
+        var specs = [repo, repo.deletingLastPathComponent()].map { $0.appendingPathComponent("spec") }
+        if let env = ProcessInfo.processInfo.environment["LUMI_SPEC_DIR"] { specs.insert(URL(fileURLWithPath: env), at: 0) }
+        for base in specs {
+            let url = base.appendingPathComponent("vectors/motion/springs.json")
             if let data = try? Data(contentsOf: url) {
                 return try JSONSerialization.jsonObject(with: data) as? [String: Any]
             }

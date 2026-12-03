@@ -196,8 +196,13 @@ struct AgendaRow: View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             if entry.togglable {
                 Button { actions.toggle(entry) } label: {
-                    Image(systemName: it.done ? "checkmark.circle.fill" : "circle")
-                        .foregroundStyle(it.done ? StructuredStyle.preset(4) : theme.textDim)
+                    if let st = it.status {
+                        // A non-plain marker (SPEC-PROJECTS §2.3): its icon and tone.
+                        TaskStatusGlyph(symbol: st.symbol.str, modifier: st.modifier.str, size: 13)
+                    } else {
+                        Image(systemName: it.done ? "checkmark.circle.fill" : "circle")
+                            .foregroundStyle(it.done ? StructuredStyle.preset(4) : theme.textDim)
+                    }
                 }
                 .buttonStyle(.plain)
                 .help(it.done ? "Reabrir" : "Concluir (x)")
@@ -212,6 +217,11 @@ struct AgendaRow: View {
                     .strikethrough(it.done, color: theme.textDim)
                     .lineLimit(2)
                 HStack(spacing: 5) {
+                    if it.status?.type == TaskStatus.inProgress {
+                        Text("em andamento")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(theme.accent)
+                    }
                     if !it.date.isEmpty {
                         let level = KanbanCardMeta.dueLevel(it.date.str, today: today)
                         DateChip(KanbanCardMeta.dueLabel(it.date.str, today: today),
@@ -415,7 +425,9 @@ public struct CalendarGridView: View {
         let tint = AgendaTint.of(e, theme)
         return HStack(spacing: 3) {
             if !e.item.remind.isEmpty { DateIcon.remind.image(size: 9) }
-            if e.item.kind == "task" || e.item.kind == "card" {
+            if let st = e.item.status {
+                TaskStatusGlyph(symbol: st.symbol.str, modifier: st.modifier.str, size: 8)
+            } else if e.item.kind == "task" || e.item.kind == "card" {
                 Image(systemName: e.item.done ? "checkmark.circle.fill" : "circle").font(.system(size: 8))
             }
             Text(e.title).lineLimit(1)
