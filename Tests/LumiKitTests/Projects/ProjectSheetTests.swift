@@ -246,7 +246,7 @@ struct ProjectSheetTests {
         m.handleKey("5")
         try await Task.sleep(for: .milliseconds(50))
         #expect(m.view == .issues)
-        m.handleKey("n")
+        m.handleKey("a")
         #expect(m.creating == .issue)
         #expect(m.handleKey("j") == false) // typing goes to the field
         m.handleKey("Escape")
@@ -256,6 +256,24 @@ struct ProjectSheetTests {
         #expect(closed)
         #expect(ProjectViewKind.fromEx("relatórios")?.0 == .reports)
         #expect(ProjectViewKind.fromEx("sprint")?.0 == .sprint)
+    }
+
+    @Test("sprint: L moves the card one lane over through issue.move (status follows)")
+    func sprintCardMove() async throws {
+        let (m, b) = model()
+        await m.start(want: nil, view: .sprint)
+        let d = try #require(m.sprintData)
+        let i = try #require(d.cards.firstIndex { $0.issue != nil && $0.lane == d.status.lanes.first?.title })
+        let card = d.cards[i]
+        m.cursor = i
+        #expect(m.handleKey("L"))
+        try await Task.sleep(for: .milliseconds(150))
+        let next = d.status.lanes[1].title
+        let text = try #require(b.texts[card.issue!.path])
+        #expect(text.contains("status: \(next)"))
+        let sprint = try #require(b.texts[m.sprintChosen])
+        let lane = try #require(sprint.range(of: "## \(next)"))
+        #expect(sprint[lane.upperBound...].contains(card.issue!.key ?? "@@"))
     }
 
     @Test("note view keys: ]v/[v cycle tabs, counts move, yy copies, gr groups, Esc/q fall through when embedded")

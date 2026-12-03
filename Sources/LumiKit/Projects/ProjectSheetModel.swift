@@ -823,10 +823,11 @@ public final class ProjectSheetModel {
         case .home: out += [("a", "nova issue"), ("yy", "copiar link")]
         case .backlog:
             out += planning ? [("V x", "marcar"), ("p", "planejar no sprint"), ("P", "no próximo"), ("Esc", "sair")]
-                : [("V", "planejar"), ("a", "nova issue"), ("yy", "copiar link")]
-        case .sprint: out += [("a", "nova issue"), ("yy", "copiar link")]
+                : [("V", "planejar"), ("H L", "mover de coluna"), ("a", "nova issue"), ("yy", "copiar link")]
+        case .sprint: out += [("H L", "mover de coluna"), ("x", "concluir"), ("a", "nova issue"), ("yy", "copiar link")]
         case .roadmap: out += [("h l", "±dia"), ("H L", "fim"), ("+ -", "zoom"), ("t", "hoje")]
-        case .issues: out += [("h l", "coluna"), ("e", "editar"), ("x", "concluir"), ("s S", "ordenar"), ("gr", "agrupar"), ("/", "filtrar")]
+        case .issues: out = [("1–6 ]v [v", "abas"), ("j k h l", "célula"), ("↩ e", "editar"), ("o", "abrir ao lado"), ("x", "concluir"),
+                              ("s S", "ordenar"), ("gr", "agrupar"), ("/", "filtrar")]
         case .reports: out += [("h l", "gráfico"), ("t", "tabela")]
         }
         return out
@@ -917,13 +918,13 @@ public final class ProjectSheetModel {
         case "g":
             if g { cursor = 0 } else { pendingG = true }
         case "G": cursor = max(0, rows.count - 1)
-        case "Enter", "l", "o", "v":
+        case "Enter", "o", "v":
             let split = key == "o" || key == "v" || command
             guard rows.indices.contains(cursor) else { return true }
             if let p = rows[cursor] { onOpen(p, split) }
             else if view == .backlog { onOpen(backlogPath, split) }
             else if view == .sprint, !sprintChosen.isEmpty { onOpen(sprintChosen, split) }
-        case "x", "Space":
+        case "x" where view == .backlog && planning, "Space":
             guard view == .backlog, planning, backlogCards.indices.contains(cursor) else { return false }
             togglePick(backlogCards[cursor].key)
         case "V":
@@ -933,8 +934,17 @@ public final class ProjectSheetModel {
             } else {
                 Task { await togglePlanning() }
             }
-        case "a", "n":
+        case "a":
             beginCreate(.issue)
+        case "H", "L":
+            // board.card.move: the card (and its issue's status) one lane over.
+            guard view == .backlog || view == .sprint else { return false }
+            moveCardLane(key == "L" ? n : -n)
+        case "x":
+            guard view != .backlog || !planning else { return false }
+            let rows = listCards
+            guard rows.indices.contains(cursor), let i = rows[cursor].issue, !readOnly else { return true }
+            Task { await setIssue(i.path, field: "status", raw: i.done ? "open" : "done") }
         case "p", "P":
             guard view == .backlog, planning else { return false }
             if key == "P", let next = nextSprint { planTarget = next }
@@ -942,6 +952,44 @@ public final class ProjectSheetModel {
         default: return false
         }
         return true
+    }
+
+    /// The cards of the list tab (backlog / sprint).
+    var listCards: [PlanCard] {
+        switch view {
+        case .backlog: return backlogCards
+        case .sprint: return sprintData?.cards ?? []
+        default: return []
+        }
+    }
+
+    /// `H` / `L` on a backlog / sprint card: issue.move to the lane n over
+    /// (status follows; one changeset, one undo).
+    func moveCardLane(_ n: Int) {
+        let cards = listCards
+        guard cards.indices.contains(cursor), !readOnly else { return }
+        let c = cards[cursor]
+        let board = view == .backlog ? backlogPath : sprintChosen
+        let lanes = view == .backlog ? backlogLanes : (sprintData?.status.lanes.map(\.title) ?? [])
+        guard let i = lanes.firstIndex(of: c.lane) else { return }
+        let j = max(0, min(lanes.count - 1, i + n))
+        guard j != i else { return }
+        let args = JV.obj(["to_lane": .str(GS(lanes[j]))])
+        if let issue = c.issue {
+            args.set("issue", .str(GS(issue.path)))
+        } else {
+            args.set("card", c.addr)
+            args.set("from", .str(GS(board)))
+        }
+        Task {
+            do {
+                _ = try await backend.runMulti("issue.move", args: args)
+                await changed()
+                onFlash(ProjectFlash(text: "\(c.title) → \(lanes[j])", warn: false))
+            } catch {
+                onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível mover o cartão."), warn: true))
+            }
+        }
     }
 
     /// The sprint after the target (or the current one): `P` plans into it.
@@ -956,15 +1004,15 @@ public final class ProjectSheetModel {
         let rows = roadItems.count
         /// `h`/`l` step: a day, a week in the weeks zoom... per the keymap:
         /// a day in Semanas (one column = a day), a week in Meses.
-        let step = zoom == .weeks ? 1 : 7
+        let step = 1
         switch key {
         case "j", "Down", "J":
             var i = roadSelected ?? -1
-            move(key == "J" ? 5 * n : n, count: rows, &i)
+            move(n, count: rows, &i)
             roadSelected = rows > 0 ? i : nil
         case "k", "Up", "K":
             var i = roadSelected ?? rows
-            move(key == "K" ? -5 * n : -n, count: rows, &i)
+            move(-n, count: rows, &i)
             roadSelected = rows > 0 ? i : nil
         case "g":
             if g { roadSelected = rows > 0 ? 0 : nil } else { pendingG = true }
@@ -1010,9 +1058,13 @@ public final class ProjectSheetModel {
             Task { await setIssue(i.path, field: "status", raw: i.done ? "open" : "done") }
         case "s": sort(by: cols[issueCol], ascending: true)
         case "S": sort(by: cols[issueCol], ascending: false)
-        case "a", "n": beginCreate(.issue)
-        case "Enter", "o", "v":
-            if rows.indices.contains(issueRow) { onOpen(rows[issueRow].path, key != "Enter" || command) }
+        case "a": beginCreate(.issue)
+        case "Enter":
+            // The keymap: ↩ edits the cell (the key column has no field: open).
+            guard rows.indices.contains(issueRow) else { return true }
+            if cols[issueCol].field != nil { beginEdit(rows[issueRow], cols[issueCol]) } else { onOpen(rows[issueRow].path, command) }
+        case "o", "v":
+            if rows.indices.contains(issueRow) { onOpen(rows[issueRow].path, true) }
         default: return false
         }
         return true

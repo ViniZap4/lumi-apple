@@ -317,6 +317,8 @@ public struct CalendarCursor: Equatable, Sendable {
             guard let item else { return CalendarCommand.none }
             return .moveMinutes(entryID: item, minutes: (key == "+" || key == "=" ? 15 : -15) * n)
         case "/": return .focusFilter
+        // The calendar has no ex line (the keymap: `:` is unbound here).
+        case ":": return CalendarCommand.none
         default: return nil
         }
         return CalendarCommand.none

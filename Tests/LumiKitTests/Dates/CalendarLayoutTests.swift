@@ -110,7 +110,9 @@ struct CalendarLayoutTests {
         #expect(c.handle("a", today: today, items: []) == .quickAdd(day: "2026-12-05", minute: 600))
         #expect(c.handle("o", today: today, items: []) == .openDaily(day: "2026-12-05", split: true))
         #expect(c.handle("Escape", today: today, items: []) == .close)
-        #expect(c.handle(":", today: today, items: []) == nil)
+        #expect(c.handle(":", today: today, items: []) == CalendarCommand.none)
+        #expect(c.handle("-", today: today, items: []) == CalendarCommand.none) // no item focused
+        #expect(c.handle(" ", today: today, items: []) == nil)
     }
 
     @Test("filter by kind, tag, person, text")
