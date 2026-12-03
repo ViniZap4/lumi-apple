@@ -211,6 +211,8 @@ extension VimEngine {
                         switch keys[i + 1].char {
                         case "v": return done(.reselect)
                         case "J": return done(.visualJoin(spaces: false))
+                        // The AI operator on the selection (SPEC-KEYMAP).
+                        case "a": return done(.host("ai-selection"))
                         default: break
                         }
                     }
@@ -382,6 +384,19 @@ extension VimEngine {
             return i + 2 == n ? done(.setMark(r)) : .invalid
         case "g":
             guard i + 1 < n else { return .incomplete(.gPrefix, nil) }
+            // The AI operator (SPEC-KEYMAP `ai.operator`): `ga` on a visual
+            // selection; in normal mode `gaa` (line) or `ga` + a text object
+            // (`gaiw`, `gaip`, …). The host shows the AI menu; when AI is
+            // off it says "IA não configurada" once and does nothing else.
+            if keys[i + 1].char == "a", !visual {
+                guard i + 2 < n else { return .incomplete(.gPrefix, nil) }
+                guard let third = keys[i + 2].char else { return .invalid }
+                if third == "a" { return i + 3 == n ? done(.host("ai-line")) : .invalid }
+                guard third == "i" else { return .invalid }
+                guard i + 3 < n else { return .incomplete(.gPrefix, nil) }
+                guard i + 4 == n, let obj = keys[i + 3].char, "wWsp".contains(obj) else { return .invalid }
+                return done(.host("ai-object i\(obj)"))
+            }
             guard i + 2 == n, let g = keys[i + 1].char else { return .invalid }
             switch g {
             case "v": return done(.reselect)
@@ -396,6 +411,8 @@ extension VimEngine {
             // `gS` status picker on a task line; `gs` stays sync.details).
             case "t" where !visual: return done(.host("task-toggle"))
             case "S" where !visual: return done(.host("task-status"))
+            // `gA` asks the AI about the note (`ga` is above).
+            case "A" where !visual: return done(.host("ai-ask"))
             default: return .invalid
             }
         case "z":

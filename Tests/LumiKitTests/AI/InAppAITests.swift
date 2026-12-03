@@ -721,3 +721,64 @@ struct AIHelpersTests {
         #expect(AIText.estimateTokens(sent) < 4_096)
     }
 }
+
+// MARK: - Keys (SPEC-KEYMAP ai.operator / ai.ask)
+
+@Suite("AI keys in the vim engine")
+struct AIVimKeyTests {
+    func run(_ keys: String, text: String = "uma frase curta\noutra linha") -> (VimEffect?, VimState) {
+        var st = VimState(), b = TextBuffer(text: text)
+        var last: VimEffect?
+        for k in VimInput.parse(notation: keys)! {
+            let r = VimEngine.handle(k, state: st, buffer: b)
+            st = r.state; b = r.buffer
+            if let e = r.effect { last = e }
+        }
+        return (last, st)
+    }
+
+    @Test("ga on a visual selection keeps the selection for the host")
+    func visual() {
+        let (e, st) = run("vega")
+        #expect(e == .host("ai-selection"))
+        if case .visual = st.mode {} else { Issue.record("visual mode lost: \(st.mode)") }
+    }
+
+    @Test("gaa line, gaiw / gaip objects, gA ask; vim keys around them untouched")
+    func normal() {
+        #expect(run("gaa").0 == .host("ai-line"))
+        #expect(run("gaiw").0 == .host("ai-object iw"))
+        #expect(run("gaip").0 == .host("ai-object ip"))
+        #expect(run("gA").0 == .host("ai-ask"))
+        #expect(run("gt").0 == .host("task-toggle"))
+        #expect(run("gf").0 == .host("follow"))
+        #expect(run("gax").0 == nil)
+    }
+}
+
+@Suite("AI keys in the shell and the leader tree")
+struct AIShellKeyTests {
+    @Test("reader / preview: ga and gA; the explorer keeps its keys")
+    func reader() {
+        for ctx in [ShellKeymap.Context.reader, .preview] {
+            var map = ShellKeymap()
+            #expect(map.feed(.char("g"), context: ctx, now: 0) == .pending)
+            #expect(map.feed(.char("a"), context: ctx, now: 0.1) == .aiSelection)
+            #expect(map.feed(.char("g"), context: ctx, now: 1) == .pending)
+            #expect(map.feed(.char("A"), context: ctx, now: 1.1) == .aiAsk)
+        }
+        var ex = ShellKeymap()
+        _ = ex.feed(.char("g"), context: .explorer, now: 0)
+        #expect(ex.feed(.char("a"), context: .explorer, now: 0.1) != .aiSelection)
+    }
+
+    @Test("Space a a / a s / a k")
+    func leader() {
+        #expect(LeaderCommand.forPaletteQuery("aa") == .aiAsk)
+        #expect(LeaderCommand.forPaletteQuery("as") == .aiSummarize)
+        #expect(LeaderCommand.forPaletteQuery("ak") == .aiCards)
+        #expect(LeaderCommand.aiAsk.readOnly && !LeaderCommand.aiAsk.needsCreate)
+        #expect(LeaderCommand.aiCards.editorOnly && !LeaderCommand.aiCards.needsCreate)
+        #expect(LeaderCommand.allCases.filter(\.isAI).count == 3)
+    }
+}

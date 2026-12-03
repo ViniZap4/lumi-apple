@@ -255,6 +255,26 @@ struct CommandPalette: View {
                 cmd("task-toggle", "Marcar / desmarcar tarefa", LeaderCommand.toggleTask.hint,
                     aliases: "tarefa task toggle concluir check done marcar") { appState.runLeader(.toggleTask) }
             }
+            // The Mac's AI: no entry at all while it is off (SPEC-KEYMAP §3.1).
+            if appState.inAppAI.isOn {
+                cmd("ai-ask", "IA: conversar sobre a nota", LeaderCommand.aiAsk.hint,
+                    aliases: "ia ai perguntar ask chat conversa assistente claude apple intelligence") { appState.openAIPanel(note: true) }
+                cmd("ai-book", "IA: conversar sobre o livro", aliases: "ia ai livro book chat conversa") { appState.openAIPanel(note: false) }
+                if appState.isNoteOpen {
+                    cmd("ai-summarize", "IA: resumir a nota", LeaderCommand.aiSummarize.hint,
+                        aliases: "ia ai resumo summary resumir") { appState.aiSummarizeNote() }
+                }
+                if appState.inAppAI.settings.helperTitleTags, appState.isNoteOpen {
+                    cmd("ai-title-tags", "IA: sugerir título e tags", aliases: "ia ai titulo title tags sugerir") { appState.aiSuggestTitleTags() }
+                }
+                if appState.inAppAI.settings.helperCardsFromText, appState.focusedTemplateEditor != nil {
+                    cmd("ai-cards", "IA: gerar cartões a partir do texto", LeaderCommand.aiCards.hint,
+                        aliases: "ia ai cartoes cards kanban gerar") { appState.aiCardsFromSelection() }
+                }
+                if appState.inAppAI.settings.helperSprintSummary, appState.isNoteOpen {
+                    cmd("ai-sprint", "IA: resumo do sprint", aliases: "ia ai sprint resumo status") { appState.aiSprintSummary() }
+                }
+            }
             cmd("folder-settings", "Pastas e modelos (regras de pasta)",
                 aliases: "pastas folders regras rules modelos templates configurações livro book settings") {
                 appState.openBookSettings(.folders)

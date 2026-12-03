@@ -79,6 +79,13 @@ final class KeyRouter {
                 return nil
             }
         }
+        // The `ga` menu, an AI proposal or the consent question on screen
+        // (SPEC-KEYMAP AI proposal): their keys win over the editor's.
+        let ai = appState.inAppAI
+        if (ai.menuTarget != nil || ai.suggestion != nil || ai.consentAsk != nil), !ai.editingInstruction,
+           !event.modifierFlags.contains(.command), let stroke = KeyStroke(event: event) {
+            return appState.handleInAppAIKey(stroke) ? nil : event
+        }
         if let text = window.firstResponder as? NSText, text.isEditable { return event }
 
         // ⌘C in the reader also flashes the yank highlight; the copy

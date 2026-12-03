@@ -141,7 +141,10 @@ struct SettingsSheet: View {
                 case .chrome: chromeSection
                 case .calendar: CalendarSettingsView()
                 case .tasks: TaskStatusSettingsView()
-                case .ai: AIAgentsSettingsView()
+                case .ai:
+                    InAppAISettingsSection()
+                    Hairline()
+                    AIAgentsSettingsView()
                 }
             }
             .padding(28)
@@ -174,7 +177,7 @@ struct SettingsSheet: View {
         case .chrome: return "what's shown around the content — bars, badges"
         case .calendar: return "lembretes, nota diária e fuso do livro, assinaturas de calendário (.ics)"
         case .tasks: return "status das tarefas do livro: [ ] [x] [/] [-] [!] … e modificadores [x!]"
-        case .ai: return "tokens de agente (lumi mcp), consentimentos"
+        case .ai: return "IA neste Mac (Apple, Ollama ou chave própria), tokens de agente (lumi mcp), consentimentos"
         }
     }
 

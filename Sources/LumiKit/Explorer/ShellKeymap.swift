@@ -91,6 +91,10 @@ public enum ShellAction: Sendable, Equatable {
     case books           // gb
     /// `<leader>z`: toggle Modo zen.
     case zen             // <leader>z
+    /// `ga` (reader / preview): the AI menu on the selected text.
+    case aiSelection
+    /// `gA` (reader / preview): the AI conversation about the note.
+    case aiAsk
     /// First key of a chord (`g`, `z`) or a count digit: consumed, no-op.
     case pending
 }
@@ -214,6 +218,10 @@ public struct ShellKeymap: Sendable {
                     case "e": count = nil; return .bottom
                     case "b": count = nil; return .books
                     case "f" where context == .reader || context == .preview: count = nil; return .follow
+                    // The AI operator on the reader's selection, and the
+                    // conversation (SPEC-KEYMAP `ai.operator`, `ai.ask`).
+                    case "a" where context == .reader || context == .preview: count = nil; return .aiSelection
+                    case "A" where context == .reader || context == .preview: count = nil; return .aiAsk
                     default: break
                     }
                 } else if p == "[" || p == "]" {

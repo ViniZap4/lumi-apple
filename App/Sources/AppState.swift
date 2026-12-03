@@ -384,6 +384,8 @@ final class AppState {
 
     /// Agent writes waiting for this person (`ai.confirm`).
     let aiConfirmations: AIConfirmationQueue
+    /// The Mac's own AI (SPEC-AI R2): settings, `ga`, the panel.
+    let inAppAI = InAppAI()
     /// Book policy per book id (bound books), for the banner.
     var aiPolicies: [String: AIPolicyView] = [:]
     @ObservationIgnored var aiTicker: Task<Void, Never>?

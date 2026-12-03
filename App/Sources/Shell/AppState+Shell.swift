@@ -360,6 +360,8 @@ extension AppState {
         case .hints: startHints()
         case .books: openFloatingExplorer(level: .books)
         case .zen: zen.toggle()
+        case .aiSelection: aiFromReader()
+        case .aiAsk: openAIPanel(note: true)
         default: return false
         }
         return true

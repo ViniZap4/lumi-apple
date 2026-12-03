@@ -47,7 +47,10 @@ public struct AIConfirmationRequest: Sendable, Equatable, Identifiable {
     }
 
     /// Why a person has to look (pt-BR), one line per reason.
-    public var reasonLabels: [String] {
+    public var reasonLabels: [String] { Self.labels(reasons: reasons, addsRemoteURLs: addsRemoteURLs) }
+
+    /// pt-BR lines for confirmation reasons (also the panel's inline card).
+    public static func labels(reasons: [String], addsRemoteURLs: Bool) -> [String] {
         var out: [String] = []
         for r in reasons {
             switch r {

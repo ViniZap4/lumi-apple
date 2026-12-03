@@ -218,7 +218,7 @@ public struct AnthropicSSEParser {
             return out
         case "content_block_stop":
             let i = Int(d["index"]?.n ?? 0)
-            guard var b = blocks[i] else { return [] }
+            guard let b = blocks[i] else { return [] }
             let t = b.json["type"]?.s.str ?? ""
             if t == "tool_use" {
                 // Eager input streaming: the input is not validated by the

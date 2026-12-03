@@ -35,9 +35,10 @@ public final class DocumentFanout {
     /// Apply edits that come from outside every editor (a task toggled
     /// in a reader pane): into the document, and to every editor.
     /// `asOp`: a planned structured op (one `lumi:op` transaction).
-    public func applyExternal(_ edits: [TextEdit], asOp: Bool = false) {
+    /// `asAI`: an AI proposal the person accepted (one `ai:mac` transaction).
+    public func applyExternal(_ edits: [TextEdit], asOp: Bool = false, asAI: Bool = false) {
         guard !edits.isEmpty else { return }
-        if asOp { document.applyOp(edits) } else { document.applyLocal(edits) }
+        if asAI { document.applyAI(edits) } else if asOp { document.applyOp(edits) } else { document.applyLocal(edits) }
         for w in views { w.view?.changeHandler?(.remote(edits)) }
     }
 

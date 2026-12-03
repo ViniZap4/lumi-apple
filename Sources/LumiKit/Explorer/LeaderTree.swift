@@ -55,6 +55,14 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case newEpic = "ne"
     case newIssue = "ni"
 
+    /// `Space a a` / `a s` / `a k`: the Mac's AI (SPEC-AI R2): ask (the
+    /// conversation panel), summarize the note, cards from the selection.
+    case aiAsk = "aa"
+    case aiSummarize = "as"
+    case aiCards = "ak"
+
+    public var isAI: Bool { self == .aiAsk || self == .aiSummarize || self == .aiCards }
+
     /// The project sheet's view, for `Space P …`.
     public var projectView: (view: String, plan: Bool)? {
         switch self {
@@ -84,15 +92,15 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// Commands that only read (no note.create needed to run them).
     public var readOnly: Bool {
         self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
-            || projectView != nil
+            || projectView != nil || self == .aiAsk || self == .aiSummarize
     }
 
     /// Needs the focused editor's caret (`Space i t`, `t n`, `t t`).
-    public var editorOnly: Bool { self == .insertTemplate || self == .promoteTask || self == .toggleTask }
+    public var editorOnly: Bool { self == .insertTemplate || self == .promoteTask || self == .toggleTask || self == .aiCards }
 
     /// Needs `note.create` (the palette runs the others with `note.edit`
     /// or less; their handlers check the rest).
-    public var needsCreate: Bool { !readOnly && self != .insertTemplate && self != .toggleTask }
+    public var needsCreate: Bool { !readOnly && self != .insertTemplate && self != .toggleTask && self != .aiCards }
 
     /// Runs with no book open (Início is not a book's).
     public var needsBook: Bool { self != .goHome }

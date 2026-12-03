@@ -234,6 +234,11 @@ extension VimEngine {
             fx = .scrollCursor(pos)
             keepDesired = true
 
+        case let .host(command):
+            // The host reads the selection (`ga`), so visual mode stays.
+            fx = .host(command)
+            keepDesired = true
+
         default:
             break
         }

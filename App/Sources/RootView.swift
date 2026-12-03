@@ -247,6 +247,10 @@ struct ShellMain: View {
         }
         #endif
         .overlay(alignment: .bottomTrailing) { ShellToastOverlay() }
+        // The Mac's own AI: the panel at the trailing edge, the `ga` menu
+        // and proposals over the note.
+        .overlay(alignment: .trailing) { InAppAIPanelHost() }
+        .overlay { InAppAIOverlay() }
         // An agent write waiting for this person: above everything else.
         .overlay { AIConfirmationOverlay() }
         .overlay {

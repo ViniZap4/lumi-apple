@@ -575,6 +575,11 @@ public extension VimState {
         VimrcMap(mode: .normal, lhs: "<Space>nd", rhs: ":lumi nd<CR>", noremap: true, line: 0, leader: false),
         // `Space g h`: back to Início (HOME.md); also `:inicio`.
         VimrcMap(mode: .normal, lhs: "<Space>gh", rhs: ":lumi gh<CR>", noremap: true, line: 0, leader: false),
+        // `Space a …`: the Mac's AI (SPEC-KEYMAP §3.1; inert with AI off
+        // beyond the one "IA não configurada" line).
+        VimrcMap(mode: .normal, lhs: "<Space>aa", rhs: ":lumi aa<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>as", rhs: ":lumi as<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>ak", rhs: ":lumi ak<CR>", noremap: true, line: 0, leader: false),
     ] + projectMaps + tableMaps
 
     /// The project sheet and its create flows (SPEC-PROJECTS §4,

@@ -62,6 +62,13 @@ extension AppState {
             openProjects(ProjectOpenRequest(view: ProjectViewKind(rawValue: v.view) ?? .home, plan: v.plan))
         case .newProject, .newSprint, .newMilestone, .newEpic, .newIssue:
             openProjects(ProjectOpenRequest(create: command.projectCreate.flatMap(ProjectCreateKind.init(rawValue:))))
+        case .aiAsk:
+            openAIPanel(note: true)
+        case .aiSummarize:
+            aiSummarizeNote()
+        case .aiCards:
+            guard inAppAI.isOn else { aiNotConfigured(); return }
+            aiCardsFromSelection()
         }
     }
 

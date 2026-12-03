@@ -445,6 +445,8 @@ extension AppState {
             changeTaskAtCaret(.toggle)
         case "task-status":
             pickTaskStatusAtCaret()
+        case let c where c.hasPrefix("ai-"):
+            performAIHost(c)
         default:
             showToast("unknown command: \(command)", tone: .warning)
         }
