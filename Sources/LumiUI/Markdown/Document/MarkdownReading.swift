@@ -138,6 +138,19 @@ extension MarkdownDocumentController {
         return out
     }
 
+    /// TextKit 2 grows the document view only as its viewport lays out,
+    /// so right after a render the frame can still be the short estimate:
+    /// a scroll target clamped to it (`frame - viewport`) stays at the
+    /// top of the note (the hover card's flaky reveal under load). Grow
+    /// the frame to what is laid out before computing a target.
+    func growToLayout(_ tlm: NSTextLayoutManager) {
+        let laidOut = ceil(tlm.usageBoundsForTextContainer.maxY + textView.textContainerOrigin.y
+                           + textView.textContainerInset.height)
+        if textView.frame.height < laidOut {
+            textView.setFrameSize(NSSize(width: textView.frame.width, height: laidOut))
+        }
+    }
+
     /// See `MarkdownReading.revealSourceLine`.
     func revealSourceLine(_ line: Int) -> Bool {
         guard let doc = renderedDocument, !doc.blocks.isEmpty, doc.sourceLines.count == doc.blocks.count,
@@ -149,6 +162,11 @@ extension MarkdownDocumentController {
         let top = tops[index] + originY
         let bottom = index + 1 < tops.count ? tops[index + 1] + originY : top + 32
         let clip = scrollView.contentView
+        // Not laid out by SwiftUI yet (a busy first frame): no viewport
+        // to scroll, so report "not yet" and let the caller retry.
+        guard clip.bounds.height > 0, textView.frame.width > 0 else { return false }
+        // The layout is complete here (`blockTops` ensured it).
+        growToLayout(tlm)
         let maxY = max(0, textView.frame.height - clip.bounds.height)
         let y = min(maxY, max(0, top - 24))
         let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion

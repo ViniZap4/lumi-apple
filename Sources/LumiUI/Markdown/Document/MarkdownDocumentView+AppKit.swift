@@ -440,6 +440,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
               let range = MarkdownDocumentInteraction.anchorRange(name, in: storage),
               let frame = MarkdownDocumentInteraction.frame(of: range, layoutManager: tlm) else { return false }
         defer { flash(frame) }
+        growToLayout(tlm)
         let clip = scrollView.contentView
         let maxY = max(0, textView.frame.height - clip.bounds.height)
         let y = min(maxY, max(0, frame.minY + textView.textContainerOrigin.y - 24))

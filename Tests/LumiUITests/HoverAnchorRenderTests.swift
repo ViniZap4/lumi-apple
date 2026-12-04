@@ -61,7 +61,9 @@ struct HoverAnchorRenderTests {
             defer { window.close() }
             let draw = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             var revealed = false
-            let deadline = Date().addingTimeInterval(20) // roomy under a full parallel run
+            // The parse is async and lands through the main actor, which a full
+            // parallel run keeps busy: a roomy bound, left as soon as it holds.
+            let deadline = Date().addingTimeInterval(60)
             while !revealed, Date() < deadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
                 host.layoutSubtreeIfNeeded()
@@ -69,8 +71,32 @@ struct HoverAnchorRenderTests {
                 if let s = box.scroll { revealed = MarkdownReading.revealSourceLine(line, in: s) }
             }
             #expect(revealed)
-            try await Task.sleep(nanoseconds: 600_000_000)
-            #expect((box.scroll?.contentView.bounds.minY ?? 0) > 40, "scrolled past the top of the note")
+            // The scroll is a 0.22 s animation on the main run loop: wait
+            // for its effect (bounded), not a fixed time that a loaded
+            // machine overruns.
+            var minY: CGFloat = 0
+            let settle = Date().addingTimeInterval(10)
+            while revealed, minY <= 40, Date() < settle {
+                try await Task.sleep(nanoseconds: 50_000_000)
+                minY = box.scroll?.contentView.bounds.minY ?? 0
+            }
+            #expect(minY > 40, "scrolled past the top of the note")
+            // Regression (flaky under load): TextKit 2 had not yet grown the
+            // document view to the laid-out note, so the scroll clamped to
+            // the stale frame and the card stayed at the top. Simulate the
+            // short estimate and reveal again.
+            if let scroll = box.scroll, let doc = scroll.documentView {
+                doc.setFrameSize(NSSize(width: doc.frame.width, height: scroll.contentView.bounds.height))
+                scroll.contentView.setBoundsOrigin(.zero)
+                #expect(MarkdownReading.revealSourceLine(line, in: scroll))
+                var again: CGFloat = 0
+                let until = Date().addingTimeInterval(10)
+                while again <= 40, Date() < until {
+                    try await Task.sleep(nanoseconds: 50_000_000)
+                    again = scroll.contentView.bounds.minY
+                }
+                #expect(again > 40, "reveal sizes the document view to its layout before scrolling")
+            }
             guard let dir = ParityRenderTests.dir else { continue }
             let rep = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             host.cacheDisplay(in: host.bounds, to: rep)
