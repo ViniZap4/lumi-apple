@@ -78,6 +78,22 @@ extension AppState {
     }
 
     /// Body of a book note by book-relative path (canvas file previews).
+    /// The body of note `path` in pane `leaf`'s book (a cross-book pane:
+    /// its own folder buffer / file or its account's store).
+    func structuredNoteBody(_ path: String, leaf: PaneLeafID?) async -> String? {
+        guard let b = paneBookID(leaf) else { return await structuredNoteBody(path) }
+        guard let book = projectBook(id: b) else { return nil }
+        switch book.source {
+        case .local:
+            return liveNoteText(path, in: book).map { FrontmatterParser.split($0).body }
+        case .remote:
+            guard let id = noteID(path, in: book) else { return nil }
+            return try? await book.store.noteBody(noteID: id)
+        case .none:
+            return nil
+        }
+    }
+
     func structuredNoteBody(_ path: String) async -> String? {
         if let doc = localDocs.peek(path) { return doc.currentText }
         switch explorer.source {
@@ -135,27 +151,31 @@ struct StructuredPane: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            if context.kind == .kanban, let project = appState.projectOfBoard(context.notePath) {
+            if let project = boardProject {
                 ProjectBoardBar(project: project, board: context.notePath) {
-                    appState.openProjectNote(project, view: .home)
+                    appState.openBoardProject(project, leaf: context.leaf)
                 }
             }
             boardBody
         }
         .environment(\.kanbanIssuePanel, issuePanel)
-        .task(id: boardProject.map { "\($0)|\(appState.projectChangeSignal($0))" }) {
-            if let p = boardProject { appState.loadProjectIssues(p) }
+        .task(id: issueKey.map { "\($0)|\(appState.projectChangeSignal($0))" }) {
+            if let k = issueKey { appState.loadProjectIssues(k) }
         }
         .onChange(of: appState.focusedLeaf) { _, l in
             // Back on the board (an issue was edited in another pane).
-            if l == context.leaf, let p = boardProject { appState.loadProjectIssues(p, soon: true) }
+            if l == context.leaf, let k = issueKey { appState.loadProjectIssues(k, soon: true) }
         }
     }
 
     /// The project of this board (a backlog / sprint board).
+    /// In the pane's book (a cross-book board: its own project).
     private var boardProject: String? {
-        context.kind == .kanban ? appState.projectOfBoard(context.notePath) : nil
+        context.kind == .kanban ? appState.projectOfBoard(context.notePath, leaf: context.leaf) : nil
     }
+
+    /// Where the board's issues are indexed (book-scoped across books).
+    private var issueKey: String? { boardProject.map { appState.projectIssueKey($0, leaf: context.leaf) } }
 
     private var issuePanel: KanbanIssuePanelBuilder? {
         guard boardProject != nil else { return nil }
@@ -166,13 +186,14 @@ struct StructuredPane: View {
     /// `g p` on a project board opens its project (the keymap's
     /// board.read/board.edit state project).
     private func projectKeys(_ h: ((StructuredKey) -> Bool)?) -> ((StructuredKey) -> Bool)? {
-        guard let h, context.kind == .kanban, let project = appState.projectOfBoard(context.notePath) else { return h }
+        guard let h, let project = boardProject else { return h }
+        let leaf = context.leaf
         let gate = GPending()
         return { [weak appState] k in
             if gate.g {
                 gate.g = false
                 if k.key == "p", !k.ctrl, !k.meta {
-                    appState?.openProjectNote(project, view: .home)
+                    appState?.openBoardProject(project, leaf: leaf)
                     return true
                 }
                 _ = h(StructuredKey("g"))

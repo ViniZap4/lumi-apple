@@ -55,7 +55,7 @@ extension AppState {
             if plan, view == .backlog, !m.planning { m.run { await $0.togglePlanning() } }
             return
         }
-        let contextual = openNotePath.flatMap(projectFolderPath(for:)) ?? lastProjectPath[openBook?.id ?? ""]
+        let contextual = openNotePath.flatMap { projectFolderPath(for: $0) } ?? lastProjectPath[openBook?.id ?? ""]
         if let p = contextual, noteExists(p) {
             openProjectNote(p, view: view, plan: plan, split: split)
             return
@@ -77,15 +77,27 @@ extension AppState {
 
     /// The project folder that holds a note: the deepest ancestor with a
     /// project.md.
-    func projectFolderPath(for notePath: String) -> String? {
-        let paths = Set(explorer.tree.allNotes.map(\.path))
-        var dir = NoteTree.dirOf(notePath)
-        while true {
-            let p = dir.isEmpty ? "project.md" : dir + "/project.md"
-            if paths.contains(p) { return p }
-            if dir.isEmpty { return nil }
-            dir = NoteTree.dirOf(dir)
-        }
+    func projectFolderPath(for notePath: String, leaf: PaneLeafID? = nil) -> String? {
+        ProjectPaths.project(holding: notePath, in: projectNotePaths(leaf))
+    }
+
+    /// The note paths of pane `leaf`'s book (a cross-book pane: its own
+    /// list; nil / the open book's panes: the explorer's).
+    func projectNotePaths(_ leaf: PaneLeafID?) -> Set<String> {
+        if isCrossBook(leaf) { return Set(linkNotes(for: leaf).map { $0.path.isEmpty ? $0.id : $0.path }) }
+        return Set(explorer.tree.allNotes.map(\.path))
+    }
+
+    /// The key a project's issues are indexed under: its path in the
+    /// open book, book + path for a cross-book pane's board.
+    func projectIssueKey(_ project: String, leaf: PaneLeafID?) -> String {
+        paneBookID(leaf).map { CrossBookKey.make(book: $0, path: project) } ?? project
+    }
+
+    /// Open a board's project in the board's pane book (`g p`, the bar).
+    func openBoardProject(_ project: String, leaf: PaneLeafID) {
+        guard isCrossBook(leaf) else { return openProjectNote(project, view: .home) }
+        openNoteIn(project, where: .current, from: leaf, sameBook: true)
     }
 
     func openProjectNote(_ path: String, view: ProjectViewKind, plan: Bool = false, split: Bool = false) {
@@ -129,7 +141,7 @@ extension AppState {
             }
         }
         withMotion(.standard) { projectSheet = m }
-        let want = openNotePath.flatMap(projectFolderPath(for:)) ?? lastProjectPath[openBook?.id ?? ""]
+        let want = openNotePath.flatMap { projectFolderPath(for: $0) } ?? lastProjectPath[openBook?.id ?? ""]
         Task { @MainActor in await m.start(want: want, view: .home, create: kind) }
     }
 
@@ -364,11 +376,9 @@ struct ProjectPickerOverlay: View {
 extension AppState {
     /// The project of a board when it is one of its boards (backlog.md,
     /// sprints/*.md), else nil.
-    func projectOfBoard(_ path: String) -> String? {
-        let name = (path as NSString).lastPathComponent.lowercased()
-        let parent = ((path as NSString).deletingLastPathComponent as NSString).lastPathComponent.lowercased()
-        guard name == "backlog.md" || parent == "sprints" else { return nil }
-        return projectFolderPath(for: path)
+    /// In pane `leaf`'s book (a cross-book board: its own project).
+    func projectOfBoard(_ path: String, leaf: PaneLeafID? = nil) -> String? {
+        ProjectPaths.boardProject(path, in: projectNotePaths(leaf))
     }
 
     /// The first link of a card's text (markdown or wiki) → a book path.
@@ -388,19 +398,22 @@ extension AppState {
         return file.range(of: #"^[A-Z][A-Z0-9]{1,9}-\d+( .*)?\.md$"#, options: .regularExpression) != nil ? path : nil
     }
 
-    /// The hooks a project board's kanban model gets.
+    /// The hooks a project board's kanban model gets — in the board's
+    /// pane book (a cross-book board: its own project, issues, executor or
+    /// folder, SPEC-PARTE2 §3.1).
     func kanbanProjectHooks(boardPath: String, leaf: PaneLeafID) -> KanbanProjectHooks? {
-        guard let project = projectOfBoard(boardPath) else { return nil }
+        guard let project = projectOfBoard(boardPath, leaf: leaf), let book = projectBook(for: leaf) else { return nil }
+        let key = projectIssueKey(project, leaf: leaf)
         return KanbanProjectHooks(
             move: { [weak self] text, lane, index in
                 guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
-                let backend = AppProjectBackend(app: self, source: self.explorer.source)
+                let backend = AppProjectBackend(app: self, book: book)
                 Task { @MainActor [weak self] in
                     do {
                         _ = try await backend.runMulti("issue.move", args: .obj(["issue": .str(GS(issue)), "board": .str(GS(boardPath)),
                                                                                  "to_lane": .str(GS(lane)), "to_index": .int(index)]))
-                        self?.offerProjectUndo("Movida para \(lane).", token: backend.undoToken())
-                        self?.loadProjectIssues(project, soon: true)
+                        self?.offerProjectUndo("Movida para \(lane).", token: backend.undoToken(), book: book)
+                        self?.loadProjectIssues(key, soon: true)
                         for m in self?.projectPanes.values ?? [:].values { await m.changed() }
                     } catch {
                         self?.showToast(ProjectError.message(error, fallback: "Não foi possível mover a issue."), tone: .warning)
@@ -412,20 +425,20 @@ extension AppState {
                 guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
                 // The card morphs into the issue note's header.
                 self.issueMorphPath = issue
-                self.openNoteIn(issue, where: .current, from: leaf)
+                self.openNoteIn(issue, where: .current, from: leaf, sameBook: true)
                 return true
             },
             add: { [weak self] title, lane, index in
-                guard let self, let project = self.projectOfBoard(boardPath) else { return false }
-                let backend = AppProjectBackend(app: self, source: self.explorer.source)
+                guard let self else { return false }
+                let backend = AppProjectBackend(app: self, book: book)
                 let args = JV.obj(["project": .str(GS(ProjectPaths.dir(of: project))), "title": .str(GS(title)),
                                    "board": .str(GS(boardPath)), "lane": .str(GS(lane)), "index": .int(index)])
                 Task { @MainActor [weak self] in
                     do {
                         let r = try await backend.runMulti("issue.create", args: args)
-                        if case .local = self?.explorer.source { self?.explorer.rescanLocal() }
-                        self?.offerProjectUndo("Issue criada: \(r?.pmString("key") ?? title)", token: backend.undoToken())
-                        self?.loadProjectIssues(project, soon: true)
+                        if case .local = book.source { self?.localNotesAdded(in: book) }
+                        self?.offerProjectUndo("Issue criada: \(r?.pmString("key") ?? title)", token: backend.undoToken(), book: book)
+                        self?.loadProjectIssues(key, soon: true)
                     } catch {
                         self?.showToast(ProjectError.message(error, fallback: "Não foi possível criar a issue."), tone: .warning)
                     }
@@ -433,13 +446,13 @@ extension AppState {
                 return true
             },
             boardPath: boardPath,
-            issues: { [weak self] in self?.projectIssues(project) ?? [:] },
+            issues: { [weak self] in self?.projectIssues(key) ?? [:] },
             openIssueSplit: { [weak self] text in
                 guard let self, let issue = self.cardIssuePath(text, leaf: leaf) else { return false }
-                self.openNoteIn(issue, where: .vsplit, from: leaf)
+                self.openNoteIn(issue, where: .vsplit, from: leaf, sameBook: true)
                 return true
             },
-            promote: { [weak self] calls in self?.promoteBoardCards(calls, board: boardPath) }
+            promote: { [weak self] calls in self?.promoteBoardCards(calls, board: boardPath, leaf: leaf) }
         )
     }
 }

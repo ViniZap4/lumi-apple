@@ -360,4 +360,19 @@ struct CrossBookPaneTests {
         let picked = LivePreview.taskStatusOp(text, at: 2, change: .toggle, book: Self.reviewBook)
         #expect(picked.map { TextEdit.apply($0, to: text) }?.hasPrefix("- [ ] revisar") == true)
     }
+
+    @Test("a board in a cross-book pane finds its project in its own book, not the open one")
+    func boardProjectInPaneBook() {
+        let open: Set<String> = ["project.md", "backlog.md"]
+        let other: Set<String> = ["trabalho/project.md", "trabalho/backlog.md", "trabalho/sprints/s1.md", "trabalho/issues/ABC-1.md"]
+        #expect(ProjectPaths.boardProject("trabalho/backlog.md", in: other) == "trabalho/project.md")
+        #expect(ProjectPaths.boardProject("trabalho/sprints/s1.md", in: other) == "trabalho/project.md")
+        // The same board path resolved against the open book: the open book's root project.
+        #expect(ProjectPaths.boardProject("trabalho/backlog.md", in: open) == "project.md")
+        #expect(ProjectPaths.boardProject("trabalho/notas.md", in: other) == nil)
+        #expect(ProjectPaths.project(holding: "trabalho/issues/ABC-1.md", in: other) == "trabalho/project.md")
+        #expect(ProjectPaths.project(holding: "solta.md", in: other) == nil)
+        // Issue indexes never collide across books.
+        #expect(CrossBookKey.make(book: "other", path: "project.md") != "project.md")
+    }
 }

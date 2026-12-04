@@ -28,8 +28,12 @@ extension AppState {
 
     /// The book pane `leaf` shows (a cross-book pane: its own; nil when
     /// that book cannot be reached right now).
-    func projectBook(for leaf: PaneLeafID?) -> ProjectBook? {
-        guard let b = paneBookID(leaf) else { return openProjectBook }
+    func projectBook(for leaf: PaneLeafID?) -> ProjectBook? { projectBook(id: paneBookID(leaf)) }
+
+    /// Book `id` as the project views see it (nil / the open book's id:
+    /// the open book).
+    func projectBook(id: String?) -> ProjectBook? {
+        guard let b = id, b != openBook?.id else { return openProjectBook }
         switch foreignSource(b) {
         case let .local(root)?:
             return ProjectBook(id: b, source: .local(root: root), store: remoteVaultsStore)

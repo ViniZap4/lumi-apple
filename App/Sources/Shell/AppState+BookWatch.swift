@@ -73,6 +73,14 @@ extension AppState {
         guard !external.isEmpty else { return }
         reloadExternallyChanged(external, root: root, book: bookID)
         transclusionsMayHaveChanged()
+        // That book's project boards on screen re-read their issue chips.
+        var projects: [String: String] = [:]
+        for key in projectIssueIndex.keys {
+            if let k = CrossBookKey.parse(key), k.book == bookID { projects[k.path] = key }
+        }
+        for p in BookFolderWatcher.projectsTouched(by: external, projects: projects.keys) {
+            if let key = projects[p] { loadProjectIssues(key) }
+        }
         let known = Set(foreignNotes.notes(bookID).map(\.path))
         if external.contains(where: { !known.contains($0) || !Self.fileExists($0, in: root) }) {
             crossBookNotesChanged(bookID)

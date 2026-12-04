@@ -84,17 +84,18 @@ extension AppState {
     }
 
     /// A success toast with "Desfazer" when the write left a token.
-    func offerProjectUndo(_ text: String, token: String?, after: @escaping @MainActor () -> Void = {}) {
+    /// `book`: the book written (a cross-book pane's; nil = the open book).
+    func offerProjectUndo(_ text: String, token: String?, book: ProjectBook? = nil, after: @escaping @MainActor () -> Void = {}) {
         guard let token else {
             showToast(text, tone: .success)
             return
         }
-        let source = explorer.source
+        let book = book ?? openProjectBook
         showToast(text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
-                    try await self.revertProjectWrite(token, source: source)
+                    try await self.revertProjectWrite(token, book: book)
                     self.showToast("Desfeito", tone: .info)
                 } catch {
                     self.showToast(ProjectError.message(error, fallback: "Não foi possível desfazer."), tone: .warning)
@@ -202,18 +203,23 @@ extension AppState {
     func projectIssues(_ project: String) -> [String: PMIssue] { projectIssueIndex[project] ?? [:] }
 
     /// Re-read a project's issues (`issue.list`, one request); boards
-    /// redraw their chips when something changed.
-    func loadProjectIssues(_ project: String, soon: Bool = false) {
-        projectIssueLoads[project]?.cancel()
-        let backend = AppProjectBackend(app: self, source: explorer.source)
-        projectIssueLoads[project] = Task { @MainActor [weak self] in
+    /// redraw their chips when something changed. `key`: the project's
+    /// path, or a `CrossBookKey` for a cross-book pane's board (its own
+    /// book's executor or folder).
+    func loadProjectIssues(_ key: String, soon: Bool = false) {
+        projectIssueLoads[key]?.cancel()
+        let parsed = CrossBookKey.parse(key)
+        let project = parsed?.path ?? key
+        guard let book = projectBook(id: parsed?.book) else { return }
+        let backend = AppProjectBackend(app: self, book: book)
+        projectIssueLoads[key] = Task { @MainActor [weak self] in
             if soon { try? await Task.sleep(for: .milliseconds(350)) }
             guard !Task.isCancelled else { return }
             let r = try? await backend.runMulti("issue.list", args: .obj(["project": .str(GS(ProjectPaths.dir(of: project)))]))
             guard let self, !Task.isCancelled, let r else { return }
             let dict = Dictionary(PMIssue.list(from: r).map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
-            if self.projectIssueIndex[project] != dict {
-                self.projectIssueIndex[project] = dict
+            if self.projectIssueIndex[key] != dict {
+                self.projectIssueIndex[key] = dict
                 self.projectIssueRevision += 1
             }
         }
@@ -231,25 +237,31 @@ extension AppState {
 
     /// What changes when a server note of the project changes (its
     /// listing's `updated_at`): the boards re-read their issues.
-    func projectChangeSignal(_ project: String) -> String {
-        guard case .remote = explorer.source else { return "" }
-        let dir = ProjectPaths.dir(of: project)
+    func projectChangeSignal(_ key: String) -> String {
+        let parsed = CrossBookKey.parse(key)
+        guard let book = projectBook(id: parsed?.book), case .remote = book.source else { return "" }
+        let dir = ProjectPaths.dir(of: parsed?.path ?? key)
         let prefix = dir.isEmpty ? "" : dir + "/"
-        let latest = remoteVaultsStore.notes.lazy.filter { $0.path.hasPrefix(prefix) }.compactMap(\.updatedAt).max()
+        let latest = book.store.notes.lazy.filter { $0.path.hasPrefix(prefix) }.compactMap(\.updatedAt).max()
         return latest.map { String($0.timeIntervalSince1970) } ?? ""
     }
 
     /// "Converter cartões em issues": one card.promote per card in ONE
     /// request (one changeset, Desfazer).
-    func promoteBoardCards(_ calls: [JV], board: String) {
-        let backend = AppProjectBackend(app: self, source: explorer.source)
+    func promoteBoardCards(_ calls: [JV], board: String, leaf: PaneLeafID? = nil) {
+        guard let book = projectBook(for: leaf) else { return }
+        let backend = AppProjectBackend(app: self, book: book)
         let n = calls.count
         Task { @MainActor [weak self] in
             do {
                 _ = try await backend.batch(calls.map { ProjectVerbCall(op: "card.promote", args: $0) })
                 guard let self else { return }
-                self.offerProjectUndo("\(n) \(n == 1 ? "cartão virou issue" : "cartões viraram issues").", token: backend.undoToken())
-                self.projectIssuesChanged(board)
+                self.offerProjectUndo("\(n) \(n == 1 ? "cartão virou issue" : "cartões viraram issues").", token: backend.undoToken(), book: book)
+                if book.isForeign {
+                    if let p = self.projectOfBoard(board, leaf: leaf) { self.loadProjectIssues(self.projectIssueKey(p, leaf: leaf), soon: true) }
+                } else {
+                    self.projectIssuesChanged(board)
+                }
                 for m in self.projectPanes.values { await m.changed() }
             } catch {
                 self?.showToast(ProjectError.message(error, fallback: "Não foi possível converter os cartões."), tone: .warning)
@@ -285,10 +297,16 @@ struct IssueCardPanel: View {
         IssuePanelView(issueKey: key,
                        lane: model.lanes.indices.contains(vm.card.lane) ? model.lanes[vm.card.lane].lane.title : "",
                        title: title.isEmpty ? (vm.issue?.title ?? vm.meta.title) : title, path: path, fields: fields, body: body_,
-                       cursor: cursor, editTick: editTick, readOnly: !appState.can("note.edit"),
+                       cursor: cursor, editTick: editTick, readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf)),
                        onCommit: { field, raw in
                            Task { @MainActor in
-                               if await appState.setIssueField(path, field: field, raw: raw) { load() }
+                               if await appState.setIssueField(path, field: field, raw: raw, in: appState.projectBook(for: leaf)) {
+                                   load()
+                                   // A cross-book board's chips follow (the open book's do already).
+                                   if appState.isCrossBook(leaf), let p = appState.projectOfBoard(model.project?.boardPath ?? "", leaf: leaf) {
+                                       appState.loadProjectIssues(appState.projectIssueKey(p, leaf: leaf), soon: true)
+                                   }
+                               }
                            }
                        },
                        onOpen: { if model.project?.openIssue(vm.card.text) == true { model.closeIssuePanel() } },
@@ -297,11 +315,11 @@ struct IssueCardPanel: View {
         .onAppear(perform: registerKeys)
         .onChange(of: vm.id) { _, _ in registerKeys() }
         .task(id: "\(path)#\(appState.projectIssueRevision)") {
-            if case .remote = appState.explorer.source, let id = appState.remoteNoteID(path) {
-                await appState.remoteVaultsStore.refreshFrontmatter(noteID: id)
+            if let book = appState.projectBook(for: leaf), case .remote = book.source, let id = appState.noteID(path, in: book) {
+                await book.store.refreshFrontmatter(noteID: id)
             }
             load()
-            if let b = await appState.structuredNoteBody(path) {
+            if let b = await appState.structuredNoteBody(path, leaf: leaf) {
                 // The title line is the panel's own title.
                 let text = b.replacingOccurrences(of: #"^\s*#\s[^\n]*\n+"#, with: "", options: .regularExpression)
                 body_ = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : MarkdownParser.parse(text)
@@ -310,7 +328,7 @@ struct IssueCardPanel: View {
     }
 
     private func load() {
-        guard let fm = appState.issueFrontmatter(path) else { return }
+        guard let fm = appState.issueFrontmatter(path, in: appState.projectBook(for: leaf)) else { return }
         appState.withMotion(.fast) { fields = IssueField.from(fm) }
         title = fm.pmString("title") ?? vm.issue?.title ?? ""
     }

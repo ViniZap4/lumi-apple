@@ -85,6 +85,29 @@ public enum ProjectPaths {
 
     public static func join(_ dir: String, _ rest: String) -> String { dir.isEmpty ? rest : dir + "/" + rest }
 
+    /// The project (its `project.md`) holding note `notePath` among a
+    /// book's note paths: the deepest ancestor folder with a project.md.
+    /// `paths` is the note's OWN book (a cross-book pane's, SPEC-PARTE2
+    /// §3.1), never the open book's.
+    public static func project(holding notePath: String, in paths: Set<String>) -> String? {
+        var dir = NoteTree.dirOf(notePath)
+        while true {
+            let p = dir.isEmpty ? "project.md" : dir + "/project.md"
+            if paths.contains(p) { return p }
+            if dir.isEmpty { return nil }
+            dir = NoteTree.dirOf(dir)
+        }
+    }
+
+    /// The project of a board when it is one of its boards (`backlog.md`,
+    /// `sprints/*.md`) in that book, else nil.
+    public static func boardProject(_ boardPath: String, in paths: Set<String>) -> String? {
+        let name = (boardPath as NSString).lastPathComponent.lowercased()
+        let parent = ((boardPath as NSString).deletingLastPathComponent as NSString).lastPathComponent.lowercased()
+        guard name == "backlog.md" || parent == "sprints" else { return nil }
+        return project(holding: boardPath, in: paths)
+    }
+
     /// The project.md that holds `notePath` (deepest folder first).
     public static func projectOf(note notePath: String?, in projects: [ProjectSummary]) -> String? {
         guard let notePath else { return nil }

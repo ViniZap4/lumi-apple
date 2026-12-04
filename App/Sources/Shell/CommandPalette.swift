@@ -298,7 +298,7 @@ struct CommandPalette: View {
                 if !appState.dates.isOpen { appState.openDates(.calendar) }
                 appState.toggleCalendarBooks()
             }
-            if appState.isNoteOpen, let p = appState.panePath(appState.focusedLeaf), appState.projectOfBoard(p) != nil {
+            if appState.isNoteOpen, let p = appState.panePath(appState.focusedLeaf), appState.projectOfBoard(p, leaf: appState.focusedLeaf) != nil {
                 cmd("convert-issues", "Converter cartões em issues", aliases: "converter cartões issues promover card promote projeto board") {
                     _ = appState.structuredKeySinks[appState.focusedLeaf]?(StructuredKey(KanbanBoardModel.convertKey))
                 }
