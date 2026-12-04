@@ -61,9 +61,11 @@ struct HoverAnchorRenderTests {
             defer { window.close() }
             let draw = try #require(host.bitmapImageRepForCachingDisplay(in: host.bounds))
             var revealed = false
-            // The parse is async and lands through the main actor, which a full
-            // parallel run keeps busy: a roomy bound, left as soon as it holds.
-            let deadline = Date().addingTimeInterval(60)
+            // The parse is async and lands through the main actor. In a full
+            // run every UI suite shares that one thread (~110 s of render
+            // and run-loop pumping), and this test measured 80 s: a bound
+            // past the whole run, left as soon as the reveal holds.
+            let deadline = Date().addingTimeInterval(180)
             while !revealed, Date() < deadline {
                 try await Task.sleep(nanoseconds: 50_000_000)
                 host.layoutSubtreeIfNeeded()
@@ -75,7 +77,7 @@ struct HoverAnchorRenderTests {
             // for its effect (bounded), not a fixed time that a loaded
             // machine overruns.
             var minY: CGFloat = 0
-            let settle = Date().addingTimeInterval(10)
+            let settle = Date().addingTimeInterval(60)
             while revealed, minY <= 40, Date() < settle {
                 try await Task.sleep(nanoseconds: 50_000_000)
                 minY = box.scroll?.contentView.bounds.minY ?? 0
@@ -90,7 +92,7 @@ struct HoverAnchorRenderTests {
                 scroll.contentView.setBoundsOrigin(.zero)
                 #expect(MarkdownReading.revealSourceLine(line, in: scroll))
                 var again: CGFloat = 0
-                let until = Date().addingTimeInterval(10)
+                let until = Date().addingTimeInterval(60)
                 while again <= 40, Date() < until {
                     try await Task.sleep(nanoseconds: 50_000_000)
                     again = scroll.contentView.bounds.minY
