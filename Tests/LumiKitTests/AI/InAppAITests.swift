@@ -190,7 +190,7 @@ struct AISuggestionTests {
         #expect(AISelectionAction.from(key: "1") == .resumir)
         #expect(AISelectionAction.from(key: "6") == .corrigir)
         #expect(AISelectionAction.from(key: "z") == nil)
-        #expect(Set(AISelectionAction.allCases.map(\.key)).count == 6)
+        #expect(Set(AISelectionAction.menu.map(\.key)).count == 6)
     }
 }
 
@@ -779,7 +779,7 @@ struct AIShellKeyTests {
         #expect(LeaderCommand.forPaletteQuery("ak") == .aiCards)
         #expect(LeaderCommand.aiAsk.readOnly && !LeaderCommand.aiAsk.needsCreate)
         #expect(LeaderCommand.aiCards.editorOnly && !LeaderCommand.aiCards.needsCreate)
-        #expect(LeaderCommand.allCases.filter(\.isAI).count == 3)
+        #expect(LeaderCommand.allCases.filter(\.isAI).count == 6)
     }
 }
 

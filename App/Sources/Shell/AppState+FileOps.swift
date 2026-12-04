@@ -71,6 +71,12 @@ extension AppState {
         case .aiCards:
             guard inAppAI.isOn else { aiNotConfigured(); return }
             aiCardsFromSelection()
+        case .aiDocument:
+            aiDocumentNote()
+        case .aiCanvas:
+            aiCanvasFromSelection()
+        case .aiReview:
+            aiReviewNote()
         }
     }
 

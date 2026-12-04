@@ -58,6 +58,11 @@ final class InAppAI {
     var instructionDraft = ""
     /// First key of `]h` / `[h`.
     @ObservationIgnored var bracket: String?
+    /// An accept is on its way to the server: further accepts wait.
+    @ObservationIgnored var committing = false
+    /// Changesets of accepted proposals that already offered their undo
+    /// (the feed's `ai.changeset` for them stays quiet).
+    @ObservationIgnored var ownChangesets: Set<String> = []
 
     init() {
         settings = AIInAppSettings.load()
@@ -308,31 +313,42 @@ extension AppState {
 
     /// `a` / Enter (all), `s` (the focused hunk), "Inserir abaixo".
     func acceptAISuggestion(oneHunk: Bool = false, insertBelow: Bool = false) {
-        guard let s = inAppAI.suggestion, let target = inAppAI.suggestionTarget else { return }
+        guard let s = inAppAI.suggestion, let target = inAppAI.suggestionTarget, !inAppAI.committing else { return }
         guard target.range != nil else {
             showToast("Abra o editor (i) para aplicar: o trecho do leitor não foi achado no texto da nota.", tone: .info)
             return
         }
+        let hunk = s.focusedHunk
         let planned = insertBelow ? s.insertBelowEdits() : (oneHunk ? s.acceptFocusedEdits() : s.acceptAllEdits())
         guard let planned else { return }
+        inAppAI.committing = true
         Task { @MainActor [weak self] in
-            guard let self, let book = self.openBook else { return }
+            guard let self else { return }
+            defer { self.inAppAI.committing = false }
+            guard let book = self.openBook else { return }
             // Never write without the policy check (SPEC-AI §4).
             let ctx = await self.aiBookContext(book)
             guard AIInAppGate.evaluate(ctx, provider: self.inAppAI.settings.provider).access == .write else {
+                if oneHunk { s.reopen(hunk: hunk) }
                 self.showToast("A política de IA deste livro não permite alterar notas.", tone: .warning)
                 return
             }
-            if self.applyAIEdits(planned.edits, expected: planned.expected, near: s.range, editor: target.editor) {
+            switch await self.commitAIEdits(planned.edits, expected: planned.expected, near: s.range, editor: target.editor, book: book) {
+            case .applied:
                 if !oneHunk || s.pendingHunks.isEmpty { self.dismissAISuggestion() }
-            } else {
+            case .stale:
+                if oneHunk { s.reopen(hunk: hunk) }
                 self.showToast("A nota mudou desde o pedido; nada foi aplicado. Tente de novo (r).", tone: .warning)
+            case let .failed(message):
+                if oneHunk { s.reopen(hunk: hunk) }
+                if let message { self.showToast(message, tone: .warning) }
             }
         }
     }
 
-    /// Apply accepted edits as ONE `ai:mac` transaction (one undo step),
-    /// re-located if the text moved, refused if the selection is gone.
+    /// Apply accepted edits on a LOCAL book as ONE `ai:mac` transaction
+    /// (one undo step), re-located if the text moved, refused if the
+    /// selection is gone.
     func applyAIEdits(_ edits: [TextEdit], expected: String, near range: NSRange, editor: VimController?) -> Bool {
         func place(in text: String) -> [TextEdit]? {
             guard let at = AISuggestion.locate(expected, in: text, near: range) else { return nil }
@@ -354,23 +370,16 @@ extension AppState {
             self.editor.save()
             return true
         }
-        if let id = selectedRemoteNoteID {
-            guard can(NoteCapability.edit) else {
-                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
-                return false
-            }
-            guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable,
-                  let e = place(in: session.text) else { return false }
-            fanout(for: session).applyExternal(e, asOp: true, asAI: true)
-            return true
-        }
+        // Server notes never reach here: `commitAIEdits` sends them to the
+        // executor (a socket edit would be recorded as the person's own).
         return false
     }
 
     // MARK: Conversation panel
 
-    /// `gA` / `Space a a` (note), palette (book).
-    func openAIPanel(note: Bool, prompt: String? = nil) {
+    /// `gA` / `Space a a` (note), palette (book). `readOnly`: the run gets
+    /// only the read tools (`Space a r`, a review never edits).
+    func openAIPanel(note: Bool, prompt: String? = nil, readOnly: Bool = false) {
         guard inAppAI.isOn else { aiNotConfigured(); return }
         if let c = inAppAI.conversation, !c.isRunning, note == (c.scope != .book), prompt == nil { return }
         let provider: any AIModelProvider
@@ -380,7 +389,8 @@ extension AppState {
         }
         Task { @MainActor [weak self] in
             guard let self, let book = self.openBook, let gate = await self.aiGate(provider) else { return }
-            let (ctx, access) = gate
+            let ctx = gate.0
+            let access: AIAccess = readOnly ? .read : gate.1
             let scope: AIConversation.Scope = note && self.isNoteOpen
                 ? .note(path: self.openNotePath ?? "", title: self.openNoteTitle ?? "")
                 : .book
@@ -410,7 +420,7 @@ extension AppState {
 
     /// The executor for the book: the Mac's own `lpk_` on a server book
     /// (origin `ai:mac` derived by the server), planners on a local one.
-    private func aiExecutor(_ book: Book, provider: AIProviderKind) async -> AIToolExecutor? {
+    func aiExecutor(_ book: Book, provider: AIProviderKind) async -> AIToolExecutor? {
         if book.kind == .local {
             guard let host = LocalBookAIHost(app: self) else { return nil }
             let approval = inAppAI.approval
@@ -437,7 +447,7 @@ extension AppState {
 
     /// A server confirmation for the panel's own write: put it in front of
     /// the person right away (the feed's `ai.confirm` may lag).
-    private func aiServerApprovalWaiting(_ wait: AIApprovalWait, book: Book) {
+    func aiServerApprovalWaiting(_ wait: AIApprovalWait, book: Book) {
         guard let id = wait.confirmationID, let key = book.accountKey, let vault = book.vaultID else { return }
         aiConfirmations.ingest(AIConfirmationRequest(id: id, account: key, vaultID: vault, tokenName: "lumi no Mac", runtime: "mac",
                                                      ops: [], notes: [], reasons: wait.reasons, addsRemoteURLs: wait.addsRemoteURLs,
@@ -529,9 +539,12 @@ extension AppState {
             do {
                 let cards = try await AIHelpers.cardsFromText(text, provider: provider)
                 let insert = (text.hasSuffix("\n") ? "" : "\n") + cards.map { "- [ ] " + $0 }.joined(separator: "\n") + "\n"
-                if !self.applyAIEdits([TextEdit(location: NSMaxRange(r), length: 0, replacement: insert)], expected: text,
-                                      near: r, editor: editor) {
-                    self.showToast("A nota mudou; nada foi aplicado.", tone: .warning)
+                guard let book = self.openBook else { return }
+                switch await self.commitAIEdits([TextEdit(location: NSMaxRange(r), length: 0, replacement: insert)], expected: text,
+                                                near: r, editor: editor, book: book) {
+                case .applied: break
+                case .stale: self.showToast("A nota mudou; nada foi aplicado.", tone: .warning)
+                case let .failed(message): if let message { self.showToast(message, tone: .warning) }
                 }
             } catch {
                 self.showToast(aiProviderError(error).messagePT, tone: .warning)

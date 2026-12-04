@@ -8,8 +8,14 @@ import NaturalLanguage
 /// selection.
 public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
     case resumir, reescrever, traduzir, continuar, explicar, corrigir
+    /// `Space a d` (`ai.document`): the selection, else the whole note,
+    /// reorganised as a structured document. Not in the `ga` menu.
+    case documentar
 
     public var id: String { rawValue }
+
+    /// The `ga` menu, in order (keys 1–6).
+    public static let menu: [AISelectionAction] = [.resumir, .reescrever, .traduzir, .continuar, .explicar, .corrigir]
 
     public enum Apply: Sendable, Equatable {
         /// The proposal replaces the selection (shown as a diff).
@@ -28,6 +34,7 @@ public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
         case .continuar: return "Continuar"
         case .explicar: return "Explicar"
         case .corrigir: return "Corrigir"
+        case .documentar: return "Documentar"
         }
     }
 
@@ -40,6 +47,7 @@ public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
         case .continuar: return "c"
         case .explicar: return "e"
         case .corrigir: return "o"
+        case .documentar: return "d"
         }
     }
 
@@ -51,6 +59,7 @@ public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
         case .continuar: return "text.cursor"
         case .explicar: return "questionmark.bubble"
         case .corrigir: return "checkmark.seal"
+        case .documentar: return "doc.richtext"
         }
     }
 
@@ -62,20 +71,21 @@ public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
         case .continuar: return "segue escrevendo depois do trecho"
         case .explicar: return "explica sem alterar a nota"
         case .corrigir: return "ortografia e gramática, só o necessário"
+        case .documentar: return "organiza em documento: títulos, seções, listas"
         }
     }
 
     public var apply: Apply {
         switch self {
-        case .reescrever, .traduzir, .corrigir: return .replace
+        case .reescrever, .traduzir, .corrigir, .documentar: return .replace
         case .resumir, .continuar: return .insertAfter
         case .explicar: return .answer
         }
     }
 
     public static func from(key: Character) -> AISelectionAction? {
-        if let n = Int(String(key)), (1...allCases.count).contains(n) { return allCases[n - 1] }
-        return allCases.first { $0.key == key }
+        if let n = Int(String(key)), (1...menu.count).contains(n) { return menu[n - 1] }
+        return menu.first { $0.key == key }
     }
 }
 
@@ -113,6 +123,9 @@ public enum AISuggestionPrompts {
         case .continuar: base = "Continue writing after the text, in the same language, voice and format. Reply with the continuation only."
         case .explicar: base = "Explain what the text means, simply, in Brazilian Portuguese."
         case .corrigir: base = "Fix spelling, grammar and punctuation only. Change nothing else; keep the language."
+        case .documentar:
+            base = "Reorganize the text as a clear, well-structured markdown document: headings for its sections, lists where they help, "
+                + "short paragraphs. Keep every fact, link, task and the language; add no new information."
         }
         return extra.isEmpty ? base : base + " Extra instruction from the user: \(extra)"
     }
@@ -237,7 +250,7 @@ public final class AISuggestion {
         case .continuar:
             let tail = AIText.tail(original, maxTokens: pieceBudget)
             try await stream(provider, AISuggestionPrompts.prompt(action, text: tail, extra: extra), answerTokens)
-        case .reescrever, .traduzir, .corrigir:
+        case .reescrever, .traduzir, .corrigir, .documentar:
             // Piece by piece, joined: each piece stands alone.
             let pieces = AIText.chunks(original, maxTokens: pieceBudget)
             if pieces.count > 1 { progress = (0, pieces.count) }
@@ -284,7 +297,7 @@ public final class AISuggestion {
     }
 
     private func finish() {
-        if action != .reescrever && action != .traduzir && action != .corrigir {
+        if action.apply != .replace {
             proposal = AISuggestionPrompts.clean(proposal)
         }
         guard !proposal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
@@ -326,6 +339,13 @@ public final class AISuggestion {
 
     /// The text the proposal covers right now, given hunks already
     /// accepted one by one (they changed the note).
+    /// Undo an `s` accept the note never got (the write failed): the
+    /// hunk is open again.
+    public func reopen(hunk id: Int) {
+        guard acceptedOne.remove(id) != nil else { return }
+        focusedHunk = id
+    }
+
     func currentOriginal() -> String {
         TextEdit.apply(AIDiff.edits(hunks.filter { acceptedOne.contains($0.id) }), to: original)
     }

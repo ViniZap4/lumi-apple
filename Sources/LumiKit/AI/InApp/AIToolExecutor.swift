@@ -228,13 +228,16 @@ public final class LocalPlannerExecutor: AIToolExecutor {
     /// Ask a person (the panel's inline card). True = approved.
     public var confirm: (@MainActor (AIApprovalWait) async -> Bool)?
 
+    /// Multi-note ops that only create notes (no rewrite of another note).
+    static let createOps: Set<String> = ["note.create", "canvas.create"]
+
     public init(host: AILocalBookHost, confirm: (@MainActor (AIApprovalWait) async -> Bool)? = nil) {
         self.host = host
         self.confirm = confirm
     }
 
     public func supports(_ op: String) -> Bool {
-        op == "search" || op == "note.create" || OpsRegistry.entry(op)?.scope == "note"
+        op == "search" || Self.createOps.contains(op) || OpsRegistry.entry(op)?.scope == "note"
     }
 
     public func execute(_ call: AIOpCall, tainted: Bool, awaiting: @escaping @MainActor (AIApprovalWait) -> Void) async -> AIOpStatus {
@@ -259,10 +262,13 @@ public final class LocalPlannerExecutor: AIToolExecutor {
             guard await confirm(wait) else { return Task.isCancelled ? .cancelled : .denied }
         }
         do {
-            if call.op == "note.create" {
+            if Self.createOps.contains(call.op) {
                 let ctx = OpsLive.context(kind: "markdown", frontmatter: "inline")
                 let input = MultiIn(paths: host.notePaths().map { GS($0) })
-                let out = try Ops.runMulti("note.create", input, args, ctx)
+                let out = try Ops.runMulti(call.op, input, args, ctx)
+                guard out.steps.allSatisfy(\.create) else {
+                    return .failed("Esta operação não está disponível em livros locais.", code: "unsupported")
+                }
                 var created: [String] = []
                 for s in out.steps where s.create {
                     let text = try OpsEdits.applyWire(GS(""), s.edits).str

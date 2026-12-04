@@ -264,6 +264,14 @@ struct CommandPalette: View {
                     cmd("ai-summarize", "IA: resumir a nota", LeaderCommand.aiSummarize.hint,
                         aliases: "ia ai resumo summary resumir") { appState.aiSummarizeNote() }
                 }
+                if appState.isNoteOpen {
+                    cmd("ai-document", "IA: documentar (organizar a nota)", LeaderCommand.aiDocument.hint,
+                        aliases: "ia ai documentar documento document organizar estruturar") { appState.aiDocumentNote() }
+                    cmd("ai-canvas", "IA: canvas a partir do texto", LeaderCommand.aiCanvas.hint,
+                        aliases: "ia ai canvas mapa mental mind map conceitos") { appState.aiCanvasFromSelection() }
+                    cmd("ai-review", "IA: revisar a nota", LeaderCommand.aiReview.hint,
+                        aliases: "ia ai revisar review revisão critica feedback") { appState.aiReviewNote() }
+                }
                 if appState.inAppAI.settings.helperTitleTags, appState.isNoteOpen {
                     cmd("ai-title-tags", "IA: sugerir título e tags", aliases: "ia ai titulo title tags sugerir") { appState.aiSuggestTitleTags() }
                 }

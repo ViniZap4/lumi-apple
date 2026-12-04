@@ -580,6 +580,9 @@ public extension VimState {
         VimrcMap(mode: .normal, lhs: "<Space>aa", rhs: ":lumi aa<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>as", rhs: ":lumi as<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>ak", rhs: ":lumi ak<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>ad", rhs: ":lumi ad<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>ac", rhs: ":lumi ac<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>ar", rhs: ":lumi ar<CR>", noremap: true, line: 0, leader: false),
     ] + projectMaps + tableMaps
 
     /// The project sheet and its create flows (SPEC-PROJECTS §4,

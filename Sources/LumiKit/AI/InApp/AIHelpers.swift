@@ -141,6 +141,105 @@ public enum AIHelpers {
         return cards
     }
 
+    /// A canvas the model sketched: text cards and the links between them.
+    public struct CanvasSketch: Sendable, Equatable {
+        public struct Node: Sendable, Equatable { public var id: String; public var text: String }
+        public struct Edge: Sendable, Equatable { public var from: String; public var to: String; public var label: String }
+        public var nodes: [Node]
+        public var edges: [Edge]
+    }
+
+    /// `{"nodes":[{"id","text"}], "edges":[{"from","to","label"}]}` (or a
+    /// bare array of node texts). Ids are re-made (`n1`, `n2`, …) so a
+    /// model's odd ids never reach the file; edges to unknown nodes, self
+    /// loops and duplicates are dropped. At most 24 nodes, 40 edges.
+    public static func parseCanvas(_ answer: String) -> CanvasSketch? {
+        guard let v = firstJSON(answer) else { return nil }
+        let rawNodes = v.isArr ? v.arr : (v["nodes"]?.arr ?? [])
+        var nodes: [CanvasSketch.Node] = []
+        var idMap: [String: String] = [:]
+        for (i, n) in rawNodes.enumerated() {
+            let text = (n.isStr ? n.s.str : (n["text"]?.s.str ?? n["title"]?.s.str ?? ""))
+                .trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty, nodes.count < 24 else { continue }
+            let id = "n\(nodes.count + 1)"
+            let given = n.isObj ? (n["id"].map(idKey) ?? "") : ""
+            idMap[given.isEmpty ? "#\(i)" : given] = id
+            nodes.append(.init(id: id, text: String(text.prefix(600))))
+        }
+        guard !nodes.isEmpty else { return nil }
+        var edges: [CanvasSketch.Edge] = []
+        var seen = Set<String>()
+        for e in v.isObj ? (v["edges"]?.arr ?? []) : [] {
+            func ref(_ k: String) -> String? {
+                guard let x = e[GS(k)] else { return nil }
+                return idMap[idKey(x)]
+            }
+            guard let f = ref("from"), let t = ref("to"), f != t, !seen.contains(f + ">" + t), edges.count < 40 else { continue }
+            seen.insert(f + ">" + t)
+            let label = (e["label"]?.s.str ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+            edges.append(.init(from: f, to: t, label: String(label.prefix(80))))
+        }
+        return CanvasSketch(nodes: nodes, edges: edges)
+    }
+
+    /// A model's node id as text (`"1"` and `1` are the same id).
+    private static func idKey(_ x: JV) -> String {
+        if x.isStr { return x.s.str }
+        if x.isNum, x.n.isFinite, x.n == x.n.rounded() { return String(Int(x.n)) }
+        return ""
+    }
+
+    /// `canvas.create` args for a sketch (the planner lays the cards out
+    /// on its grid and picks the edge sides).
+    public static func canvasCreateArgs(path: String, _ sketch: CanvasSketch) -> JV {
+        let nodes: [JV] = sketch.nodes.map { n in
+            let o = JV.emptyObj()
+            o.set("id", .str(n.id))
+            o.set("type", .str("text"))
+            o.set("text", .str(n.text))
+            return o
+        }
+        let edges: [JV] = sketch.edges.map { e in
+            let o = JV.emptyObj()
+            o.set("from", .str(e.from))
+            o.set("to", .str(e.to))
+            if !e.label.isEmpty { o.set("label", .str(e.label)) }
+            return o
+        }
+        let args = JV.emptyObj()
+        args.set("path", .str(path))
+        args.set("nodes", .arr(nodes))
+        args.set("edges", .arr(edges))
+        return args
+    }
+
+    /// Where `Space a c` puts the canvas: beside the note, "<nota>
+    /// (mapa).canvas", numbered when that exists.
+    public static func canvasPath(beside notePath: String, existing: Set<String>) -> String {
+        let dir = NoteTree.dirOf(notePath)
+        var stem = ((notePath as NSString).lastPathComponent as NSString).deletingPathExtension
+        if stem.isEmpty { stem = "Canvas" }
+        let taken = Set(existing.map { $0.lowercased() })
+        var n = 1
+        while true {
+            let name = n == 1 ? "\(stem) (mapa).canvas" : "\(stem) (mapa \(n)).canvas"
+            let path = dir.isEmpty ? name : dir + "/" + name
+            if !taken.contains(path.lowercased()) { return path }
+            n += 1
+        }
+    }
+
+    public static func canvasFromText(_ text: String, provider: any AIModelProvider) async throws -> CanvasSketch {
+        let a = try await ask(provider, """
+        Turn the text into a small concept map for a canvas, in the text's language: at most 12 short cards (one idea each) \
+        and the links between them. Reply as JSON: {"nodes": [{"id": "1", "text": "..."}], \
+        "edges": [{"from": "1", "to": "2", "label": "..."}]}
+        """, text, answer: 900)
+        guard let sketch = parseCanvas(a) else { throw AIProviderError.invalidResponse }
+        return sketch
+    }
+
     public static func sprintSummary(_ status: String, provider: any AIModelProvider) async throws -> String {
         let a = try await ask(provider, """
         Write one short paragraph in Brazilian Portuguese on how the sprint is going: done, in progress, at risk. \

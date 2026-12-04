@@ -27,7 +27,7 @@ public struct AIActionMenu: View {
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
             Hairline()
-            ForEach(Array(AISelectionAction.allCases.enumerated()), id: \.element) { i, a in
+            ForEach(Array(AISelectionAction.menu.enumerated()), id: \.element) { i, a in
                 Button { onPick(a) } label: {
                     HStack(spacing: 10) {
                         Text(String(a.key))

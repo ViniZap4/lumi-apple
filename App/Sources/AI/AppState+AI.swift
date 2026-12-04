@@ -107,6 +107,8 @@ extension AppState {
 
     func receiveAIChangeset(_ e: AIChangesetEvent, from key: AccountKey) {
         guard let account = accounts.account(key), AIRules.offersUndo(e, myUserID: account.userID) else { return }
+        // An accepted `ga` proposal already offered its own undo.
+        guard inAppAI.ownChangesets.remove(e.changesetID) == nil else { return }
         let text = AIRules.changesetToast(e) { [weak self] id in self?.aiNoteTitle(vaultID: e.vaultID, noteID: id) }
         showToast(text, tone: .info, action: ShellToast.Action(title: "Desfazer alteração da IA") { [weak self] in
             self?.revertAIChangeset(e, account: key)
@@ -116,6 +118,10 @@ extension AppState {
     /// `POST /api/changesets/:id/revert` with the owner's session (the
     /// revert origin stays `ai:<runtime>:revert`, SPEC-OPS §10.5).
     func revertAIChangeset(_ e: AIChangesetEvent, account key: AccountKey) {
+        revertAIChangeset(id: e.changesetID, account: key)
+    }
+
+    func revertAIChangeset(id: String, account key: AccountKey) {
         guard let client = accounts.client(for: key) else {
             showToast("Entre na conta para desfazer", tone: .warning)
             return
@@ -123,7 +129,7 @@ extension AppState {
         let executor = OpsExecutorClient(client: client)
         Task { @MainActor [weak self] in
             do {
-                let r = try await executor.revert(changesetID: e.changesetID)
+                let r = try await executor.revert(changesetID: id)
                 guard let self else { return }
                 if let err = r.firstError, !r.isPartial {
                     self.showToast(err.messagePT, tone: .warning)

@@ -62,13 +62,20 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case newEpic = "ne"
     case newIssue = "ni"
 
-    /// `Space a a` / `a s` / `a k`: the Mac's AI (SPEC-AI R2): ask (the
-    /// conversation panel), summarize the note, cards from the selection.
+    /// `Space a a/s/d/c/k/r`: the Mac's AI (SPEC-AI R2, SPEC-KEYMAP §3.1):
+    /// ask (the conversation panel), summarize the note, document (the
+    /// selection, else the note, reorganised as a proposal to accept),
+    /// canvas from the selection (a new `.canvas` beside the note), cards
+    /// from the selection, review (the panel asked for a critique; the
+    /// note is not changed).
     case aiAsk = "aa"
     case aiSummarize = "as"
+    case aiDocument = "ad"
+    case aiCanvas = "ac"
     case aiCards = "ak"
+    case aiReview = "ar"
 
-    public var isAI: Bool { self == .aiAsk || self == .aiSummarize || self == .aiCards }
+    public var isAI: Bool { [.aiAsk, .aiSummarize, .aiDocument, .aiCanvas, .aiCards, .aiReview].contains(self) }
 
     /// The project sheet's view, for `Space P …`.
     public var projectView: (view: String, plan: Bool)? {
@@ -108,7 +115,7 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// Commands that only read (no note.create needed to run them).
     public var readOnly: Bool {
         self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
-            || projectView != nil || self == .aiAsk || self == .aiSummarize
+            || projectView != nil || self == .aiAsk || self == .aiSummarize || self == .aiReview
     }
 
     /// Needs the focused editor's caret (`Space i t`, `t n`, `t t`).
@@ -116,7 +123,9 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
 
     /// Needs `note.create` (the palette runs the others with `note.edit`
     /// or less; their handlers check the rest).
-    public var needsCreate: Bool { !readOnly && self != .insertTemplate && self != .toggleTask && self != .aiCards }
+    public var needsCreate: Bool {
+        !readOnly && self != .insertTemplate && self != .toggleTask && self != .aiCards && self != .aiDocument
+    }
 
     /// Runs with no book open (Início is not a book's).
     public var needsBook: Bool { self != .goHome }
