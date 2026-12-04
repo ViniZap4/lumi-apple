@@ -561,6 +561,14 @@ final class ReadModeCoordinator {
             // note loaded, font scale changed). Clamp before easing.
             targetY = max(0, min(maxY, targetY))
             let current = clip.bounds.origin.y
+            // Someone else moved the view since the last tick (a wheel
+            // without live-scroll notifications, a heading reveal, the
+            // reader keeping its place over an edit above): stop where it
+            // is instead of dragging it back to a stale target.
+            if let lastTickY, abs(current - lastTickY) > 1 {
+                stopTickerForExternalScroll()
+                return
+            }
             let delta = targetY - current
             // Below half a pixel from target → snap and stop. Avoids the
             // ticker idling forever on sub-pixel residuals.
@@ -575,7 +583,11 @@ final class ReadModeCoordinator {
             let step = delta * 0.30
             clip.setBoundsOrigin(NSPoint(x: 0, y: current + step))
             view.reflectScrolledClipView(clip)
+            lastTickY = clip.bounds.origin.y
         }
+
+        /// Where the last tick left the view (nil between glides).
+        private var lastTickY: CGFloat?
 
         /// Called after `updateNSView`. If we're not actively ticking,
         /// pull the target back to whatever the actual offset is now so
@@ -590,6 +602,7 @@ final class ReadModeCoordinator {
         private func stopTicker() {
             ticker?.invalidate()
             ticker = nil
+            lastTickY = nil
         }
 
         /// Cancels the velocity ticker because the user started a native

@@ -153,11 +153,22 @@ extension AppState {
     /// still opening to render. `leaf` nil → the focused pane, else any
     /// pane showing the note.
     func revealAnchor(_ subpath: String, path: String, leaf: PaneLeafID?) {
+        // The pane is chosen once: the link's pane, else the one focused
+        // now (a split just opened on the note). Re-picking on every retry
+        // scrolled whichever pane showed the note when the user had moved
+        // on (owner report 2026-12-03, a pane jumping on its own).
+        let preferred = leaf ?? focusedLeaf
         Task { @MainActor [weak self] in
+            var pinned: PaneLeafID?
             for _ in 0..<40 {
                 guard let self else { return }
-                let candidates = [leaf, self.focusedLeaf].compactMap { $0 } + self.noteLayout.leaves
-                if let target = candidates.first(where: { self.panePath($0) == path }) {
+                if pinned == nil {
+                    let candidates = [preferred] + self.noteLayout.leaves
+                    pinned = candidates.first(where: { self.panePath($0) == path })
+                }
+                if let target = pinned {
+                    // The pane moved to another note meanwhile: drop it.
+                    guard self.panePath(target) == path else { return }
                     let text = self.paneEditor(target)?.buffer.text ?? self.paneText(target)
                     if !text.isEmpty {
                         // A missing heading / block: the note stays at the top.

@@ -435,10 +435,21 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         let apply = {
             storage.replaceCharacters(in: update.range, with: update.replacement)
         }
+        // The block being read stays put when an edit lands above it (an
+        // outside reload, a toggled callout above the viewport). TextKit 2
+        // re-positions the fragments below an edit lazily, so the shift is
+        // read off the first block after the edit — before and after —
+        // and the viewport moves by it.
+        let below = topOffsetBelowViewport().flatMap { top in
+            top >= NSMaxRange(update.range) ? fragmentY(at: NSMaxRange(update.range)) : nil
+        }
         if let content = textView.textLayoutManager?.textContentManager {
             content.performEditingTransaction(apply)
         } else {
             apply()
+        }
+        if let below, let now = fragmentY(at: update.range.location + update.replacement.length), abs(now - below) > 0.5 {
+            shiftViewport(by: now - below)
         }
         if let linkNotice, let style {
             let changed = NSRange(location: update.range.location, length: update.replacement.length)
@@ -450,6 +461,37 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         // edit, so schedule the overlay pass explicitly.
         overlays.setNeedsLayout()
         scheduleSyncLayout()
+    }
+
+    /// Character offset of the block at the top of the viewport; nil at
+    /// the very top (a note read from its start stays at its start).
+    private func topOffsetBelowViewport() -> Int? {
+        let clip = scrollView.contentView
+        guard clip.bounds.minY > 1, clip.bounds.height > 0,
+              let tlm = textView.textLayoutManager, let content = tlm.textContentManager,
+              let frag = tlm.textLayoutFragment(for: CGPoint(x: 1, y: clip.bounds.minY - textView.textContainerOrigin.y + 1))
+        else { return nil }
+        return content.offset(from: content.documentRange.location, to: frag.rangeInElement.location)
+    }
+
+    /// Top of the laid-out block holding character `offset`.
+    private func fragmentY(at offset: Int) -> CGFloat? {
+        guard let storage = textView.textStorage, offset < storage.length,
+              let tlm = textView.textLayoutManager, let content = tlm.textContentManager,
+              let loc = content.location(content.documentRange.location, offsetBy: offset) else { return nil }
+        tlm.ensureLayout(for: NSTextRange(location: loc))
+        return tlm.textLayoutFragment(for: loc)?.layoutFragmentFrame.minY
+    }
+
+    private func shiftViewport(by dy: CGFloat) {
+        guard let tlm = textView.textLayoutManager else { return }
+        growToLayout(tlm)
+        let clip = scrollView.contentView
+        let maxY = max(0, textView.frame.height - clip.bounds.height)
+        let y = min(maxY, max(0, clip.bounds.minY + dy))
+        guard abs(y - clip.bounds.minY) > 0.5 else { return }
+        clip.setBoundsOrigin(NSPoint(x: clip.bounds.minX, y: y))
+        scrollView.reflectScrolledClipView(clip)
     }
 
     @discardableResult
