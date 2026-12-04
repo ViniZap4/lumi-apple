@@ -15,11 +15,11 @@ public enum EscapeSequences {
 
         public var message: String {
             switch self {
-            case .tooShort: return "Use at least 2 characters (e.g. jk)."
-            case .tooLong: return "Use at most 4 characters."
-            case .whitespace: return "Spaces are not allowed."
-            case .keyNotation: return "Key notation (<…>) is not allowed here."
-            case .control: return "Only printable characters."
+            case .tooShort: return L("prefs.escape.too_short")
+            case .tooLong: return L("prefs.escape.too_long")
+            case .whitespace: return L("prefs.escape.whitespace")
+            case .keyNotation: return L("prefs.escape.key_notation")
+            case .control: return L("prefs.escape.control")
             }
         }
     }

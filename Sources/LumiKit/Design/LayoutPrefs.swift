@@ -12,10 +12,10 @@ public enum ReadingMeasure: String, CaseIterable, Identifiable, Sendable {
     /// pt-BR label (Settings).
     public var label: String {
         switch self {
-        case .narrow: return "Estreita"
-        case .medium: return "Média"
-        case .wide: return "Larga"
-        case .full: return "Total"
+        case .narrow: return L("prefs.measure.narrow")
+        case .medium: return L("prefs.measure.medium")
+        case .wide: return L("prefs.measure.wide")
+        case .full: return L("prefs.measure.full")
         }
     }
 
@@ -55,7 +55,7 @@ public enum ShellDensity: String, CaseIterable, Identifiable, Sendable {
     case comfortable, compact
 
     public var id: String { rawValue }
-    public var label: String { self == .comfortable ? "Confortável" : "Compacto" }
+    public var label: String { self == .comfortable ? L("prefs.density.comfortable") : L("prefs.density.compact") }
     /// Explorer / palette row height (pt).
     public var rowHeight: Double { self == .comfortable ? 28 : 22 }
     public var rowFont: Double { self == .comfortable ? 13 : 12 }
@@ -70,9 +70,9 @@ public enum MotionLevel: String, CaseIterable, Identifiable, Sendable {
     public var id: String { rawValue }
     public var label: String {
         switch self {
-        case .full: return "Completo"
-        case .gentle: return "Suave"
-        case .reduced: return "Reduzido"
+        case .full: return L("prefs.motion.full")
+        case .gentle: return L("prefs.motion.gentle")
+        case .reduced: return L("prefs.motion.reduced")
         }
     }
 
@@ -92,5 +92,5 @@ public enum MarkdownHrStyle: String, CaseIterable, Identifiable, Hashable, Senda
 
     public var id: String { rawValue }
     /// pt-BR label (Settings).
-    public var label: String { self == .line ? "Linha" : "Gradiente" }
+    public var label: String { self == .line ? L("prefs.hr.line") : L("prefs.hr.gradient") }
 }

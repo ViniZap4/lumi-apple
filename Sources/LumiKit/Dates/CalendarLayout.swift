@@ -198,7 +198,7 @@ public struct CalendarFilter: Equatable, Sendable {
         var out: [(String, String)] = []
         for e in entries where !seen.contains(e.bookID) {
             seen.insert(e.bookID)
-            out.append((e.bookID, e.bookName.isEmpty ? "Este livro" : e.bookName))
+            out.append((e.bookID, e.bookName.isEmpty ? L("dates.this_book") : e.bookName))
         }
         return out
     }
@@ -216,10 +216,10 @@ public struct CalendarFilter: Equatable, Sendable {
 
     public static func kindLabel(_ k: String) -> String {
         switch k {
-        case "task": return "Tarefas"
-        case "card": return "Cartões"
-        case "note": return "Notas"
-        case "canvas": return "Canvas"
+        case "task": return L("dates.kind.task")
+        case "card": return L("dates.kind.card")
+        case "note": return L("dates.kind.note")
+        case "canvas": return L("dates.kind.canvas")
         default: return k
         }
     }
@@ -229,9 +229,9 @@ public enum CalendarViewKind: String, Sendable, CaseIterable {
     case month, week, day
     public var title: String {
         switch self {
-        case .month: return "Mês"
-        case .week: return "Semana"
-        case .day: return "Dia"
+        case .month: return L("dates.view.month")
+        case .week: return L("dates.view.week")
+        case .day: return L("dates.view.day")
         }
     }
     public var key: String {

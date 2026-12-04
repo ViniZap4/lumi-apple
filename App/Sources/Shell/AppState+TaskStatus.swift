@@ -20,16 +20,16 @@ extension AppState {
     /// `gt` / `Space t t`: one status change on the caret's task.
     func changeTaskAtCaret(_ change: TaskStatusChange) {
         guard let (editor, m) = taskAtCaret() else {
-            showToast("nenhuma tarefa nesta linha", tone: .info)
+            showToast(L("tasks.toast.no_task"), tone: .info)
             return
         }
         guard editor.isEditable else {
-            showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+            showToast(L("tasks.read_only"), tone: .warning)
             return
         }
         guard let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, markerOffset: m.offset, change: change) else {
             if change == .toggle, !OpsLive.activeStatuses.of(GS(m.marker.symbol)).isTask {
-                showToast("“\(OpsLive.activeStatuses.of(GS(m.marker.symbol)).name.str)” não é uma tarefa: use gs para mudar o status", tone: .info)
+                showToast(L("tasks.toast.not_task", OpsLive.activeStatuses.of(GS(m.marker.symbol)).name.str), tone: .info)
             }
             return
         }
@@ -39,11 +39,11 @@ extension AppState {
     /// `gS` on a task line: the status picker under the caret.
     func pickTaskStatusAtCaret() {
         guard let (editor, m) = taskAtCaret() else {
-            showToast("gS: coloque o cursor numa tarefa para escolher o status.", tone: .info)
+            showToast(L("tasks.toast.gs_cursor"), tone: .info)
             return
         }
         guard editor.isEditable else {
-            showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+            showToast(L("tasks.read_only"), tone: .warning)
             return
         }
         let menu = TaskStatusMenu.make(symbol: m.marker.symbol, modifier: m.marker.modifier) { [weak self, weak editor] change in

@@ -29,7 +29,7 @@ public struct AgendaEntry: Identifiable, Sendable {
     public var id: String { "\(bookID)|\(item.note.str)|\(item.kind.str)|\(item.order)" }
     /// The note id on the server (`note_id`), else the path.
     public var noteRef: String { item.noteID.isEmpty ? item.note.str : item.noteID.str }
-    public var title: String { item.title.str.isEmpty ? "(sem título)" : item.title.str }
+    public var title: String { item.title.str.isEmpty ? L("dates.untitled") : item.title.str }
     /// The date the item is filed under (YYYY-MM-DD) or nil.
     public var day: String? { item.date.isEmpty ? nil : item.date.str }
     /// Tasks, cards and canvas text nodes can be checked off.
@@ -65,12 +65,12 @@ public enum AgendaSection: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .overdue: return "Atrasadas"
-        case .today: return "Hoje"
-        case .tomorrow: return "Amanhã"
-        case .week: return "Próximos 7 dias"
-        case .later: return "Mais tarde"
-        case .undated: return "Sem data"
+        case .overdue: return L("dates.section.overdue")
+        case .today: return L("dates.section.today")
+        case .tomorrow: return L("dates.section.tomorrow")
+        case .week: return L("dates.section.week")
+        case .later: return L("dates.section.later")
+        case .undated: return L("dates.section.undated")
         }
     }
 
@@ -113,14 +113,14 @@ public enum QuickDate: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .today: return "Hoje"
-        case .tomorrow: return "Amanhã"
-        case .nextWeek: return "Próxima semana"
-        case .none: return "Sem data"
+        case .today: return L("dates.section.today")
+        case .tomorrow: return L("dates.section.tomorrow")
+        case .nextWeek: return L("dates.quick.next_week")
+        case .none: return L("dates.section.undated")
         }
     }
 
-    /// The date (YYYY-MM-DD) or nil to clear. "Próxima semana" is the
+    /// The date (YYYY-MM-DD) or nil to clear. L("dates.quick.next_week") is the
     /// next Monday (a week from a Monday).
     public func date(today: String) -> String? {
         switch self {
@@ -179,24 +179,45 @@ public enum AgendaCalendar {
         return (0..<42).map { add(s, $0) }
     }
 
-    static let months = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto",
-                         "setembro", "outubro", "novembro", "dezembro"]
-    public static let weekdayShort = ["seg", "ter", "qua", "qui", "sex", "sáb", "dom"]
+    /// Month names in the UI language ("dezembro" / "December"), 1-based.
+    public static func monthName(_ m: Int) -> String {
+        (1...12).contains(m) ? L10n.tr("dates.month.\(m)") : ""
+    }
 
-    /// "dezembro de 2026".
+    /// Short month names ("dez" / "Dec"), 1-based.
+    public static func monthShort(_ m: Int) -> String {
+        (1...12).contains(m) ? L10n.tr("dates.month_short.\(m)") : ""
+    }
+
+    /// Monday-first weekday abbreviations ("seg" … "dom" / "Mon" … "Sun").
+    public static var weekdayShort: [String] {
+        (1...7).map { L10n.tr("dates.weekday_short.\($0)") }
+    }
+
+    /// "dezembro de 2026" / "December 2026".
     public static func monthTitle(_ day: String) -> String {
         let p = day.split(separator: "-")
         guard p.count == 3, let m = Int(p[1]), (1...12).contains(m) else { return day }
-        return "\(months[m - 1]) de \(p[0])"
+        return L("dates.month_title", monthName(m), String(p[0]))
     }
 
-    /// "qua, 2 dez".
-    public static func shortLabel(_ day: String) -> String {
-        guard let n = Ops.dayNumber(GS(day)) else { return day }
+    /// "2 dez" / "Dec 2".
+    public static func dayMonth(_ day: String) -> String {
         let p = day.split(separator: "-")
-        let wd = weekdayShort[(Ops.weekday(ofDay: n) + 6) % 7]
-        let m = Int(p[1]).map { String(months[$0 - 1].prefix(3)) } ?? ""
-        return "\(wd), \(Int(p[2]) ?? 0) \(m)"
+        guard p.count == 3, let m = Int(p[1]), (1...12).contains(m) else { return day }
+        return L("dates.day_month", Int(p[2]) ?? 0, monthShort(m))
+    }
+
+    /// The abbreviated weekday of `day` ("qua" / "Wed").
+    public static func weekdayLabel(_ day: String) -> String {
+        guard let n = Ops.dayNumber(GS(day)) else { return "" }
+        return weekdayShort[(Ops.weekday(ofDay: n) + 6) % 7]
+    }
+
+    /// "qua, 2 dez" / "Wed, Dec 2".
+    public static func shortLabel(_ day: String) -> String {
+        guard Ops.dayNumber(GS(day)) != nil else { return day }
+        return L("dates.short_label", weekdayLabel(day), dayMonth(day))
     }
 
     /// Whether an entry shows on `day`: its filed date, or a span

@@ -1,4 +1,5 @@
 import SwiftUI
+import LumiKit
 
 /// The one line-icon set for dates (DESIGN-LANGUAGE §5, web
 /// `lib/date-icons.ts`): every date / recurrence / reminder chip on the
@@ -29,17 +30,17 @@ public enum DateIcon: String, CaseIterable, Sendable {
     /// pt-BR name for VoiceOver / tooltips.
     public var label: String {
         switch self {
-        case .due: return "prazo"
-        case .time: return "hora"
-        case .recurrence: return "repete"
-        case .remind: return "lembrete"
-        case .scheduled: return "agendado"
-        case .start: return "início"
-        case .done: return "concluído"
-        case .created: return "criado"
-        case .cancelled: return "cancelado"
-        case .overdue: return "atrasado"
-        case .globe: return "link"
+        case .due: return L("dates.icon.due")
+        case .time: return L("dates.icon.time")
+        case .recurrence: return L("dates.icon.recurrence")
+        case .remind: return L("dates.icon.remind")
+        case .scheduled: return L("dates.icon.scheduled")
+        case .start: return L("dates.icon.start")
+        case .done: return L("dates.icon.done")
+        case .created: return L("dates.icon.created")
+        case .cancelled: return L("dates.icon.cancelled")
+        case .overdue: return L("dates.icon.overdue")
+        case .globe: return L("dates.icon.link")
         }
     }
 

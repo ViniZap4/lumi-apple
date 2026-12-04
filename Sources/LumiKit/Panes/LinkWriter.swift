@@ -19,8 +19,8 @@ public enum LinkFormat: String, CaseIterable, Identifiable, Sendable, Codable {
 
     public var label: String {
         switch self {
-        case .markdown: return "Markdown — caminho explícito (recomendado)"
-        case .wiki: return "Wikilink — estilo Obsidian"
+        case .markdown: return L("prefs.link_format.markdown")
+        case .wiki: return L("prefs.link_format.wiki")
         }
     }
 

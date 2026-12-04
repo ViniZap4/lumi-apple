@@ -15,7 +15,7 @@ struct DatesPane: View {
         let tab = appState.paneSurfaces[leaf] ?? .calendar
         Group {
             if tab == .agenda {
-                DatesSurfaceView(entries: appState.agendaEntriesForList, today: d.today, title: "Agenda · \(appState.openBook?.name ?? "")",
+                DatesSurfaceView(entries: appState.agendaEntriesForList, today: d.today, title: L("dates.agenda.title", appState.openBook?.name ?? ""),
                                  loading: d.loading,
                                  tab: Binding(get: { .agenda }, set: { t in appState.withMotion(.standard) { appState.paneSurfaces[leaf] = t } }),
                                  mode: $d.mode, anchor: $d.anchor, selection: $d.selection,

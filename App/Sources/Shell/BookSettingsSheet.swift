@@ -14,11 +14,11 @@ struct BookSettingsSheet: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("book settings")
+                Text(L("settings.book.title"))
                     .font(ShellFont.chromeBold)
                     .foregroundStyle(theme.textDim)
                 Spacer()
-                Button("Done") { dismiss() }
+                Button(L("settings.book.done")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 20)
@@ -73,7 +73,7 @@ struct BookSettingsSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     #if os(macOS)
                     if let path = book.path {
-                        Button("Show in Finder") {
+                        Button(L("settings.book.finder")) {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
                         }
                         .padding(.horizontal, 14)
@@ -83,7 +83,7 @@ struct BookSettingsSheet: View {
                 }
             }
         } else {
-            Text("no book open")
+            Text(L("settings.book.none"))
                 .font(ShellFont.chrome)
                 .foregroundStyle(theme.textDim)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)

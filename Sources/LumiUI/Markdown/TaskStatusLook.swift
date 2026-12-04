@@ -136,7 +136,7 @@ public struct TaskStatusPickerItems: View {
     }
 
     public var body: some View {
-        Menu("Status") {
+        Menu(L("tasks.menu.status")) {
             ForEach(set.list, id: \.symbol) { st in
                 Button {
                     pick(.set(symbol: st.symbol.str, modifier: nil))
@@ -155,7 +155,7 @@ public struct TaskStatusPickerItems: View {
                 }
             }
             if !modifier.isEmpty {
-                Button("Sem modificador") { pick(.set(symbol: nil, modifier: "")) }
+                Button(L("tasks.menu.no_modifier")) { pick(.set(symbol: nil, modifier: "")) }
             }
         }
     }

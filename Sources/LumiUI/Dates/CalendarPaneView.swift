@@ -223,14 +223,14 @@ public struct CalendarPaneView: View {
         let year = p.first.map(String.init) ?? ""
         switch cursor.view {
         case .month:
-            let m = AgendaCalendar.monthTitle(d).components(separatedBy: " de ").first ?? ""
+            let m = AgendaCalendar.monthName(p.count == 3 ? Int(p[1]) ?? 0 : 0)
             return (m.prefix(1).uppercased() + m.dropFirst(), year)
         case .week:
             let s = AgendaCalendar.weekStart(d), e = AgendaCalendar.add(s, 6)
-            return ("\(AgendaCalendar.shortLabel(s).components(separatedBy: ", ").last ?? "") – \(AgendaCalendar.shortLabel(e).components(separatedBy: ", ").last ?? "")",
-                    "\(year) · semana \(CalendarLayout.isoWeek(d))")
+            return ("\(AgendaCalendar.dayMonth(s)) – \(AgendaCalendar.dayMonth(e))",
+                    L("dates.cal.week_of", year, CalendarLayout.isoWeek(d)))
         case .day:
-            return (AgendaCalendar.shortLabel(d), d == today ? "hoje" : year)
+            return (AgendaCalendar.shortLabel(d), d == today ? L("dates.cal.today_lower") : year)
         }
     }
 
@@ -271,14 +271,14 @@ public struct CalendarPaneView: View {
     private var navButtons: some View {
         let ramp = theme.ramp
         return HStack(spacing: 2) {
-            navButton("chevron.left", "Anterior (H)") { page(-1) }
-            Button("Hoje") { cursor.direction = cursor.day <= today ? 1 : -1; cursor.day = today }
+            navButton("chevron.left", L("dates.cal.prev")) { page(-1) }
+            Button(L("dates.today")) { cursor.direction = cursor.day <= today ? 1 : -1; cursor.day = today }
                 .buttonStyle(.plain)
                 .font(.system(size: LumiType.xs, weight: .medium))
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(ramp.surface2))
-                .help("Hoje (t)")
-            navButton("chevron.right", "Próximo (L)") { page(1) }
+                .help(L("dates.cal.today_key"))
+            navButton("chevron.right", L("dates.cal.next")) { page(1) }
         }
     }
 
@@ -289,7 +289,7 @@ public struct CalendarPaneView: View {
             Button(action: onToggleBooks) {
                 HStack(spacing: 4) {
                     Image(systemName: "books.vertical").font(.system(size: 10, weight: .medium))
-                    if !narrow { Text("todos os livros") }
+                    if !narrow { Text(L("dates.cal.all_books")) }
                 }
                 .font(.system(size: LumiType.xxs, weight: allBooks ? .semibold : .regular))
                 .foregroundStyle(allBooks ? theme.accent : ramp.ink2)
@@ -297,7 +297,7 @@ public struct CalendarPaneView: View {
                 .background(Capsule().fill(allBooks ? theme.accent.opacity(0.12) : ramp.surface1))
             }
             .buttonStyle(.plain)
-            .help("Agenda de todos os livros deste aparelho (b)")
+            .help(L("dates.cal.all_books_help"))
             .accessibilityAddTraits(allBooks ? .isSelected : [])
         }
     }
@@ -318,19 +318,19 @@ public struct CalendarPaneView: View {
             filterChips
             booksToggle
             HStack(spacing: 2) {
-                navButton("chevron.left", "Anterior (H)") { page(-1) }
-                Button("Hoje") { cursor.direction = cursor.day <= today ? 1 : -1; cursor.day = today }
+                navButton("chevron.left", L("dates.cal.prev")) { page(-1) }
+                Button(L("dates.today")) { cursor.direction = cursor.day <= today ? 1 : -1; cursor.day = today }
                     .buttonStyle(.plain)
                     .font(.system(size: LumiType.xs, weight: .medium))
                     .padding(.horizontal, 8).padding(.vertical, 4)
                     .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(ramp.surface2))
-                    .help("Hoje (t)")
-                navButton("chevron.right", "Próximo (L)") { page(1) }
+                    .help(L("dates.cal.today_key"))
+                navButton("chevron.right", L("dates.cal.next")) { page(1) }
             }
             viewSwitch
             if let onAgenda {
                 Button(action: onAgenda) { Image(systemName: "list.bullet").font(.system(size: 12, weight: .medium)) }
-                    .buttonStyle(.plain).foregroundStyle(ramp.ink2).help("Agenda (␣da)")
+                    .buttonStyle(.plain).foregroundStyle(ramp.ink2).help(L("dates.cal.agenda_key"))
             }
         }
         .padding(.horizontal, LumiSpace.sp4)
@@ -385,24 +385,24 @@ public struct CalendarPaneView: View {
         let books = CalendarFilter.books(entries)
         return HStack(spacing: 4) {
             if allBooks, books.count > 1 {
-                chipMenu("Livro", value: filter.book.flatMap { b in books.first { $0.id == b }?.name },
+                chipMenu(L("dates.cal.chip.book"), value: filter.book.flatMap { b in books.first { $0.id == b }?.name },
                          options: books.map { ($0.id, $0.name) }) { filter.book = $0 }
             }
             if !narrow {
-            chipMenu("Tipo", value: filter.kinds.isEmpty ? nil : filter.kinds.sorted().map(CalendarFilter.kindLabel).joined(separator: ", "),
+            chipMenu(L("dates.cal.chip.kind"), value: filter.kinds.isEmpty ? nil : filter.kinds.sorted().map(CalendarFilter.kindLabel).joined(separator: ", "),
                      options: f.kinds.map { ($0, CalendarFilter.kindLabel($0)) }) { k in
                 if let k { if filter.kinds.contains(k) { filter.kinds.remove(k) } else { filter.kinds.insert(k) } } else { filter.kinds = [] }
             }
             if !f.tags.isEmpty {
-                chipMenu("Tag", value: filter.tag.map { "#" + $0 }, options: f.tags.map { ($0, "#" + $0) }) { filter.tag = $0 }
+                chipMenu(L("dates.cal.chip.tag"), value: filter.tag.map { "#" + $0 }, options: f.tags.map { ($0, "#" + $0) }) { filter.tag = $0 }
             }
             if !f.people.isEmpty {
-                chipMenu("Pessoa", value: filter.person.map { "@" + $0 }, options: f.people.map { ($0, "@" + $0) }) { filter.person = $0 }
+                chipMenu(L("dates.cal.chip.person"), value: filter.person.map { "@" + $0 }, options: f.people.map { ($0, "@" + $0) }) { filter.person = $0 }
             }
             }
             HStack(spacing: 4) {
                 Image(systemName: "magnifyingglass").font(.system(size: 10)).foregroundStyle(ramp.ink3)
-                TextField("Filtrar (/)", text: $filter.text)
+                TextField(L("dates.cal.filter"), text: $filter.text)
                     .textFieldStyle(.plain)
                     .font(.system(size: LumiType.xs))
                     .frame(width: narrow ? 52 : 96)
@@ -419,7 +419,7 @@ public struct CalendarPaneView: View {
     private func chipMenu(_ label: String, value: String?, options: [(String, String)], set: @escaping (String?) -> Void) -> some View {
         let ramp = theme.ramp
         return Menu {
-            Button("Todos") { set(nil) }
+            Button(L("dates.cal.all")) { set(nil) }
             Divider()
             ForEach(options, id: \.0) { o in Button(o.1) { set(o.0) } }
         } label: {
@@ -439,12 +439,12 @@ public struct CalendarPaneView: View {
 
     private var legend: some View {
         let ramp = theme.ramp
-        let keys: [(String, String)] = [("h l", "dia"), (cursor.view == .month ? "j k" : "j k", cursor.view == .month ? "semana" : "hora"),
-                                        ("H L", cursor.view == .month ? "mês" : cursor.view == .week ? "semana" : "dia"),
-                                        ("t", "hoje"), ("m w d", "visão"), ("⇥", "itens"), ("↩ o", "abrir"),
-                                        ("a", "novo"), ("x", "concluir"), ("> <", "±dia"), ("+ -", "±15 min"), ("/", "filtrar"),
-                                        ("z", cursor.fullDay ? "07–22" : "24 h"), ("b", allBooks ? "só este livro" : "todos os livros"),
-                                        ("q", "fechar")]
+        let keys: [(String, String)] = [("h l", L("dates.cal.key.day")), ("j k", cursor.view == .month ? L("dates.cal.key.week") : L("dates.cal.key.hour")),
+                                        ("H L", cursor.view == .month ? L("dates.cal.key.month") : cursor.view == .week ? L("dates.cal.key.week") : L("dates.cal.key.day")),
+                                        ("t", L("dates.cal.today_lower")), ("m w d", L("dates.cal.key.view")), ("⇥", L("dates.cal.key.items")), ("↩ o", L("dates.cal.key.open")),
+                                        ("a", L("dates.cal.key.new")), ("x", L("dates.cal.key.complete")), ("> <", L("dates.cal.key.pm_day")), ("+ -", "±15 min"), ("/", L("dates.cal.key.filter")),
+                                        ("z", cursor.fullDay ? "07–22" : "24 h"), ("b", allBooks ? L("dates.cal.key.this_book") : L("dates.cal.all_books")),
+                                        ("q", L("dates.cal.key.close"))]
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: LumiSpace.sp3) {
                 ForEach(Array(keys.enumerated()), id: \.offset) { _, k in
@@ -570,7 +570,7 @@ struct CalendarMonthGrid: View {
                         if isToday { Circle().strokeBorder(theme.accent, lineWidth: 1.5) }
                     }
                 if hasDaily {
-                    Circle().fill(theme.info.opacity(0.8)).frame(width: 4, height: 4).help("Nota diária")
+                    Circle().fill(theme.info.opacity(0.8)).frame(width: 4, height: 4).help(L("dates.daily_note_cap"))
                 }
                 Spacer(minLength: 0)
             }
@@ -619,7 +619,7 @@ struct CalendarMonthGrid: View {
         .dropDestination(for: String.self) { ids, _ in drop(ids, on: day) } isTargeted: { t in
             if t { dropDay = day } else if dropDay == day { dropDay = nil }
         }
-        .help("\(AgendaCalendar.shortLabel(day)) · clique duplo: nova tarefa")
+        .help(L("dates.cal.dbl_new_task", AgendaCalendar.shortLabel(day)))
         .animation(motion.animation(.snappy), value: isCursor)
     }
 
@@ -720,19 +720,19 @@ struct CalendarItemMenu: View {
     let actions: CalendarActions
 
     var body: some View {
-        Button("Abrir") { actions.base.open(entry, false) }
-        Button("Abrir ao lado") { actions.base.open(entry, true) }
-        Menu("Remarcar") {
+        Button(L("dates.cal.open")) { actions.base.open(entry, false) }
+        Button(L("dates.action.open_beside")) { actions.base.open(entry, true) }
+        Menu(L("dates.cal.reschedule")) {
             ForEach(QuickDate.allCases) { q in
                 Button(q.title) { actions.base.reschedule(entry, q.date(today: today)) }
             }
         }
         if entry.togglable {
-            Button(entry.item.done ? "Reabrir" : "Concluir") { actions.base.toggle(entry) }
+            Button(entry.item.done ? L("dates.action.reopen") : L("dates.cal.complete")) { actions.base.toggle(entry) }
         }
         if actions.base.canPromote(entry), let promote = actions.base.promote {
             Divider()
-            Button("Transformar em nota") { promote(entry) }
+            Button(L("dates.action.promote")) { promote(entry) }
         }
     }
 }
@@ -813,7 +813,7 @@ struct CalendarTimeGrid: View {
             }
             .buttonStyle(.plain)
             .frame(width: Self.gutter)
-            .help(fullDay ? "Mostrar o dia útil (z)" : "Mostrar 24 horas (z)")
+            .help(fullDay ? L("dates.cal.workday") : L("dates.cal.full_day"))
             ForEach(days, id: \.self) { day in
                 let isToday = day == today
                 let n = Ops.dayNumber(GS(day)).map { (Ops.weekday(ofDay: $0) + 6) % 7 } ?? 0
@@ -830,7 +830,7 @@ struct CalendarTimeGrid: View {
                 .contentShape(Rectangle())
                 .onTapGesture { cursor.day = day; cursor.item = nil }
                 .onTapGesture(count: 2) { actions.base.openDay(day) }
-                .help("Clique duplo: nota do dia")
+                .help(L("dates.cal.dbl_day_note"))
             }
         }
     }
@@ -843,7 +843,7 @@ struct CalendarTimeGrid: View {
         let maxSingles = min(3, singles.map(\.count).max() ?? 0)
         let h = CGFloat(lanes + maxSingles) * 19 + 6
         return ZStack(alignment: .topLeading) {
-            Text("dia todo").font(.system(size: 9.5)).foregroundStyle(ramp.ink3)
+            Text(L("dates.cal.all_day")).font(.system(size: 9.5)).foregroundStyle(ramp.ink3)
                 .frame(width: Self.gutter, alignment: .center).padding(.top, 4)
             ForEach(spans) { s in
                 if let e = byID[s.entryID] {
@@ -1029,8 +1029,8 @@ struct CalendarTimeGrid: View {
                 actions.retime?(e, target, CalendarTiming.hm(m))
             })
         .contextMenu { CalendarItemMenu(entry: e, today: today, actions: actions) }
-        .help(books.prefix(e) + "\(e.title) · \(CalendarTiming.hm(b.start))–\(CalendarTiming.hm(b.end)) · arraste para remarcar"
-              + (canResize ? " · a borda de baixo muda o fim" : ""))
+        .help(books.prefix(e) + L("dates.cal.drag_hint", e.title, "\(CalendarTiming.hm(b.start))–\(CalendarTiming.hm(b.end))")
+              + (canResize ? L("dates.cal.resize_hint") : ""))
     }
 
     private func minutes(_ dy: CGFloat) -> Int { Int((dy / Self.hourH * 60 / 15).rounded()) * 15 }
@@ -1076,13 +1076,13 @@ struct CalendarDayColumn: View {
                 VStack(alignment: .leading, spacing: 6) {
                     HStack {
                         Image(systemName: "sun.max").font(.system(size: 11)).foregroundStyle(theme.info)
-                        Text("Nota do dia").font(.system(size: LumiType.xs, weight: .semibold))
+                        Text(L("dates.cal.day_note")).font(.system(size: LumiType.xs, weight: .semibold))
                         Spacer()
-                        Button("abrir nota do dia") { actions.base.openDay(cursor.day) }
+                        Button(L("dates.cal.open_day_note")) { actions.base.openDay(cursor.day) }
                             .buttonStyle(.plain)
                             .font(.system(size: LumiType.xxs, weight: .medium))
                             .foregroundStyle(theme.accent)
-                            .help("Abrir (criando se faltar) a nota de \(AgendaCalendar.shortLabel(cursor.day))")
+                            .help(L("dates.cal.open_day_help", AgendaCalendar.shortLabel(cursor.day)))
                     }
                     if let dailyPreview, !dailyPreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
                         Text(Self.preview(dailyPreview))
@@ -1090,12 +1090,12 @@ struct CalendarDayColumn: View {
                             .foregroundStyle(ramp.ink2)
                             .lineLimit(8)
                     } else {
-                        Text("Ainda não há nota para este dia.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                        Text(L("dates.cal.no_day_note")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
                     }
                 }
                 .padding(LumiSpace.sp3)
                 .background(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).fill(ramp.surface1))
-                Text(items.isEmpty ? "Nada neste dia." : "\(items.count) \(items.count == 1 ? "item" : "itens")")
+                Text(items.isEmpty ? L("dates.cal.nothing") : L("dates.cal.items", items.count))
                     .font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 ForEach(Array(items.enumerated()), id: \.element.id) { i, e in
                     VStack(alignment: .leading, spacing: 2) {
@@ -1136,15 +1136,15 @@ struct QuickAddField: View {
     var body: some View {
         let ramp = theme.ramp
         VStack(alignment: .leading, spacing: 6) {
-            Text("Nova tarefa · \(AgendaCalendar.shortLabel(target.day))\(target.minute.map { " · " + CalendarTiming.hm($0) } ?? "")")
+            Text(L("dates.cal.new_task", AgendaCalendar.shortLabel(target.day)) + (target.minute.map { " · " + CalendarTiming.hm($0) } ?? ""))
                 .font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink3)
-            TextField("O que fazer?", text: $text)
+            TextField(L("dates.cal.what"), text: $text)
                 .textFieldStyle(.plain)
                 .font(.system(size: LumiType.md))
                 .focused($focused)
                 .onSubmit { onCommit(text.trimmingCharacters(in: .whitespaces)) }
                 .onExitCommand(perform: onCancel)
-            Text("↩ cria na nota do dia · Esc cancela").font(.system(size: 10)).foregroundStyle(ramp.ink3)
+            Text(L("dates.cal.quick_hint")).font(.system(size: 10)).foregroundStyle(ramp.ink3)
         }
         .padding(12)
         .frame(width: 360)
@@ -1269,12 +1269,12 @@ struct CalendarMonthList: View {
                                     .foregroundStyle(isToday ? theme.accent : ramp.ink1)
                                     .frame(minWidth: 26, minHeight: 26)
                                     .background { if isToday { Circle().strokeBorder(theme.accent, lineWidth: 1.5) } }
-                                Text(AgendaCalendar.shortLabel(day).components(separatedBy: ",").first ?? "")
+                                Text(AgendaCalendar.weekdayLabel(day))
                                     .font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(ramp.ink3)
                                 Spacer(minLength: 0)
                             }
                             if items.isEmpty {
-                                Text("Nada neste dia.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).padding(.leading, 32)
+                                Text(L("dates.cal.nothing")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).padding(.leading, 32)
                             }
                             ForEach(items) { e in row(e) }
                         }
@@ -1300,7 +1300,7 @@ struct CalendarMonthList: View {
         let tint = AgendaTint.of(e, theme)
         let t = CalendarTiming.of(e)
         return HStack(spacing: 6) {
-            Text(t?.start.map(CalendarTiming.hm) ?? (t?.isSpan == true ? "↔" : "dia"))
+            Text(t?.start.map(CalendarTiming.hm) ?? (t?.isSpan == true ? "↔" : L("dates.cal.key.day")))
                 .font(.system(size: 10.5, weight: .medium).monospacedDigit()).foregroundStyle(ramp.ink3)
                 .frame(width: 34, alignment: .trailing)
             CalendarItemIcon(entry: e, size: 10).foregroundStyle(tint)

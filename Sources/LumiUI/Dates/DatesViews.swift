@@ -16,7 +16,7 @@ public struct AgendaActions {
     public var open: (AgendaEntry, _ split: Bool) -> Void
     /// A calendar day was clicked: its daily note (created on demand).
     public var openDay: (String) -> Void
-    /// "Transformar em nota" (tasks and cards; SPEC-TEMPLATES §6.2).
+    /// L("dates.action.promote") (tasks and cards; SPEC-TEMPLATES §6.2).
     public var promote: ((AgendaEntry) -> Void)?
 
     public init(toggle: @escaping (AgendaEntry) -> Void = { _ in }, reschedule: @escaping (AgendaEntry, String?) -> Void = { _, _ in },
@@ -36,21 +36,21 @@ public struct AgendaActions {
 }
 
 /// The item context menu (agenda rows, calendar pills, Início): open,
-/// open beside, "Transformar em nota".
+/// open beside, L("dates.action.promote").
 struct AgendaItemMenu: View {
     let entry: AgendaEntry
     let actions: AgendaActions
 
     var body: some View {
-        Button("Abrir a nota") { actions.open(entry, false) }
-        Button("Abrir ao lado") { actions.open(entry, true) }
+        Button(L("dates.action.open_note")) { actions.open(entry, false) }
+        Button(L("dates.action.open_beside")) { actions.open(entry, true) }
         if let linked = entry.linkedEntry {
             // A promoted item: the note it stands for (linked_note).
-            Button("Abrir nota “\(linked.title)”") { actions.open(linked, false) }
+            Button(L("dates.action.open_linked", linked.title)) { actions.open(linked, false) }
         }
         if actions.canPromote(entry), let promote = actions.promote {
             Divider()
-            Button("Transformar em nota") { promote(entry) }
+            Button(L("dates.action.promote")) { promote(entry) }
         }
     }
 }
@@ -107,7 +107,7 @@ public struct DateChip: View {
             let r = d.remind.str
             DateChip(KanbanCardMeta.dueLabel(String(r.prefix(10)), today: today) + (r.count > 11 ? " " + r.dropFirst(11) : ""), kind: .remind)
         }
-        if !d.recurrence.isEmpty { DateChip("repete", kind: .recurrence) }
+        if !d.recurrence.isEmpty { DateChip(L("dates.icon.recurrence"), kind: .recurrence) }
     }
 }
 
@@ -157,7 +157,7 @@ public struct AgendaListView: View {
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 14, pinnedViews: []) {
                     if groups.isEmpty {
-                        Text("Nada com data neste livro. Escreva 📅 2026-12-10 numa tarefa ou @{2026-12-10} num cartão.")
+                        Text(L("dates.agenda.empty"))
                             .font(.callout)
                             .foregroundStyle(theme.textDim)
                             .padding(.top, 24)
@@ -234,7 +234,7 @@ struct AgendaRow: View {
                     }
                 }
                 .buttonStyle(.plain)
-                .help(it.done ? "Reabrir" : "Concluir (x)")
+                .help(it.done ? L("dates.action.reopen") : L("dates.action.complete"))
             } else {
                 Image(systemName: it.kind == "daily" ? "sun.max" : it.kind == "canvas" ? "square.on.square" : "doc.text")
                     .foregroundStyle(AgendaTint.of(entry, theme))
@@ -247,7 +247,7 @@ struct AgendaRow: View {
                     .lineLimit(2)
                 HStack(spacing: 5) {
                     if it.status?.type == TaskStatus.inProgress {
-                        Text("em andamento")
+                        Text(L("dates.status.in_progress"))
                             .font(.system(size: 10, weight: .semibold))
                             .foregroundStyle(theme.accent)
                     }
@@ -260,9 +260,9 @@ struct AgendaRow: View {
                     if !it.time.isEmpty { DateChip(it.time.str, kind: .time) }
                     if !it.remind.isEmpty {
                         let rt = String(it.remind.str.dropFirst(11))
-                        DateChip(rt.isEmpty || rt == it.time.str ? "lembrete" : rt, kind: .remind)
+                        DateChip(rt.isEmpty || rt == it.time.str ? L("dates.icon.remind") : rt, kind: .remind)
                     }
-                    if !it.recurrence.isEmpty { DateChip("repete", kind: .recurrence) }
+                    if !it.recurrence.isEmpty { DateChip(L("dates.icon.recurrence"), kind: .recurrence) }
                     if !it.priority.isEmpty {
                         Text(it.priority.str.uppercased())
                             .font(.system(size: 10, weight: .bold))
@@ -271,17 +271,17 @@ struct AgendaRow: View {
                     ForEach(it.tags.prefix(3).map(\.str), id: \.self) { t in
                         Text("#" + t).font(.system(size: 10.5)).foregroundStyle(theme.accent)
                     }
-                    Text(it.kind == "daily" ? "nota diária" : breadcrumb)
+                    Text(it.kind == "daily" ? L("dates.daily_note") : breadcrumb)
                         .font(.system(size: 10.5))
                         .foregroundStyle(theme.textDim)
                         .lineLimit(1)
                     if let linked = entry.linkedEntry {
                         Button { actions.open(linked, false) } label: {
-                            Text("↗ abrir nota").font(.system(size: 10.5, weight: .medium))
+                            Text(L("dates.action.open_note_link")).font(.system(size: 10.5, weight: .medium))
                         }
                         .buttonStyle(.plain)
                         .foregroundStyle(theme.accent)
-                        .help("Abrir a nota \(linked.item.note.str)")
+                        .help(L("dates.action.open_note_path", linked.item.note.str))
                     }
                 }
             }
@@ -295,13 +295,13 @@ struct AgendaRow: View {
                     } label: { Image(systemName: "calendar.badge.clock") }
                         .menuStyle(.borderlessButton)
                         .fixedSize()
-                        .help("Reagendar")
+                        .help(L("dates.action.reschedule"))
                     Button { actions.open(entry, false) } label: { Image(systemName: "arrow.up.forward.square") }
                         .buttonStyle(.plain)
-                        .help("Abrir a nota (Enter)")
+                        .help(L("dates.action.open_enter"))
                     Button { actions.open(entry, true) } label: { Image(systemName: "rectangle.split.2x1") }
                         .buttonStyle(.plain)
-                        .help("Abrir ao lado (⌃v)")
+                        .help(L("dates.action.open_beside_key"))
                 }
                 .foregroundStyle(theme.textDim)
             }
@@ -327,7 +327,7 @@ struct AgendaRow: View {
 
 public enum CalendarMode: String, Sendable, CaseIterable {
     case month, week
-    public var title: String { self == .month ? "Mês" : "Semana" }
+    public var title: String { self == .month ? L("dates.view.month") : L("dates.view.week") }
 }
 
 /// Month / week calendar: items on their days (spans across days), a dot
@@ -432,7 +432,7 @@ public struct CalendarGridView: View {
                     .padding(.horizontal, isToday ? 5 : 0).padding(.vertical, isToday ? 1 : 0)
                     .background(Capsule().fill(isToday ? theme.accent : .clear))
                 if dailyDays.contains(day) {
-                    Circle().fill(theme.info).frame(width: 5, height: 5).help("Nota diária")
+                    Circle().fill(theme.info).frame(width: 5, height: 5).help(L("dates.daily_note_cap"))
                 }
                 Spacer(minLength: 0)
             }
@@ -447,7 +447,7 @@ public struct CalendarGridView: View {
         .background(dropDay == day ? theme.accent.opacity(0.10) : selectedDay == day ? theme.accent.opacity(0.06) : theme.background)
         .contentShape(Rectangle())
         .onTapGesture { actions.openDay(day) }
-        .help("Abrir a nota diária de \(AgendaCalendar.shortLabel(day))")
+        .help(L("dates.action.open_daily_of", AgendaCalendar.shortLabel(day)))
         .dropDestination(for: String.self) { ids, _ in drop(ids, on: day) } isTargeted: { t in
             if t { dropDay = day } else if dropDay == day { dropDay = nil }
         }
@@ -541,8 +541,8 @@ public struct DatesSurfaceView: View {
     private var header: some View {
         HStack(spacing: 10) {
             Picker("", selection: $tab) {
-                Text("Agenda").tag(Tab.agenda)
-                Text("Calendário").tag(Tab.calendar)
+                Text(L("dates.tab.agenda")).tag(Tab.agenda)
+                Text(L("dates.tab.calendar")).tag(Tab.calendar)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
@@ -566,15 +566,15 @@ public struct DatesSurfaceView: View {
             }
             if loading { ProgressView().controlSize(.small) }
             Spacer()
-            Button("Hoje", action: onToday)
+            Button(L("dates.today"), action: onToday)
                 .buttonStyle(.plain)
                 .font(.callout.weight(.medium))
                 .foregroundStyle(theme.accent)
-                .help("Abrir a nota de hoje (␣dh)")
+                .help(L("dates.action.open_today"))
             Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.textDim)
-                .help("Fechar (Esc)")
+                .help(L("dates.action.close_esc"))
         }
         .padding(.horizontal, 16)
         .frame(height: 46)

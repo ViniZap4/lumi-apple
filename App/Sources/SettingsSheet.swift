@@ -15,15 +15,15 @@ struct SettingsSheet: View {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .general: return "Geral"
-            case .appearance: return "Appearance"
-            case .editor: return "Editor"
-            case .vim: return "Vim"
-            case .navigation: return "Navigation"
-            case .chrome: return "Chrome"
-            case .calendar: return "Calendário"
-            case .tasks: return "Tarefas"
-            case .ai: return "IA e agentes"
+            case .general: return L("settings.section.general")
+            case .appearance: return L("settings.section.appearance")
+            case .editor: return L("settings.section.editor")
+            case .vim: return L("settings.section.vim")
+            case .navigation: return L("settings.section.navigation")
+            case .chrome: return L("settings.section.chrome")
+            case .calendar: return L("settings.section.calendar")
+            case .tasks: return L("settings.section.tasks")
+            case .ai: return L("settings.section.ai")
             }
         }
         var icon: String {
@@ -76,7 +76,7 @@ struct SettingsSheet: View {
             HStack(spacing: 8) {
                 Image(systemName: "gearshape.fill")
                     .foregroundStyle(theme.primary)
-                Text("settings")
+                Text(L("settings.title"))
                     .font(.system(.callout, design: .monospaced).weight(.semibold))
                     .foregroundStyle(theme.text)
             }
@@ -169,15 +169,15 @@ struct SettingsSheet: View {
 
     private var headerSubtitle: String {
         switch selected {
-        case .general: return "o que o lumi mostra ao abrir o app e ao abrir um livro"
-        case .appearance: return "themes, colors, light/dark mode, divider"
-        case .editor: return "fonts, line numbers, syntax color, default open mode"
-        case .vim: return "vim-style key bindings throughout the app"
-        case .navigation: return "tree browser preview density"
-        case .chrome: return "what's shown around the content — bars, badges"
-        case .calendar: return "lembretes, nota diária e fuso do livro, assinaturas de calendário (.ics)"
-        case .tasks: return "status das tarefas do livro: [ ] [x] [/] [-] [!] … e modificadores [x!]"
-        case .ai: return "IA neste Mac (Apple, Ollama ou chave própria), tokens de agente (lumi mcp), consentimentos"
+        case .general: return L("settings.subtitle.general")
+        case .appearance: return L("settings.subtitle.appearance")
+        case .editor: return L("settings.subtitle.editor")
+        case .vim: return L("settings.subtitle.vim")
+        case .navigation: return L("settings.subtitle.navigation")
+        case .chrome: return L("settings.subtitle.chrome")
+        case .calendar: return L("settings.subtitle.calendar")
+        case .tasks: return L("settings.subtitle.tasks")
+        case .ai: return L("settings.subtitle.ai")
         }
     }
 
@@ -189,7 +189,7 @@ struct SettingsSheet: View {
     // *property-wrapper* projection, not a Binding, and the row helpers
     // (Toggle, Picker, Stepper) need a concrete Binding<Field>.
 
-    /// Geral (HOME.md, owner 2026-12-03): "Ao abrir o lumi" and "Ao
+    /// Geral (HOME.md, owner 2026-12-03): L("settings.general.on_launch") and "Ao
     /// abrir um livro". Deep links (lumi://open) always open their target.
     @ViewBuilder
     private var generalSection: some View {
@@ -205,15 +205,15 @@ struct SettingsSheet: View {
                 label: { $0.label }
             )
             pickerRow(
-                title: "Ao abrir o lumi",
-                detail: "Início: saudação, Hoje em todos os livros, Recentes e Livros. Última nota aberta: o livro e a nota de antes, como estavam. Links lumi:// abrem sempre o destino.",
+                title: L("settings.general.on_launch"),
+                detail: L("settings.general.on_launch.detail"),
                 selection: $prefs.onLaunch,
                 options: LaunchTarget.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Ao abrir um livro",
-                detail: "Navegação na raiz: o explorador aberto na raiz do livro. Na pasta da última nota: o explorador nessa pasta, com a nota selecionada. Última nota, no mesmo estado: splits, painéis e modos como você deixou.",
+                title: L("settings.general.on_book_open"),
+                detail: L("settings.general.on_book_open.detail"),
                 selection: $prefs.onBookOpen,
                 options: BookOpenTarget.allCases,
                 label: { $0.label }
@@ -227,60 +227,60 @@ struct SettingsSheet: View {
         @Bindable var bound = appState
         VStack(alignment: .leading, spacing: 14) {
             pickerRow(
-                title: "Mode",
-                detail: "Follow system uses your macOS appearance; explicit overrides the system.",
+                title: L("settings.appearance.mode"),
+                detail: L("settings.appearance.mode.detail"),
                 selection: $prefs.themeMode,
                 options: LumiPreferences.ThemeMode.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Theme",
-                detail: "Active theme palette. Shared with web and TUI clients.",
+                title: L("settings.appearance.theme"),
+                detail: L("settings.appearance.theme.detail"),
                 selection: $bound.theme,
                 options: LumiTheme.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Reading font",
-                detail: "Body font in the read pane. Editor stays monospaced.",
+                title: L("settings.appearance.reading_font"),
+                detail: L("settings.appearance.reading_font.detail"),
                 selection: $prefs.readingFontFamily,
                 options: LumiPreferences.ReadingFontFamily.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Divisor",
-                detail: "How a --- rule draws in notes. Linha: a calm hairline. Gradiente: a fading line in the theme's accents.",
+                title: L("settings.appearance.divider"),
+                detail: L("settings.appearance.divider.detail"),
                 selection: $prefs.hrStyle,
                 options: MarkdownHrStyle.allCases,
                 label: { $0.label }
             )
             toggleRow(
-                title: "Mostrar ícones de sites nos links",
-                detail: "Um ícone do site antes de cada link externo, buscado pelo servidor do livro (o Mac nunca contata o site). Desligado, ou num livro só deste Mac: um globo.",
+                title: L("settings.appearance.favicons"),
+                detail: L("settings.appearance.favicons.detail"),
                 isOn: $prefs.showLinkFavicons
             )
             toggleRow(
-                title: "Animate transitions",
-                detail: "Short fades and slides between explorer, reader and editor, splits and overlays.",
+                title: L("settings.appearance.animate"),
+                detail: L("settings.appearance.animate.detail"),
                 isOn: $prefs.contentAnimations
             )
             pickerRow(
-                title: "Movimento",
-                detail: "Completo: springs, overshoot and ambient light. Suave: the same moves, calmer. Reduzido: instant changes (also when the system's Reduce Motion is on).",
+                title: L("settings.appearance.motion"),
+                detail: L("settings.appearance.motion.detail"),
                 selection: $prefs.motionLevel,
                 options: MotionLevel.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Largura de leitura",
-                detail: "Text column of the reader, Live Preview and split preview. Total fills the pane.",
+                title: L("settings.appearance.reading_width"),
+                detail: L("settings.appearance.reading_width.detail"),
                 selection: $prefs.readingMeasure,
                 options: ReadingMeasure.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Densidade",
-                detail: "Row height in the explorer and lists.",
+                title: L("settings.appearance.density"),
+                detail: L("settings.appearance.density.detail"),
                 selection: $prefs.density,
                 options: ShellDensity.allCases,
                 label: { $0.label }
@@ -293,77 +293,77 @@ struct SettingsSheet: View {
         @Bindable var prefs = appState.preferences
         VStack(alignment: .leading, spacing: 14) {
             pickerRow(
-                title: "Default open mode",
-                detail: "What mode a freshly-tapped note lands in.",
+                title: L("settings.editor.open_mode"),
+                detail: L("settings.editor.open_mode.detail"),
                 selection: $prefs.defaultOpenMode,
                 options: LumiPreferences.DefaultOpenMode.allCases,
                 label: { $0.label }
             )
             pickerRow(
-                title: "Editing mode",
-                detail: "Live Preview renders markdown as you type and shows the syntax only on the cursor's line; Source shows it all. :live / :source switch, and the last choice is kept.",
+                title: L("settings.editor.edit_mode"),
+                detail: L("settings.editor.edit_mode.detail"),
                 selection: $prefs.editMode,
                 options: LumiPreferences.EditMode.allCases,
                 label: { $0.label }
             )
             stepperRow(
-                title: "Editor font size",
-                detail: "Body font size for both the editor and the read pane.",
+                title: L("settings.editor.font_size"),
+                detail: L("settings.editor.font_size.detail"),
                 value: $prefs.editorFontSize,
                 in: 11.0...22.0,
                 step: 1.0,
                 format: { String(format: "%.0f pt", $0) }
             )
             toggleRow(
-                title: "Show line numbers",
-                detail: "Gutter line numbers in the vim editor.",
+                title: L("settings.editor.line_numbers"),
+                detail: L("settings.editor.line_numbers.detail"),
                 isOn: $prefs.showLineNumbers
             )
             toggleRow(
-                title: "Relative line numbers",
-                detail: "Vim's `relativenumber`. Useful for `10j` style jumps.",
+                title: L("settings.editor.relative_numbers"),
+                detail: L("settings.editor.relative_numbers.detail"),
                 isOn: $prefs.relativeLineNumbers
             )
             toggleRow(
-                title: "Line numbers in Live",
-                detail: "Show the numbers (or relative distances) in Live Preview too, not only in Source.",
+                title: L("settings.editor.numbers_live"),
+                detail: L("settings.editor.numbers_live.detail"),
                 isOn: $prefs.lineNumbersInLive
             )
             toggleRow(
-                title: "Sugestões no Source",
-                detail: "Completa links [[, tags #, callouts > [!, linguagens ```, snippets /, palavras, fechamentos e o frontmatter enquanto você digita no Source.",
+                title: L("settings.editor.suggest_source"),
+                detail: L("settings.editor.suggest_source.detail"),
                 isOn: $prefs.suggestInSource
             )
             toggleRow(
-                title: "Sugestões no Live",
-                detail: "As mesmas sugestões enquanto você digita no Live Preview.",
+                title: L("settings.editor.suggest_live"),
+                detail: L("settings.editor.suggest_live.detail"),
                 isOn: $prefs.suggestInLive
             )
             toggleRow(
-                title: "Palavras usadas",
-                detail: "Completa palavras que já aparecem nesta nota e no livro (Tab aceita; Enter faz a nova linha).",
+                title: L("settings.editor.suggest_words"),
+                detail: L("settings.editor.suggest_words.detail"),
                 isOn: $prefs.suggestWords
             )
             toggleRow(
-                title: "Snippets (/)",
-                detail: "Digite / no começo da linha ou após um espaço: tabela, callout, bloco de código, tarefa, data…",
+                title: L("settings.editor.snippets"),
+                detail: L("settings.editor.snippets.detail"),
                 isOn: $prefs.suggestSnippets
             )
             toggleRow(
-                title: "Fechar marcações",
-                detail: "Oferece o fechamento de **, *, ==, ~~, `, $ e links digitados à mão (Tab aceita).",
+                title: L("settings.editor.closers"),
+                detail: L("settings.editor.closers.detail"),
                 isOn: $prefs.suggestClosers
             )
             pickerRow(
-                title: "Formato dos links",
-                detail: "O que o lumi escreve ao aceitar [[, copiar um link (Space y h / y b), arrastar uma nota ou promover um cartão. Markdown aponta o caminho exato e funciona fora do lumi; wikilinks continuam sendo lidos nos dois casos.",
+                title: L("settings.editor.link_format"),
+                detail: L("settings.editor.link_format.detail"),
                 selection: $prefs.linkFormat,
                 options: LinkFormat.allCases,
                 label: { $0.label }
             )
             toggleRow(
-                title: "Markdown syntax color",
-                detail: "Highlight headings, code, bold, links while editing.",
+                title: L("settings.editor.syntax_color"),
+                detail: L("settings.editor.syntax_color.detail"),
                 isOn: $prefs.editorSyntaxColor
             )
         }
@@ -374,24 +374,24 @@ struct SettingsSheet: View {
         @Bindable var prefs = appState.preferences
         VStack(alignment: .leading, spacing: 14) {
             toggleRow(
-                title: "Enable vim mode",
-                detail: "Off turns the editor into a plain text field with system shortcuts and Writing Tools. On routes every keystroke through the vim engine.",
+                title: L("settings.vim.enable"),
+                detail: L("settings.vim.enable.detail"),
                 isOn: $prefs.vimEnabled
             )
             toggleRow(
-                title: "Block cursor in normal mode",
-                detail: "The cursor follows the mode: block in normal and visual, half block while an operator waits, underline in replace, bar in insert. Off keeps a bar everywhere.",
+                title: L("settings.vim.block_cursor"),
+                detail: L("settings.vim.block_cursor.detail"),
                 isOn: $prefs.vimBlockCursor
             )
             toggleRow(
-                title: "Map jj to escape (insert)",
-                detail: "Typing j j in quick succession exits insert and removes the buffered j.",
+                title: L("settings.vim.jj"),
+                detail: L("settings.vim.jj.detail"),
                 isOn: $prefs.jjEscapeMapping
             )
             EscapeSequencesRow(prefs: appState.preferences)
             stepperRow(
-                title: "Escape sequence timeout",
-                detail: "How long the editor waits for the next key of a sequence.",
+                title: L("settings.vim.escape_timeout"),
+                detail: L("settings.vim.escape_timeout.detail"),
                 value: Binding<Double>(
                     get: { Double(prefs.escapeTimeoutMs) },
                     set: { prefs.escapeTimeoutMs = Int($0) }
@@ -401,8 +401,8 @@ struct SettingsSheet: View {
                 format: { "\(Int($0)) ms" }
             )
             toggleRow(
-                title: "Wrap long lines",
-                detail: "Soft wrap in the editor (vim's `wrap`). Off scrolls horizontally.",
+                title: L("settings.vim.wrap"),
+                detail: L("settings.vim.wrap.detail"),
                 isOn: $prefs.lineWrapping
             )
             VimrcEditorRow(prefs: appState.preferences)
@@ -414,13 +414,13 @@ struct SettingsSheet: View {
         @Bindable var prefs = appState.preferences
         VStack(alignment: .leading, spacing: 14) {
             toggleRow(
-                title: "Preview column",
-                detail: "Render the note under the cursor in the explorer's third column (zp).",
+                title: L("settings.nav.preview"),
+                detail: L("settings.nav.preview.detail"),
                 isOn: $prefs.explorerShowPreview
             )
             toggleRow(
-                title: "Show hidden files",
-                detail: "List dot-files and dot-folders in the explorer (.).",
+                title: L("settings.nav.hidden"),
+                detail: L("settings.nav.hidden.detail"),
                 isOn: Binding(
                     get: { prefs.explorerShowHidden },
                     set: {
@@ -430,23 +430,23 @@ struct SettingsSheet: View {
                 )
             )
             toggleRow(
-                title: "j / k scroll in read mode",
-                detail: "Hold to keep scrolling; ⌃d / ⌃u half-page; gg / G top / bottom.",
+                title: L("settings.nav.jk_scroll"),
+                detail: L("settings.nav.jk_scroll.detail"),
                 isOn: $prefs.jkScrollInView
             )
             toggleRow(
-                title: "⌃h ⌃j ⌃k ⌃l move between panes",
-                detail: "Between split panes and the split preview by position, like vim windows and vim-tmux-navigator. In the editor: normal and visual mode only, unless your .vimrc maps the key. ⌃w h/j/k/l, ⌃w w and ⌃w p always work; ⌃w v / s split, ⌃w q closes, ⌃w o keeps one, ⌃w = equalises, ⌃w < > + - resize, ⌃w z zooms (tmux).",
+                title: L("settings.nav.ctrl_hjkl"),
+                detail: L("settings.nav.ctrl_hjkl.detail"),
                 isOn: $prefs.ctrlHJKLPanes
             )
             toggleRow(
-                title: "Hover link previews",
-                detail: "Rest the pointer on a note link for a moment to see the note in a card (Open / Split). K on a link opens it from the keyboard either way; external links only show their address.",
+                title: L("settings.nav.hover"),
+                detail: L("settings.nav.hover.detail"),
                 isOn: $prefs.hoverPreviews
             )
             toggleRow(
-                title: "Leaving the preview moves the cursor",
-                detail: "Back from the focused split preview (q, ⌃h), the editor cursor lands on the first line you were reading.",
+                title: L("settings.nav.preview_return"),
+                detail: L("settings.nav.preview_return.detail"),
                 isOn: $prefs.previewReturnMovesCursor
             )
         }
@@ -457,8 +457,8 @@ struct SettingsSheet: View {
         @Bindable var prefs = appState.preferences
         VStack(alignment: .leading, spacing: 14) {
             toggleRow(
-                title: "Command legend",
-                detail: "One line above the status bar with the keys that matter right now — explorer, reader, each vim mode, prompts — and the continuations while a key sequence is pending (g, z, d, \", counts, leader).",
+                title: L("settings.chrome.legend"),
+                detail: L("settings.chrome.legend.detail"),
                 isOn: $prefs.showKeybindsBar
             )
         }
@@ -581,10 +581,10 @@ private struct EscapeSequencesRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Escape sequences")
+            Text(L("settings.vim.escape.title"))
                 .font(.system(.body, design: .monospaced).weight(.semibold))
                 .foregroundStyle(theme.text)
-            Text("Keys typed quickly in insert mode that act as Esc (e.g. jk, ff). Up to \(EscapeSequences.maxCount).")
+            Text(L("settings.vim.escape.detail", EscapeSequences.maxCount))
                 .font(.caption)
                 .foregroundStyle(theme.text.opacity(0.7))
             HStack(spacing: 6) {
@@ -600,7 +600,7 @@ private struct EscapeSequencesRow: View {
                     .padding(.vertical, 2)
                     .background(RoundedRectangle(cornerRadius: 4).stroke(theme.border, lineWidth: 0.5))
                 }
-                TextField("add…", text: $draft)
+                TextField(L("settings.vim.escape.add"), text: $draft)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(.callout, design: .monospaced))
                     .frame(width: 90)
@@ -619,7 +619,7 @@ private struct EscapeSequencesRow: View {
         switch EscapeSequences.validate(draft) {
         case let .success(v):
             if prefs.escapeSequences.count >= EscapeSequences.maxCount {
-                error = "At most \(EscapeSequences.maxCount) sequences."
+                error = L("settings.vim.escape.max", EscapeSequences.maxCount)
                 return
             }
             if !prefs.escapeSequences.contains(v) { prefs.escapeSequences.append(v) }
@@ -649,11 +649,11 @@ private struct VimrcEditorRow: View {
                     .font(.system(.body, design: .monospaced).weight(.semibold))
                     .foregroundStyle(theme.text)
                 Spacer()
-                Text(dirty ? "unsaved" : "applied")
+                Text(dirty ? L("settings.vimrc.unsaved") : L("settings.vimrc.applied"))
                     .font(.caption)
                     .foregroundStyle(dirty ? theme.warning : theme.textDim)
             }
-            Text("Mappings (map, nnoremap, inoremap, vnoremap … unmap), let mapleader, and set number / relativenumber / wrap / expandtab / tabstop / shiftwidth. Parsed, never executed; saved on this device only.")
+            Text(L("settings.vimrc.detail"))
                 .font(.caption)
                 .foregroundStyle(theme.text.opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
@@ -688,15 +688,15 @@ private struct VimrcEditorRow: View {
                 }
             }
             HStack(spacing: 10) {
-                Button("Save") { prefs.vimrc = draft }
+                Button(L("settings.vimrc.save")) { prefs.vimrc = draft }
                     .disabled(!dirty)
                     .keyboardShortcut("s", modifiers: .command)
-                Button("Revert") { draft = prefs.vimrc }
+                Button(L("settings.vimrc.revert")) { draft = prefs.vimrc }
                     .disabled(!dirty)
-                Button("Insert example") { draft = Vimrc.example }
+                Button(L("settings.vimrc.example")) { draft = Vimrc.example }
                     .disabled(!draft.isEmpty)
                 Spacer()
-                Text("\(parsed.maps.count) mapping\(parsed.maps.count == 1 ? "" : "s") · leader \(parsed.leader)\(parsed.errorCount > 0 ? " · \(parsed.errorCount) error\(parsed.errorCount == 1 ? "" : "s")" : "")")
+                Text(L("settings.vimrc.mappings", parsed.maps.count) + " · " + L("settings.vimrc.leader", parsed.leader) + (parsed.errorCount > 0 ? " · " + L("settings.vimrc.errors", parsed.errorCount) : ""))
                     .font(.caption)
                     .foregroundStyle(parsed.errorCount > 0 ? theme.error : theme.textDim)
             }

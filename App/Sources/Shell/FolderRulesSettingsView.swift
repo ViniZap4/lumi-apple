@@ -51,23 +51,23 @@ struct FolderRulesSettingsView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            section("Modelos") {
+            section(L("settings.folders.templates")) {
                 HStack(spacing: 10) {
-                    Text("Pasta de modelos").foregroundStyle(theme.textDim)
+                    Text(L("settings.folders.templates_folder")).foregroundStyle(theme.textDim)
                     TextField("Modelos", text: $folder)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 240)
                 }
-                Text("Toda nota (ou quadro, ou canvas) nesta pasta é um modelo: {{title}}, {{date}}, {{date:DD/MM/YYYY}}, {{time}}, {{book}}, {{folder}}, {{cursor}}; em tarefas promovidas, {{source}} e {{task}}.")
+                Text(L("settings.folders.templates_help"))
                     .font(.caption).foregroundStyle(theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
             }
-            section("Regras de pasta") {
-                Text("Uma nota criada numa pasta com regra recebe o nome, o modelo e o tipo da regra (a pasta mais específica vence; “raiz” vale para o livro todo).")
+            section(L("settings.folders.rules")) {
+                Text(L("settings.folders.rules_help"))
                     .font(.caption).foregroundStyle(theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                 if rules.isEmpty {
-                    Text("Nenhuma regra.").font(.callout).foregroundStyle(theme.textDim)
+                    Text(L("settings.folders.none")).font(.callout).foregroundStyle(theme.textDim)
                 }
                 ForEach($rules) { $r in
                     ruleCard($r, index: rules.firstIndex(where: { $0.id == r.id }) ?? 0)
@@ -76,16 +76,16 @@ struct FolderRulesSettingsView: View {
                 Button {
                     appState.withMotion(.standard) { rules.append(Draft()) }
                 } label: {
-                    Label("Adicionar regra", systemImage: "plus")
+                    Label(L("settings.folders.add"), systemImage: "plus")
                 }
                 .disabled(!canManage || rules.count >= FolderRule.maxRules)
             }
             HStack(spacing: 10) {
-                Button(saving ? "Salvando…" : "Salvar") { Task { await save() } }
+                Button(saving ? L("settings.folders.saving") : L("settings.folders.save")) { Task { await save() } }
                     .keyboardShortcut("s", modifiers: .command)
                     .disabled(!canManage || saving || !loaded)
                 if !canManage {
-                    Text("Só quem gerencia o livro (vault.manage) altera isto.").font(.caption).foregroundStyle(theme.textDim)
+                    Text(L("settings.folders.manage_only")).font(.caption).foregroundStyle(theme.textDim)
                 }
                 if let message {
                     Text(message).font(.caption).foregroundStyle(badRule != nil ? theme.error : theme.textDim)
@@ -103,21 +103,21 @@ struct FolderRulesSettingsView: View {
         let d = r.wrappedValue
         return VStack(alignment: .leading, spacing: 8) {
             HStack(spacing: 8) {
-                labeled("Pasta") {
-                    TextField("raiz", text: r.folder).textFieldStyle(.roundedBorder).frame(width: 160)
+                labeled(L("settings.folders.folder")) {
+                    TextField(L("settings.folders.root"), text: r.folder).textFieldStyle(.roundedBorder).frame(width: 160)
                 }
-                labeled("Modelo") {
+                labeled(L("settings.folders.template")) {
                     HStack(spacing: 4) {
                         TextField("Modelos/Projeto.md", text: r.template).textFieldStyle(.roundedBorder).frame(width: 200)
                         Menu {
-                            Button("Nenhum") { r.wrappedValue.template = "" }
+                            Button(L("settings.folders.none_template")) { r.wrappedValue.template = "" }
                             if !templates.isEmpty { Divider() }
                             ForEach(templates) { t in Button(t.name) { r.wrappedValue.template = t.path } }
                         } label: { Image(systemName: "chevron.down") }
                             .menuStyle(.borderlessButton)
                             .menuIndicator(.hidden)
                             .fixedSize()
-                            .help("Escolher um modelo da pasta de modelos")
+                            .help(L("settings.folders.pick_template"))
                     }
                 }
                 Spacer(minLength: 0)
@@ -126,10 +126,10 @@ struct FolderRulesSettingsView: View {
                 } label: { Image(systemName: "trash") }
                     .buttonStyle(.plain)
                     .foregroundStyle(theme.error)
-                    .help("Remover a regra")
+                    .help(L("settings.folders.remove"))
             }
             HStack(spacing: 8) {
-                labeled("Nome") {
+                labeled(L("settings.folders.name")) {
                     TextField("{{date:YYYY-MM-DD}} {{title}}", text: r.name).textFieldStyle(.roundedBorder).frame(width: 240)
                 }
                 Text("→ " + namePreview(d))
@@ -139,11 +139,11 @@ struct FolderRulesSettingsView: View {
                     .truncationMode(.middle)
             }
             HStack(spacing: 14) {
-                labeled("Tipo") {
+                labeled(L("settings.folders.type")) {
                     Picker("", selection: r.kind) {
                         Text("—").tag("")
-                        Text("Nota").tag("note")
-                        Text("Quadro").tag("board")
+                        Text(L("settings.folders.kind.note")).tag("note")
+                        Text(L("settings.folders.kind.board")).tag("board")
                         Text("Canvas").tag("canvas")
                     }
                     .labelsHidden()
@@ -156,11 +156,11 @@ struct FolderRulesSettingsView: View {
                     let on = !d.promoteTarget
                     for i in rules.indices { rules[i].promoteTarget = on && rules[i].id == d.id }
                 } label: {
-                    Label("Recebe as tarefas promovidas", systemImage: d.promoteTarget ? "largecircle.fill.circle" : "circle")
+                    Label(L("settings.folders.promote_target"), systemImage: d.promoteTarget ? "largecircle.fill.circle" : "circle")
                         .foregroundStyle(d.promoteTarget ? theme.accent : theme.textDim)
                 }
                 .buttonStyle(.plain)
-                .help("Tarefas e cartões promovidos sem pasta vão para esta pasta")
+                .help(L("settings.folders.promote_help"))
             }
         }
         .padding(10)
@@ -173,8 +173,8 @@ struct FolderRulesSettingsView: View {
     /// folder (now, this book).
     private func namePreview(_ d: Draft) -> String {
         let f = d.folder.trimmingCharacters(in: CharacterSet(charactersIn: "/ "))
-        let v = TemplateRules.Vars.now(title: "Título", book: appState.openBook?.name ?? "", folder: f)
-        let base = d.name.trimmingCharacters(in: .whitespaces).isEmpty ? "Título" : TemplateRules.ruleFileName(d.name, v)
+        let v = TemplateRules.Vars.now(title: L("settings.folders.sample_title"), book: appState.openBook?.name ?? "", folder: f)
+        let base = d.name.trimmingCharacters(in: .whitespaces).isEmpty ? L("settings.folders.sample_title") : TemplateRules.ruleFileName(d.name, v)
         let ext = d.kind == "canvas" || d.template.lowercased().hasSuffix(".canvas") ? ".canvas" : ".md"
         return (f.isEmpty ? "" : f + "/") + base + ext
     }
@@ -205,7 +205,7 @@ struct FolderRulesSettingsView: View {
             s = BookDateSettings.load(root: root)
         case let .remote(vault):
             s = try? await appState.remoteVaultsStore.apiClient.bookSettings(vaultID: vault)
-            if s == nil { message = "Não foi possível ler as configurações do livro." }
+            if s == nil { message = L("settings.folders.read_failed") }
         case .none:
             break
         }
@@ -242,9 +242,9 @@ struct FolderRulesSettingsView: View {
                 appState.applyBookSettings(s)
                 folder = tf
                 rules = s.rules.map(Draft.init)
-                message = "Salvo em .lumi/book.yaml"
+                message = L("settings.folders.saved_local")
             } catch {
-                message = "Não foi possível salvar: \(error.localizedDescription)"
+                message = L("settings.folders.save_failed_detail", error.localizedDescription)
             }
         case let .remote(vault):
             var s = appState.bookSettings
@@ -255,11 +255,11 @@ struct FolderRulesSettingsView: View {
                 appState.applyBookSettings(saved)
                 folder = saved.templatesFolder
                 rules = saved.rules.map(Draft.init)
-                message = "Salvo"
+                message = L("settings.folders.saved")
             } catch let DatesAPIError.status(_, m) {
                 message = m
             } catch {
-                message = "Não foi possível salvar."
+                message = L("settings.folders.save_failed")
             }
         case .none:
             break

@@ -44,7 +44,7 @@ public final class LumiPreferences {
     public enum DefaultOpenMode: String, CaseIterable, Identifiable, Sendable {
         case view, edit
         public var id: String { rawValue }
-        public var label: String { self == .view ? "Read mode" : "Edit mode" }
+        public var label: String { self == .view ? L("prefs.open_mode.view") : L("prefs.open_mode.edit") }
     }
 
     /// "Ao abrir o lumi" (HOME.md, owner 2026-12-03): Início (default)
@@ -69,7 +69,7 @@ public final class LumiPreferences {
     public enum EditMode: String, CaseIterable, Identifiable, Sendable {
         case live, source
         public var id: String { rawValue }
-        public var label: String { self == .live ? "Live Preview" : "Source" }
+        public var label: String { self == .live ? L("prefs.edit_mode.live") : L("prefs.edit_mode.source") }
     }
 
     /// App-level Reduce Motion (on top of the system setting): no
@@ -229,9 +229,9 @@ public final class LumiPreferences {
         public var id: String { rawValue }
         public var label: String {
             switch self {
-            case .system: return "Sans (default)"
-            case .serif: return "Serif"
-            case .monospace: return "Monospaced"
+            case .system: return L("prefs.font.system")
+            case .serif: return L("prefs.font.serif")
+            case .monospace: return L("prefs.font.mono")
             }
         }
     }
@@ -275,9 +275,9 @@ public final class LumiPreferences {
         public var id: String { rawValue }
         public var label: String {
             switch self {
-            case .auto: return "Follow system"
-            case .dark: return "Always dark"
-            case .light: return "Always light"
+            case .auto: return L("prefs.theme_mode.auto")
+            case .dark: return L("prefs.theme_mode.dark")
+            case .light: return L("prefs.theme_mode.light")
             }
         }
     }

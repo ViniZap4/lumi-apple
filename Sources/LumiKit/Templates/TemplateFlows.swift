@@ -114,8 +114,8 @@ public struct TemplateCreated: Equatable, Sendable {
     /// applied).
     public var appliedSuffix: String {
         var out = ""
-        if let template { out += " · modelo " + TemplateRules.displayName(template) }
-        if let rule { out += " · regra da pasta " + (rule.isEmpty ? "raiz" : rule) }
+        if let template { out += " · " + L("templates.applied.template", TemplateRules.displayName(template)) }
+        if let rule { out += " · " + L("templates.rule_suffix", rule.isEmpty ? L("templates.root") : rule) }
         return out
     }
 }
@@ -424,20 +424,20 @@ public enum TemplateRules {
     /// The shared validator's reason in pt-BR (the form's copy).
     static func ptBR(_ e: TemplateSettingsError) -> String {
         let table: [(String, String)] = [
-            ("invalid templates folder", "Pasta de modelos inválida."),
-            ("at most 50 folder rules", "No máximo 50 regras de pasta."),
-            ("invalid folder", "pasta inválida."),
-            ("duplicate folder", "pasta repetida."),
-            ("invalid template path", "caminho de modelo inválido."),
-            ("invalid name pattern", "padrão de nome inválido."),
-            ("a .canvas template makes canvases", "um modelo .canvas só cria canvas."),
-            ("a canvas rule needs a .canvas template", "uma pasta de canvas precisa de um modelo .canvas."),
-            ("kind is note, board or canvas", "tipo é nota, quadro ou canvas."),
-            ("only one folder can be the promote target", "só uma pasta recebe as tarefas promovidas."),
+            ("invalid templates folder", L("templates.err.templates_folder")),
+            ("at most 50 folder rules", L("templates.err.max_rules")),
+            ("invalid folder", L("templates.err.folder")),
+            ("duplicate folder", L("templates.err.duplicate")),
+            ("invalid template path", L("templates.err.template_path")),
+            ("invalid name pattern", L("templates.err.name_pattern")),
+            ("a .canvas template makes canvases", L("templates.err.canvas_template")),
+            ("a canvas rule needs a .canvas template", L("templates.err.canvas_rule")),
+            ("kind is note, board or canvas", L("templates.err.kind")),
+            ("only one folder can be the promote target", L("templates.err.promote_target")),
         ]
         let reason = e.message.replacingOccurrences(of: #"^rule \d+: "#, with: "", options: .regularExpression)
         let pt = table.first { $0.0 == reason }?.1 ?? reason
-        return e.rule >= 0 ? "Regra \(e.rule + 1): \(pt)" : pt
+        return e.rule >= 0 ? L("templates.err.rule_n", e.rule + 1, pt) : pt
     }
 
     public struct RuleError: Error, Equatable, Sendable {

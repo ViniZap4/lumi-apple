@@ -51,7 +51,7 @@ extension AppState {
     /// beside it), not over the shell. The tab stays with the pane.
     func openDates(_ tab: DatesSurfaceView.Tab, split: Bool = false) {
         guard openBook != nil else {
-            showToast("Abra um livro para ver a agenda", tone: .warning)
+            showToast(L("dates.toast.open_book_agenda"), tone: .warning)
             return
         }
         hideInicio()
@@ -188,19 +188,19 @@ extension AppState {
 
     func toggleAgendaItem(_ e: AgendaEntry) {
         guard let op = AgendaOps.toggle(e.item, checked: !e.item.done, today: dates.today) else { return }
-        applyDateOp(op, to: e, done: e.item.done ? "Reaberta" : "Concluída")
+        applyDateOp(op, to: e, done: e.item.done ? L("dates.toast.reopened") : L("dates.toast.completed"))
     }
 
     func rescheduleAgendaItem(_ e: AgendaEntry, to day: String?) {
         applyDateOp(AgendaOps.reschedule(e.item, to: day), to: e,
-                    done: day.map { "Reagendada para \(AgendaCalendar.shortLabel($0))" } ?? "Data removida")
+                    done: day.map { L("dates.toast.rescheduled", AgendaCalendar.shortLabel($0)) } ?? L("dates.toast.date_removed"))
     }
 
     /// Set any date field of an item (the reminder path asks for the
     /// notification permission the first time).
     func setAgendaField(_ e: AgendaEntry, field: String, value: String?) {
         if field == "remind", value != nil { reminders.requestPermissionIfNeeded() }
-        applyDateOp(AgendaOps.setField(e.item, field, value), to: e, done: "Data atualizada")
+        applyDateOp(AgendaOps.setField(e.item, field, value), to: e, done: L("dates.toast.date_updated"))
     }
 
     /// The note kind the planners need for a path.
@@ -225,7 +225,7 @@ extension AppState {
             return
         }
         guard let text = liveNoteText(path) else {
-            showToast("Nota não encontrada: \(path)", tone: .warning)
+            showToast(L("dates.toast.note_not_found", path), tone: .warning)
             return
         }
         guard let out = planned(op, path: path, text: text, frontmatter: "inline") else { return }
@@ -233,15 +233,15 @@ extension AppState {
         let edits = out.edits.reversed().map(\.textEdit)
         if applyNoteEdits(path, edits, before: text) {
             let inverse = out.inverse.reversed().map(\.textEdit)
-            showToast(done, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+            showToast(done, tone: .success, action: ShellToast.Action(title: L("dates.toast.undo")) { [weak self] in
                 guard let self else { return }
                 if self.liveNoteText(path) == after, self.applyNoteEdits(path, inverse, before: after) {
-                    self.showToast("Desfeito", tone: .info)
+                    self.showToast(L("dates.toast.undone"), tone: .info)
                 }
                 self.reloadAgenda()
             })
         } else {
-            showToast("A nota mudou; tente de novo", tone: .warning)
+            showToast(L("dates.toast.note_changed"), tone: .warning)
         }
         reloadAgenda()
     }
@@ -287,20 +287,20 @@ extension AppState {
                     try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
                     try Data(text.utf8).write(to: url, options: .withoutOverwriting)
                     explorer.rescanLocal()
-                    showToast("Nota diária criada: \(r.path)", tone: .success)
+                    showToast(L("dates.toast.daily_created", r.path), tone: .success)
                 }
                 closeDates()
                 DispatchQueue.main.async { [weak self] in
                     guard let self else { return }
-                    if !self.openNote(atPath: r.path) { self.showToast("Nota não encontrada: \(r.path)", tone: .warning) }
+                    if !self.openNote(atPath: r.path) { self.showToast(L("dates.toast.note_not_found", r.path), tone: .warning) }
                 }
             } catch let e as OpError {
                 showToast(e.messagePT, tone: .warning)
             } catch {
-                showToast("Não foi possível criar a nota diária", tone: .warning)
+                showToast(L("dates.toast.daily_failed"), tone: .warning)
             }
         case let .remote(vaultID):
-            guard requireOnline("abrir a nota diária") else { return }
+            guard requireOnline(L("dates.online.open_daily")) else { return }
             let executor = opsExecutor
             let store = remoteVaultsStore
             Task { @MainActor [weak self] in
@@ -309,16 +309,16 @@ extension AppState {
                     guard let self else { return }
                     if r.created {
                         await store.selectVault(vaultID)
-                        self.showToast("Nota diária criada: \(r.path)", tone: .success)
+                        self.showToast(L("dates.toast.daily_created", r.path), tone: .success)
                     }
                     self.closeDates()
-                    if !self.openNote(atPath: r.path) { self.showToast("Nota não encontrada: \(r.path)", tone: .warning) }
+                    if !self.openNote(atPath: r.path) { self.showToast(L("dates.toast.note_not_found", r.path), tone: .warning) }
                 } catch {
                     self?.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
                 }
             }
         case .none:
-            showToast("Abra um livro primeiro", tone: .warning)
+            showToast(L("dates.toast.open_book_first"), tone: .warning)
         }
     }
 
@@ -326,14 +326,14 @@ extension AppState {
     /// on the focused canvas through its live path (one lumi:op).
     func canvasTimeline() {
         guard let path = panePath(focusedLeaf), let text = liveNoteText(path) else {
-            showToast("Abra o canvas em modo de edição", tone: .warning)
+            showToast(L("dates.toast.canvas_edit"), tone: .warning)
             return
         }
         let op = OpRequest("canvas.layout", .obj(["algo": .str("timeline")]))
         guard let out = planned(op, path: path, text: text, frontmatter: "inline") else { return }
-        if out.edits.isEmpty { return showToast("Nada a reorganizar", tone: .info) }
+        if out.edits.isEmpty { return showToast(L("dates.toast.nothing_to_arrange"), tone: .info) }
         if applyNoteEdits(path, out.edits.reversed().map(\.textEdit), before: text) {
-            showToast("Linha do tempo: cartões por data (u desfaz)", tone: .success)
+            showToast(L("dates.toast.timeline"), tone: .success)
         }
     }
 
@@ -360,20 +360,20 @@ extension AppState {
     /// and live notes: one planned edit, one undo; else the executor).
     func retimeAgendaItem(_ e: AgendaEntry, day: String, time: String?) {
         let path = e.item.note.str
-        let label = "Remarcada para \(AgendaCalendar.shortLabel(day))\(time.map { " " + $0 } ?? "")"
+        let label = L("dates.toast.moved_to", AgendaCalendar.shortLabel(day) + (time.map { " " + $0 } ?? ""))
         defer { reminders.replanSoon() }
         if case .local = explorer.source, let text = liveNoteText(path) {
             do {
                 let after = try AgendaOps.retime(text: text, path: path, item: e.item, day: day, time: time, today: dates.today)
                 guard after != text, let edit = TextDiff.edit(from: text, to: after) else { return }
                 if applyNoteEdits(path, [edit], before: text) {
-                    showToast(label, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+                    showToast(label, tone: .success, action: ShellToast.Action(title: L("dates.toast.undo")) { [weak self] in
                         guard let self, self.liveNoteText(path) == after, let back = TextDiff.edit(from: after, to: text) else { return }
-                        if self.applyNoteEdits(path, [back], before: after) { self.showToast("Desfeito", tone: .info) }
+                        if self.applyNoteEdits(path, [back], before: after) { self.showToast(L("dates.toast.undone"), tone: .info) }
                         self.reloadAgenda()
                     })
                 } else {
-                    showToast("A nota mudou; tente de novo", tone: .warning)
+                    showToast(L("dates.toast.note_changed"), tone: .warning)
                 }
             } catch let err as OpError {
                 showToast(err.messagePT, tone: .warning)
@@ -385,7 +385,7 @@ extension AppState {
         let ops = AgendaOps.retimeOps(e.item, day: day, time: time)
         guard let first = ops.first else { return }
         applyDateOp(first, to: e, done: label)
-        if ops.count > 1 { showToast("Dia remarcado; arraste de novo para ajustar a hora", tone: .info) }
+        if ops.count > 1 { showToast(L("dates.toast.day_moved"), tone: .info) }
     }
 
     /// Quick add: a task on that day (and time) in the day's daily note.
@@ -407,23 +407,23 @@ extension AppState {
                 }
                 guard let cur = liveNoteText(r.path), let out = planned(op, path: r.path, text: cur, frontmatter: "inline") else { return }
                 if applyNoteEdits(r.path, out.edits.reversed().map(\.textEdit), before: cur) {
-                    showToast("Tarefa criada em \(NoteTree.stem(r.path))", tone: .success)
+                    showToast(L("dates.toast.task_created_in", NoteTree.stem(r.path)), tone: .success)
                 }
             } catch let e as OpError {
                 showToast(e.messagePT, tone: .warning)
             } catch {
-                showToast("Não foi possível criar a tarefa", tone: .warning)
+                showToast(L("dates.toast.task_failed"), tone: .warning)
             }
             reloadAgenda()
         case let .remote(vaultID):
-            guard requireOnline("criar a tarefa") else { return }
+            guard requireOnline(L("dates.online.create_task")) else { return }
             let executor = opsExecutor
             Task { @MainActor [weak self] in
                 do {
                     let r = try await executor.dailyOpen(vaultID: vaultID, date: day)
                     guard let self else { return }
                     if r.created { await self.remoteVaultsStore.selectVault(vaultID) }
-                    self.runHeadlessOps(vaultID: vaultID, [OpCall(op: op.name, note: r.noteID ?? r.path, args: op.args)], done: "Tarefa criada")
+                    self.runHeadlessOps(vaultID: vaultID, [OpCall(op: op.name, note: r.noteID ?? r.path, args: op.args)], done: L("dates.toast.task_created"))
                     self.reloadAgenda(soon: true)
                 } catch {
                     self?.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
@@ -494,7 +494,7 @@ extension AppState {
             if let e = entry(id), let t = CalendarTiming.of(e), let s = t.start {
                 calendarRetime(e, day: t.first, time: CalendarTiming.hm(max(0, s + n)))
             } else {
-                showToast("Sem horário: arraste para a grade da semana", tone: .info)
+                showToast(L("dates.toast.no_time"), tone: .info)
             }
         case .focusFilter: dates.filterFocusTick += 1
         case .close: closeDates(focusedLeaf)

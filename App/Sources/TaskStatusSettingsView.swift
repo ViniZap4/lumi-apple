@@ -41,9 +41,10 @@ struct TaskStatusSettingsView: View {
         }
     }
 
-    static let types: [(String, String)] = [
-        ("TODO", "A fazer"), ("IN_PROGRESS", "Em andamento"), ("DONE", "Feito"), ("CANCELLED", "Cancelado"), ("NON_TASK", "Não é tarefa"),
-    ]
+    static var types: [(String, String)] {
+        [("TODO", L("tasks.type.todo")), ("IN_PROGRESS", L("tasks.type.in_progress")), ("DONE", L("tasks.type.done")),
+         ("CANCELLED", L("tasks.type.cancelled")), ("NON_TASK", L("tasks.type.non_task"))]
+    }
     static let icons = ["circle", "check", "half", "cancel", "forward", "calendar", "alert", "question", "star", "quote", "info",
                         "bookmark", "idea", "thumbs-up", "thumbs-down", "pin"]
     static let tones = ["muted", "primary", "accent", "success", "warning", "danger", "info", "secondary"]
@@ -56,11 +57,11 @@ struct TaskStatusSettingsView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             if let book {
-                Text("Status das tarefas · \(book.name)").font(.headline).foregroundStyle(theme.text)
-                Text("Clique num marcador avança para o próximo; botão direito (ou gs no editor) escolhe. Modificadores ! ? * somam-se a qualquer status: [x!], [/?]. `x` alterna feito e mantém o modificador.")
+                Text(L("tasks.settings.title", book.name)).font(.headline).foregroundStyle(theme.text)
+                Text(L("tasks.settings.help"))
                     .font(.caption).foregroundStyle(theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
-                Toggle("Usar marcações próprias neste livro", isOn: $custom)
+                Toggle(L("tasks.settings.custom"), isOn: $custom)
                     .disabled(!canManage)
                     .onChange(of: custom) { _, on in if !on { rows = TaskStatus.defaults.map(Row.init) } }
                 table
@@ -68,10 +69,10 @@ struct TaskStatusSettingsView: View {
                     .opacity(custom ? 1 : 0.7)
                 HStack(spacing: 10) {
                     if custom && canManage {
-                        Button("Adicionar status") {
-                            rows.append(Row(TaskStatus(symbol: GS(nextFreeSymbol()), name: "Novo", type: "TODO", next: "x", icon: "circle", tone: "muted")))
+                        Button(L("tasks.settings.add")) {
+                            rows.append(Row(TaskStatus(symbol: GS(nextFreeSymbol()), name: GS(L("tasks.settings.new_name")), type: "TODO", next: "x", icon: "circle", tone: "muted")))
                         }
-                        Button("Restaurar padrão") { rows = TaskStatus.defaults.map(Row.init) }
+                        Button(L("tasks.settings.restore")) { rows = TaskStatus.defaults.map(Row.init) }
                     }
                     Spacer()
                     if !error.isEmpty && custom {
@@ -79,16 +80,16 @@ struct TaskStatusSettingsView: View {
                     } else if let message {
                         Text(message).font(.caption).foregroundStyle(theme.textDim)
                     }
-                    Button(saving ? "Salvando…" : "Salvar") { Task { await save() } }
+                    Button(saving ? L("tasks.settings.saving") : L("tasks.settings.save")) { Task { await save() } }
                         .disabled(!canManage || saving || (custom && !error.isEmpty))
                         .keyboardShortcut(.defaultAction)
                 }
                 if !canManage {
-                    Text("Somente quem gerencia o livro (vault.manage) muda as marcações.")
+                    Text(L("tasks.settings.manage_only"))
                         .font(.caption).foregroundStyle(theme.textDim)
                 }
             } else {
-                Text("Abra um livro para configurar os status das tarefas.")
+                Text(L("tasks.settings.open_book"))
                     .font(.callout).foregroundStyle(theme.textDim)
             }
         }
@@ -99,12 +100,12 @@ struct TaskStatusSettingsView: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 8) {
                 Text("").frame(width: 22)
-                Text("Marca").frame(width: 44, alignment: .leading)
-                Text("Nome").frame(minWidth: 120, alignment: .leading)
-                Text("Tipo").frame(width: 130, alignment: .leading)
-                Text("Próximo").frame(width: 60, alignment: .leading)
-                Text("Ícone").frame(width: 110, alignment: .leading)
-                Text("Tom").frame(width: 100, alignment: .leading)
+                Text(L("tasks.settings.col.mark")).frame(width: 44, alignment: .leading)
+                Text(L("tasks.settings.col.name")).frame(minWidth: 120, alignment: .leading)
+                Text(L("tasks.settings.col.type")).frame(width: 130, alignment: .leading)
+                Text(L("tasks.settings.col.next")).frame(width: 60, alignment: .leading)
+                Text(L("tasks.settings.col.icon")).frame(width: 110, alignment: .leading)
+                Text(L("tasks.settings.col.tone")).frame(width: 100, alignment: .leading)
             }
             .font(.caption.weight(.semibold)).foregroundStyle(theme.textDim)
             ForEach($rows) { $row in
@@ -114,7 +115,7 @@ struct TaskStatusSettingsView: View {
                     TextField("", text: $row.symbol)
                         .frame(width: 44)
                         .onChange(of: row.symbol) { _, v in if v.count > 1 { row.symbol = String(v.suffix(1)) } }
-                    TextField("Nome", text: $row.name).frame(minWidth: 120)
+                    TextField(L("tasks.settings.col.name"), text: $row.name).frame(minWidth: 120)
                     Picker("", selection: $row.type) {
                         ForEach(Self.types, id: \.0) { Text($0.1).tag($0.0) }
                     }
@@ -133,7 +134,7 @@ struct TaskStatusSettingsView: View {
                     .labelsHidden().frame(width: 100)
                     Button { rows.removeAll { $0.id == row.id } } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.plain)
-                        .help("Remover")
+                        .help(L("tasks.settings.remove"))
                 }
             }
         }
@@ -168,19 +169,19 @@ struct TaskStatusSettingsView: View {
             do {
                 try disk.save(root: root)
                 appState.applyBookSettings(disk)
-                message = "Salvo em .lumi/book.yaml"
+                message = L("tasks.settings.saved_local")
             } catch {
-                message = "Não foi possível salvar: \(error.localizedDescription)"
+                message = L("tasks.settings.save_failed_detail", error.localizedDescription)
             }
         case let .remote(vault):
             do {
                 let back = try await appState.remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, s.statusesPatch)
                 appState.applyBookSettings(back)
-                message = "Salvo"
+                message = L("tasks.settings.saved")
             } catch let DatesAPIError.status(_, m) {
                 message = m
             } catch {
-                message = "Não foi possível salvar."
+                message = L("tasks.settings.save_failed")
             }
         case .none:
             break

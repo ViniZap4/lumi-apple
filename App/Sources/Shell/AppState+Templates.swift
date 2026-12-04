@@ -33,7 +33,7 @@ extension TemplateResult: Sendable where Value: Sendable {}
 enum BookSettingsTab: String, CaseIterable, Identifiable {
     case general, folders
     var id: String { rawValue }
-    var label: String { self == .general ? "Geral" : "Pastas" }
+    var label: String { self == .general ? L("settings.book.tab.general") : L("settings.book.tab.folders") }
 }
 
 /// The open template picker.
@@ -52,8 +52,8 @@ struct TemplatePickerRequest: Identifiable {
 
     var title: String {
         switch mode {
-        case .new: return "Nova nota a partir de modelo"
-        case .insert: return "Inserir modelo"
+        case .new: return L("templates.mode.new")
+        case .insert: return L("templates.mode.insert")
         case let .choose(title, _, _): return title
         }
     }
@@ -123,10 +123,10 @@ extension AppState {
 
     private var templateBookReady: Bool {
         guard openBook != nil else {
-            showToast("Abra um livro primeiro", tone: .warning)
+            showToast(L("templates.open_book_first_toast"), tone: .warning)
             return false
         }
-        if case .remote = explorer.source, !requireOnline("usar modelos") { return false }
+        if case .remote = explorer.source, !requireOnline(L("templates.online.use")) { return false }
         return true
     }
 
@@ -135,7 +135,7 @@ extension AppState {
     func beginNewFromTemplate(folder: String? = nil) {
         guard templateBookReady else { return }
         guard can("note.create") else {
-            showToast("Seu papel neste livro não permite criar notas.", tone: .warning)
+            showToast(L("templates.no_create"), tone: .warning)
             return
         }
         refreshBookSettings()
@@ -147,7 +147,7 @@ extension AppState {
     func beginInsertTemplate() {
         guard templateBookReady else { return }
         guard focusedTemplateEditor != nil else {
-            showToast("Abra a nota no editor para inserir um modelo.", tone: .warning)
+            showToast(L("templates.open_editor"), tone: .warning)
             return
         }
         openTemplatePicker(.init(mode: .insert))
@@ -185,7 +185,7 @@ extension AppState {
                 } catch let e as OpError {
                     return .failure(Self.templateOpMessage(e))
                 } catch {
-                    return .failure("Não foi possível listar os modelos.")
+                    return .failure(L("templates.list_failed"))
                 }
             }.value
             return r
@@ -198,12 +198,12 @@ extension AppState {
                 return .failure(Self.opsTransportMessage(error))
             }
         case .none:
-            return .failure("Abra um livro primeiro.")
+            return .failure(L("templates.open_book_first"))
         }
     }
 
     nonisolated static func templateOpMessage(_ e: OpError) -> String {
-        if e.code == "unknown_op" { return "Este livro ainda não tem modelos (lumi-ops 1.4): atualize o servidor ou o app." }
+        if e.code == "unknown_op" { return L("templates.unknown_op") }
         return e.messagePT
     }
 
@@ -216,13 +216,13 @@ extension AppState {
             resolve(entry)
             return nil
         case .insert:
-            guard let entry else { return "Escolha um modelo." }
+            guard let entry else { return L("templates.pick_one") }
             if let err = await insertTemplate(entry) { return err }
             closeTemplatePicker()
             return nil
         case .new:
             let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !n.isEmpty else { return "Digite um nome para a nota." }
+            guard !n.isEmpty else { return L("templates.type_name") }
             let f = folder.trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
             let args = JV.obj(["path": .str(f.isEmpty ? n : f + "/" + n)])
             if let entry { args.set("template", .str(entry.path)) }
@@ -233,7 +233,7 @@ extension AppState {
                 withMotion(.fast) { templatePicker = nil }
                 guard let c else { return nil }
                 openCreated(c)
-                showToast("Nota criada: \(c.path)\(c.appliedSuffix)", tone: .success)
+                showToast(L("templates.toast.created", c.path) + c.appliedSuffix, tone: .success)
                 return nil
             }
         }
@@ -263,7 +263,7 @@ extension AppState {
                     return Self.opsTransportMessage(error)
                 }
             case .none:
-                return "Abra um livro primeiro."
+                return L("templates.open_book_first")
             }
             n += 1
         }
@@ -272,7 +272,7 @@ extension AppState {
         case let .remote(vaultID): await refreshRemoteListing(vaultID)
         case .none: break
         }
-        return n == 0 ? "Os modelos de exemplo já existem." : nil
+        return n == 0 ? L("templates.examples_exist") : nil
     }
 
     // MARK: Insert (live, one transaction)
@@ -282,8 +282,8 @@ extension AppState {
     /// `lumi:op` transaction; frontmatter keys of a server note go
     /// through `note.meta.set`; the caret lands on the result's cursor.
     func insertTemplate(_ entry: TemplateEntry) async -> String? {
-        guard let first = focusedTemplateEditor else { return "Abra a nota no editor para inserir um modelo." }
-        guard entry.kind == "markdown" else { return "Só modelos de nota (markdown) podem ser inseridos." }
+        guard let first = focusedTemplateEditor else { return L("templates.open_editor") }
+        guard entry.kind == "markdown" else { return L("templates.markdown_only") }
         let inline = explorer.isLocal
         var tplText = ""
         var tplMeta: JV?
@@ -295,10 +295,10 @@ extension AppState {
                       let t = try? String(contentsOf: url, encoding: .utf8) {
                 tplText = t
             } else {
-                return "Modelo não encontrado: \(entry.path)"
+                return L("templates.not_found", entry.path)
             }
         case .remote:
-            guard let id = remoteNoteID(entry.path) else { return "Modelo não encontrado: \(entry.path)" }
+            guard let id = remoteNoteID(entry.path) else { return L("templates.not_found", entry.path) }
             do {
                 tplText = try await remoteVaultsStore.noteBody(noteID: id)
             } catch {
@@ -306,11 +306,11 @@ extension AppState {
             }
             tplMeta = remoteVaultsStore.frontmatters[id]?.jv
         case .none:
-            return "Abra um livro primeiro."
+            return L("templates.open_book_first")
         }
         // The editor may have changed while the template loaded.
         guard let target = focusedTemplateEditor, target.editor === first.editor else {
-            return "O editor mudou; tente de novo."
+            return L("templates.editor_changed")
         }
         let editor = target.editor
         let text = editor.buffer.text
@@ -328,12 +328,12 @@ extension AppState {
         } catch let e as OpError {
             return Self.templateOpMessage(e)
         } catch {
-            return "Não foi possível inserir o modelo."
+            return L("templates.insert_failed")
         }
         editor.applyOpEdits(out.edits.reversed().map(\.textEdit))
         if let m = out.meta, !m.isEmpty, let noteID { writeServerNoteMeta(noteID: noteID, m) }
         if let c = out.result?["cursor"], c.isNum { editor.revealUTF16Offset(Int(c.n)) }
-        showToast("Modelo inserido: \(entry.name) (u desfaz)", tone: .success)
+        showToast(L("templates.toast.inserted", entry.name), tone: .success)
         return nil
     }
 
@@ -343,12 +343,12 @@ extension AppState {
     func toggleTaskAtCaret() {
         let leaf = focusedLeaf
         guard let editor = paneEditor(leaf), editor.isEditable else {
-            showToast("Abra a nota no editor para marcar a tarefa.", tone: .warning)
+            showToast(L("templates.open_editor_task"), tone: .warning)
             return
         }
         let text = editor.buffer.text
         guard let addr = TaskAtCaret.address(in: text, caret: editor.cursorUTF16Offset) else {
-            showToast("Nenhuma tarefa nesta linha.", tone: .info)
+            showToast(L("templates.no_task_line"), tone: .info)
             return
         }
         // Stamps follow the text's own YAML (local files); server bodies
@@ -366,21 +366,21 @@ extension AppState {
     func promoteTaskAtCaret() {
         guard templateBookReady else { return }
         guard let target = focusedTemplateEditor else {
-            showToast("Abra a nota no editor e ponha o cursor numa tarefa.", tone: .warning)
+            showToast(L("templates.open_editor_cursor"), tone: .warning)
             return
         }
         let text = target.editor.buffer.text
         let path = remoteNotePath(target.path)
         if Self.opKind(path, text: text) == "board" {
-            showToast("Num quadro, use “Promover a nota” no cartão.", tone: .info)
+            showToast(L("templates.board_promote"), tone: .info)
             return
         }
         guard let addr = TaskAtCaret.address(in: text, caret: target.editor.cursorUTF16Offset) else {
-            showToast("Ponha o cursor numa tarefa (- [ ] …).", tone: .info)
+            showToast(L("templates.cursor_on_task"), tone: .info)
             return
         }
         guard can("note.create") else {
-            showToast("Seu papel neste livro não permite criar notas.", tone: .warning)
+            showToast(L("templates.no_create"), tone: .warning)
             return
         }
         let args = JV.obj(["note": .str(path), "task": addr])
@@ -394,7 +394,7 @@ extension AppState {
     /// rules pick the folder and template).
     func promoteAgendaEntry(_ e: AgendaEntry) {
         guard let addr = e.item.addr, e.item.kind == "task" || e.item.kind == "card" else {
-            showToast("Só tarefas e cartões viram nota.", tone: .info)
+            showToast(L("templates.only_tasks_cards"), tone: .info)
             return
         }
         guard let book = books.book(e.bookID) else { return }
@@ -429,10 +429,10 @@ extension AppState {
         }
         guard let board = board ?? panePath(focusedLeaf).map(remoteNotePath) else { return }
         guard can("note.create") else {
-            showToast("Seu papel neste livro não permite criar notas.", tone: .warning)
+            showToast(L("templates.no_create"), tone: .warning)
             return
         }
-        openTemplatePicker(.init(mode: .choose(title: "Promover a nota", subject: req.title) { [weak self] t in
+        openTemplatePicker(.init(mode: .choose(title: L("templates.promote_title"), subject: req.title) { [weak self] t in
             let args = JV.obj(["board": .str(board), "card": req.card])
             if let t { args.set("template", .str(t.path)) }
             Task { @MainActor [weak self] in await self?.promote("card.promote", args: args, book: nil) }
@@ -446,8 +446,8 @@ extension AppState {
             showToast(msg, tone: .warning)
         case let .success(c):
             guard let c else { return }
-            showToast("Virou nota: \(c.path)\(c.appliedSuffix)", tone: .success,
-                      action: ShellToast.Action(title: "Abrir") { [weak self] in self?.openPromoted(c, book: book) })
+            showToast(L("templates.toast.promoted", c.path) + c.appliedSuffix, tone: .success,
+                      action: ShellToast.Action(title: L("templates.open")) { [weak self] in self?.openPromoted(c, book: book) })
         }
     }
 
@@ -456,7 +456,7 @@ extension AppState {
             Task { @MainActor [weak self] in
                 await self?.selectBook(book, explore: false)
                 if self?.openNote(atPath: c.path, edit: true) == false {
-                    self?.showToast("Nota não encontrada: \(c.path)", tone: .warning)
+                    self?.showToast(L("templates.note_not_found", c.path), tone: .warning)
                 }
             }
             return
@@ -491,7 +491,7 @@ extension AppState {
         case let .success(c):
             guard let c else { return true }
             openCreated(c)
-            showToast("Nota criada: \(c.path)\(c.appliedSuffix)", tone: .success)
+            showToast(L("templates.toast.created", c.path) + c.appliedSuffix, tone: .success)
         }
         return true
     }
@@ -505,20 +505,20 @@ extension AppState {
     func performTemplateOp(_ op: String, args: JV, book: Book? = nil) async -> TemplateResult<TemplateCreated?> {
         let linkStyle = preferences.linkFormat
         if book == nil || book?.id == openBook?.id {
-            guard let open = openBook else { return .failure("Abra um livro primeiro.") }
+            guard let open = openBook else { return .failure(L("templates.open_book_first")) }
             switch explorer.source {
             case let .local(root):
                 return await localTemplateOp(op, args: args, root: root, bookName: open.name, live: true, settings: bookSettings)
             case let .remote(vaultID):
-                guard requireOnline("criar notas") else { return .failure("Sem conexão: tente de novo.") }
+                guard requireOnline(L("templates.online.create_notes")) else { return .failure(L("templates.offline_retry")) }
                 let r = await remoteTemplateOp(op, args: args, vaultID: vaultID, client: remoteVaultsStore.apiClient, linkStyle: linkStyle)
                 if case .success = r { await refreshRemoteListing(vaultID) }
                 return r
             case .none:
-                return .failure("Abra um livro primeiro.")
+                return .failure(L("templates.open_book_first"))
             }
         }
-        guard let book else { return .failure("Abra um livro primeiro.") }
+        guard let book else { return .failure(L("templates.open_book_first")) }
         if let vault = book.vaultUUID, let key = book.accountKey, let client = accounts.client(for: key) {
             return await remoteTemplateOp(op, args: args, vaultID: vault, client: client, linkStyle: linkStyle)
         }
@@ -526,7 +526,7 @@ extension AppState {
             return await localTemplateOp(op, args: args, root: root, bookName: book.name, live: false,
                                          settings: BookDateSettings.load(root: root))
         }
-        return .failure("Livro indisponível: \(book.name)")
+        return .failure(L("templates.book_unavailable", book.name))
     }
 
     private func remoteTemplateOp(_ op: String, args: JV, vaultID: UUID, client: LumiAPIClient,
@@ -571,7 +571,7 @@ extension AppState {
             } catch let e as OpError {
                 return .failure(Self.templateOpMessage(e))
             } catch {
-                return .failure("Não foi possível planejar a operação.")
+                return .failure(L("templates.plan_failed"))
             }
         }.value
         let plan: LocalOpPlan
@@ -586,7 +586,7 @@ extension AppState {
             return try? String(contentsOf: url, encoding: .utf8)
         }
         for rw in plan.rewrites where current(rw.path) != rw.before {
-            return .failure("A nota mudou; tente de novo: \(rw.path)")
+            return .failure(L("templates.changed_retry_path", rw.path))
         }
         var written: [URL] = []
         for c in plan.creates {
@@ -598,15 +598,15 @@ extension AppState {
             } catch {
                 for u in written { try? FileManager.default.removeItem(at: u) }
                 return .failure(FileManager.default.fileExists(atPath: (try? LumiOpenURL.localNoteURL(c.path, in: root).path) ?? "")
-                    ? "\(c.path) já existe." : "Não foi possível criar \(c.path).")
+                    ? L("templates.exists", c.path) : L("templates.create_failed", c.path))
             }
         }
         for rw in plan.rewrites {
             if live {
-                if !applyNoteEdits(rw.path, rw.edits, before: rw.before, in: target) { return .failure("A nota mudou; tente de novo: \(rw.path)") }
+                if !applyNoteEdits(rw.path, rw.edits, before: rw.before, in: target) { return .failure(L("templates.changed_retry_path", rw.path)) }
             } else if let url = try? LumiOpenURL.localNoteURL(rw.path, in: root) {
                 do { try Data(rw.after.utf8).write(to: url, options: .atomic) } catch {
-                    return .failure("Não foi possível gravar \(rw.path).")
+                    return .failure(L("templates.write_failed", rw.path))
                 }
             }
         }
@@ -632,7 +632,7 @@ extension AppState {
         if case .remote = explorer.source { explorer.nav.reveal(noteID: c.noteID ?? c.path) }
         let ref = c.noteID ?? c.path
         guard openNote(atPath: ref, edit: markdown) || openNote(atPath: c.path, edit: markdown) else {
-            showToast("Nota criada, mas não encontrada na lista: \(c.path)", tone: .info)
+            showToast(L("templates.created_not_listed", c.path), tone: .info)
             return
         }
         if markdown, let cursor = c.cursor { placeCaret([ref, c.path], at: cursor) }
@@ -655,7 +655,7 @@ extension AppState {
 
     func openBookSettings(_ tab: BookSettingsTab) {
         guard openBook != nil else {
-            showToast("Abra um livro primeiro", tone: .warning)
+            showToast(L("templates.open_book_first_toast"), tone: .warning)
             return
         }
         bookSettingsTab = tab

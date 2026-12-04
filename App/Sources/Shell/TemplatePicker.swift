@@ -8,10 +8,10 @@ import LumiUI
 ///            the final path (the folder's rule names it);
 ///   insert — "Inserir modelo": the list and the preview; Enter inserts
 ///            at the caret;
-///   choose — a template for a promotion; "Padrão da pasta" first.
+///   choose — a template for a promotion; L("templates.picker.folder_default") first.
 /// ↑/↓ and ⌃n/⌃p (⌃j/⌃k) move in the fields; Tab reaches the list, where
 /// j/k move and `/` goes back to the filter. Enter picks, Esc closes. An
-/// empty templates folder offers "Criar modelos de exemplo".
+/// empty templates folder offers L("templates.picker.examples").
 struct TemplatePicker: View {
     let request: TemplatePickerRequest
     @Environment(AppState.self) private var appState
@@ -29,7 +29,7 @@ struct TemplatePicker: View {
     @State private var busy = false
     @FocusState private var focus: Field?
 
-    /// A row: nil template = "Sem modelo" / "Padrão da pasta".
+    /// A row: nil template = "Sem modelo" / L("templates.picker.folder_default").
     struct Row: Identifiable, Equatable {
         let template: TemplateEntry?
         let label: String
@@ -38,8 +38,8 @@ struct TemplatePicker: View {
 
     private var noneLabel: String? {
         switch request.mode {
-        case .new: return "Sem modelo (regra da pasta)"
-        case .choose: return "Padrão da pasta"
+        case .new: return L("templates.picker.none_rule")
+        case .choose: return L("templates.picker.folder_default")
         case .insert: return nil
         }
     }
@@ -57,11 +57,11 @@ struct TemplatePicker: View {
     }
 
     private var vars: TemplateRules.Vars {
-        var v = TemplateRules.Vars.now(title: name.trimmingCharacters(in: .whitespaces).isEmpty ? "Título" : name,
+        var v = TemplateRules.Vars.now(title: name.trimmingCharacters(in: .whitespaces).isEmpty ? L("templates.sample.title") : name,
                                        book: appState.openBook?.name ?? "", folder: folder)
         if case .choose = request.mode {
-            v.source = "[Origem](<origem.md#^ab12cd>)"
-            v.task = "Texto da tarefa"
+            v.source = L("templates.sample.source")
+            v.task = L("templates.sample.task")
         }
         return v
     }
@@ -129,8 +129,8 @@ struct TemplatePicker: View {
     private var nameFields: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 10) {
-                field("Nome", text: $name, prompt: "Nome da nota", which: .name)
-                field("Pasta", text: $folder, prompt: "(raiz)", which: .folder)
+                field(L("templates.picker.name"), text: $name, prompt: L("templates.picker.name_prompt"), which: .name)
+                field(L("templates.picker.folder"), text: $folder, prompt: L("templates.picker.root_paren"), which: .folder)
                     .frame(width: 220)
             }
             if let p = finalPath {
@@ -139,7 +139,7 @@ struct TemplatePicker: View {
                     Text(p.path).font(.system(size: 11.5, design: .monospaced)).foregroundStyle(theme.text)
                         .lineLimit(1).truncationMode(.middle)
                     if let r = p.rule {
-                        Text("· regra da pasta \(r.folder.isEmpty ? "raiz" : r.folder.str)")
+                        Text("· " + L("templates.rule_suffix", r.folder.isEmpty ? L("templates.root") : r.folder.str))
                             .font(ShellFont.small).foregroundStyle(theme.accent)
                     }
                 }
@@ -182,7 +182,7 @@ struct TemplatePicker: View {
             Image(systemName: "line.3.horizontal.decrease")
                 .font(.system(size: 11))
                 .foregroundStyle(theme.textDim)
-            TextField("", text: $filter, prompt: Text("Filtrar modelos em \(list?.folder ?? appState.bookSettings.effectiveTemplatesFolder)/ (/)")
+            TextField("", text: $filter, prompt: Text(L("templates.picker.filter", list?.folder ?? appState.bookSettings.effectiveTemplatesFolder))
                 .foregroundStyle(theme.textDim.opacity(0.7)))
                 .textFieldStyle(.plain)
                 .font(ShellFont.row)
@@ -200,7 +200,7 @@ struct TemplatePicker: View {
         let items = rows
         Group {
             if list == nil && error == nil {
-                Text("Carregando…").font(ShellFont.small).foregroundStyle(theme.textDim)
+                Text(L("templates.picker.loading")).font(ShellFont.small).foregroundStyle(theme.textDim)
                     .padding(16).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else if items.isEmpty || (items.count == 1 && items[0].template == nil && (list?.templates.isEmpty ?? true)) {
                 emptyState(items)
@@ -236,13 +236,13 @@ struct TemplatePicker: View {
         VStack(alignment: .leading, spacing: 10) {
             if !items.isEmpty { rowView(items[0], selected: true) }
             Text(filter.isEmpty
-                 ? "Nenhum modelo em \(list?.folder ?? "Modelos")/. Qualquer nota nessa pasta vira um modelo."
-                 : "Nenhum modelo combina com “\(filter)”.")
+                 ? L("templates.picker.empty", list?.folder ?? "Modelos")
+                 : L("templates.picker.no_match", filter))
                 .font(ShellFont.small)
                 .foregroundStyle(theme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
             if filter.isEmpty, appState.can("note.create") {
-                Button("Criar modelos de exemplo") { Task { await examples() } }
+                Button(L("templates.picker.examples")) { Task { await examples() } }
                     .controlSize(.small)
                     .disabled(busy)
             }
@@ -293,7 +293,7 @@ struct TemplatePicker: View {
                         .font(.system(size: 10.5, design: .monospaced))
                         .foregroundStyle(theme.textDim)
                     if t.kind == "canvas" {
-                        Text("(canvas — sem prévia de texto)").font(ShellFont.small).foregroundStyle(theme.textDim)
+                        Text(L("templates.picker.canvas_no_preview")).font(ShellFont.small).foregroundStyle(theme.textDim)
                     } else {
                         Text(TemplateRules.render(t.preview ?? "", vars))
                             .font(.system(size: 12, design: .monospaced))
@@ -303,8 +303,8 @@ struct TemplatePicker: View {
                     }
                 } else if current != nil {
                     Text(request.isNew
-                         ? "Sem modelo: a regra da pasta (se houver) dá o nome, o modelo e o tipo da nota."
-                         : "O modelo da regra da pasta de destino, se houver.")
+                         ? L("templates.picker.none_help")
+                         : L("templates.picker.default_help"))
                         .font(ShellFont.small)
                         .foregroundStyle(theme.textDim)
                 }
@@ -320,13 +320,13 @@ struct TemplatePicker: View {
     private var footer: some View {
         HStack(spacing: 12) {
             KeyCap("⏎")
-            Text(request.isInsert ? "inserir" : request.isNew ? "criar" : "escolher")
+            Text(request.isInsert ? L("templates.picker.insert") : request.isNew ? L("templates.picker.create") : L("templates.picker.choose"))
             KeyCap("↑↓")
-            Text("mover")
+            Text(L("templates.picker.move"))
             KeyCap("⇥")
-            Text("lista (j k)")
+            Text(L("templates.picker.list"))
             KeyCap("esc")
-            Text("fechar")
+            Text(L("templates.picker.close"))
             Spacer()
         }
         .font(ShellFont.small)

@@ -52,7 +52,7 @@ extension AppState {
     func toggleCalendarBooks() {
         withMotion(.standard) { calendarBooks.on.toggle() }
         if !calendarBooks.on, dates.filter.book != nil { dates.filter.book = nil }
-        showToast(calendarBooks.on ? "Todos os livros" : "Só \(openBook?.name ?? "este livro")", tone: .info)
+        showToast(calendarBooks.on ? L("dates.toast.all_books") : L("dates.toast.only_book", openBook?.name ?? L("dates.toast.this_book")), tone: .info)
         reloadCalendarBooks(force: true)
     }
 
@@ -141,10 +141,10 @@ extension AppState {
         withMotion(.fast) { dates.noteEnds[k] = end }
         let op = AgendaOps.setField(e.item, "end", "\(day)T\(end)")
         if isOtherBook(e) {
-            runInicioOp(e, op, done: "Termina às \(end).")
+            runInicioOp(e, op, done: L("dates.toast.ends_at", end))
             calendarOtherBookChanged(e)
         } else {
-            applyDateOp(op, to: e, done: "Termina às \(end).")
+            applyDateOp(op, to: e, done: L("dates.toast.ends_at", end))
         }
     }
 
@@ -164,13 +164,13 @@ extension AppState {
     func calendarToggle(_ e: AgendaEntry) {
         guard isOtherBook(e) else { return toggleAgendaItem(e) }
         guard let op = AgendaOps.toggle(e.item, checked: !e.item.done, today: dates.today) else { return }
-        if runInicioOp(e, op, done: e.item.done ? "Reaberta" : "Concluída") { calendarOtherBookChanged(e) }
+        if runInicioOp(e, op, done: e.item.done ? L("dates.toast.reopened") : L("dates.toast.completed")) { calendarOtherBookChanged(e) }
     }
 
     func calendarReschedule(_ e: AgendaEntry, to day: String?) {
         guard isOtherBook(e) else { return rescheduleAgendaItem(e, to: day) }
         if runInicioOp(e, AgendaOps.reschedule(e.item, to: day),
-                       done: day.map { "Reagendada para \(AgendaCalendar.shortLabel($0))" } ?? "Data removida") {
+                       done: day.map { L("dates.toast.rescheduled", AgendaCalendar.shortLabel($0)) } ?? L("dates.toast.date_removed")) {
             calendarOtherBookChanged(e)
         }
     }
@@ -178,7 +178,7 @@ extension AppState {
     func calendarRetime(_ e: AgendaEntry, day: String, time: String?) {
         guard isOtherBook(e) else { return retimeAgendaItem(e, day: day, time: time) }
         guard let first = AgendaOps.retimeOps(e.item, day: day, time: time).first else { return }
-        if runInicioOp(e, first, done: "Remarcada para \(AgendaCalendar.shortLabel(day))\(time.map { " " + $0 } ?? "")") {
+        if runInicioOp(e, first, done: L("dates.toast.moved_to", AgendaCalendar.shortLabel(day) + (time.map { " " + $0 } ?? ""))) {
             calendarOtherBookChanged(e)
         }
     }
@@ -191,7 +191,7 @@ extension AppState {
     func calendarOpen(_ e: AgendaEntry, split: Bool) {
         guard isOtherBook(e) else { return openAgendaItem(e, split: split) }
         guard books.book(e.bookID) != nil else {
-            showToast("Esse livro não está mais neste aparelho.", tone: .warning)
+            showToast(L("dates.toast.book_gone"), tone: .warning)
             return
         }
         let path = e.item.note.str

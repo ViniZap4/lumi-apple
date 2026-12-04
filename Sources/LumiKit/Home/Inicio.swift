@@ -20,8 +20,8 @@ public enum LaunchTarget: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .home: return "Início"
-        case .last: return "Última nota aberta"
+        case .home: return L("prefs.launch.home")
+        case .last: return L("prefs.launch.last")
         }
     }
 
@@ -514,9 +514,9 @@ public enum BookOpenTarget: String, CaseIterable, Identifiable, Sendable {
 
     public var label: String {
         switch self {
-        case .root: return "Navegação na raiz do livro"
-        case .lastFolder: return "Navegação na pasta da última nota"
-        case .lastNote: return "Última nota, no mesmo estado"
+        case .root: return L("prefs.book_open.root")
+        case .lastFolder: return L("prefs.book_open.last_folder")
+        case .lastNote: return L("prefs.book_open.last_note")
         }
     }
 

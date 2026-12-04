@@ -30,27 +30,27 @@ struct CalendarSettingsView: View {
     var body: some View {
         @Bindable var prefs = appState.preferences
         VStack(alignment: .leading, spacing: 22) {
-            group("Lembretes") {
-                Toggle("Notificar lembretes deste Mac (próximos 14 dias, todos os livros)", isOn: $prefs.remindersEnabled)
+            group(L("settings.calendar.reminders")) {
+                Toggle(L("settings.calendar.notify"), isOn: $prefs.remindersEnabled)
                     .onChange(of: prefs.remindersEnabled) { _, _ in appState.reminders.replanSoon() }
                 HStack(spacing: 8) {
                     Text(permissionLabel).font(.caption).foregroundStyle(theme.textDim)
                     if permission == .notDetermined && prefs.remindersEnabled {
-                        Button("Permitir notificações") {
+                        Button(L("settings.calendar.allow")) {
                             appState.reminders.requestPermissionIfNeeded()
                             Task { try? await Task.sleep(for: .seconds(1)); permission = await appState.reminders.authorizationStatus() }
                         }
                         .controlSize(.small)
                     }
                 }
-                Text("Um lembrete é (@2026-12-10 09:00) numa tarefa ou cartão; sem hora, toca às 09:00. Ações: Concluir, Adiar 10 min, Adiar 1 h, Amanhã.")
+                Text(L("settings.calendar.reminder_help"))
                     .font(.caption).foregroundStyle(theme.textDim)
             }
             if let book {
-                group("Nota diária · \(book.name)") { dailyForm }
-                if book.kind == .bound { group("Assinaturas de calendário") { tokensForm } }
+                group(L("settings.calendar.daily_group", book.name)) { dailyForm }
+                if book.kind == .bound { group(L("settings.calendar.subscriptions")) { tokensForm } }
             } else {
-                Text("Abra um livro para configurar a nota diária e as assinaturas.")
+                Text(L("settings.calendar.open_book"))
                     .font(.callout).foregroundStyle(theme.textDim)
             }
         }
@@ -59,9 +59,9 @@ struct CalendarSettingsView: View {
 
     private var permissionLabel: String {
         switch permission {
-        case .authorized, .provisional, .ephemeral: return "Notificações permitidas."
-        case .denied: return "Notificações negadas: ative em Ajustes do Sistema › Notificações › Lumi."
-        default: return "O Mac pede permissão quando você define o primeiro lembrete."
+        case .authorized, .provisional, .ephemeral: return L("settings.calendar.allowed")
+        case .denied: return L("settings.calendar.denied")
+        default: return L("settings.calendar.ask_later")
         }
     }
 
@@ -69,26 +69,26 @@ struct CalendarSettingsView: View {
     private var dailyForm: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             GridRow {
-                Text("Pasta").foregroundStyle(theme.textDim)
-                TextField("Diário", text: Binding(get: { settings.daily.folder.str }, set: { settings.daily.folder = GS($0) }))
+                Text(L("settings.calendar.folder")).foregroundStyle(theme.textDim)
+                TextField(L("settings.calendar.folder.placeholder"), text: Binding(get: { settings.daily.folder.str }, set: { settings.daily.folder = GS($0) }))
                     .textFieldStyle(.roundedBorder).frame(width: 240)
             }
             GridRow {
-                Text("Formato").foregroundStyle(theme.textDim)
+                Text(L("settings.calendar.format")).foregroundStyle(theme.textDim)
                 HStack {
                     TextField("YYYY-MM-DD", text: Binding(get: { settings.daily.format.str }, set: { settings.daily.format = GS($0) }))
                         .textFieldStyle(.roundedBorder).frame(width: 160)
-                    Text("hoje → " + Ops.dailyPath(GS(AgendaCalendar.today()), settings.daily).str)
+                    Text(L("settings.calendar.today_preview", Ops.dailyPath(GS(AgendaCalendar.today()), settings.daily).str))
                         .font(.caption).foregroundStyle(theme.textDim)
                 }
             }
             GridRow {
-                Text("Modelo").foregroundStyle(theme.textDim)
-                TextField("Modelos/Diário.md (opcional)", text: Binding(get: { settings.daily.template.str }, set: { settings.daily.template = GS($0) }))
+                Text(L("settings.calendar.template")).foregroundStyle(theme.textDim)
+                TextField(L("settings.calendar.template.placeholder"), text: Binding(get: { settings.daily.template.str }, set: { settings.daily.template = GS($0) }))
                     .textFieldStyle(.roundedBorder).frame(width: 240)
             }
             GridRow {
-                Text("Fuso").foregroundStyle(theme.textDim)
+                Text(L("settings.calendar.timezone")).foregroundStyle(theme.textDim)
                 Picker("", selection: $settings.timezone) {
                     ForEach(Self.zones(including: settings.timezone), id: \.self) { Text($0).tag($0) }
                 }
@@ -97,26 +97,26 @@ struct CalendarSettingsView: View {
         }
         .disabled(!canManage || !loaded)
         HStack(spacing: 10) {
-            Button(saving ? "Salvando…" : "Salvar") { Task { await save() } }
+            Button(saving ? L("settings.calendar.saving") : L("settings.calendar.save")) { Task { await save() } }
                 .disabled(!canManage || saving || !loaded)
-            if !canManage { Text("Só quem gerencia o livro (vault.manage) altera isto.").font(.caption).foregroundStyle(theme.textDim) }
+            if !canManage { Text(L("settings.calendar.manage_only")).font(.caption).foregroundStyle(theme.textDim) }
             if let message { Text(message).font(.caption).foregroundStyle(theme.textDim) }
         }
-        Text("{{date}}, {{date:DD/MM/YYYY}} e {{title}} no modelo viram a data e o nome da nota. O fuso vale para o calendário assinado (.ics) e para \"hoje\" no servidor.")
+        Text(L("settings.calendar.daily_help"))
             .font(.caption).foregroundStyle(theme.textDim)
     }
 
     @ViewBuilder
     private var tokensForm: some View {
-        Text("Um link .ics somente leitura com os títulos e datas deste livro (sem o texto das notas) para Calendário da Apple, Google ou Outlook. Revogue a qualquer momento.")
+        Text(L("settings.calendar.ics_help"))
             .font(.caption).foregroundStyle(theme.textDim)
         HStack(spacing: 8) {
-            TextField("Nome (ex.: Trabalho)", text: $newName).textFieldStyle(.roundedBorder).frame(width: 220)
-            Button("Criar assinatura") { Task { await createToken() } }
+            TextField(L("settings.calendar.name.placeholder"), text: $newName).textFieldStyle(.roundedBorder).frame(width: 220)
+            Button(L("settings.calendar.create")) { Task { await createToken() } }
         }
         if let created {
             VStack(alignment: .leading, spacing: 6) {
-                Text("Copie agora: o endereço não aparece de novo.").font(.caption.weight(.semibold)).foregroundStyle(theme.warning)
+                Text(L("settings.calendar.copy_now")).font(.caption.weight(.semibold)).foregroundStyle(theme.warning)
                 copyRow(created.webcal)
                 copyRow(created.url)
             }
@@ -129,11 +129,11 @@ struct CalendarSettingsView: View {
                 Image(systemName: "calendar.badge.checkmark").foregroundStyle(theme.accent)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(t.name.isEmpty ? t.prefix + "…" : t.name).foregroundStyle(theme.text)
-                    Text("\(t.prefix)… · \(t.books.count) livro(s)" + (t.lastUsedAt.map { " · usado \(String($0.prefix(10)))" } ?? ""))
+                    Text(L("settings.calendar.token_books", t.prefix, t.books.count) + (t.lastUsedAt.map { " · " + L("settings.calendar.token_used", String($0.prefix(10))) } ?? ""))
                         .font(.caption).foregroundStyle(theme.textDim)
                 }
                 Spacer()
-                Button("Revogar", role: .destructive) { Task { await revoke(t) } }.controlSize(.small)
+                Button(L("settings.calendar.revoke"), role: .destructive) { Task { await revoke(t) } }.controlSize(.small)
             }
         }
     }
@@ -141,7 +141,7 @@ struct CalendarSettingsView: View {
     private func copyRow(_ s: String) -> some View {
         HStack(spacing: 6) {
             Text(s).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
-            Button("Copiar") {
+            Button(L("settings.calendar.copy")) {
                 NSPasteboard.general.clearContents()
                 NSPasteboard.general.setString(s, forType: .string)
             }
@@ -185,7 +185,7 @@ struct CalendarSettingsView: View {
                 settings = s
                 loaded = true
             } else {
-                message = "Não foi possível ler as configurações do livro."
+                message = L("settings.calendar.read_failed")
             }
             await reloadTokens()
         case .none:
@@ -195,7 +195,7 @@ struct CalendarSettingsView: View {
 
     private func save() async {
         guard BookDateSettings.validFormat(settings.daily.format.str) else {
-            message = "O formato precisa de ano, mês e dia (YYYY, MM/M, DD/D)."
+            message = L("settings.calendar.bad_format")
             return
         }
         saving = true
@@ -204,18 +204,18 @@ struct CalendarSettingsView: View {
         case let .local(root):
             do {
                 try settings.save(root: root)
-                message = "Salvo em .lumi/book.yaml"
+                message = L("settings.calendar.saved_local")
             } catch {
-                message = "Não foi possível salvar: \(error.localizedDescription)"
+                message = L("settings.calendar.save_failed_detail", error.localizedDescription)
             }
         case let .remote(vault):
             do {
                 settings = try await appState.remoteVaultsStore.apiClient.updateBookSettings(vaultID: vault, settings)
-                message = "Salvo"
+                message = L("settings.calendar.saved")
             } catch let DatesAPIError.status(_, m) {
                 message = m
             } catch {
-                message = "Não foi possível salvar."
+                message = L("settings.calendar.save_failed")
             }
         case .none:
             break
@@ -239,7 +239,7 @@ struct CalendarSettingsView: View {
         } catch let DatesAPIError.status(_, m) {
             tokenError = m
         } catch {
-            tokenError = "Não foi possível criar a assinatura."
+            tokenError = L("settings.calendar.create_failed")
         }
     }
 
@@ -249,7 +249,7 @@ struct CalendarSettingsView: View {
             try await client.revokeCalendarToken(id: t.id)
             await reloadTokens()
         } catch {
-            tokenError = "Não foi possível revogar."
+            tokenError = L("settings.calendar.revoke_failed")
         }
     }
 }

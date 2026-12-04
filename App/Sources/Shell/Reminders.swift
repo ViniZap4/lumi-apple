@@ -35,10 +35,10 @@ final class ReminderScheduler: NSObject {
         started = true
         center.delegate = self
         let actions = [
-            UNNotificationAction(identifier: "done", title: "Concluir", options: []),
-            UNNotificationAction(identifier: "snooze10", title: "Adiar 10 min", options: []),
-            UNNotificationAction(identifier: "snooze60", title: "Adiar 1 h", options: []),
-            UNNotificationAction(identifier: "tomorrow", title: "Amanhã", options: []),
+            UNNotificationAction(identifier: "done", title: L("dates.reminder.done"), options: []),
+            UNNotificationAction(identifier: "snooze10", title: L("dates.reminder.snooze10"), options: []),
+            UNNotificationAction(identifier: "snooze60", title: L("dates.reminder.snooze60"), options: []),
+            UNNotificationAction(identifier: "tomorrow", title: L("dates.reminder.tomorrow"), options: []),
         ]
         center.setNotificationCategories([UNNotificationCategory(identifier: Self.category, actions: actions, intentIdentifiers: [],
                                                                  options: [])])
