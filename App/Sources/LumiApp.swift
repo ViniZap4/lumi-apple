@@ -59,7 +59,7 @@ struct LumiApp: App {
             CommandGroup(replacing: .sidebar) {
                 Button("Explorer") { appState.toggleFloatingExplorer() }
                     .keyboardShortcut("\\", modifiers: [.command])
-                Button("Switch Book…") { appState.openFloatingExplorer(level: .books) }
+                Button("Switch Book…") { appState.openBookSwitcher() }
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Divider()
                 Toggle("Modo zen", isOn: Binding(get: { appState.zen.isOn }, set: { appState.zen.set($0) }))

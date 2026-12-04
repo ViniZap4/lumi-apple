@@ -102,7 +102,7 @@ public enum CommandLegend {
 
     /// The floating explorer, files level (web `FLOAT_ITEMS`).
     public static let floatItems: [LegendItem] = [
-        .init("j k", "move", .keys("j")), .init("h l", "folders", .keys("l"), tip: "h at the book root climbs to the books"),
+        .init("j k", "move", .keys("j")), .init("h l", "folders", .keys("l"), tip: "h at the book root opens the book switcher"),
         .init("⏎", "open here", .keys("⏎")), .init("⌃v", "split right", .keys("⌃v")), .init("⌃s", "split below", .keys("⌃s")),
         .init("/", "filter", .keys("/")), .init("a r d", "new/rename/delete", .keys("a")), .init("y p", "copy", .keys("y")),
         .init("Esc q", "close", .keys("Esc")), .init("f", "hints", .keys("f")), .init("gb", "books", .keys("gb")),
@@ -111,12 +111,12 @@ public enum CommandLegend {
         .init("?", "keys", .keys("?")),
     ]
 
-    /// The floating explorer, books level (web `BOOKS_ITEMS`).
+    /// The book switcher under the chip (web `BOOKS_ITEMS`).
     public static let booksItems: [LegendItem] = [
-        .init("j k", "mover", .keys("j")), .init("⏎ l", "abrir livro", .keys("⏎")), .init("/", "filtrar", .keys("/")),
-        .init("h", "contas", .keys("h")), .init("[ ]", "livro ant./próx.", .keys("]")), .init("gg G", "topo/fim", .keys("g")),
-        .init("Tab", "conta"), .init("Esc q", "voltar", .keys("Esc")), .init("n N", "resultados", .keys("n")),
-        .init("?", "atalhos", .keys("?")),
+        .init("j k", "mover", .keys("j")), .init("⏎ l", "abrir livro", .keys("⏎")), .init("o", "ao lado", .keys("o")),
+        .init("/", "filtrar", .keys("/")), .init("Tab", "lista"), .init("Esc q", "fechar", .keys("Esc")), .init("a", "novo livro"),
+        .init("g1–9", "livro"), .init("[ ]", "livro ant./próx.", .keys("]")), .init("n N", "resultados", .keys("n")),
+        .init("f", "dicas"),
     ]
 
     /// A keyboard hover card (web `HOVER_ITEMS`).

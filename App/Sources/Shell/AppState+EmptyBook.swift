@@ -41,7 +41,7 @@ extension AppState {
         switch reason {
         case .closed:
             // The closed note's row is already selected (closeNote).
-            openFloatingExplorer(level: .files)
+            openFloatingExplorer()
         case .entered:
             exploreEmptyBook(book)
         }
@@ -55,7 +55,7 @@ extension AppState {
     /// not open, so it falls back to the root (SPEC-PARTE2 §2).
     func exploreEmptyBook(_ book: Book) {
         guard explorer.source != .none else {
-            openFloatingExplorer(level: .books)
+            openBookSwitcher()
             return
         }
         let last = bookMemory.lastNote(forBook: book.id)
@@ -66,6 +66,6 @@ extension AppState {
         case .note:
             break
         }
-        openFloatingExplorer(level: .files)
+        openFloatingExplorer()
     }
 }

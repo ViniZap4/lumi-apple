@@ -53,7 +53,7 @@ extension AppState {
     /// The pane under a click (window coordinates), if the click is one a
     /// pane should take. KeyRouter's mouse-down monitor.
     func paneUnderClick(_ point: CGPoint, in window: NSWindow) -> PaneLeafID? {
-        guard isSplit, !showFloatingExplorer, !showPalette, !showHelp, hintSession == nil else { return nil }
+        guard isSplit, !showFloatingExplorer, bookSwitcher == nil, !showPalette, !showHelp, hintSession == nil else { return nil }
         return paneProbes.leaf(at: point, in: window, among: visibleLeaves)
             ?? {
                 // Fallback: SwiftUI frames (a pane not yet probed).

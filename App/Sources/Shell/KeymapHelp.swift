@@ -14,15 +14,17 @@ struct KeymapHelpOverlay: View {
             ("h  ⎋", "clear the filter, then the book"), ("f", "hints"),
             ("x", "check a Hoje item"), ("gb", "Livros"), ("⎋", "back to the open book"), ("r", "refresh Hoje"),
         ]),
-        ("Livros (gb)", [
-            ("j k  5j  gg G  ⌃d ⌃u", "move"), ("⏎  l", "open the book"), ("h", "accounts (3+ accounts)"),
-            ("Tab  ⇧Tab", "next / previous account"), ("/  n N", "filter by name (⎋ clears, then closes)"),
+        ("Trocar de livro (gb, the chip)", [
+            ("type", "filter by book or account"), ("j k  ↑↓  ⌃n ⌃p", "move (j k with an empty filter)"),
+            ("⏎", "open the book under the cursor"), ("Tab  /  ⇧Tab", "to the list / back to the filter"),
+            ("list: l  o  a", "open · last note beside · Novo livro"), ("list: 5j  gg G  n N", "move"),
+            ("g1–g9  [ ]", "jump / previous, next book"), ("⎋", "clear the filter, then close"), ("list: q", "close"),
         ]),
         ("Explorer (floating)", [
             ("-  <leader>e  :explore", "open it (reader, editor, home)"), ("⌘\\  toolbar", "open it (mouse)"),
             ("j k  h l  gg G", "move / folders"), ("⏎", "open here"), ("⌃v  ⌃s", "open in split / stacked"),
             ("row buttons  right-click", "open · right · below"),
-            ("/  n N", "filter"), ("a r d  y p", "new, rename, delete, copy"), ("gb  h at the root", "books level"),
+            ("/  n N", "filter"), ("a r d  y p", "new, rename, delete, copy"), ("gb  h at the root", "book switcher"),
             ("⎋  q  click outside", "close (⎋ clears a filter first)"),
         ]),
         ("Links and preview", [

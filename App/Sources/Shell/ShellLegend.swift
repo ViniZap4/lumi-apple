@@ -13,7 +13,8 @@ extension AppState {
             return .prompt
         }
         if hoverCard?.keyboard == true { return .hover }
-        if showFloatingExplorer { return floatingLevel == .books ? .books : .explorer }
+        if bookSwitcher != nil { return .books }
+        if showFloatingExplorer { return .explorer }
         // Início over an open book takes the keys (AppState+Shell routes
         // them there): its legend, not the reader's behind it.
         if inicioVisible, !dates.isOpen { return .books }
@@ -36,8 +37,8 @@ extension AppState {
     /// in priority order (the line fits as many as the width allows).
     var legendItems: [LegendItem] {
         let ctx = legendContext
-        if ctx == .books, inicioVisible, !showFloatingExplorer, inicio.menu != nil { return Self.inicioMenuLegendItems }
-        if ctx == .books, inicioVisible, !showFloatingExplorer, shellPending.isEmpty { return Self.inicioLegendItems }
+        if ctx == .books, inicioVisible, !showFloatingExplorer, bookSwitcher == nil, inicio.menu != nil { return Self.inicioMenuLegendItems }
+        if ctx == .books, inicioVisible, !showFloatingExplorer, bookSwitcher == nil, shellPending.isEmpty { return Self.inicioLegendItems }
         switch ctx {
         case .explorer, .reader, .preview, .sidebar, .home, .hover, .books:
             var items = CommandLegend.shellItems(ctx, pending: shellPending, pane: ctx == .sidebar ? nil : paneLegendItem)
@@ -88,6 +89,7 @@ extension AppState {
     var legendPending: String {
         switch legendContext {
         case .explorer, .reader, .preview, .sidebar, .home: return shellPending
+        case .books: return bookSwitcher?.pending ?? shellPending
         case .normal, .visual, .visualLine, .visualBlock, .operatorPending:
             let ed = focusedSecondary.flatMap { paneEditors[$0]?.value } ?? activeEditor
             if ed?.paneKeys.awaitingWindowCommand == true { return "^W" }
@@ -104,20 +106,11 @@ extension AppState {
             if case .filter = prompt.kind { return CommandLegend.items(.filter) }
             return CommandLegend.items(.prompt)
         }
-        if floatingLevel == .books { return CommandLegend.booksItems }
         return CommandLegend.shellItems(.explorer, pending: shellPending)
     }
 
     /// `3/12` in the floating explorer's footer.
     var floatingStat: String? {
-        if floatingLevel == .books {
-            let groups = shelfGroups
-            let sizes = groups.map(\.books.count)
-            let total = sizes.reduce(0, +)
-            guard total > 0 else { return "0 livros" }
-            if booksColumn == 0 { return "\(booksGroupCursor + 1)/\(groups.count) contas" }
-            return "\(BooksShelf.flatIndex(sizes, shelfCursor) + 1)/\(total)"
-        }
         let n = explorer.nav.entries.count
         return n == 0 ? "0 items" : "\(explorer.nav.cursor + 1)/\(n)"
     }
@@ -144,7 +137,7 @@ extension AppState {
             case "zoom": toggleZoom()
             case "panes": _ = performPane(.next)
             case "explorer": openFloatingExplorer()
-            case "books": openFloatingExplorer(level: .books)
+            case "books": openBookSwitcher()
             case "hints": startHints()
             case "settings": showSettings = true
             case "reading": setEditing(false)

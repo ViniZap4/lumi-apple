@@ -34,7 +34,8 @@ struct LegendParityTests {
     /// Web keys, in web order.
     static let web: [String: [String]] = [
         "float": ["j k", "h l", "⏎", "⌃v", "⌃s", "/", "a r d", "y p", "Esc q", "f", "gb", "e", "⇧F10", "gg G", "H L", ".", "zp"],
-        "books": ["j k", "⏎ l", "/", "h", "Esc", "g1–9", "a", "gh", "n N", "f", "R", "?"],
+        // The book switcher under the chip (owner 2026-12-04).
+        "books": ["j k", "⏎ l", "o", "/", "Tab", "Esc", "g1–9", "[ ]", "n N", "f"],
         "hover": ["j k", "⏎", "⌃w f", "⌃w F", "Esc"],
         "paneW": ["v", "s", "h j k l", "q", "o", "=", "f ⏎", "F", "w", "p", "< > + -", "Esc"],
         "home": ["-", "Esc", "a", "gb", "[ ]", "space", "?", "F", "H L", "space ;", "R", ","],
@@ -55,7 +56,6 @@ struct LegendParityTests {
     /// Web keys with no Mac binding, per context (and why).
     static let notOnMac: [String: Set<String>] = [
         "float": ["⇧F10"],                 // the context-menu key: right-click on the Mac
-        "books": ["g1–9", "a", "gh", "f", "R"],   // the Mac books level has no jump / create / hints / refresh keys
         "reader": ["a r"],                  // create / rename live in the explorer on the Mac
         "insert": ["⌘K", "⌘V"],            // web-only link helpers
         "visual": ["⌘K"],

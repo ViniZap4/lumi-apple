@@ -239,6 +239,7 @@ extension AppState {
     }
 
     func openPalette(commands: Bool = false) {
+        if bookSwitcher != nil { closeBookSwitcher(restore: false) }
         paletteCommandMode = commands
         showPalette = true
         keymap.reset()
@@ -261,6 +262,7 @@ extension AppState {
         if templatePicker != nil { return false }
         if projectSheet != nil { return handleProjectKey(k) }
         if hintSession != nil { return handleHintKey(k) }
+        if bookSwitcher != nil, !showHelp { return handleBookSwitcherKey(k) }
         if hoverCard != nil, handleHoverKey(k) { return true }
         if showFloatingExplorer, !showHelp { return handleFloatingKey(k) }
         if MarkdownZoom.shared.item != nil {
@@ -363,7 +365,7 @@ extension AppState {
         case .nextBook: cycleBook(1)
         case .settings: showSettings = true
         case .hints: startHints()
-        case .books: openFloatingExplorer(level: .books)
+        case .books: openBookSwitcher()
         case .zen: zen.toggle()
         case .aiSelection: aiFromReader()
         case .aiAsk: openAIPanel(note: true)

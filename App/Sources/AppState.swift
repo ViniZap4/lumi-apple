@@ -372,14 +372,16 @@ final class AppState {
     @ObservationIgnored var noteViewHandles: [String: NoteViewSession] = [:]
 
     /// The floating explorer (`-`, `<leader>e`, `:explore`) — the only
-    /// navigation (SPEC-PARTE2 §2): files, or the books level (`gb`).
+    /// navigation inside a book (SPEC-PARTE2 §2).
     var showFloatingExplorer = false
-    var floatingLevel: FloatingLevel = .files
-    /// Books level: the accounts column (0) or the books column (1).
-    var booksColumn = 1
-    var booksGroupCursor = 0
-    var booksCursor = 0
-    /// Last known note count per book (shown on the Livros shelf).
+    /// The book switcher under the chip (`gb`, a click on the chip, `h`
+    /// at the explorer's root); nil while closed.
+    var bookSwitcher: BookSwitcher?
+    /// The chip's frame in the shell's hint space (the dropdown hangs
+    /// under it).
+    var bookChipFrame: CGRect = .zero
+    @ObservationIgnored let chipProbe = ChipProbeHandle()
+    /// Last known note count per book (shown in the book switcher).
     var bookNoteCounts: [String: Int] = [:]
     /// "No dead ends": brings the explorer up whenever the open book
     /// arrives at showing nothing (AppState+EmptyBook).
@@ -387,9 +389,6 @@ final class AppState {
     /// The server book whose note list `selectBook` is still loading.
     var bookLoading: String?
     @ObservationIgnored var floatingReturnSlot: FocusSlot?
-    /// Books level `/` filter (HOME2) and whether it is being typed.
-    var booksFilter = ""
-    var booksFilterTyping = false
     /// Last opened note and recents, per book, on this device.
     @ObservationIgnored let bookMemory = BookMemoryStore.shared
     /// Shared-element open: the explorer row the note grows from (shell

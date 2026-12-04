@@ -14,7 +14,7 @@ struct RootView: View {
         @Bindable var bound = appState
         // One surface (SPEC-PARTE2 §2): the note area (or the book home),
         // framed by a top line and a status line like a modal editor.
-        // Navigation is the floating explorer; books are its top level.
+        // Navigation is the floating explorer; books switch from the chip.
         ShellMain()
         #if os(macOS)
         .toolbarBackgroundVisibility(.hidden, for: .windowToolbar)
@@ -206,6 +206,8 @@ struct ShellMain: View {
             }
         }
         .overlay { HoverCardOverlay() }
+        // The book switcher, hung under the chip (owner 2026-12-04).
+        .overlay { BookSwitcherOverlay() }
         .modifier(ZenChrome())
         .overlay {
             if let session = appState.hintSession {
@@ -214,16 +216,19 @@ struct ShellMain: View {
             }
         }
         .animation(appState.animation(.standard), value: appState.showFloatingExplorer)
+        .animation(appState.animation(.fast), value: appState.bookSwitcher == nil)
         .animation(appState.animation(.standard), value: appState.isSplit)
         #if os(macOS)
         .toolbar {
             if !appState.zen.isOn {
-            // Left: the explorer and where you are (book / folder / title,
-            // the title renames on click).
+            // Left: the book chip (the switcher drops from it), the
+            // explorer and where you are (folder / title, the title
+            // renames on click).
             ToolbarItem(placement: .navigation) {
                 HStack(spacing: 6) {
+                    ShellBookChip()
                     ExplorerButton()
-                    ShellBreadcrumb(showsNote: true)
+                    ShellBreadcrumb(showsNote: true, omitBook: true)
                 }
                 .padding(.horizontal, 6)
                 // Never under the traffic lights: AppKit keeps items it
@@ -240,13 +245,12 @@ struct ShellMain: View {
             ToolbarSpacer(.flexible)
             ToolbarItem(placement: .automatic) {
                 // Single pane: the note bar's actions (publish, Reading |
-                // Live | Source, split preview, settings, Done), then the
-                // sync dot last.
+                // Live | Source, split preview, settings, Done). The sync
+                // dot lives on the book chip.
                 HStack(spacing: 6) {
                     if appState.isNoteOpen, !appState.isSplit, !appState.inicio.shown {
                         NoteBarActions()
                     }
-                    ShellSyncDot()
                 }
                 .padding(.trailing, 6)
             }

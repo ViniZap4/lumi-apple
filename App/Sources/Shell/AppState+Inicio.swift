@@ -437,7 +437,7 @@ extension AppState {
         case .split: touchInicioNav(); openInicioInSplit()
         case .refresh: reloadInicio(force: true)
         case .explore:
-            if openBook != nil { hideInicio(); openFloatingExplorer() } else { openFloatingExplorer(level: .books) }
+            if openBook != nil { hideInicio(); openFloatingExplorer() } else { openBookSwitcher() }
         case .menu: openInicioMenu()
         case .statusPick: openInicioStatusPicker()
         case .hints: startHints()
@@ -472,7 +472,7 @@ extension AppState {
             if counts[.livros, default: 0] > 0 {
                 setInicioNav(InicioNav(section: .livros, index: 0))
             } else {
-                openFloatingExplorer(level: .books)
+                openBookSwitcher()
             }
         case .create: runInicioAction(.newNote)
         case .refresh: reloadInicio(force: true)
@@ -840,8 +840,8 @@ struct InicioHost: View {
                         : book.serverURL.map(ServerURL.displayHost) ?? "")
                 }
                 return InicioBookCard(id: book.id, name: book.name, isLocal: book.kind == .local, statusLabel: Self.statusPT(status),
-                                      statusColor: BooksColumns.color(status, theme), detail: parts.joined(separator: " · "),
-                                      isOpen: open, account: BooksColumns.accountLine(book),
+                                      statusColor: BookStatusStyle.color(status, theme), detail: parts.joined(separator: " · "),
+                                      isOpen: open, account: BookStatusStyle.accountLine(book),
                                       notes: count.flatMap { $0 > 0 ? BooksShelf.plural($0, "nota", "notas") : nil },
                                       when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "",
                                       syncing: status == .syncing)

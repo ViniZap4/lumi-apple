@@ -17,7 +17,7 @@ struct BookHome: View {
             switch way {
             case .explorer: appState.openFloatingExplorer()
             case .inicio: appState.showInicio()
-            case .books: appState.openFloatingExplorer(level: .books)
+            case .books: appState.openBookSwitcher()
             case .create:
                 appState.openFloatingExplorer()
                 appState.beginCreate()
@@ -38,7 +38,7 @@ struct BookHome: View {
         // A count of 0 is only trusted once the list is in.
         let notes: Int? = loading ? nil : (tree > 0 ? tree : (appState.explorer.source == .none ? nil : 0))
         return BookBackdropInfo(name: book.name, statusLabel: InicioHost.statusPT(status),
-                                statusColor: BooksColumns.color(status, theme), syncing: status == .syncing,
+                                statusColor: BookStatusStyle.color(status, theme), syncing: status == .syncing,
                                 notes: notes, loading: loading, pulse: appState.remotePulse)
     }
 }

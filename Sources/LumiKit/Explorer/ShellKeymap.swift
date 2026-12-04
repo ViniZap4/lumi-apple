@@ -87,7 +87,7 @@ public enum ShellAction: Sendable, Equatable {
     case hover           // K
     /// `gf`: follow the focused link in the current pane.
     case follow          // gf
-    /// `gb`: the floating overlay at the books level (switch book).
+    /// `gb`: the book switcher under the chip.
     case books           // gb
     /// `<leader>z`: toggle Modo zen.
     case zen             // <leader>z

@@ -91,8 +91,11 @@ private struct HintTargetModifier: ViewModifier {
 
 extension AppState {
     func startHints() {
-        let targets: [HintTarget]
-        if inicioVisible, !dates.isOpen {
+        var targets: [HintTarget]
+        if bookSwitcher != nil {
+            // The switcher is modal: its rows and footer actions only.
+            targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("switcher.") })
+        } else if inicioVisible, !dates.isOpen {
             // Início covers the panes: only its own rows, actions and links
             // (a reader behind it must not lend stale targets).
             targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("inicio.") })
@@ -106,6 +109,10 @@ extension AppState {
             targets = hintRegistry.onScreen(Array(hintRegistry.targets.values) + hintRegistry.markdownTargets(items, prefix: "reader"))
         } else {
             targets = hintRegistry.visible
+        }
+        // The book chip (in the window toolbar on the Mac) is always one.
+        if !zen.isOn, let chip = chipHintTarget, !targets.contains(where: { $0.id == chip.id }) {
+            targets.insert(chip, at: 0)
         }
         guard !targets.isEmpty else {
             showToast("Nada para clicar aqui")

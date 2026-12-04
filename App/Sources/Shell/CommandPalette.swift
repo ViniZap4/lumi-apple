@@ -403,8 +403,8 @@ struct CommandPalette: View {
                 Task { @MainActor in appState.startHints() }
             }
         }
-        cmd("switch-book", "Switch book…", "gb", aliases: "book open accounts") {
-            appState.openFloatingExplorer(level: .books)
+        cmd("switch-book", "Trocar de livro…", "gb", aliases: "livros books switch book open accounts contas") {
+            appState.openBookSwitcher()
         }
         cmd("hover", appState.preferences.hoverPreviews ? "Turn off hover link previews" : "Turn on hover link previews", "K",
             aliases: "preview link card popover") {

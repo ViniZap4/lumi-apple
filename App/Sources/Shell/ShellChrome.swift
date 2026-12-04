@@ -2,18 +2,19 @@ import SwiftUI
 import LumiKit
 import LumiUI
 
-/// Minimal top line: `book / folder / note` breadcrumb and a tiny sync
-/// dot. On macOS the two halves live in the (glass-free) window toolbar
-/// band next to the traffic lights; elsewhere they form a line on top.
+/// Minimal top line: the book chip (name, account, sync dot; opens the
+/// switcher), then `folder / note`. On macOS it lives in the (glass-free)
+/// window toolbar band next to the traffic lights; elsewhere it forms a
+/// line on top.
 struct ShellTopLine: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
         HStack(spacing: 6) {
+            ShellBookChip()
             ExplorerButton()
-            ShellBreadcrumb()
+            ShellBreadcrumb(omitBook: true)
             Spacer(minLength: 12)
-            ShellSyncDot()
         }
         .padding(.horizontal, 14)
         .frame(height: ShellMetrics.topLineHeight)
@@ -28,6 +29,8 @@ struct ShellBreadcrumb: View {
     /// macOS toolbar, single pane: the open note's folder and title
     /// (click → rename) follow the book, since there is no note bar.
     var showsNote = false
+    /// The book chip leads the bar: the crumbs start at the folder.
+    var omitBook = false
 
     private var noteInline: Bool { showsNote && appState.isNoteOpen && !appState.isSplit }
 
@@ -48,9 +51,11 @@ struct ShellBreadcrumb: View {
                     .layoutPriority(i == crumbs.count - 1 ? 1 : 0)
             }
             if noteInline {
-                Text("/")
-                    .font(ShellFont.chrome)
-                    .foregroundStyle(theme.textDim.opacity(0.6))
+                if !crumbs.isEmpty {
+                    Text("/")
+                        .font(ShellFont.chrome)
+                        .foregroundStyle(theme.textDim.opacity(0.6))
+                }
                 NoteTitleControl()
                     .layoutPriority(2)
             } else {
@@ -61,8 +66,8 @@ struct ShellBreadcrumb: View {
     }
 
     private var segments: [String] {
-        guard let book = appState.openBook else { return ["lumi"] }
-        var out = [book.name]
+        guard let book = appState.openBook else { return omitBook ? [] : ["lumi"] }
+        var out = omitBook ? [] : [book.name]
         if appState.isNoteOpen {
             // The note bar shows the folder and the title.
             return out
@@ -184,7 +189,8 @@ struct ShellStatusLine: View {
     }
 
     private var modeLabel: String {
-        if appState.showFloatingExplorer { return appState.floatingLevel == .books ? "BOOKS" : "BROWSE" }
+        if appState.bookSwitcher != nil { return "BOOKS" }
+        if appState.showFloatingExplorer { return "BROWSE" }
         if let leaf = appState.focusedSecondary {
             guard appState.paneView(leaf).isEditing else { return "READ" }
             guard appState.preferences.vimEnabled else { return "EDIT" }
@@ -208,7 +214,7 @@ struct ShellStatusLine: View {
     }
 
     private var modeColor: Color {
-        if appState.showFloatingExplorer { return theme.accent }
+        if appState.showFloatingExplorer || appState.bookSwitcher != nil { return theme.accent }
         if let leaf = appState.focusedSecondary {
             guard appState.paneView(leaf).isEditing else { return theme.info }
             return (appState.paneVim[leaf]?.mode ?? .normal).chromeColor(theme)
@@ -225,7 +231,7 @@ struct ShellStatusLine: View {
     }
 
     private var context: String {
-        if appState.showFloatingExplorer, appState.floatingLevel == .files {
+        if appState.showFloatingExplorer {
             let nav = appState.explorer.nav
             let dir = nav.dir.isEmpty ? "/" : "/" + nav.dir
             return nav.filter.isEmpty ? dir : "\(dir)  filter: \(nav.filter)"

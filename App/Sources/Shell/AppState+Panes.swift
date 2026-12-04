@@ -199,7 +199,7 @@ extension AppState {
 
     /// An overlay floats over the panes (explorer, palette, help, hints).
     var overlayCovering: Bool {
-        showFloatingExplorer || showPalette || showHelp || hintSession != nil
+        showFloatingExplorer || bookSwitcher != nil || showPalette || showHelp || hintSession != nil
     }
 
     func adoptSplit(_ split: SplitScrollSync) {
@@ -272,7 +272,7 @@ extension AppState {
             followLinkInFocusedPane(.current)
         case .explore: openFloatingExplorer()
         case .hover: hoverFromKeyboard()
-        case .books: openFloatingExplorer(level: .books)
+        case .books: openBookSwitcher()
         case .yank:
             // Selection (or the current find match, which is selected),
             // else the whole note.

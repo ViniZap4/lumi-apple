@@ -623,7 +623,7 @@ extension AppState {
         case .close: closeLeaf(leaf)
         case .clearOrBack, .parent: _ = MarkdownReading.closeFind(in: view)
         case .explore: openFloatingExplorer()
-        case .books: openFloatingExplorer(level: .books)
+        case .books: openBookSwitcher()
         case .hover: hoverFromKeyboard()
         case .follow, .open: followLinkInFocusedPane(.current)
         case .yank:
@@ -640,7 +640,7 @@ extension AppState {
         case .edit: setPaneView(leaf, preferences.editMode == .live ? .live : .source)
         case .close: closeLeaf(leaf)
         case .explore: openFloatingExplorer()
-        case .books: openFloatingExplorer(level: .books)
+        case .books: openBookSwitcher()
         case .move, .halfPage, .page, .top, .bottom, .nextHeading, .prevHeading,
              .find, .nextMatch, .prevMatch, .clearOrBack, .parent, .hover, .follow, .open, .yank:
             break
