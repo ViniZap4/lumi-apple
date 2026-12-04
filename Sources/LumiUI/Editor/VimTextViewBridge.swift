@@ -529,9 +529,11 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         if let at = liveTaskBox(at: event), let controller, controller.isEditable, let storage = textStorage {
             let rest = (storage.string as NSString).substring(with: NSRange(location: at, length: min(6, storage.length - at)))
             if let m = TaskStatusText.marker(atStartOf: rest) {
-                return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier) { [weak self, weak controller] change in
+                let book = live?.options.statusBook
+                return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier,
+                                           set: book?.statusSet ?? OpsLive.activeStatuses) { [weak self, weak controller] change in
                     guard let self, let controller, let text = self.textStorage?.string,
-                          let edits = LivePreview.taskStatusOp(text, at: at, change: change) else { return }
+                          let edits = LivePreview.taskStatusOp(text, at: at, change: change, book: book) else { return }
                     controller.applyOpEdits(edits)
                 }
             }
@@ -549,7 +551,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         // one `lumi:op` transaction).
         if let at = liveTaskBox(at: event) {
             if let controller, controller.isEditable,
-               let edits = LivePreview.taskToggleOp(storage.string, at: at) {
+               let edits = LivePreview.taskToggleOp(storage.string, at: at, book: live?.options.statusBook) {
                 controller.applyOpEdits(edits)
             }
             return true

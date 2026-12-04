@@ -77,6 +77,23 @@ struct CrossBookPaneUITests {
         #expect(pane != open)
     }
 
+    @Test("Live Preview options carry the pane book's registry into the styler (glyphs, done-ness, picker)")
+    func liveStylerRegistry() {
+        var book = BookDateSettings()
+        book.taskStatuses = [
+            TaskStatus(symbol: " ", name: "A fazer", type: "TODO", next: "r"),
+            TaskStatus(symbol: "r", name: "Revisado", type: "DONE", next: "x"),
+            TaskStatus(symbol: "x", name: "Feito", type: "DONE", next: " "),
+        ]
+        book.taskStatusesCustom = true
+        let pane = LivePreviewStyler(theme: LumiTheme.defaultDark.tokens, options: LivePreviewOptions(statusBook: book))
+        #expect(pane.statusSet?.of("r").isDone == true)
+        #expect(pane.style.statuses?.map(\.symbol) == [" ", "r", "x"])
+        let open = LivePreviewStyler(theme: LumiTheme.defaultDark.tokens, options: LivePreviewOptions())
+        #expect(open.statusSet == nil && open.style.statuses == nil)
+        #expect(LivePreviewOptions(statusBook: book) != LivePreviewOptions())
+    }
+
     // MARK: Outside edits reload a clean editor live
 
     @Test("an outside edit reloads the editor as one ranged edit: cursor mapped, no scroll, a remote flash, own undo dropped")

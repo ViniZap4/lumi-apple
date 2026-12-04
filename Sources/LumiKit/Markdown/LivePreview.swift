@@ -218,7 +218,10 @@ public struct LiveLinePlan: Hashable, Sendable {
 public extension LivePreview {
     /// Classify every line of `text`. O(n); one pass plus a table
     /// look-ahead.
-    static func scan(_ text: NSString) -> [LiveLine] {
+    /// `statuses`: the note's book registry when it is not the open
+    /// book's (a cross-book pane, SPEC-PARTE2 §3.1); nil = the open book's.
+    static func scan(_ text: NSString, statuses: StatusSet? = nil) -> [LiveLine] {
+        let statuses = statuses ?? OpsLive.activeStatuses
         let n = text.length
         var buf = [unichar](repeating: 0, count: n)
         if n > 0 { text.getCharacters(&buf, range: NSRange(location: 0, length: n)) }
@@ -354,7 +357,7 @@ public extension LivePreview {
             }
 
             let content = line[(base + off)...]
-            lines[k].kind = classify(content, contentOffset: off, previous: k > 0 ? lines[k - 1] : nil, depth: depth)
+            lines[k].kind = classify(content, contentOffset: off, previous: k > 0 ? lines[k - 1] : nil, depth: depth, statuses: statuses)
             if case let .setextUnderline(level) = lines[k].kind, k > 0 {
                 lines[k - 1].kind = .setextText(level: level)
             }
@@ -542,13 +545,13 @@ public extension LivePreview {
     /// The single-character ranged edit that toggles the task marker whose
     /// `[` is at UTF-16 `location` (`[ ]` ⇄ `[x]`), or nil when there is
     /// no task marker there.
-    static func taskToggle(_ text: NSString, at location: Int) -> TextEdit? {
+    static func taskToggle(_ text: NSString, at location: Int, statuses: StatusSet? = nil) -> TextEdit? {
         guard location >= 0, location + 3 <= text.length else { return nil }
         let rest = text.substring(with: NSRange(location: location, length: min(6, text.length - location)))
         guard let m = TaskStatusText.marker(atStartOf: rest) else { return nil }
         // Any status advances to its `next` (SPEC-PROJECTS §2.3); the
         // modifier stays.
-        let next = OpsLive.activeStatuses.of(GS(m.symbol)).next.str
+        let next = (statuses ?? OpsLive.activeStatuses).of(GS(m.symbol)).next.str
         guard next != m.symbol else { return nil }
         return TextEdit(location: location + 1, length: m.symbol.utf16.count, replacement: next)
     }
@@ -810,7 +813,8 @@ extension LivePreview {
                            markerOffset: off, markerLength: (marker as NSString).length)
     }
 
-    static func classify(_ content: ArraySlice<unichar>, contentOffset off: Int, previous: LiveLine?, depth: Int) -> LiveLineKind {
+    static func classify(_ content: ArraySlice<unichar>, contentOffset off: Int, previous: LiveLine?, depth: Int,
+                         statuses: StatusSet = OpsLive.activeStatuses) -> LiveLineKind {
         let t = trim(content)
         if t.isEmpty { return .blank }
         let base = content.startIndex
@@ -884,7 +888,7 @@ extension LivePreview {
                             item.taskLength = close + 1 - q
                             item.taskSymbol = sym
                             item.taskModifier = mod
-                            item.checked = OpsLive.activeStatuses.of(GS(sym)).isDone
+                            item.checked = statuses.of(GS(sym)).isDone
                         }
                     }
                     return .list(item)

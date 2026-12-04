@@ -35,10 +35,15 @@ public struct LivePreviewOptions: Equatable, Sendable {
     public var hrStyle: MarkdownHrStyle
     /// Key of the note being edited (`![[#Título]]` transcludes from it).
     public var noteKey: String?
+    /// The note's book settings when it is not the open book (a
+    /// cross-book pane, SPEC-PARTE2 §3.1): task markers draw, cycle and
+    /// pick with its registry. nil = the open book's.
+    public var statusBook: BookDateSettings?
 
     public init(scale: Double = 1, fontFamily: MarkdownFontFamily = .system, baseURL: URL? = nil, vaultRoot: URL? = nil, readingWidth: Double = 760,
-                hrStyle: MarkdownHrStyle = .line, noteKey: String? = nil) {
+                hrStyle: MarkdownHrStyle = .line, noteKey: String? = nil, statusBook: BookDateSettings? = nil) {
         self.noteKey = noteKey
+        self.statusBook = statusBook
         self.scale = scale
         self.fontFamily = fontFamily
         self.baseURL = baseURL
@@ -212,6 +217,8 @@ final class LivePreviewStyler {
     let style: MarkdownRenderStyle
     let palette: MarkdownPalette
     let fonts: MarkdownFontBook
+    /// The pane book's registry (nil: the open book's, read per pass).
+    let statusSet: StatusSet?
 
     private(set) var lines: [LiveLine] = []
     private var keys: [LineKey] = []
@@ -235,7 +242,8 @@ final class LivePreviewStyler {
         self.options = options
         self.widgetsEnabled = widgetsEnabled
         self.style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
-                                         hrStyle: options.hrStyle)
+                                         hrStyle: options.hrStyle, statuses: options.statusBook?.statusSet.list)
+        self.statusSet = options.statusBook?.statusSet
         self.palette = MarkdownPalette.shared(theme)
         self.fonts = MarkdownFontBook(family: options.fontFamily)
     }
@@ -270,7 +278,7 @@ final class LivePreviewStyler {
     /// Style the whole storage (first attach, theme / font change).
     func restyleAll(_ storage: NSTextStorage, selection: [NSRange]) {
         let ns = storage.string as NSString
-        lines = LivePreview.scan(ns)
+        lines = LivePreview.scan(ns, statuses: statusSet)
         active = LivePreview.activeLines(selection, in: lines)
         keys = computeKeys(lines: lines, active: active)
         storage.beginEditing()
@@ -285,7 +293,7 @@ final class LivePreviewStyler {
         let ns = storage.string as NSString
         let oldCount = lines.count
         let oldKeys = keys
-        let newLines = LivePreview.scan(ns)
+        let newLines = LivePreview.scan(ns, statuses: statusSet)
         let newActive = LivePreview.activeLines(selection, in: newLines)
         let newKeys = computeKeys(lines: newLines, active: newActive)
         // Edited span in the new text (UTF-16), over-approximated for a
@@ -590,7 +598,8 @@ final class LivePreviewStyler {
         }
         if plan.taskDone, !collapsed { ctx.color = palette.dim }
         // CANCELLED reads dimmed and struck (SPEC-PROJECTS §2.3).
-        let statusLook = plan.list.flatMap { $0.hasStatus ? TaskStatusLook.resolve($0.taskSymbol, modifier: $0.taskModifier) : nil }
+        let statusLook = plan.list.flatMap { $0.hasStatus ? TaskStatusLook.resolve($0.taskSymbol, modifier: $0.taskModifier,
+                                                                                               set: statusSet ?? OpsLive.activeStatuses) : nil }
 
         // Lists: hanging indent so wrapped lines align with the text.
         var listMarker: LiveMarkerBox?

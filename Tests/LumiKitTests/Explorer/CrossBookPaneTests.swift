@@ -339,4 +339,25 @@ struct CrossBookPaneTests {
         #expect(ExternalFileChange.decide(buffer: "a b", baseline: "a", disk: "a b") == .same)
         #expect(ExternalFileChange.decide(buffer: "a", baseline: "a", disk: "a") == .same)
     }
+
+    @Test("Live Preview in a cross-book pane reads, cycles and toggles statuses with that book's registry")
+    func liveWithPaneRegistry() {
+        let ns = "- [r] revisar\n- [ ] escrever\n" as NSString
+        let mine = LivePreview.scan(ns, statuses: Self.reviewBook.statusSet)
+        let open = LivePreview.scan(ns, statuses: StatusSet.default)
+        func checked(_ l: [LiveLine], _ i: Int) -> Bool? {
+            guard case let .list(item) = l[i].kind else { return nil }
+            return item.checked
+        }
+        #expect(checked(mine, 0) == true)
+        #expect(checked(open, 0) == false)
+        // A click on the box of line 2 (`[` at offset 16) advances to `r`.
+        let text = ns as String
+        let at = (text as NSString).range(of: "[ ]").location
+        let edits = LivePreview.taskToggleOp(text, at: at, book: Self.reviewBook)
+        #expect(edits.map { TextEdit.apply($0, to: text) }?.contains("- [r] escrever") == true)
+        #expect(LivePreview.taskToggle(ns, at: at, statuses: Self.reviewBook.statusSet)?.replacement == "r")
+        let picked = LivePreview.taskStatusOp(text, at: 2, change: .toggle, book: Self.reviewBook)
+        #expect(picked.map { TextEdit.apply($0, to: text) }?.hasPrefix("- [ ] revisar") == true)
+    }
 }

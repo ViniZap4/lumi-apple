@@ -266,13 +266,16 @@ public extension MarkdownTasks {
 public extension LivePreview {
     /// The planned toggle of the task marker whose `[` is at `location`
     /// (Live Preview task boxes), or nil when there is none.
-    static func taskToggleOp(_ text: String, at location: Int) -> [TextEdit]? {
-        guard taskToggle(text as NSString, at: location) != nil else { return nil }
-        return MarkdownTasks.toggleEdits(in: text, markerOffset: location + 1)
+    /// `book`: the note's book settings when it is not the open book's
+    /// (a cross-book pane: its own registry).
+    static func taskToggleOp(_ text: String, at location: Int, book: BookDateSettings? = nil) -> [TextEdit]? {
+        guard taskToggle(text as NSString, at: location, statuses: book?.statusSet) != nil else { return nil }
+        return MarkdownTasks.statusEdits(in: text, markerOffset: location + 1, change: .cycle, book: book)
     }
 
     /// A status change of the task marker whose `[` is at `location`.
-    static func taskStatusOp(_ text: String, at location: Int, change: TaskStatusChange) -> [TextEdit]? {
-        MarkdownTasks.statusEdits(in: text, markerOffset: location + 1, change: change)
+    static func taskStatusOp(_ text: String, at location: Int, change: TaskStatusChange,
+                             book: BookDateSettings? = nil) -> [TextEdit]? {
+        MarkdownTasks.statusEdits(in: text, markerOffset: location + 1, change: change, book: book)
     }
 }

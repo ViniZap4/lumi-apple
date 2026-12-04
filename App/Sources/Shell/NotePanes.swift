@@ -378,7 +378,7 @@ struct SecondaryNotePane: View {
                 )
                 .presentation(live ? appState.livePresentation(baseURL: localURL?.deletingLastPathComponent(),
                                                                vaultRoot: source?.localRoot, live: true,
-                                                               noteKey: docKey) : .source,
+                                                               noteKey: docKey, statusBook: appState.paneBookSettings(leaf)) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: leaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
@@ -404,7 +404,8 @@ struct SecondaryNotePane: View {
                 fileName: path,
                 onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
             )
-            .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true, noteKey: path) : .source,
+            .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true, noteKey: path,
+                                                          statusBook: appState.paneBookSettings(leaf)) : .source,
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })
             .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
             .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
