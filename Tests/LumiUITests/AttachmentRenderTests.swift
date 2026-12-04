@@ -80,7 +80,11 @@ struct AttachmentRenderTests {
         #expect(view.handleAttachmentTransfer(pb, at: 6))
         #expect(view.uploadPlaceholders.count == 1)
         #expect(c.buffer.text == "antes  depois", "nothing enters the text while uploading")
-        let deadline = Date().addingTimeInterval(20)
+        // The upload lands through a main-actor task. In a full run every
+        // UI suite shares the main thread (~110 s of render and run-loop
+        // pumping) and this wait measured over 20 s: a bound past the
+        // whole run, left as soon as the embed lands.
+        let deadline = Date().addingTimeInterval(180)
         while view.uploadPlaceholders.count > 0 || !c.buffer.text.contains("![[") {
             guard Date() < deadline else { break }
             try await Task.sleep(nanoseconds: 20_000_000)
