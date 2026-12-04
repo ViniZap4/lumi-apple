@@ -321,6 +321,12 @@ enum MarkdownAttachmentHeightCache {
         lastHeightAnyWidth[LastKey(payload: payload, scale: scale)] = height
     }
 
+    /// Forget every measurement (tests: a cold first render).
+    static func removeAll() {
+        heights.removeAll()
+        lastHeightAnyWidth.removeAll()
+    }
+
     private struct LastKey: Hashable {
         let payload: MarkdownBlockAttachment.Payload
         let scale: Double

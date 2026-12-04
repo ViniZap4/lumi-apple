@@ -87,6 +87,11 @@ final class MarkdownAttachmentOverlays {
     private var environmentGeneration = 0
     private var mountedGeneration: [ObjectIdentifier: Int] = [:]
     private var invalidationScheduled = false
+    /// Attachments whose laid-out slot no longer matches their height:
+    /// their paragraphs are re-laid out on the next invalidation.
+    private var stale = Set<ObjectIdentifier>()
+    /// The height each attachment's slot was last re-laid out for.
+    private var healed: [ObjectIdentifier: CGFloat] = [:]
 
     init(environment: MarkdownHostedEnvironment) {
         self.environment = environment
@@ -102,10 +107,22 @@ final class MarkdownAttachmentOverlays {
     func setNeedsLayout() {
         guard !layoutScheduled else { return }
         layoutScheduled = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.layoutScheduled = false
-            self.layout()
+        DispatchQueue.main.async { [weak self] in self?.runScheduledLayout() }
+    }
+
+    private func runScheduledLayout() {
+        guard layoutScheduled else { return }
+        layoutScheduled = false
+        layout()
+    }
+
+    /// Run the deferred layout / invalidation passes now. The app gets
+    /// them on the next main-queue turn; a test running on the main
+    /// queue never yields one, so it drives them through this.
+    func flushPending() {
+        for _ in 0..<8 where layoutScheduled || invalidationScheduled {
+            runScheduledLayout()
+            runScheduledInvalidation()
         }
     }
 
@@ -124,7 +141,6 @@ final class MarkdownAttachmentOverlays {
         let containerRect = mountRect.offsetBy(dx: -origin.x, dy: -origin.y)
 
         var seen = Set<ObjectIdentifier>()
-        var heightsChanged = false
         let ordinals = environment.tableHost != nil ? tableOrdinals() : [:]
         let placed = markdownAttachments(in: layoutManager, rect: containerRect)
         let placedKeys = Set(placed.map { ObjectIdentifier($0.0) })
@@ -160,7 +176,7 @@ final class MarkdownAttachmentOverlays {
                     // A new width (pane resize, split preview) wraps the
                     // content differently: measure now, not a frame late.
                     if record(height: measure(entry.host, width: frame.width), for: attachment, width: frame.width) {
-                        heightsChanged = true
+                        stale.insert(key)
                     }
                 }
                 if entry.view.frame != frame { entry.view.frame = frame }
@@ -176,8 +192,21 @@ final class MarkdownAttachmentOverlays {
                 // real height on the very first pass.
                 if record(height: measure(host, width: frame.width), for: attachment, width: frame.width) {
                     entry.view.frame.size.height = attachment.height(at: frame.width)
-                    heightsChanged = true
+                    stale.insert(key)
                 }
+            }
+            // The slot TextKit laid out must be the height the view is
+            // drawn at. It is not when the height was learned elsewhere:
+            // measured while this block sat outside the viewport (its
+            // fragment kept the estimate), or by another view sharing the
+            // attachment (split preview, another pane, fragment cache) —
+            // either way the next block would sit under the view.
+            // Once per (attachment, height): a slot TextKit will not
+            // match must not turn into an invalidation loop.
+            let want = attachment.height(at: rect.width)
+            if abs(rect.height - want) > 0.5, healed[key] != want {
+                healed[key] = want
+                stale.insert(key)
             }
         }
 
@@ -190,7 +219,7 @@ final class MarkdownAttachmentOverlays {
                 unmount(key)
             }
         }
-        if heightsChanged { scheduleInvalidation() }
+        if !stale.isEmpty { scheduleInvalidation() }
     }
 
     /// Mounted hosted views with their frames (container coordinates):
@@ -217,6 +246,7 @@ final class MarkdownAttachmentOverlays {
     private func unmount(_ key: ObjectIdentifier) {
         guard let entry = mounted.removeValue(forKey: key) else { return }
         mountedGeneration.removeValue(forKey: key)
+        healed.removeValue(forKey: key)
         entry.view.removeFromSuperview()
     }
 
@@ -238,6 +268,7 @@ final class MarkdownAttachmentOverlays {
         // since left must not set the current width's slot.
         guard let entry = mounted[ObjectIdentifier(attachment)], entry.width == width else { return }
         if record(height: height, for: attachment, width: width) {
+            stale.insert(ObjectIdentifier(attachment))
             scheduleInvalidation()
         }
     }
@@ -249,14 +280,43 @@ final class MarkdownAttachmentOverlays {
     private func scheduleInvalidation() {
         guard !invalidationScheduled else { return }
         invalidationScheduled = true
-        DispatchQueue.main.async { [weak self] in
-            guard let self else { return }
-            self.invalidationScheduled = false
-            guard let layoutManager = self.layoutManager else { return }
-            let range = layoutManager.textViewportLayoutController.viewportRange ?? layoutManager.documentRange
+        DispatchQueue.main.async { [weak self] in self?.runScheduledInvalidation() }
+    }
+
+    private func runScheduledInvalidation() {
+        guard invalidationScheduled else { return }
+        invalidationScheduled = false
+        let stale = self.stale
+        self.stale.removeAll()
+        guard let layoutManager else { return }
+        // The changed attachments' own paragraphs, wherever they are: a
+        // table measured in the mount band (a screen below the viewport)
+        // is outside `viewportRange`, and invalidating only the viewport
+        // left its fragment at the estimate, so the heading and table
+        // after it were drawn over its last rows once it scrolled in
+        // (owner report 2026-12-03, "Comece aqui").
+        for range in ranges(of: stale, in: layoutManager) {
             layoutManager.invalidateLayout(for: range)
-            self.relayout()
         }
+        if let viewport = layoutManager.textViewportLayoutController.viewportRange {
+            layoutManager.invalidateLayout(for: viewport)
+        }
+        relayout()
+    }
+
+    /// Text ranges of the attachments in `keys` (document order).
+    private func ranges(of keys: Set<ObjectIdentifier>, in layoutManager: NSTextLayoutManager) -> [NSTextRange] {
+        guard !keys.isEmpty, let content = layoutManager.textContentManager as? NSTextContentStorage,
+              let storage = content.textStorage, storage.length > 0 else { return [] }
+        var out: [NSTextRange] = []
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length), options: []) { value, range, _ in
+            guard let a = value as? MarkdownBlockAttachment, keys.contains(ObjectIdentifier(a)),
+                  let start = content.location(content.documentRange.location, offsetBy: range.location),
+                  let end = content.location(start, offsetBy: range.length),
+                  let r = NSTextRange(location: start, end: end) else { return }
+            out.append(r)
+        }
+        return out
     }
 
     // MARK: Hosting
