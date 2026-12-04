@@ -23,11 +23,37 @@ public enum AttachmentLoad: Sendable {
 /// transclusion source). `load(written, notePath)`.
 public struct AttachmentSource: Sendable {
     public var root: URL?
+    /// `notePath` is the reader's embed host: a plain book path, or a
+    /// `CrossBookKey` for a note of another book (a cross-book pane,
+    /// SPEC-PARTE2 §3.1) — the app routes that one to the pane book's
+    /// folder or account.
     public var load: @Sendable (_ written: String, _ notePath: String?) async -> AttachmentLoad
+    /// The folder of another book (a cross-book pane's local book) by
+    /// its id; nil for a server book.
+    public var foreignRoot: (@MainActor @Sendable (_ book: String) -> URL?)?
 
-    public init(root: URL?, load: @escaping @Sendable (_ written: String, _ notePath: String?) async -> AttachmentLoad) {
+    public init(root: URL?, foreignRoot: (@MainActor @Sendable (_ book: String) -> URL?)? = nil,
+                load: @escaping @Sendable (_ written: String, _ notePath: String?) async -> AttachmentLoad) {
         self.root = root
+        self.foreignRoot = foreignRoot
         self.load = load
+    }
+
+    /// The folder a reader's file URLs resolve against: the open book's,
+    /// or — under a cross-book embed host — that book's own (nil for a
+    /// server book: never the open book's folder).
+    @MainActor
+    public func root(forHost host: String?) -> URL? {
+        guard let host, let k = CrossBookKey.parse(host) else { return root }
+        return foreignRoot?(k.book)
+    }
+
+    /// The written reference of `url` in the note under `host`, as the
+    /// book's attachment resolution reads it (cross-book hosts resolve in
+    /// their own book, relative to their own note path).
+    @MainActor
+    public func written(_ url: URL, host: String?) -> String? {
+        AttachmentRef.written(url, root: root(forHost: host), notePath: host.map { CrossBookKey.parse($0)?.path ?? $0 })
     }
 }
 
@@ -121,13 +147,13 @@ struct AttachmentGate<Content: View>: View {
     }
 
     private var displayName: String {
-        let w = AttachmentRef.written(url, root: AttachmentCenter.shared.source?.root, notePath: notePath)
+        let w = AttachmentCenter.shared.source?.written(url, host: notePath)
         return NoteTree.baseName(w ?? url.lastPathComponent)
     }
 
     private func load() async {
         guard let source = AttachmentCenter.shared.source,
-              let written = AttachmentRef.written(url, root: source.root, notePath: notePath) else {
+              let written = source.written(url, host: notePath) else {
             state = .ready(url, nil)
             return
         }

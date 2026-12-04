@@ -123,13 +123,50 @@ public final class ForeignNoteLists {
     }
 
     public typealias Fetch = @MainActor (String) async throws -> [ExplorerNote]
+    /// A book's settings (`.lumi/book.yaml`, or the server's book
+    /// settings): its status registry, templates, dates.
+    public typealias FetchSettings = @MainActor (String) async throws -> BookDateSettings
 
     public private(set) var lists: [String: List] = [:]
+    /// Other books' settings, loaded with their lists (task statuses in a
+    /// cross-book reader use that book's registry). Same lifetime as the
+    /// lists: memory only, dropped with the last pane.
+    public private(set) var settings: [String: BookDateSettings] = [:]
     @ObservationIgnored private var inflight: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var settingsInflight: [String: Task<Void, Never>] = [:]
     @ObservationIgnored private let fetch: Fetch
+    @ObservationIgnored private let fetchSettings: FetchSettings?
 
-    public init(fetch: @escaping Fetch) {
+    public init(fetch: @escaping Fetch, fetchSettings: FetchSettings? = nil) {
         self.fetch = fetch
+        self.fetchSettings = fetchSettings
+    }
+
+    /// `book`'s settings once loaded (nil: not yet, or none could be read).
+    public func bookSettings(_ book: String) -> BookDateSettings? { settings[book] }
+
+    /// `book`'s status registry once its settings are in (nil: not yet —
+    /// callers draw with the defaults meanwhile, never the open book's).
+    public func statuses(_ book: String) -> [TaskStatus]? {
+        guard let s = settings[book] else { return nil }
+        return s.statusSet.list
+    }
+
+    /// Re-read `book`'s settings (the feed said they changed, or its
+    /// list loaded). A failure keeps what we had.
+    public func refreshSettings(_ book: String) async {
+        guard let fetchSettings else { return }
+        if let running = settingsInflight[book] { return await running.value }
+        let task = Task { @MainActor [weak self] in
+            guard let self else { return }
+            guard let s = try? await fetchSettings(book) else { return }
+            // Dropped while loading: stay dropped.
+            guard self.lists[book] != nil else { return }
+            if self.settings[book] != s { self.settings[book] = s }
+        }
+        settingsInflight[book] = task
+        await task.value
+        settingsInflight[book] = nil
     }
 
     public func get(_ book: String) -> List { lists[book] ?? List() }
@@ -176,24 +213,35 @@ public final class ForeignNoteLists {
             }
         }
         inflight[book] = task
+        // The book's settings come along on the first load (later on the
+        // feed's settings signal).
+        let settingsLoad: Task<Void, Never>? = settings[book] == nil && fetchSettings != nil
+            ? Task { @MainActor [weak self] in await self?.refreshSettings(book) } : nil
         await task.value
+        await settingsLoad?.value
         inflight[book] = nil
     }
 
     /// Forget every book not in `keep` (no pane needs it any more).
     public func retain(_ keep: Set<String>) {
-        for b in lists.keys where !keep.contains(b) {
+        for b in Set(lists.keys).union(settings.keys) where !keep.contains(b) {
             lists[b] = nil
+            settings[b] = nil
             inflight[b]?.cancel()
             inflight[b] = nil
+            settingsInflight[b]?.cancel()
+            settingsInflight[b] = nil
         }
     }
 
     /// Sign-out / tests.
     public func clear() {
         lists = [:]
+        settings = [:]
         for t in inflight.values { t.cancel() }
+        for t in settingsInflight.values { t.cancel() }
         inflight = [:]
+        settingsInflight = [:]
     }
 }
 

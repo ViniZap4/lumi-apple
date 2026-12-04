@@ -246,4 +246,97 @@ struct CrossBookPaneTests {
         #expect(CrossBookKey.parse("dir/n.md") == nil)
         #expect(CrossBookKey.parse(CrossBookKey.make(book: "", path: "n.md")) == nil)
     }
+
+    // MARK: The pane book's settings, statuses and tables
+
+    /// A book whose registry adds `r` (Revisado, DONE) after the space.
+    static var reviewBook: BookDateSettings {
+        var s = BookDateSettings()
+        s.taskStatuses = [
+            TaskStatus(symbol: " ", name: "A fazer", type: "TODO", next: "r"),
+            TaskStatus(symbol: "r", name: "Revisado", type: "DONE", next: "x"),
+            TaskStatus(symbol: "x", name: "Feito", type: "DONE", next: " "),
+        ]
+        s.taskStatusesCustom = true
+        return s
+    }
+
+    @Test("a book's settings load with its list, stay unknown until then, follow a refresh and drop with the pane")
+    @MainActor
+    func foreignSettings() async {
+        var settingsCalls = 0
+        var failSettings = false
+        let lists = ForeignNoteLists(fetch: { _ in [ExplorerNote(id: "x.md", path: "x.md")] },
+                                     fetchSettings: { _ in
+                                         settingsCalls += 1
+                                         if failSettings { throw URLError(.notConnectedToInternet) }
+                                         return Self.reviewBook
+                                     })
+        #expect(lists.statuses("other") == nil)
+        await lists.ensure("other")
+        #expect(settingsCalls == 1)
+        #expect(lists.statuses("other")?.map(\.symbol) == [" ", "r", "x"])
+        #expect(lists.bookSettings("other") == Self.reviewBook)
+        // A list refresh does not re-read settings already in; the feed's
+        // settings signal does, and a failure keeps what we had.
+        await lists.refresh("other")
+        #expect(settingsCalls == 1)
+        failSettings = true
+        await lists.refreshSettings("other")
+        #expect(settingsCalls == 2)
+        #expect(lists.statuses("other")?.count == 3)
+        // Settings never load for a book no pane holds.
+        await lists.refreshSettings("nobody")
+        #expect(lists.bookSettings("nobody") == nil)
+        lists.retain([])
+        #expect(lists.bookSettings("other") == nil && lists.statuses("other") == nil)
+    }
+
+    @Test("a reader with the pane book's registry parses its statuses (done-ness) with it, not the open book's")
+    func parseWithPaneRegistry() {
+        let doc = "- [r] revisar o texto\n"
+        let mine = MarkdownParser.parse(doc, statuses: Self.reviewBook.statusSet)
+        let open = MarkdownParser.parse(doc, statuses: StatusSet.default)
+        func checkbox(_ d: MarkdownDocument) -> ListItemCheckbox? {
+            guard case let .unorderedList(items)? = d.blocks.first else { return nil }
+            return items.first?.checkbox
+        }
+        #expect(checkbox(mine) == .checked)
+        #expect(checkbox(open) == .unchecked)
+    }
+
+    @Test("a status click in a cross-book pane cycles with that book's registry")
+    func cycleWithPaneRegistry() {
+        let text = "- [ ] revisar\n"
+        let edits = MarkdownTasks.statusEdits(in: text, index: 0, change: .cycle, book: Self.reviewBook)
+        #expect(edits.map { TextEdit.apply($0, to: text) }?.hasPrefix("- [r] revisar") == true)
+        let direct = MarkdownTasks.directStatusEdits(text, markerOffset: 3, change: .cycle, set: Self.reviewBook.statusSet)
+        #expect(direct?.first?.replacement == "r")
+        let toggled = MarkdownTasks.directStatusEdits("- [r] a", markerOffset: 3, change: .toggle, set: Self.reviewBook.statusSet)
+        #expect(toggled?.first?.replacement == " ")
+    }
+
+    @Test("a table note in a cross-book pane lists its own book's folder")
+    func tableInPaneBook() {
+        var (t, one, two) = withForeign()
+        _ = one
+        t.setContent(.note(path: "proj/tabela.md", view: .reading), for: two)
+        let home = [ExplorerNote(id: "proj/casa.md", path: "proj/casa.md")]
+        let other = [ExplorerNote(id: "proj/a.md", path: "proj/a.md"), ExplorerNote(id: "proj/tabela.md", path: "proj/tabela.md"),
+                     ExplorerNote(id: "outra/b.md", path: "outra/b.md")]
+        let scope = PaneBookScope(homeNotes: home) { $0 == "other" ? other : [] }
+        let def = TableViewDef.from(.obj(["lumi-view": .str("table")]), notePath: "proj/tabela.md")
+        let paths = scope.notes(for: two, in: t).map(\.path)
+        #expect(def.sources(paths, selfPath: "proj/tabela.md") == ["proj/a.md"])
+    }
+
+    // MARK: Outside edits
+
+    @Test("an outside edit reloads a clean buffer, keeps a dirty one, and adopts an identical file")
+    func externalChange() {
+        #expect(ExternalFileChange.decide(buffer: "a", baseline: "a", disk: "a b") == .reload)
+        #expect(ExternalFileChange.decide(buffer: "a typed", baseline: "a", disk: "a b") == .keepConflict)
+        #expect(ExternalFileChange.decide(buffer: "a b", baseline: "a", disk: "a b") == .same)
+        #expect(ExternalFileChange.decide(buffer: "a", baseline: "a", disk: "a") == .same)
+    }
 }

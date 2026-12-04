@@ -25,15 +25,22 @@ public struct MarkdownRenderStyle: Hashable, Sendable {
     public var tasksInteractive: Bool
     /// "Divisor" (theme customisation): calm hairline or gradient `---`.
     public var hrStyle: MarkdownHrStyle
+    /// The note's book status registry when it is not the open book's
+    /// (a cross-book pane); nil = `OpsLive.activeStatuses`.
+    public var statuses: [TaskStatus]?
 
     public init(theme: ThemeTokens, scale: Double = 1.0, fontFamily: MarkdownFontFamily = .system, tasksInteractive: Bool = false,
-                hrStyle: MarkdownHrStyle = .line) {
+                hrStyle: MarkdownHrStyle = .line, statuses: [TaskStatus]? = nil) {
         self.theme = theme
         self.scale = scale
         self.fontFamily = fontFamily
         self.tasksInteractive = tasksInteractive
         self.hrStyle = hrStyle
+        self.statuses = statuses
     }
+
+    /// The registry glyphs and pickers resolve against.
+    public var statusSet: StatusSet { statuses.map { StatusSet($0) } ?? OpsLive.activeStatuses }
 
     var s: CGFloat { CGFloat(scale) }
 

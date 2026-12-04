@@ -14,24 +14,23 @@ import AppKit
 // `attachments/<name>` and inserts `![[attachments/<name>]]` as one
 // ranged insert.
 
-/// Local file lists, cached briefly (a walk per image would be wasteful).
+/// Local file lists, cached briefly per folder (a walk per image would be
+/// wasteful); the open book's and a cross-book pane's folder side by side.
 private final class LocalFileList: @unchecked Sendable {
     static let shared = LocalFileList()
     private let lock = NSLock()
-    private var root: URL?
-    private var files: [String] = []
-    private var at = Date.distantPast
+    private var lists: [URL: (files: [String], at: Date)] = [:]
 
     func files(_ root: URL, fresh: Bool = false) -> [String] {
         lock.lock()
-        if !fresh, self.root == root, Date().timeIntervalSince(at) < 10 { defer { lock.unlock() }; return files }
+        if !fresh, let c = lists[root], Date().timeIntervalSince(c.at) < 10 { defer { lock.unlock() }; return c.files }
         lock.unlock()
         let l = LocalAttachments.files(in: root)
-        lock.lock(); self.root = root; files = l; at = Date(); lock.unlock()
+        lock.lock(); lists[root] = (l, Date()); lock.unlock()
         return l
     }
 
-    func reset() { lock.lock(); root = nil; lock.unlock() }
+    func reset() { lock.lock(); lists = [:]; lock.unlock() }
 }
 
 extension AppState {
@@ -63,27 +62,42 @@ extension AppState {
 
     private func makeAttachmentSource() -> AttachmentSource {
         let root: URL? = { if case let .local(r) = explorer.source { return r }; return nil }()
-        return AttachmentSource(root: root) { [weak self] written, notePath in
+        return AttachmentSource(root: root, foreignRoot: { [weak self] book in
+            self?.foreignSource(book)?.localRoot
+        }) { [weak self] written, notePath in
             guard let self else { return .missing(written) }
-            let source = await MainActor.run { self.explorer.source }
-            switch source {
-            case let .local(root):
-                return await Task.detached(priority: .userInitiated) { () -> AttachmentLoad in
-                    var path = AttachmentRef.resolve(written, notePath: notePath, files: LocalFileList.shared.files(root))
-                    if path == nil { path = AttachmentRef.resolve(written, notePath: notePath, files: LocalFileList.shared.files(root, fresh: true)) }
-                    guard let path else { return .missing(written) }
-                    return .file(root.appendingPathComponent(path))
-                }.value
-            case .remote:
-                guard let a = await self.remoteVaultsStore.attachments() else { return .failed("sem conexão com o servidor") }
-                switch await a.load(written, notePath: notePath) {
-                case let .data(d, path, _): return .data(d, ext: (path as NSString).pathExtension)
-                case let .missing(n): return .missing(n)
-                case let .failed(m): return .failed(m)
-                }
-            case .none:
-                return .missing(written)
+            // A cross-book pane's note (SPEC-PARTE2 §3.1): its own book's
+            // folder or account, never the open book's.
+            if let notePath, let k = CrossBookKey.parse(notePath) {
+                let source = await MainActor.run { self.foreignSource(k.book) }
+                return await Self.loadAttachment(written, notePath: k.path, from: source)
             }
+            let source = await MainActor.run { self.paneSource(nil) }
+            return await Self.loadAttachment(written, notePath: notePath, from: source)
+        }
+    }
+
+    /// Load `written` (in the note at `notePath`) from a book: the file
+    /// on disk for a folder, the files API (that account's token, ETag
+    /// cache) for a server book.
+    nonisolated static func loadAttachment(_ written: String, notePath: String?, from source: PaneNoteSource?) async -> AttachmentLoad {
+        switch source {
+        case let .local(root)?:
+            return await Task.detached(priority: .userInitiated) { () -> AttachmentLoad in
+                var path = AttachmentRef.resolve(written, notePath: notePath, files: LocalFileList.shared.files(root))
+                if path == nil { path = AttachmentRef.resolve(written, notePath: notePath, files: LocalFileList.shared.files(root, fresh: true)) }
+                guard let path else { return .missing(written) }
+                return .file(root.appendingPathComponent(path))
+            }.value
+        case let .remote(_, store)?:
+            guard let a = await store.attachments() else { return .failed("sem conexão com o servidor") }
+            switch await a.load(written, notePath: notePath) {
+            case let .data(d, path, _): return .data(d, ext: (path as NSString).pathExtension)
+            case let .missing(n): return .missing(n)
+            case let .failed(m): return .failed(m)
+            }
+        case nil:
+            return .missing(written)
         }
     }
 

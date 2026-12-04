@@ -27,9 +27,11 @@ extension AppState {
         }
     }
 
-    /// The rows of a table view (≤ 300 notes).
-    func loadTableRows(_ def: TableViewDef, selfPath: String) async -> [TableViewRow] {
-        switch explorer.source {
+    /// The rows of a table view (≤ 300 notes) of `book` (nil: the open
+    /// book; a cross-book pane: its own book's notes).
+    func loadTableRows(_ def: TableViewDef, selfPath: String, book: ProjectBook? = nil) async -> [TableViewRow] {
+        let book = book ?? openProjectBook
+        switch book.source {
         case let .local(root):
             return await Task.detached(priority: .userInitiated) { () -> [TableViewRow] in
                 let scan = LinkOps.scanLocalBook(root: root)
@@ -41,10 +43,10 @@ extension AppState {
                 }
             }.value
         case let .remote(vaultID):
-            let notes = remoteVaultsStore.notes
+            let notes = book.store.notes
             let byPath = Dictionary(notes.map { ($0.path, $0) }, uniquingKeysWith: { a, _ in a })
             let paths = Array(def.sources(notes.map(\.path), selfPath: selfPath).prefix(300))
-            let client = remoteVaultsStore.apiClient
+            let client = book.store.apiClient
             var out: [Int: TableViewRow] = [:]
             await withTaskGroup(of: (Int, TableViewRow).self) { group in
                 var next = 0
@@ -79,9 +81,6 @@ struct TableViewGate<Content: View>: View {
     let path: String
     /// Changes when the note changes (re-reads the definition).
     let revision: Int
-    /// False: just the note (a cross-book pane, SPEC-PARTE2 §3.1 — the
-    /// table / project views read the open book's index).
-    var enabled: Bool = true
     @ViewBuilder var content: Content
 
     @Environment(AppState.self) private var appState
@@ -89,8 +88,12 @@ struct TableViewGate<Content: View>: View {
     @State private var model: TableNoteModel?
     @State private var showNote = false
 
+    /// The pane's book (a cross-book pane: its own, SPEC-PARTE2 §3.1);
+    /// nil while that book cannot be reached — just the note.
+    private var book: ProjectBook? { appState.projectBook(for: leaf) }
+
     var body: some View {
-        if enabled { gated } else { content }
+        if book != nil { gated } else { content }
     }
 
     private var gated: some View {
@@ -109,7 +112,7 @@ struct TableViewGate<Content: View>: View {
                     }
             }
         }
-        .task(id: "\(path)#\(revision)") { await load() }
+        .task(id: "\(path)#\(revision)#\(book?.id ?? "")") { await load() }
     }
 
     private func switchButton(_ title: String, _ icon: String, _ action: @escaping () -> Void) -> some View {
@@ -131,10 +134,12 @@ struct TableViewGate<Content: View>: View {
     }
 
     private func load() async {
-        if case .remote = appState.explorer.source, let id = appState.remoteNoteID(path), appState.remoteVaultsStore.frontmatters[id] == nil {
-            await appState.remoteVaultsStore.refreshFrontmatter(noteID: id)
+        guard let book else {
+            model = nil
+            return
         }
-        guard let fm = appState.tableFrontmatter(path: path), TableViewDef.isTable(fm) else {
+        await appState.ensureFrontmatter(path: path, in: book)
+        guard let fm = appState.tableFrontmatter(path: path, in: book), TableViewDef.isTable(fm) else {
             model = nil
             return
         }
@@ -142,11 +147,12 @@ struct TableViewGate<Content: View>: View {
         let m = model?.def == def ? model! : TableNoteModel(def: def)
         m.onOpen = { [weak appState] p, split in
             guard let appState else { return }
-            appState.openNoteIn(p, where: split ? .vsplit : .current, from: leaf)
+            // A row of a cross-book table opens in that book (sameBook).
+            appState.openNoteIn(p, where: split ? .vsplit : .current, from: leaf, sameBook: true)
         }
         if model !== m { model = m }
         m.loading = true
-        m.rows = await appState.loadTableRows(def, selfPath: path)
+        m.rows = await appState.loadTableRows(def, selfPath: path, book: book)
         m.loading = false
         if !showNote { register(m) }
     }

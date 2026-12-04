@@ -224,10 +224,13 @@ final class AppState {
     /// books panes show (in memory only), their folder sessions (local
     /// books) and their account's stores (server books), kept while a
     /// pane needs them.
-    @ObservationIgnored lazy var foreignNotes = ForeignNoteLists { [weak self] book in
+    @ObservationIgnored lazy var foreignNotes = ForeignNoteLists(fetch: { [weak self] book in
         guard let self else { return [] }
         return try await self.fetchForeignNotes(book)
-    }
+    }, fetchSettings: { [weak self] book in
+        guard let self else { throw CancellationError() }
+        return try await self.fetchForeignSettings(book)
+    })
     @ObservationIgnored var foreignSessions: [String: VaultSession] = [:]
     @ObservationIgnored var foreignStores: [String: RemoteVaultsStore] = [:]
     /// A project create dialog over the shell (no project pane in focus).

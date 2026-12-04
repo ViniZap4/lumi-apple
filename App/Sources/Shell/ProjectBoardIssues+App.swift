@@ -16,6 +16,8 @@ import LumiUI
 
 /// A local book's project write, kept for "Desfazer" / `u`.
 struct LocalProjectChangeset {
+    /// The book written (nil: the open book; else a cross-book pane's).
+    var book: String? = nil
     var creates: [LocalOpPlan.Create]
     var rewrites: [(path: String, before: String, after: String)]
 }
@@ -24,10 +26,11 @@ extension AppState {
     // MARK: Undo
 
     /// Keep a local write for undo; its token.
-    func recordLocalChangeset(_ plan: LocalOpPlan) -> String? {
+    func recordLocalChangeset(_ plan: LocalOpPlan, book: ProjectBook? = nil) -> String? {
         guard !plan.creates.isEmpty || !plan.rewrites.isEmpty else { return nil }
         let id = "local:" + ULID.make()
-        localChangesets[id] = LocalProjectChangeset(creates: plan.creates, rewrites: plan.rewrites.map { ($0.path, $0.before, $0.after) })
+        localChangesets[id] = LocalProjectChangeset(book: book?.id, creates: plan.creates,
+                                                    rewrites: plan.rewrites.map { ($0.path, $0.before, $0.after) })
         // A long session keeps the last 100 writes.
         if localChangesets.count > 100, let oldest = localChangesets.keys.sorted().first { localChangesets[oldest] = nil }
         return id
@@ -37,30 +40,38 @@ extension AppState {
     /// /api/changesets/:id/revert`) or a local changeset (texts back,
     /// created notes removed when untouched).
     func revertProjectWrite(_ token: String, source: ExplorerModel.Source) async throws {
+        try await revertProjectWrite(token, book: ProjectBook(id: nil, source: source, store: remoteVaultsStore))
+    }
+
+    /// The same in `book` (a cross-book pane's project: its own folder or
+    /// account).
+    func revertProjectWrite(_ token: String, book: ProjectBook) async throws {
         if token.hasPrefix("local:") {
-            guard case let .local(root) = source, let cs = localChangesets.removeValue(forKey: token) else {
+            guard case let .local(root) = book.source, let cs = localChangesets[token], cs.book == book.id else {
                 throw ProjectError("Nada para desfazer.")
             }
+            localChangesets[token] = nil
             for rw in cs.rewrites.reversed() {
-                guard let cur = liveNoteText(rw.path), cur == rw.after else {
+                guard let cur = liveNoteText(rw.path, in: book), cur == rw.after else {
                     throw ProjectError("A nota mudou; não dá para desfazer: \(rw.path)", code: "conflict")
                 }
             }
             for rw in cs.rewrites.reversed() {
                 let edits = TextDiff.edit(from: rw.after, to: rw.before).map { [$0] } ?? []
-                _ = applyNoteEdits(rw.path, edits, before: rw.after)
+                _ = applyNoteEdits(rw.path, edits, before: rw.after, in: book)
             }
             var removed = false
             for c in cs.creates {
                 guard let url = try? LumiOpenURL.localNoteURL(c.path, in: root),
-                      (liveNoteText(c.path) ?? (try? String(contentsOf: url, encoding: .utf8))) == c.text else { continue }
+                      (liveNoteText(c.path, in: book) ?? (try? String(contentsOf: url, encoding: .utf8))) == c.text else { continue }
                 try? FileManager.default.removeItem(at: url)
                 removed = true
             }
-            if removed { explorer.rescanLocal() }
+            if removed { localNotesAdded(in: book) }
             return
         }
-        guard case let .remote(vaultID) = source else { throw ProjectError("Nada para desfazer.") }
+        guard case let .remote(vaultID) = book.source else { throw ProjectError("Nada para desfazer.") }
+        let opsExecutor = executor(for: book)
         do {
             let r = try await opsExecutor.revert(changesetID: token)
             if let e = r.firstError, !r.isPartial { throw ProjectError(e) }
@@ -69,7 +80,7 @@ extension AppState {
         } catch {
             throw ProjectError(Self.opsTransportMessage(error), code: "transport")
         }
-        await refreshRemoteListing(vaultID)
+        await refreshListing(of: book, vaultID: vaultID)
     }
 
     /// A success toast with "Desfazer" when the write left a token.
@@ -99,15 +110,10 @@ extension AppState {
 
     /// Plan every call over the book's texts in order (each sees the
     /// previous one's result), then write once: one local changeset.
-    func runLocalProjectBatch(_ calls: [ProjectVerbCall], root: URL) async throws -> (results: [JV?], token: String?) {
-        flushLocalDocs()
-        var live: [String: String] = [:]
-        for p in localDocs.keys { if let t = liveNoteText(p) { live[p] = t } }
-        for l in [focusedLeaf] + noteLayout.leaves {
-            if let p = panePath(l), let e = editingEditor(for: p) { live[p] = e.buffer.text }
-        }
-        let liveTexts = live
-        let settings = bookSettings, book = openBook?.name ?? "", linkStyle = preferences.linkFormat
+    func runLocalProjectBatch(_ calls: [ProjectVerbCall], root: URL, book target: ProjectBook? = nil) async throws -> (results: [JV?], token: String?) {
+        let target = target ?? openProjectBook
+        let liveTexts = self.liveTexts(in: target)
+        let settings = self.settings(of: target), book = self.name(of: target), linkStyle = preferences.linkFormat
         let planned = await Task.detached(priority: .userInitiated) { () -> Result<(LocalOpPlan, [JV?]), ProjectError> in
             var scan = LinkOps.scanLocalBook(root: root)
             for (p, t) in liveTexts { scan.texts[p] = t }
@@ -168,7 +174,7 @@ extension AppState {
         case let .failure(e): throw e
         case let .success(v): (plan, results) = v
         }
-        for rw in plan.rewrites where liveNoteText(rw.path) != rw.before {
+        for rw in plan.rewrites where liveNoteText(rw.path, in: target) != rw.before {
             throw ProjectError("A nota mudou; tente de novo: \(rw.path)", code: "conflict")
         }
         var written: [URL] = []
@@ -183,11 +189,11 @@ extension AppState {
                 throw ProjectError("Não foi possível criar \(c.path).")
             }
         }
-        for rw in plan.rewrites where !applyNoteEdits(rw.path, rw.edits, before: rw.before) {
+        for rw in plan.rewrites where !applyNoteEdits(rw.path, rw.edits, before: rw.before, in: target) {
             throw ProjectError("A nota mudou; tente de novo: \(rw.path)", code: "conflict")
         }
-        if !plan.creates.isEmpty { explorer.rescanLocal() }
-        return (results, recordLocalChangeset(plan))
+        if !plan.creates.isEmpty { localNotesAdded(in: target) }
+        return (results, recordLocalChangeset(plan, book: target))
     }
 
     // MARK: The issues behind a project's boards

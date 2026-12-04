@@ -10,14 +10,16 @@ import LumiUI
 // focuses the first field, Tab / ⇧Tab move, ↩ commits, Esc cancels.
 
 extension AppState {
-    /// An issue note's frontmatter, when it is one.
-    func issueFrontmatter(_ path: String) -> JV? {
-        guard let fm = tableFrontmatter(path: path), fm.pmString("lumi") == "issue" else { return nil }
+    /// An issue note's frontmatter, when it is one (in `book`: a
+    /// cross-book pane's own; nil = the open book).
+    func issueFrontmatter(_ path: String, in book: ProjectBook? = nil) -> JV? {
+        guard let fm = tableFrontmatter(path: path, in: book ?? openProjectBook), fm.pmString("lumi") == "issue" else { return nil }
         return fm
     }
 
-    /// One `issue.set` from the header (raw "" = unset).
-    func setIssueField(_ path: String, field: String, raw: String) async -> Bool {
+    /// One `issue.set` from the header (raw "" = unset), in `book`.
+    func setIssueField(_ path: String, field: String, raw: String, in target: ProjectBook? = nil) async -> Bool {
+        let target = target ?? openProjectBook
         let value: JV
         switch IssuesTable.editValue(field, raw.isEmpty ? nil : raw) {
         case let .error(m):
@@ -26,14 +28,34 @@ extension AppState {
         case let .value(v): value = v
         }
         do {
-            let backend = AppProjectBackend(app: self, source: explorer.source)
+            let backend = AppProjectBackend(app: self, book: target)
             _ = try await backend.runMulti("issue.set", args: .obj(["issue": .str(path), "field": .str(field), "value": value]))
             let label = IssueField.order.first { $0.0 == field }?.1 ?? field
-            offerProjectUndo("\(label) atualizado.", token: backend.undoToken()) { [weak self] in
-                if let id = self?.remoteNoteID(path) { Task { await self?.remoteVaultsStore.refreshFrontmatter(noteID: id) } }
+            let store = target.store
+            if target.isForeign {
+                // Undo through the backend (its book's folder / executor).
+                if let token = backend.undoToken() {
+                    showToast("\(label) atualizado.", tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+                        Task { @MainActor [weak self] in
+                            do {
+                                try await backend.revert(token)
+                                self?.showToast("Desfeito", tone: .info)
+                            } catch {
+                                self?.showToast(ProjectError.message(error, fallback: "Não foi possível desfazer."), tone: .warning)
+                            }
+                            if let id = self?.noteID(path, in: target) { await store.refreshFrontmatter(noteID: id) }
+                        }
+                    })
+                } else {
+                    showToast("\(label) atualizado.", tone: .success)
+                }
+            } else {
+                offerProjectUndo("\(label) atualizado.", token: backend.undoToken()) { [weak self] in
+                    if let id = self?.remoteNoteID(path) { Task { await self?.remoteVaultsStore.refreshFrontmatter(noteID: id) } }
+                }
             }
-            if let id = remoteNoteID(path) { await remoteVaultsStore.refreshFrontmatter(noteID: id) }
-            projectIssuesChanged(path)
+            if let id = noteID(path, in: target) { await store.refreshFrontmatter(noteID: id) }
+            if !target.isForeign { projectIssuesChanged(path) }
             for m in projectPanes.values { await m.changed() }
             return true
         } catch {
@@ -59,9 +81,10 @@ struct IssueHeaderGate<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             if let fields {
-                IssuePropertiesHeader(path: path, issueKey: key, fields: fields, readOnly: !appState.can("note.edit")) { field, raw in
+                IssuePropertiesHeader(path: path, issueKey: key, fields: fields,
+                                      readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf))) { field, raw in
                     Task { @MainActor in
-                        if await appState.setIssueField(path, field: field, raw: raw) { load() }
+                        if await appState.setIssueField(path, field: field, raw: raw, in: appState.projectBook(for: leaf)) { load() }
                     }
                 }
                 // Opened from its card: the card morphs into the header
@@ -75,17 +98,15 @@ struct IssueHeaderGate<Content: View>: View {
         }
         .animation(appState.animation(.standard), value: fields == nil)
         .onAppear { morph = appState.issueMorphPath == path }
-        .task(id: "\(path)#\(revision)") {
-            if case .remote = appState.explorer.source, let id = appState.remoteNoteID(path),
-               appState.remoteVaultsStore.frontmatters[id] == nil {
-                await appState.remoteVaultsStore.refreshFrontmatter(noteID: id)
-            }
+        .task(id: "\(path)#\(revision)#\(appState.paneBookID(leaf) ?? "")") {
+            if let book = appState.projectBook(for: leaf) { await appState.ensureFrontmatter(path: path, in: book) }
             load()
         }
     }
 
     private func load() {
-        guard let fm = appState.issueFrontmatter(path) else {
+        // The pane's own book (a cross-book pane, SPEC-PARTE2 §3.1).
+        guard let book = appState.projectBook(for: leaf), let fm = appState.issueFrontmatter(path, in: book) else {
             fields = nil
             return
         }

@@ -35,14 +35,16 @@ public enum OpsLive {
     /// A planning context for a live client: the note kind, the
     /// frontmatter mode of the text, the local date and a fresh ULID seed
     /// (generated `^id`s / canvas ids are unique per action).
+    /// `book`: the settings of the note's book when it is not the open one
+    /// (a cross-book pane, SPEC-PARTE2 §3.1); nil = the open book's.
     public static func context(kind: String, frontmatter: String, meta: JV? = nil, seed: String = ULID.make(),
-                               today: Date = Date(), timeZone: TimeZone = .current) -> OpCtx {
+                               today: Date = Date(), timeZone: TimeZone = .current, book: BookDateSettings? = nil) -> OpCtx {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = timeZone
         let c = cal.dateComponents([.year, .month, .day], from: today)
         let day = String(format: "%04d-%02d-%02d", c.year ?? 1970, c.month ?? 1, c.day ?? 1)
         let ctx = OpCtx(kind: GS(kind), frontmatter: GS(frontmatter), meta: meta, today: GS(day), seed: GS(seed))
-        activeBook.fill(ctx)
+        (book ?? activeBook).fill(ctx)
         return ctx
     }
 
@@ -209,37 +211,41 @@ public extension MarkdownTasks {
     }
 
     /// Change task `index`'s status (cycle, picker, done toggle).
-    static func statusEdits(in src: String, index: Int, change: TaskStatusChange) -> [TextEdit]? {
+    /// `book`: the note's book settings when it is not the open book's
+    /// (a cross-book pane: its own status registry).
+    static func statusEdits(in src: String, index: Int, change: TaskStatusChange, book: BookDateSettings? = nil) -> [TextEdit]? {
         let all = markers(in: src)
         guard index >= 0, index < all.count else { return nil }
-        return statusEdits(in: src, markerOffset: all[index], change: change)
+        return statusEdits(in: src, markerOffset: all[index], change: change, book: book)
     }
 
     /// Change the status of the task whose status character is at UTF-16
     /// offset `marker`: the planner (stamps, recurrence, the book's
     /// registry) when the op grammar addresses the line, else a direct
     /// edit of the marker (a task inside a blockquote).
-    static func statusEdits(in src: String, markerOffset marker: Int, change: TaskStatusChange) -> [TextEdit]? {
+    static func statusEdits(in src: String, markerOffset marker: Int, change: TaskStatusChange,
+                            book: BookDateSettings? = nil) -> [TextEdit]? {
         if let addr = OpsLive.taskAddress(src, markerOffset: marker) {
             // Stamps follow the text's own YAML (local files); server
             // bodies carry none.
-            let ctx = OpsLive.context(kind: "markdown", frontmatter: "inline", meta: Ops.readFrontmatter(GS(src)))
+            let ctx = OpsLive.context(kind: "markdown", frontmatter: "inline", meta: Ops.readFrontmatter(GS(src)), book: book)
             if let r = try? OpsLive.plan([change.op("task", addr, board: false)], text: src, ctx: ctx) {
                 return r.changed ? r.sequential : nil
             }
         }
-        return directStatusEdits(src, markerOffset: marker, change: change)
+        return directStatusEdits(src, markerOffset: marker, change: change, set: book?.statusSet)
     }
 
     /// The marker edit alone (no stamps): what a line the planner cannot
     /// address gets.
-    static func directStatusEdits(_ src: String, markerOffset marker: Int, change: TaskStatusChange) -> [TextEdit]? {
+    static func directStatusEdits(_ src: String, markerOffset marker: Int, change: TaskStatusChange,
+                                  set: StatusSet? = nil) -> [TextEdit]? {
         let ns = src as NSString
         guard marker >= 1, marker < ns.length, ns.character(at: marker - 1) == 91 else { return nil }
         let lineEnd = ns.range(of: "\n", options: [], range: NSRange(location: marker, length: ns.length - marker)).location
         let rest = ns.substring(with: NSRange(location: marker - 1, length: (lineEnd == NSNotFound ? ns.length : lineEnd) - marker + 1))
         guard let m = TaskStatusText.marker(atStartOf: rest) else { return nil }
-        let set = OpsLive.activeStatuses
+        let set = set ?? OpsLive.activeStatuses
         let cur = set.of(GS(m.symbol))
         var symbol = m.symbol, modifier = m.modifier
         switch change {

@@ -5,7 +5,10 @@ import Markdown
 /// Wraps `swift-markdown` so the rest of the codebase doesn't depend on it
 /// directly — this keeps the renderer tied to a stable internal shape.
 public enum MarkdownParser {
-    public static func parse(_ source: String, baseURL: URL? = nil) -> MarkdownDocument {
+    /// `statuses`: the status registry of the note's book when it is not
+    /// the open book (a cross-book pane, SPEC-PARTE2 §3.1); nil = the
+    /// open book's (`OpsLive.activeStatuses`).
+    public static func parse(_ source: String, baseURL: URL? = nil, statuses: StatusSet? = nil) -> MarkdownDocument {
         let normalized = source.contains("\r") ? source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") : source
         // Footnotes and callout markers are line-level and keep the line
         // count. Math, footnote refs and `==mark==` are lifted next into
@@ -24,7 +27,8 @@ public enum MarkdownParser {
             footnotes: extraction.footnoteRefs,
             footnoteNumbers: Dictionary(uniqueKeysWithValues: footnotes.order.enumerated().map { ($1, $0 + 1) }),
             callouts: callouts.markers,
-            lines: withWikilinks.split(separator: "\n", omittingEmptySubsequences: false)
+            lines: withWikilinks.split(separator: "\n", omittingEmptySubsequences: false),
+            statuses: statuses
         )
         var blocks: [MarkdownBlock] = []
         var lines: [Int] = []
@@ -143,6 +147,8 @@ public enum MarkdownParser {
         /// Lines of the text swift-markdown parsed (image alts are read
         /// back as written, for the embed parameter run).
         var lines: [Substring] = []
+        /// The book's status registry (nil: the open book's).
+        var statuses: StatusSet?
         /// Note transclusions lifted so far (more than
         /// `Transclusion.maxPerNote` stay link chips).
         let transclusions = Counter()
@@ -876,7 +882,7 @@ public enum MarkdownParser {
         if checkbox == nil, let (marker, rest) = TaskStatusText.stripMarker(blocks.first) {
             // LFM 1.3: `[/]`, `[-]`, `[x!]`… (cmark-gfm knows only `[ ]`/`[x]`).
             blocks[0] = rest
-            let set = OpsLive.activeStatuses
+            let set = context.statuses ?? OpsLive.activeStatuses
             let done = set.of(GS(marker.symbol)).isDone
             let plain = marker.modifier.isEmpty && (marker.symbol == " " || marker.symbol == "x" || marker.symbol == "X")
             return ListItemContent(checkbox: done ? .checked : .unchecked, blocks: blocks,

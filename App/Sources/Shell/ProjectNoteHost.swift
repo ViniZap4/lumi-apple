@@ -181,9 +181,10 @@ struct ProjectViewGate<Content: View>: View {
     @Environment(AppState.self) private var appState
 
     var body: some View {
-        if appState.isProjectNote(path) {
+        // The pane's own book (a cross-book pane, SPEC-PARTE2 §3.1).
+        if let book = appState.projectBook(for: leaf), appState.isProjectNote(path, in: book) {
             ProjectPane(leaf: leaf, path: path, revision: revision)
-                .id(path)
+                .id("\(book.id ?? "")#\(path)")
         } else {
             IssueHeaderGate(leaf: leaf, path: path, revision: revision) { content }
         }
@@ -229,11 +230,14 @@ struct ProjectPane: View {
             register()
             return
         }
-        let m = ProjectSheetModel(backend: AppProjectBackend(app: appState, source: appState.explorer.source))
+        // The pane's book: a cross-book pane's project reads and writes
+        // its own book (its folder, or its account's executor).
+        let book = appState.projectBook(for: leaf) ?? appState.openProjectBook
+        let m = ProjectSheetModel(backend: AppProjectBackend(app: appState, book: book))
         m.embedded = true
         let leaf = self.leaf
         m.onOpen = { [weak appState] p, split in
-            appState?.openNoteIn(p, where: split ? .vsplit : .current, from: leaf)
+            appState?.openNoteIn(p, where: split ? .vsplit : .current, from: leaf, sameBook: true)
         }
         m.onFlash = { [weak appState, weak m] f in
             guard let appState else { return }
@@ -248,7 +252,7 @@ struct ProjectPane: View {
         }
         m.onCreated = { [weak appState] _ in
             guard let appState else { return }
-            if case .local = appState.explorer.source { appState.explorer.rescanLocal() }
+            if case .local = book.source { appState.localNotesAdded(in: book) }
         }
         m.onCopyLink = { [weak appState] p in appState?.copyProjectLink(p) }
         m.onViewChange = { [weak appState] v in appState?.rememberProjectTab(v, for: leaf) }
@@ -267,7 +271,7 @@ struct ProjectPane: View {
         let path = self.path
         Task { @MainActor in
             await m.start(want: path, view: view, plan: plan)
-            if let id = appState.openBook?.id { appState.lastProjectPath[id] = path }
+            if !book.isForeign, let id = appState.openBook?.id { appState.lastProjectPath[id] = path }
         }
     }
 

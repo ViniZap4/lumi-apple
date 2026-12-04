@@ -37,7 +37,12 @@ extension AppState {
     func installBookSettingsFeed() {
         sync.onSettingsChanged = { [weak self] book in
             Task { @MainActor [weak self] in
-                guard let self, self.openBook?.id == book.id else { return }
+                guard let self else { return }
+                // A cross-book pane's book: its registry follows too.
+                if self.openBook?.id != book.id {
+                    if self.noteLayout.foreignBooks.contains(book.id) { await self.foreignNotes.refreshSettings(book.id) }
+                    return
+                }
                 self.refreshBookSettings()
             }
         }

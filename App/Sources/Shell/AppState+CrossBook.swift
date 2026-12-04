@@ -14,7 +14,7 @@ import LumiUI
 // with the last pane that needed them (LGPD). Port of web 2845fb0.
 
 /// Where a pane's note lives.
-enum PaneNoteSource {
+enum PaneNoteSource: Sendable {
     case local(root: URL)
     case remote(vault: UUID, store: RemoteVaultsStore)
 
@@ -154,6 +154,39 @@ extension AppState {
         case nil:
             throw CocoaError(.fileReadNoPermission)
         }
+    }
+
+    /// Fetch book `bookID`'s settings (its status registry above all):
+    /// `.lumi/book.yaml` for a folder, the server's book settings through
+    /// that book's own account.
+    func fetchForeignSettings(_ bookID: String) async throws -> BookDateSettings {
+        guard let book = books.book(bookID) else { throw CocoaError(.fileNoSuchFile) }
+        switch foreignSource(bookID) {
+        case let .local(root)?:
+            return await Task.detached(priority: .utility) { BookDateSettings.load(root: root) }.value
+        case .remote?:
+            guard let vault = book.vaultUUID, let key = book.accountKey, let client = accounts.client(for: key) else {
+                throw CocoaError(.fileReadNoPermission)
+            }
+            return try await client.bookSettings(vaultID: vault)
+        case nil:
+            throw CocoaError(.fileReadNoPermission)
+        }
+    }
+
+    /// The settings of pane `leaf`'s book when it is another book (nil:
+    /// the open book — callers use `bookSettings`). Until that book's
+    /// settings load, its defaults (never the open book's registry).
+    func paneBookSettings(_ leaf: PaneLeafID?) -> BookDateSettings? {
+        guard let b = paneBookID(leaf) else { return nil }
+        return foreignNotes.bookSettings(b) ?? BookDateSettings()
+    }
+
+    /// The status registry a pane's reader draws with (nil: the open
+    /// book's, `OpsLive.activeStatuses`).
+    func paneStatuses(_ leaf: PaneLeafID?) -> [TaskStatus]? {
+        guard let b = paneBookID(leaf) else { return nil }
+        return foreignNotes.statuses(b) ?? StatusSet.default.list
     }
 
     /// Keep the cross-book panes' books in step with the layout: lists

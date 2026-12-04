@@ -26,6 +26,8 @@ final class MarkdownAttributedBuilder {
     private let fonts: MarkdownFontBook
     /// Task checkboxes seen so far in the current top-level block.
     private var taskOrdinal = 0
+    /// The registry status glyphs resolve against (the pane book's).
+    private lazy var statusSet: StatusSet = style.statusSet
 
     init(style: MarkdownRenderStyle) {
         self.style = style
@@ -423,7 +425,7 @@ final class MarkdownAttributedBuilder {
     private func statusAttachment(symbol: String, modifier: String, font: MarkdownPlatformFont) -> NSTextAttachment {
         let key = symbol + "\u{1}" + modifier
         if let cached = statusAttachments[key] { return cached }
-        let look = TaskStatusLook.resolve(symbol, modifier: modifier)
+        let look = TaskStatusLook.resolve(symbol, modifier: modifier, set: statusSet)
         let side = (1.02 * font.pointSize).rounded()
         let attachment = NSTextAttachment()
         attachment.image = Self.statusImage(symbol: look.symbolName, color: TaskStatusLook.platformColor(look.tone, palette: palette),

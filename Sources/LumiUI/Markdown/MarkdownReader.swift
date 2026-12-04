@@ -70,6 +70,8 @@ public struct MarkdownReader: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.markdownHrStyle) private var hrStyle
+    /// A cross-book pane's status registry (nil: the open book's).
+    @Environment(\.markdownStatuses) private var statuses
     @State private var zoom = MarkdownZoom.shared
     @State private var parsed: MarkdownDocument?
     @State private var parsedFor: String = ""
@@ -114,7 +116,8 @@ public struct MarkdownReader: View {
     }
 
     private var style: MarkdownRenderStyle {
-        MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle)
+        MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle,
+                            statuses: statuses)
     }
 
     /// The header, minus the title when the body already opens with the
@@ -169,6 +172,12 @@ public struct MarkdownReader: View {
             transclusionBudget.reset()
             reparseIfNeeded()
         }
+        // The pane's book registry arrived (or changed): done-ness and
+        // glyphs follow it.
+        .onChange(of: statuses) { _, _ in
+            parsedFor = ""
+            reparseIfNeeded()
+        }
         .onChange(of: yankFlashTrigger) { _, _ in
             guard yankFlashTrigger != nil else { return }
             // Two-step: instant peak, then drain to zero on the next tick.
@@ -194,7 +203,7 @@ public struct MarkdownReader: View {
         // Disabled when the buffer is dirty (cache is keyed on disk mtime;
         // in-memory edits don't bump it, so a cache hit would surface a
         // pre-edit parse).
-        if !isDirty,
+        if !isDirty, statuses == nil,
            let url = noteURL,
            url.isFileURL,
            let mtime = Self.mtime(for: url),
@@ -210,9 +219,10 @@ public struct MarkdownReader: View {
         let snapshot = text
         let resolveBase = baseURL
         let cacheURL = noteURL
-        let canCache = !isDirty
+        let canCache = !isDirty && statuses == nil
+        let registry = statuses.map { StatusSet($0) }
         Task.detached(priority: .userInitiated) {
-            let document = MarkdownParser.parse(snapshot, baseURL: resolveBase)
+            let document = MarkdownParser.parse(snapshot, baseURL: resolveBase, statuses: registry)
             await MainActor.run {
                 // Only apply if no newer text has landed since we started.
                 if parsedFor == snapshot {

@@ -55,7 +55,8 @@ final class MarkdownDocumentNSTextView: NSTextView {
            let apply = owner.interaction.onTaskStatus {
             let src = storage.attribute(.lumiSourceText, at: hit.range.location, effectiveRange: nil) as? String ?? "[ ]"
             let m = TaskStatusText.marker(atStartOf: src) ?? .init(symbol: " ")
-            return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier) { change in apply(index, change) }
+            let set = owner.style?.statusSet ?? OpsLive.activeStatuses
+            return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier, set: set) { change in apply(index, change) }
         }
         return super.menu(for: event)
     }

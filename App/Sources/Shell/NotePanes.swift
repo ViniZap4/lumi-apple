@@ -327,7 +327,7 @@ struct SecondaryNotePane: View {
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                TableViewGate(leaf: leaf, path: path, revision: text.count, enabled: crossBook == nil) {
+                TableViewGate(leaf: leaf, path: path, revision: text.count) {
                 MarkdownReader(
                     title: title,
                     tags: local?.frontmatter.tags ?? [],
@@ -352,6 +352,9 @@ struct SecondaryNotePane: View {
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })
                 }
+                // A cross-book pane draws and cycles statuses with its own
+                // book's registry (SPEC-PARTE2 §3.1).
+                .environment(\.markdownStatuses, appState.paneStatuses(leaf))
             }
         }
     }
@@ -555,13 +558,15 @@ extension AppState {
     }
 
     func changePaneTaskStatus(_ index: Int, _ change: TaskStatusChange, leaf: PaneLeafID, path: String) {
+        // The pane's book registry and stamps (a cross-book pane: its own).
+        let book = paneBookSettings(leaf)
         if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable,
-           let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, index: index, change: change) {
+           let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, index: index, change: change, book: book) {
             editor.applyOpEdits(edits)
             return
         }
         if let local = localDocs.peek(paneDocKey(path, leaf: leaf)) {
-            guard let edits = MarkdownTasks.statusEdits(in: local.currentText, index: index, change: change) else { return }
+            guard let edits = MarkdownTasks.statusEdits(in: local.currentText, index: index, change: change, book: book) else { return }
             local.currentText = TextEdit.apply(edits, to: local.currentText)
             if !paneView(leaf).isEditing { local.save() }
             return
@@ -581,7 +586,7 @@ extension AppState {
             }
             return
         }
-        guard let edits = MarkdownTasks.statusEdits(in: s.text, index: index, change: change) else { return }
+        guard let edits = MarkdownTasks.statusEdits(in: s.text, index: index, change: change, book: book) else { return }
         fanout(for: s).applyExternal(edits, asOp: true)
     }
 

@@ -553,16 +553,13 @@ extension AppState {
     /// Plan multi-note op `op` over a local book and write it (new files
     /// create-only; rewrites through the live path when `live`). The
     /// op's result, or a pt-BR message.
+    /// `book`: a cross-book pane's book (its live buffers, its folder);
+    /// nil = the open book.
     func runLocalMultiOp(_ op: String, args: JV, root: URL, bookName: String, live: Bool,
-                         settings: BookDateSettings, onApplied: ((LocalOpPlan) -> Void)? = nil) async -> TemplateResult<JV?> {
-        var liveTexts: [String: String] = [:]
-        if live {
-            flushLocalDocs()
-            for p in localDocs.keys { if let t = liveNoteText(p) { liveTexts[p] = t } }
-            for l in [focusedLeaf] + noteLayout.leaves {
-                if let p = panePath(l), let e = editingEditor(for: p) { liveTexts[p] = e.buffer.text }
-            }
-        }
+                         settings: BookDateSettings, book: ProjectBook? = nil,
+                         onApplied: ((LocalOpPlan) -> Void)? = nil) async -> TemplateResult<JV?> {
+        let target = book ?? openProjectBook
+        let liveTexts: [String: String] = live ? self.liveTexts(in: target) : [:]
         let linkStyle = preferences.linkFormat
         let texts = liveTexts
         let planned = await Task.detached(priority: .userInitiated) { () -> TemplateResult<LocalOpPlan> in
@@ -584,7 +581,7 @@ extension AppState {
         }
         // Every rewrite must still match its note before anything is written.
         func current(_ path: String) -> String? {
-            if live { return liveNoteText(path) }
+            if live { return liveNoteText(path, in: target) }
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
             return try? String(contentsOf: url, encoding: .utf8)
         }
@@ -606,14 +603,14 @@ extension AppState {
         }
         for rw in plan.rewrites {
             if live {
-                if !applyNoteEdits(rw.path, rw.edits, before: rw.before) { return .failure("A nota mudou; tente de novo: \(rw.path)") }
+                if !applyNoteEdits(rw.path, rw.edits, before: rw.before, in: target) { return .failure("A nota mudou; tente de novo: \(rw.path)") }
             } else if let url = try? LumiOpenURL.localNoteURL(rw.path, in: root) {
                 do { try Data(rw.after.utf8).write(to: url, options: .atomic) } catch {
                     return .failure("Não foi possível gravar \(rw.path).")
                 }
             }
         }
-        if live, !plan.creates.isEmpty { explorer.rescanLocal(reveal: plan.creates.first?.path) }
+        if live, !plan.creates.isEmpty { localNotesAdded(in: target, reveal: plan.creates.first?.path) }
         onApplied?(plan)
         return .success(plan.result)
     }

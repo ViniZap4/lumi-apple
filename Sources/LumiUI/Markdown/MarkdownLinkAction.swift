@@ -84,4 +84,8 @@ public struct MarkdownTaskStatusAction {
 
 public extension EnvironmentValues {
     @Entry var markdownTaskStatus: MarkdownTaskStatusAction? = nil
+    /// The status registry of the note's book when it is not the open
+    /// book (a cross-book pane, SPEC-PARTE2 §3.1): the reader parses,
+    /// draws and offers statuses with it. nil = the open book's.
+    @Entry var markdownStatuses: [TaskStatus]? = nil
 }
