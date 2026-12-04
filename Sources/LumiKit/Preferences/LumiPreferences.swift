@@ -377,6 +377,17 @@ public final class LumiPreferences {
         didSet { store.set(Keys.linkFormat, linkFormat.rawValue) }
     }
 
+    /// "Idioma / Language": automatic (follows the system) or pinned.
+    /// Same key and values as the TUI's `config.yaml` (`language`).
+    /// Applied live: `L10n` reads it on every lookup and the root view
+    /// re-renders on change.
+    public var language: LumiLanguage {
+        didSet {
+            store.set(Keys.language, language.rawValue)
+            L10n.preference = language
+        }
+    }
+
     /// Per-device `.vimrc` — the safe subset (mappings, leader, a few
     /// `set` options), parsed and never executed (`Vimrc`). Saved to
     /// `~/.config/lumi/apple.vimrc`; editors pick up `parsedVimrc`.
@@ -452,6 +463,9 @@ public final class LumiPreferences {
         self.remindersEnabled = store.bool(Keys.remindersEnabled) ?? true
         self.previewReturnMovesCursor = store.bool(Keys.previewReturnMovesCursor) ?? false
         self.linkFormat = LinkFormat(rawValue: store.string(Keys.linkFormat) ?? "") ?? .markdown
+        let language = LumiLanguage.parse(store.string(Keys.language))
+        self.language = language
+        L10n.preference = language
         let rawTheme = store.string(Keys.themeMode) ?? ThemeMode.auto.rawValue
         self.themeMode = ThemeMode(rawValue: rawTheme) ?? .auto
         let rc = (try? String(contentsOf: store.vimrcURL, encoding: .utf8)).map(Vimrc.sanitize) ?? ""
@@ -536,6 +550,7 @@ public final class LumiPreferences {
         static let linkFormat = "link_format"
         static let onLaunch = "on_launch"
         static let onBookOpen = "on_book_open"
+        static let language = "language"
     }
 
     /// UserDefaults keys used by builds <= F.36. Kept here only for the

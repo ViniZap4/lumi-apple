@@ -195,6 +195,15 @@ struct SettingsSheet: View {
     private var generalSection: some View {
         @Bindable var prefs = appState.preferences
         VStack(alignment: .leading, spacing: 14) {
+            // "Idioma / Language" (i18n): automatic follows the system
+            // (pt* → pt-BR, else English); applies live.
+            pickerRow(
+                title: L("settings.language.title"),
+                detail: L("settings.language.detail"),
+                selection: $prefs.language,
+                options: LumiLanguage.allCases,
+                label: { $0.label }
+            )
             pickerRow(
                 title: "Ao abrir o lumi",
                 detail: "Início: saudação, Hoje em todos os livros, Recentes e Livros. Última nota aberta: o livro e a nota de antes, como estavam. Links lumi:// abrem sempre o destino.",

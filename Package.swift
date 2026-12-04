@@ -3,6 +3,8 @@ import PackageDescription
 
 let package = Package(
     name: "lumi-apple",
+    // UI copy: String Catalogs in LumiKit/Resources (pt-BR + en; L10n).
+    defaultLocalization: "en",
     platforms: [
         .iOS(.v18),
         // Phase 3 (Q4): the Mac requires macOS 26 (Foundation Models,
@@ -40,7 +42,10 @@ let package = Package(
                     condition: .when(platforms: [.macOS, .iOS, .macCatalyst])
                 )
             ],
-            path: "Sources/LumiKit"
+            path: "Sources/LumiKit",
+            // String Catalogs (`<table>.xcstrings`), one per UI area;
+            // looked up by `L10n` through Bundle.module.
+            resources: [.process("Resources")]
         ),
         .target(
             name: "LumiUI",

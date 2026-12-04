@@ -34,6 +34,9 @@ struct LumiApp: App {
                 .environment(appState)
                 .environment(\.theme, appState.theme.tokens)
                 .environment(\.markdownHrStyle, appState.preferences.hrStyle)
+                // Dates, numbers and plurals follow the "Idioma / Language"
+                // setting (L10n); reading it here keeps the scene live.
+                .environment(\.locale, L10n.locale)
                 // "Mostrar ícones de sites nos links" (off → globe).
                 .onChange(of: appState.preferences.showLinkFavicons, initial: true) { _, on in
                     FaviconCenter.shared.enabled = on
