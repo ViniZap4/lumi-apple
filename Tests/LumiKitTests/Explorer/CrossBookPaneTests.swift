@@ -1,0 +1,249 @@
+import Foundation
+import Testing
+@testable import LumiKit
+
+@Suite("Cross-book panes (SPEC-PARTE2 §3.1)")
+struct CrossBookPaneTests {
+    private let a = PaneContent.note(path: "a.md", view: .reading)
+    private let x = PaneContent.note(path: "x.md", view: .reading)
+
+    /// The open book's `a.md` with `x.md` of book "other" beside it.
+    private func withForeign() -> (PaneTree, PaneLeafID, PaneLeafID) {
+        var t = PaneTree(a)
+        let one = t.focused
+        let two = t.split(.vertical, content: x, book: "other")
+        return (t, one, two)
+    }
+
+    // MARK: Tree
+
+    @Test("a split with a book makes a cross-book leaf; ⌃w v from it repeats its book")
+    func splitCarriesBook() {
+        var (t, one, two) = withForeign()
+        #expect(t.book(one) == nil)
+        #expect(t.book(two) == "other" && t.isForeign(two))
+        #expect(t.foreignBooks == ["other"])
+        let three = t.split(.horizontal, target: two)
+        #expect(t.book(three) == "other")
+        // A split from the open book's pane with a note stays in the open book.
+        let four = t.split(.vertical, content: a, target: one)
+        #expect(t.book(four) == nil)
+        #expect(t.ownNotePanes == [one, four])
+    }
+
+    @Test("following a link inside keeps the book; opening one of the open book there drops it")
+    func setContentKeepsBook() {
+        var (t, _, two) = withForeign()
+        t.setContent(.note(path: "y.md", view: .reading), for: two)
+        #expect(t.book(two) == "other")
+        t.setBook(nil, for: two)
+        #expect(!t.isForeign(two))
+    }
+
+    @Test("the layout round-trips the book through JSON; old layouts decode without one")
+    func codableRoundTrip() throws {
+        let (t, _, two) = withForeign()
+        let data = try JSONEncoder().encode(t)
+        let json = String(decoding: data, as: UTF8.self)
+        #expect(json.contains("\"books\""))
+        let back = try JSONDecoder().decode(PaneTree.self, from: data)
+        #expect(back == t)
+        #expect(back.book(two) == "other")
+
+        // A layout saved before cross-book panes.
+        var plain = PaneTree(a)
+        plain.split(.vertical, content: x)
+        var obj = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(plain)) as? [String: Any])
+        obj["books"] = nil
+        let old = try JSONDecoder().decode(PaneTree.self, from: JSONSerialization.data(withJSONObject: obj))
+        #expect(old.foreignBooks.isEmpty)
+        #expect(old.leaves == plain.leaves)
+
+        // Junk books for unknown leaves are dropped.
+        var bad = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any])
+        bad["books"] = ["99": "ghost", String(two.raw): "other"]
+        let cleaned = try JSONDecoder().decode(PaneTree.self, from: JSONSerialization.data(withJSONObject: bad))
+        #expect(cleaned.foreignBooks == ["other"])
+    }
+
+    @Test("the layout store keeps the book")
+    func storeRoundTrip() throws {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("panes-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let (t, _, two) = withForeign()
+        PaneLayoutStore(url: url).save(t, forBook: "home")
+        let back = try #require(PaneLayoutStore(url: url).layout(forBook: "home"))
+        #expect(back.book(two) == "other")
+    }
+
+    // MARK: Never promoted
+
+    @Test("a cross-book pane never becomes the primary")
+    func neverPrimary() {
+        var (t, one, two) = withForeign()
+        #expect(t.mainLeaf == one)
+        t.setPrimary(two)
+        #expect(t.mainLeaf == one)
+        t.focus(two)
+        #expect(t.mainLeaf == one)
+        // The primary cannot be tagged with another book while it is the only own pane.
+        t.setBook("third", for: one)
+        #expect(!t.isForeign(one))
+    }
+
+    @Test("closing the primary hands it to a pane of the open book, never to a cross-book one")
+    func closeHeir() {
+        var (t, one, two) = withForeign()
+        let three = t.split(.horizontal, content: a, target: one)
+        t.focus(two)
+        let closed = t.close(one)
+        #expect(closed)
+        #expect(t.mainLeaf == three)
+        #expect(t.book(two) == "other")
+    }
+
+    @Test("closing the primary with only cross-book panes left, ⌃w o on one, open-here: its own book opens")
+    func opensOwnBookRules() {
+        let (t, one, two) = withForeign()
+        #expect(t.closeLeavesOnlyForeign(one))
+        #expect(CrossBookRules.opensOwnBook(.close, pane: one, in: t))
+        // Closing the cross-book pane itself is an ordinary close.
+        #expect(!CrossBookRules.opensOwnBook(.close, pane: two, in: t))
+        #expect(CrossBookRules.opensOwnBook(.only, pane: two, in: t))
+        #expect(!CrossBookRules.opensOwnBook(.only, pane: one, in: t))
+        #expect(CrossBookRules.opensOwnBook(.openHereInPrimary, pane: one, in: t))
+    }
+
+    @Test("⌃w o / only on the open book's pane drops the cross-book ones")
+    func onlyDropsBooks() {
+        var (t, one, _) = withForeign()
+        t.focus(one)
+        t.onlyNote()
+        #expect(t.foreignBooks.isEmpty && t.count == 1)
+        var (u, _, _) = withForeign()
+        u.focus(u.mainLeaf)
+        u.only()
+        #expect(u.foreignBooks.isEmpty)
+    }
+
+    @Test("restore: the open book's own tag goes, books gone from the device close, the primary is own")
+    func restored() throws {
+        var (t, one, two) = withForeign()
+        let three = t.split(.horizontal, content: x, target: two, book: "home")
+        let four = t.split(.horizontal, content: x, target: one, book: "gone")
+        let r = try #require(t.restored(home: "home", canOpen: { $0 != "gone" }))
+        #expect(!r.isForeign(three))
+        #expect(r.book(two) == "other")
+        #expect(!r.leaves.contains(four))
+        #expect(r.mainLeaf == one)
+
+        // Nothing of the open book left: start fresh.
+        var lone = PaneTree(x)
+        lone.split(.vertical, content: x, book: "other")
+        var only = PaneTree(a)
+        let f = only.split(.vertical, content: x, book: "other")
+        only.focus(f)
+        _ = only.close(only.leaves[0])
+        #expect(only.restored(home: "home", canOpen: { _ in true }) == nil)
+        #expect(lone.restored(home: "home", canOpen: { _ in true }) != nil)
+    }
+
+    @Test("prune keeps cross-book panes; pruneForeign closes gone notes, keeps unknowns")
+    func prune() {
+        var (t, _, two) = withForeign()
+        // The open book's list has no x.md: the cross-book pane stays.
+        #expect(t.prune { $0 == "a.md" }.isEmpty)
+        #expect(t.leaves.contains(two))
+        // Its book's list is not loaded yet: stays.
+        #expect(t.pruneForeign { _, _ in nil }.isEmpty)
+        #expect(t.pruneForeign { b, p in b == "other" && p == "x.md" }.isEmpty)
+        #expect(t.pruneForeign { _, _ in false } == [two])
+        #expect(t.count == 1 && t.foreignBooks.isEmpty)
+    }
+
+    // MARK: Link resolution per pane
+
+    @Test("links resolve in the pane's own book")
+    func linkScope() {
+        let (t, one, two) = withForeign()
+        let home = [ExplorerNote(id: "plan.md", path: "plan.md", title: "Plan")]
+        let other = [ExplorerNote(id: "n-1", path: "docs/plan.md", title: "Plano"),
+                     ExplorerNote(id: "n-2", path: "ideias.md", title: "Ideias")]
+        let scope = PaneBookScope(homeNotes: home) { $0 == "other" ? other : [] }
+        #expect(scope.book(of: two, in: t) == "other")
+        #expect(scope.book(of: one, in: t) == nil)
+        #expect(scope.classify("plan", from: one, fromPath: "a.md", in: t, wiki: true) == .note(home[0]))
+        #expect(scope.classify("plan", from: two, fromPath: "x.md", in: t, wiki: true) == .note(other[0]))
+        #expect(scope.classify("ideias.md", from: two, fromPath: "x.md", in: t) == .note(other[1]))
+        // Not in the open book.
+        if case .note = scope.classify("ideias.md", from: one, fromPath: "a.md", in: t) {
+            Issue.record("the open book has no ideias.md")
+        }
+    }
+
+    // MARK: Triggers
+
+    @Test("Início o: own book splits; another book goes beside the current book")
+    func inicioTriggers() {
+        // Same book, open with a note: split here.
+        #expect(CrossBookRules.inicioSplit(noteBook: "a", current: "a", open: "a", noteOpen: true) == .splitHere)
+        // Same book, nothing open: open the book (its opening), then split.
+        #expect(CrossBookRules.inicioSplit(noteBook: "a", current: "a", open: "a", noteOpen: false) == .openBookThenSplit(book: "a"))
+        // No current book at all.
+        #expect(CrossBookRules.inicioSplit(noteBook: "a", current: nil, open: nil, noteOpen: false) == .openBookThenSplit(book: "a"))
+        // Another book with the current one open: beside it, no move.
+        #expect(CrossBookRules.inicioSplit(noteBook: "b", current: "a", open: "a", noteOpen: true)
+                == .besideCurrent(current: "a", openFirst: false))
+        // Current book not open behind Início (launch): open it first.
+        #expect(CrossBookRules.inicioSplit(noteBook: "b", current: "a", open: nil, noteOpen: false)
+                == .besideCurrent(current: "a", openFirst: true))
+        // The current book cannot open (signed out): today's `o`.
+        #expect(CrossBookRules.inicioSplit(noteBook: "b", current: "a", open: nil, noteOpen: false, currentUsable: false)
+                == .openBookThenSplit(book: "b"))
+    }
+
+    @Test("calendar all-books: o / ⌃v beside without leaving; Enter or nothing beside opens its book")
+    func calendarTriggers() {
+        #expect(CrossBookRules.calendarOpen(noteBook: "a", open: "a", split: true, noteOpen: true) == .splitHere)
+        #expect(CrossBookRules.calendarOpen(noteBook: "b", open: "a", split: true, noteOpen: true)
+                == .besideCurrent(current: "a", openFirst: false))
+        #expect(CrossBookRules.calendarOpen(noteBook: "b", open: "a", split: false, noteOpen: true) == .openOwnBook)
+        #expect(CrossBookRules.calendarOpen(noteBook: "b", open: "a", split: true, noteOpen: false) == .openOwnBook)
+    }
+
+    // MARK: Foreign lists and keys
+
+    @Test("other books' lists load on demand, answer unknown until loaded, and drop with the pane")
+    @MainActor
+    func foreignLists() async {
+        var calls = 0
+        let lists = ForeignNoteLists { book in
+            calls += 1
+            if book == "bad" { throw URLError(.notConnectedToInternet) }
+            return [ExplorerNote(id: "x.md", path: "x.md"), ExplorerNote(id: "x.md", path: "x.md")]
+        }
+        #expect(lists.contains("x.md", in: "other") == nil)
+        await lists.ensure("other")
+        #expect(lists.notes("other").count == 1)
+        #expect(lists.contains("x.md", in: "other") == true)
+        #expect(lists.contains("y.md", in: "other") == false)
+        await lists.ensure("other")
+        #expect(calls == 1)
+        await lists.refresh("other")
+        #expect(calls == 2)
+        await lists.ensure("bad")
+        #expect(lists.contains("x.md", in: "bad") == nil)
+        lists.retain(["bad"])
+        #expect(lists.lists["other"] == nil)
+        lists.clear()
+        #expect(lists.lists.isEmpty)
+    }
+
+    @Test("cross-book keys round-trip and never parse a plain path")
+    func keys() {
+        let k = CrossBookKey.make(book: "b1", path: "dir/n.md")
+        #expect(CrossBookKey.parse(k)! == ("b1", "dir/n.md"))
+        #expect(CrossBookKey.parse("dir/n.md") == nil)
+        #expect(CrossBookKey.parse(CrossBookKey.make(book: "", path: "n.md")) == nil)
+    }
+}

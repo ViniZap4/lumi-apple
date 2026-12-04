@@ -148,8 +148,28 @@ public struct PaneTree: Hashable, Codable, Sendable {
     /// source + preview pair) fills the note area; the others are hidden,
     /// not closed. Never persisted (not in the coding keys).
     public private(set) var zoomed: PaneLeafID?
+    /// Cross-book panes (SPEC-PARTE2 §3.1): the book of a note pane that
+    /// is NOT the open book (web `PaneLeaf.vault`). Absent = the open
+    /// book. Sessions, presence, link resolution and the note list inside
+    /// the pane use this book; it is saved with the layout. Keyed by the
+    /// leaf's raw id (a plain JSON object on disk).
+    private var leafBooks: [Int: String] = [:]
 
-    private enum CodingKeys: String, CodingKey { case root, focused, previous, nextID, primary }
+    private enum CodingKeys: String, CodingKey { case root, focused, previous, nextID, primary, leafBooks = "books" }
+
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        root = try c.decode(PaneNode.self, forKey: .root)
+        focused = try c.decode(PaneLeafID.self, forKey: .focused)
+        previous = try c.decodeIfPresent(PaneLeafID.self, forKey: .previous)
+        nextID = try c.decode(Int.self, forKey: .nextID)
+        primary = try c.decodeIfPresent(PaneLeafID.self, forKey: .primary)
+        zoomed = nil
+        // Layouts saved before cross-book panes have no `books`.
+        let books = (try? c.decodeIfPresent([Int: String].self, forKey: .leafBooks)) ?? nil
+        let ids = Set(Self.leaves(root).filter { Self.isNote($0.1) }.map(\.0.raw))
+        leafBooks = (books ?? [:]).filter { ids.contains($0.key) && !$0.value.isEmpty }
+    }
 
     /// Most panes on screen at once (web `MAX_PANES`).
     public static let maxPanes = 8
@@ -223,8 +243,60 @@ public struct PaneTree: Hashable, Codable, Sendable {
 
     /// The primary note pane (falls back to the first note pane).
     public var mainLeaf: PaneLeafID {
-        if let primary, let c = content(primary), Self.isNote(c) { return primary }
-        return Self.leaves(root).first { Self.isNote($0.1) }?.0 ?? focused
+        if let primary, let c = content(primary), Self.isNote(c), !isForeign(primary) { return primary }
+        // A cross-book pane is never the primary (SPEC-PARTE2 §3.1).
+        return Self.leaves(root).first { Self.isNote($0.1) && !isForeign($0.0) }?.0
+            ?? Self.leaves(root).first { Self.isNote($0.1) }?.0 ?? focused
+    }
+
+    // MARK: Cross-book panes (SPEC-PARTE2 §3.1)
+
+    /// The other book a pane's note belongs to; nil = the open book.
+    public func book(_ id: PaneLeafID) -> String? { leafBooks[id.raw] }
+
+    /// The pane holds a note of another book than the open one.
+    public func isForeign(_ id: PaneLeafID) -> Bool { leafBooks[id.raw] != nil }
+
+    /// Move pane `id` to another book (nil: back to the open book). Only
+    /// note panes carry a book; the primary never does.
+    public mutating func setBook(_ book: String?, for id: PaneLeafID) {
+        guard let c = content(id), Self.isNote(c) else { return }
+        if let book, !book.isEmpty {
+            guard id != primary || notePanes.contains(where: { $0 != id && !isForeign($0) }) else { return }
+            leafBooks[id.raw] = book
+            if primary == id { primary = notePanes.first { $0 != id && !isForeign($0) } }
+        } else {
+            leafBooks[id.raw] = nil
+        }
+    }
+
+    /// The other books the panes on screen hold (sorted, unique).
+    public var foreignBooks: [String] { Array(Set(leafBooks.values)).sorted() }
+
+    /// Note panes of the open book, in visual order.
+    public var ownNotePanes: [PaneLeafID] { notePanes.filter { !isForeign($0) } }
+
+    /// Closing `id` would leave only cross-book panes (nothing of the open
+    /// book to stay primary): the caller opens that pane's book instead.
+    public func closeLeavesOnlyForeign(_ id: PaneLeafID) -> Bool {
+        let rest = notePanes.filter { $0 != id }
+        return !rest.isEmpty && rest.allSatisfy(isForeign)
+    }
+
+    /// A saved layout reopened for book `home`: panes of `home` itself
+    /// lose their book tag, panes of books no longer on this device
+    /// (`canOpen` false) close, and the primary is a pane of `home`.
+    /// nil when no pane of `home` is left (start from a fresh tree).
+    public func restored(home: String, canOpen: (String) -> Bool) -> PaneTree? {
+        var t = self
+        for (raw, b) in t.leafBooks where b == home { t.leafBooks[raw] = nil }
+        for id in t.notePanes {
+            guard let b = t.book(id), !canOpen(b) else { continue }
+            if t.notePanes.count > 1 { t.close(id) } else { t.leafBooks[id.raw] = nil }
+        }
+        guard let own = t.ownNotePanes.first else { return nil }
+        if let p = t.primary, t.ownNotePanes.contains(p) {} else { t.primary = own }
+        return t
     }
 
     static func isNote(_ c: PaneContent) -> Bool {
@@ -237,7 +309,7 @@ public struct PaneTree: Hashable, Codable, Sendable {
 
     /// Make `id` the primary pane (promote on close / focus hand-off).
     public mutating func setPrimary(_ id: PaneLeafID) {
-        guard let c = content(id), Self.isNote(c) else { return }
+        guard let c = content(id), Self.isNote(c), !isForeign(id) else { return }
         primary = id
     }
 
@@ -286,9 +358,13 @@ public struct PaneTree: Hashable, Codable, Sendable {
     /// Split `target` (default: the focused pane) along `axis`. The new
     /// pane holds `content` (default: the same content — vim's `⌃w v`)
     /// and goes after (right / below) the target. Returns its id.
+    /// `book`: the new pane holds a note of another book (a cross-book
+    /// pane, §3.1). Without `content` the new pane repeats the target and
+    /// its book.
     @discardableResult
     public mutating func split(_ axis: SplitAxis, content: PaneContent? = nil, target: PaneLeafID? = nil,
-                               ratio: Double = 0.5, focusNew: Bool = true, before: Bool = false) -> PaneLeafID {
+                               ratio: Double = 0.5, focusNew: Bool = true, before: Bool = false,
+                               book: String? = nil) -> PaneLeafID {
         let t = target ?? focused
         let id = PaneLeafID(nextID)
         nextID += 1
@@ -296,6 +372,7 @@ public struct PaneTree: Hashable, Codable, Sendable {
         let newContent = content ?? self.content(t) ?? .empty
         let r = min(1 - Self.minWeight, max(Self.minWeight, ratio))
         root = Self.splitUnit(root, target: t, axis: axis, newLeaf: .leaf(id, newContent), ratio: r, before: before)
+        if let b = book ?? (content == nil ? self.book(t) : nil), !b.isEmpty, Self.isNote(newContent) { leafBooks[id.raw] = b }
         if focusNew { focus(id) }
         return id
     }
@@ -316,9 +393,11 @@ public struct PaneTree: Hashable, Codable, Sendable {
             if let p = previous, remaining.contains(p) { focused = p } else { focused = leaves.first ?? focused }
         }
         if let p = previous, !remaining.contains(p) { previous = nil }
+        for gone in [target] + dependents { leafBooks[gone.raw] = nil }
         if let p = primary, !remaining.contains(p) {
+            // The heir is a pane of the open book (never a cross-book one).
             primary = nil
-            if let c = content(focused), Self.isNote(c) { primary = focused } else { primary = notePanes.first }
+            if let c = content(focused), Self.isNote(c), !isForeign(focused) { primary = focused } else { primary = ownNotePanes.first }
         }
         return true
     }
@@ -335,17 +414,33 @@ public struct PaneTree: Hashable, Codable, Sendable {
         }
         focused = keep
         previous = nil
-        primary = keep
+        leafBooks = leafBooks.filter { $0.key == keep.raw }
+        // The app opens a lone cross-book pane in its own book instead.
+        if !isForeign(keep) { primary = keep }
     }
 
-    /// Close every note pane whose note no longer exists (`exists` gets
-    /// the pane's path). The primary is never closed here — the app
-    /// closes its note itself. Returns the closed panes.
+    /// Close every note pane of the open book whose note no longer exists
+    /// (`exists` gets the pane's path). The primary is never closed here —
+    /// the app closes its note itself — and cross-book panes are checked
+    /// against their own book (`pruneForeign`). Returns the closed panes.
     @discardableResult
     public mutating func prune(_ exists: (String) -> Bool) -> [PaneLeafID] {
         var gone: [PaneLeafID] = []
-        for id in notePanes where id != mainLeaf {
+        for id in notePanes where id != mainLeaf && !isForeign(id) {
             if let path = notePath(id), !exists(path), notePanes.count > 1, close(id) { gone.append(id) }
+        }
+        return gone
+    }
+
+    /// Close the cross-book panes whose note is gone or whose book left
+    /// this device. `exists(book, path)` answers nil when it cannot tell
+    /// yet (that book's list is not loaded): the pane stays.
+    @discardableResult
+    public mutating func pruneForeign(_ exists: (_ book: String, _ path: String) -> Bool?) -> [PaneLeafID] {
+        var gone: [PaneLeafID] = []
+        for id in notePanes {
+            guard let b = book(id), let path = notePath(id), exists(b, path) == false else { continue }
+            if notePanes.count > 1, close(id) { gone.append(id) }
         }
         return gone
     }
@@ -361,6 +456,8 @@ public struct PaneTree: Hashable, Codable, Sendable {
         focused = keep
         previous = nil
         primary = keep
+        // A lone pane is the open book's.
+        leafBooks = [:]
     }
 
     /// Equal weights everywhere (`⌃w =`).
