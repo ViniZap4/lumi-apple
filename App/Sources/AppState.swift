@@ -236,6 +236,9 @@ final class AppState {
     /// Bumped when an index changed (boards re-read their chips).
     var projectIssueRevision = 0
     @ObservationIgnored var projectIssueLoads: [String: Task<Void, Never>] = [:]
+    /// The open local book's folder watch (edits from the TUI, `$EDITOR`,
+    /// a file sync refresh the project chips and tabs).
+    @ObservationIgnored var bookWatcher: BookFolderWatcher?
     /// Local books' writes from the project surfaces, for "Desfazer" / `u`.
     @ObservationIgnored var localChangesets: [String: LocalProjectChangeset] = [:]
     /// The issue note a card just opened (its header morphs in).
@@ -617,6 +620,7 @@ final class AppState {
     func setSession(_ new: VaultSession?) {
         session?.close()
         session = new
+        watchLocalBook(new?.rootURL)
     }
 
     /// Copy the current text selection to the pasteboard and trigger the
