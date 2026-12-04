@@ -87,6 +87,21 @@ final class EditorState {
         load(noteID: id, at: url, vaultRoot: vaultRoot)
     }
 
+    /// The body the file holds now (what `load` would put in the buffer);
+    /// nil when it cannot be read (gone, mid-write).
+    func diskBody(vaultRoot: URL) -> String? {
+        guard let url = noteURL else { return nil }
+        return (try? NoteFile.load(at: url, vaultRoot: vaultRoot))?.note.content
+    }
+
+    /// The file changed outside the app and the buffer takes it: the file
+    /// becomes the loaded baseline (text, frontmatter, mtime), so the
+    /// next save does not report a conflict.
+    func adoptDisk(vaultRoot: URL) {
+        guard let url = noteURL, let id = noteID else { return }
+        load(noteID: id, at: url, vaultRoot: vaultRoot)
+    }
+
     /// Drop all editor state. Call when the active vault changes or the app
     /// goes to a state where no note is selected.
     func reset() {

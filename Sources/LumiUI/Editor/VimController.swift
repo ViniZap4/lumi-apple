@@ -595,6 +595,20 @@ public final class VimController {
         showEngineSelection()
     }
 
+    /// The note changed on disk outside the app (a local book: the TUI,
+    /// `$EDITOR`, a sync) while this buffer had no unsaved changes: take
+    /// the file's text as one minimal ranged edit, like a peer's — the
+    /// cursor, marks and selection map through it, the viewport stays
+    /// put and what arrived flashes (DESIGN-LANGUAGE remote-edit flash).
+    /// Undo only reverts the user's own edits, so the snapshots taken on
+    /// the old text are dropped. Text-backed editors only (a live
+    /// document gets its changes from the CRDT).
+    public func applyExternalReload(_ text: String) {
+        guard document == nil, text != buffer.text, let edit = TextDiff.edit(from: buffer.text, to: text) else { return }
+        state.history = VimHistory()
+        applyIncoming([edit], isUndo: false)
+    }
+
     func commitLocal(_ edits: [TextEdit], applyToSurface: Bool, asOp: Bool = false, asAI: Bool = false) {
         localEditSeq &+= 1
         if applyToSurface { surface?.applyEdits(edits) }

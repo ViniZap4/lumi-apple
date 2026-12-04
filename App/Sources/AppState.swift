@@ -233,6 +233,8 @@ final class AppState {
     })
     @ObservationIgnored var foreignSessions: [String: VaultSession] = [:]
     @ObservationIgnored var foreignStores: [String: RemoteVaultsStore] = [:]
+    /// Folder watchers of cross-book panes' local books (outside edits).
+    @ObservationIgnored var foreignWatchers: [String: BookFolderWatcher] = [:]
     /// A project create dialog over the shell (no project pane in focus).
     var projectSheet: ProjectSheetModel?
     /// The Projeto note view per pane (Space P … switches its tab).

@@ -143,3 +143,26 @@ public final class BookFolderWatcher: @unchecked Sendable {
         return out
     }
 }
+
+/// What an open note's buffer does when its file changed outside the app
+/// (the TUI, `$EDITOR`, a file sync) — a local book, watched by
+/// `BookFolderWatcher`.
+public enum ExternalFileChange: Equatable, Sendable {
+    /// The file already says what the buffer says (a no-op write, or the
+    /// same edit made twice): adopt the file as the saved baseline.
+    case same
+    /// No unsaved changes: take the file's text live (the editor keeps
+    /// its cursor and scroll, mapped through the diff, and flashes what
+    /// arrived).
+    case reload
+    /// Unsaved changes: keep them — saving shows today's conflict flow
+    /// (reload or overwrite).
+    case keepConflict
+
+    /// `buffer`: the editor's text now; `baseline`: the text last loaded
+    /// or saved; `disk`: the file's text now.
+    public static func decide(buffer: String, baseline: String, disk: String) -> ExternalFileChange {
+        if disk == buffer { return .same }
+        return buffer == baseline ? .reload : .keepConflict
+    }
+}

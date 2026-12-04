@@ -67,6 +67,8 @@ extension AppState {
             if let s = foreignSessions[bookID] { return .local(root: s.rootURL) }
             guard let s = VaultSession.open(book: book, bookmark: books.bookmarks.bookmark(for: book.id)) else { return nil }
             foreignSessions[bookID] = s
+            // Edits made outside the app reach the pane (SPEC-PARTE2 §3.1).
+            watchForeignBook(bookID, root: s.rootURL)
             return .local(root: s.rootURL)
         case .bound:
             guard let vault = book.vaultUUID, let store = foreignStore(book) else { return nil }
@@ -229,6 +231,7 @@ extension AppState {
             foreignStores[b] = nil
         }
         for (b, s) in foreignSessions where !keep.contains(b) {
+            stopWatchingForeignBook(b)
             s.close()
             foreignSessions[b] = nil
         }

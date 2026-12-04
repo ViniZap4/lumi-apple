@@ -1,13 +1,21 @@
 import Foundation
 import LumiKit
+import LumiUI
 
 // Local books edited outside the app (the TUI, `$EDITOR`, a file sync):
 // the folder is watched with FSEvents and, once it has been quiet for a
-// moment, the project surfaces on screen re-read what changed — the issue
-// chips of a project's boards (`issue.list`) and the open project tabs.
-// The explorer rescans when a note appeared or went away. The app's own
-// saves are skipped (the surfaces already refresh after their writes), so
-// typing in a note never costs a re-read.
+// moment,
+//   - an open note with no unsaved changes takes the file's text live:
+//     the editor keeps its cursor and scroll (mapped through the diff)
+//     and flashes what arrived; with unsaved changes the buffer is kept
+//     and saving shows the conflict flow (reload or overwrite);
+//   - the project surfaces on screen re-read what changed — the issue
+//     chips of a project's boards (`issue.list`) and the open project
+//     tabs;
+//   - the explorer rescans when a note appeared or went away.
+// The app's own saves are skipped (the surfaces already refresh after
+// their writes), so typing in a note never costs a re-read. Cross-book
+// panes of a local book get the same watcher on that book's folder.
 
 extension AppState {
     /// Start (or stop, nil) watching the open local book's folder.
@@ -23,28 +31,101 @@ extension AppState {
     func localBookFilesChanged(_ paths: Set<String>) {
         guard case let .local(root) = explorer.source,
               root.standardizedFileURL.resolvingSymlinksInPath() == bookWatcher?.root else { return }
-        let external = paths.filter { !isOwnLocalWrite($0, root: root) }
+        let external = paths.filter { !isOwnLocalWrite($0, key: $0, root: root) }
         guard !external.isEmpty else { return }
+        reloadExternallyChanged(external, root: root, book: nil)
         // A note created or removed outside: the explorer lists it.
         let known = Set(explorer.tree.allNotes.map(\.path))
-        if external.contains(where: { !known.contains($0) || (try? LumiOpenURL.localNoteURL($0, in: root))
-            .map { !FileManager.default.fileExists(atPath: $0.path) } ?? false }) {
+        if external.contains(where: { !known.contains($0) || !Self.fileExists($0, in: root) }) {
             explorer.rescanLocal()
         }
         var projects = Set(projectIssueIndex.keys)
         for m in projectPanes.values { if let p = m.path { projects.insert(p) } }
         let touched = BookFolderWatcher.projectsTouched(by: external, projects: projects)
         guard !touched.isEmpty else { return }
-        for p in touched where projectIssueIndex[p] != nil { loadProjectIssues(p) }
+        for p in touched where projectIssueIndex[p] != nil { loadProjectIssues(p, soon: false) }
         for m in projectPanes.values where m.path.map(touched.contains) == true {
             Task { @MainActor in await m.changed() }
         }
     }
 
+    // MARK: Cross-book panes of local books
+
+    /// Watch a cross-book pane's local book folder (SPEC-PARTE2 §3.1).
+    func watchForeignBook(_ bookID: String, root: URL) {
+        foreignWatchers[bookID]?.stop()
+        let w = BookFolderWatcher(root: root) { [weak self] paths in self?.foreignBookFilesChanged(bookID, paths) }
+        foreignWatchers[bookID] = w.start() ? w : nil
+    }
+
+    func stopWatchingForeignBook(_ bookID: String) {
+        foreignWatchers[bookID]?.stop()
+        foreignWatchers[bookID] = nil
+    }
+
+    /// A quiet batch of changes in a cross-book pane's local book: its
+    /// open notes reload (or keep their unsaved edits), and its list
+    /// follows notes created or removed outside (a pane whose note went
+    /// away closes).
+    func foreignBookFilesChanged(_ bookID: String, _ paths: Set<String>) {
+        guard bookID != openBook?.id, let root = foreignSessions[bookID]?.rootURL else { return }
+        let external = paths.filter { !isOwnLocalWrite($0, key: CrossBookKey.make(book: bookID, path: $0), root: root) }
+        guard !external.isEmpty else { return }
+        reloadExternallyChanged(external, root: root, book: bookID)
+        transclusionsMayHaveChanged()
+        let known = Set(foreignNotes.notes(bookID).map(\.path))
+        if external.contains(where: { !known.contains($0) || !Self.fileExists($0, in: root) }) {
+            crossBookNotesChanged(bookID)
+        }
+    }
+
+    // MARK: Reloading open notes
+
+    /// Open buffers of notes changed on disk: take the file's text when
+    /// they have no unsaved changes (live, cursor kept, a remote-edit
+    /// flash), keep them otherwise (saving shows the conflict flow).
+    /// `book`: a cross-book pane's book (its buffers are pooled under a
+    /// `CrossBookKey`); nil = the open book.
+    func reloadExternallyChanged(_ paths: Set<String>, root: URL, book: String?) {
+        for p in paths {
+            let key = book.map { CrossBookKey.make(book: $0, path: p) } ?? p
+            guard let doc = localDocs.peek(key), Self.fileExists(p, in: root),
+                  let disk = doc.diskBody(vaultRoot: root) else { continue }
+            switch ExternalFileChange.decide(buffer: doc.currentText, baseline: doc.originalText, disk: disk) {
+            case .same:
+                doc.adoptDisk(vaultRoot: root)
+            case .reload:
+                // Every editor showing the buffer moves through the diff
+                // first (its binding then already matches the document).
+                for e in editors(forDocKey: key) { e.applyExternalReload(disk) }
+                doc.adoptDisk(vaultRoot: root)
+            case .keepConflict:
+                break
+            }
+        }
+    }
+
+    /// The text editors showing the pooled buffer `key` (any pane).
+    func editors(forDocKey key: String) -> [VimController] {
+        var seen = Set<ObjectIdentifier>()
+        var out: [VimController] = []
+        for l in [primaryLeaf] + noteLayout.leaves {
+            guard let p = panePath(l), paneDocKey(p, leaf: l) == key, let e = paneEditor(l),
+                  seen.insert(ObjectIdentifier(e)).inserted else { continue }
+            out.append(e)
+        }
+        return out
+    }
+
+    private static func fileExists(_ path: String, in root: URL) -> Bool {
+        guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return false }
+        return FileManager.default.fileExists(atPath: url.path)
+    }
+
     /// The file is what this app last wrote (an open note's own save):
     /// its modification time is the one the editor recorded.
-    private func isOwnLocalWrite(_ path: String, root: URL) -> Bool {
-        guard let doc = localDocs.peek(path), let loaded = doc.loadedMTime,
+    private func isOwnLocalWrite(_ path: String, key: String, root: URL) -> Bool {
+        guard let doc = localDocs.peek(key), let loaded = doc.loadedMTime,
               let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return false }
         return !NoteFile.hasChangedExternally(at: url, sinceLoadedAt: loaded, tolerance: 0)
     }
