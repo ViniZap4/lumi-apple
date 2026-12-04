@@ -1,6 +1,20 @@
 import SwiftUI
 import LumiKit
 
+/// An outside change of a plain editor's text (a local note reloaded from
+/// disk, a revert): the minimal ranged edit from what the view shows to
+/// the new text, and the selection mapped through it — the caret stays
+/// where the user had it, the viewport does not jump.
+public enum PlainTextReload {
+    public static func plan(from old: String, to new: String, selection: NSRange) -> (edit: TextEdit, selection: NSRange)? {
+        guard old != new, let edit = TextDiff.edit(from: old, to: new) else { return nil }
+        let mapped = PositionMapper.map(selection, through: [edit])
+        let len = (new as NSString).length
+        let loc = min(max(0, mapped.location), len)
+        return (edit, NSRange(location: loc, length: min(max(0, mapped.length), len - loc)))
+    }
+}
+
 #if canImport(AppKit)
 import AppKit
 
@@ -45,12 +59,20 @@ public struct PlainTextEditor: NSViewRepresentable {
         textView.textColor = NSColor(theme.text)
         textView.insertionPointColor = NSColor(theme.primary)
         if textView.string != text {
-            let selection = textView.selectedRange()
-            textView.string = text
-            // Restore caret if it's still in range; otherwise let it
-            // fall through to AppKit's default (end of buffer).
-            if selection.location <= (text as NSString).length {
-                textView.setSelectedRange(selection)
+            // An outside change (our own typing arrives equal): one
+            // minimal ranged edit, the caret mapped through it, no scroll.
+            if let r = PlainTextReload.plan(from: textView.string, to: text, selection: textView.selectedRange()),
+               let storage = textView.textStorage {
+                storage.beginEditing()
+                storage.replaceCharacters(in: NSRange(location: r.edit.location, length: r.edit.length), with: r.edit.replacement)
+                storage.endEditing()
+                textView.setSelectedRange(r.selection)
+                // Undo only reverts the user's own edits: the steps
+                // recorded on the old text would put the outside change back.
+                textView.undoManager?.removeAllActions(withTarget: textView)
+                textView.undoManager?.removeAllActions(withTarget: storage)
+            } else {
+                textView.string = text
             }
         }
         // One-shot first-responder grab so the user can type
@@ -109,10 +131,11 @@ public struct PlainTextEditor: UIViewRepresentable {
     public func updateUIView(_ textView: UITextView, context: Context) {
         textView.textColor = UIColor(theme.text)
         if textView.text != text {
-            let range = textView.selectedRange
-            textView.text = text
-            if range.location <= (text as NSString).length {
-                textView.selectedRange = range
+            if let r = PlainTextReload.plan(from: textView.text ?? "", to: text, selection: textView.selectedRange) {
+                textView.textStorage.replaceCharacters(in: NSRange(location: r.edit.location, length: r.edit.length), with: r.edit.replacement)
+                textView.selectedRange = r.selection
+            } else {
+                textView.text = text
             }
         }
     }

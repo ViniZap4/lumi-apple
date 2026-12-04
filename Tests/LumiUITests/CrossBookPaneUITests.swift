@@ -131,6 +131,34 @@ struct CrossBookPaneUITests {
         #expect(surface.remoteFlashes.count == 1)
     }
 
+    @Test("with vim off, an outside reload is one minimal edit and the caret stays on its text")
+    func plainReload() throws {
+        let old = "alfa\nbeta\ngama\n"
+        let new = "alfa\nlinha do TUI\nbeta\ngama\n"
+        let caret = NSRange(location: (old as NSString).range(of: "gama").location, length: 0)
+        let r = try #require(PlainTextReload.plan(from: old, to: new, selection: caret))
+        #expect(r.edit.length == 0 && r.edit.replacement == "linha do TUI\n")
+        #expect(r.selection.location == (new as NSString).range(of: "gama").location)
+        // A selection spanning the change grows with it; one after a
+        // deletion moves back; nothing to do for the same text.
+        let sel = NSRange(location: 0, length: (old as NSString).length)
+        #expect(PlainTextReload.plan(from: old, to: new, selection: sel)?.selection.length == (new as NSString).length)
+        let shorter = "beta\ngama\n"
+        #expect(PlainTextReload.plan(from: old, to: shorter, selection: caret)?.selection.location == (shorter as NSString).range(of: "gama").location)
+        #expect(PlainTextReload.plan(from: old, to: old, selection: caret) == nil)
+        // Applied to a text view: the storage changes in place, the caret
+        // follows, nothing else moves.
+        #if canImport(AppKit)
+        let tv = NSTextView()
+        tv.string = old
+        tv.setSelectedRange(caret)
+        tv.textStorage?.replaceCharacters(in: NSRange(location: r.edit.location, length: r.edit.length), with: r.edit.replacement)
+        tv.setSelectedRange(r.selection)
+        #expect(tv.string == new)
+        #expect((tv.string as NSString).substring(with: NSRange(location: tv.selectedRange().location, length: 4)) == "gama")
+        #endif
+    }
+
     @Test("a live (CRDT) editor never takes a file reload — its changes come from the document")
     func externalReloadSkipsDocuments() {
         let doc = ReloadDocument("abc")
