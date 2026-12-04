@@ -200,6 +200,6 @@ public enum ProjectVerbs {
 
     /// The toast after a verb.
     public static func done(_ verb: ProjectVerb, _ it: ProjectItem) -> String {
-        "\(it.label): \(verb == .archive ? "arquivado" : it.done ? "reaberto" : "concluído") (u desfaz)."
+        L(verb == .archive ? "projects.verb.archived" : it.done ? "projects.verb.reopened" : "projects.verb.completed", it.label)
     }
 }

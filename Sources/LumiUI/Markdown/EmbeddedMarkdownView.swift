@@ -72,7 +72,7 @@ public struct EmbeddedMarkdownView: View {
     private var fullBody: some View {
         Group {
             if depth >= EmbedDepth.cap {
-                placeholder(message: "embed depth limit (\(EmbedDepth.cap)) reached", url: url)
+                placeholder(message: L("markdown.embed.depth_limit", EmbedDepth.cap), url: url)
             } else if let parsed {
                 renderedContainer {
                     MarkdownView(parsed)
@@ -86,7 +86,7 @@ public struct EmbeddedMarkdownView: View {
             } else if let loadError {
                 placeholder(message: loadError, url: url)
             } else {
-                placeholder(message: "loading embed…", url: url)
+                placeholder(message: L("markdown.embed.loading"), url: url)
             }
         }
         .task(id: url) { await load() }

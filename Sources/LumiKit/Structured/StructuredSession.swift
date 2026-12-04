@@ -25,14 +25,14 @@ public extension StructuredSession {
     /// and alone.
     var structuredStatus: String? {
         if mode == .read {
-            if termination != nil { return "leitura ao vivo indisponível" }
-            if !hasSynced { return "conectando… (somente leitura)" }
-            return phase == .live ? "somente leitura · ao vivo" : "somente leitura · offline"
+            if termination != nil { return L("board.status.read_live_unavailable") }
+            if !hasSynced { return L("board.status.connecting_read_only") }
+            return phase == .live ? L("board.status.read_only_live") : L("board.status.read_only_offline")
         }
-        if termination == .lineageChanged { return "conflict copy saved" }
-        if termination != nil { return "live editing unavailable" }
-        if !isEditable { return "connecting… (read-only)" }
-        if phase != .live { return "offline" }
-        return peers.isEmpty ? nil : "\(peers.count + 1) editing"
+        if termination == .lineageChanged { return L("board.status.conflict_copy") }
+        if termination != nil { return L("board.status.live_unavailable") }
+        if !isEditable { return L("board.status.connecting_read_only") }
+        if phase != .live { return L("board.status.offline") }
+        return peers.isEmpty ? nil : L("board.status.editing", peers.count + 1)
     }
 }

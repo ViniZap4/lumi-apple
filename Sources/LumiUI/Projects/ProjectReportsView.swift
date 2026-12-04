@@ -21,19 +21,19 @@ struct ProjectReportsView: View {
                 if model.reportTable, let st { velocityTable(st) }
                 if !(st?.sprints ?? []).isEmpty {
                     HStack(spacing: LumiSpace.sp2) {
-                        Text("Sprint").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                        Text(L("projects.field.sprint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
                         Picker("", selection: Binding(get: { model.reportSprint }, set: { v in model.run { await $0.chooseReportSprint(v) } })) {
                             ForEach((st?.sprints ?? []).reversed()) { s in
-                                Text(s.name + (s.path == st?.current ? " · atual" : s.isClosed ? " · fechado" : "")).tag(s.path)
+                                Text(s.name + (s.path == st?.current ? L("projects.sprint.current_dot") : s.isClosed ? L("projects.sprint.closed_dot") : "")).tag(s.path)
                             }
                         }
                         .labelsHidden().fixedSize()
                     }
                     if let d = model.reportData {
                         HStack(alignment: .top, spacing: LumiSpace.sp3) {
-                            BurndownChart(points: d.status.burndown, today: model.today, title: "Burndown · \(d.name)")
+                            BurndownChart(points: d.status.burndown, today: model.today, title: L("projects.chart.burndown") + " · \(d.name)")
                                 .modifier(ChartFocus(on: model.reportChart == 0))
-                            BurnUpChart(points: ProjectSheetModel.burnUp(d), today: model.today, title: "Burn-up · \(d.name)")
+                            BurnUpChart(points: ProjectSheetModel.burnUp(d), today: model.today, title: L("projects.chart.burnup") + " · \(d.name)")
                                 .modifier(ChartFocus(on: model.reportChart == 1))
                         }
                         lanes(d)
@@ -72,9 +72,9 @@ struct ProjectReportsView: View {
         }
         return VStack(alignment: .leading, spacing: LumiSpace.sp2) {
             HStack {
-                Text("Trabalho por coluna (agora)").font(.system(size: LumiType.xs, weight: .semibold))
+                Text(L("projects.reports.work_by_lane")).font(.system(size: LumiType.xs, weight: .semibold))
                 Spacer()
-                Text("\(PMFormat.est(total)) pontos").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.points", PMFormat.est(total))).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             }
             GeometryReader { g in
                 HStack(spacing: 2) {
@@ -126,7 +126,7 @@ struct ProjectCreateDialog: View {
                 }
                 Spacer()
                 Button { model.cancelCreate() } label: { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(ramp.ink3).help("Cancelar (Esc)")
+                    .buttonStyle(.plain).foregroundStyle(ramp.ink3).help(L("projects.action.cancel_esc"))
             }
             .padding(LumiSpace.sp3)
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
@@ -140,8 +140,8 @@ struct ProjectCreateDialog: View {
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
             HStack {
                 Spacer()
-                Button("Cancelar") { model.cancelCreate() }.buttonStyle(.plain).font(.system(size: LumiType.xs)).keyboardShortcut(.cancelAction)
-                PMButton(title: model.busy ? "Criando…" : "Criar", primary: true) { submit() }
+                Button(L("projects.action.cancel")) { model.cancelCreate() }.buttonStyle(.plain).font(.system(size: LumiType.xs)).keyboardShortcut(.cancelAction)
+                PMButton(title: model.busy ? L("projects.action.creating") : L("projects.action.create"), primary: true) { submit() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(model.busy)
             }
@@ -175,64 +175,64 @@ struct ProjectCreateDialog: View {
         Grid(alignment: .topLeading, horizontalSpacing: LumiSpace.sp3, verticalSpacing: LumiSpace.sp3) {
             switch kind {
             case .project:
-                GridRow { field("name", "Nome", $model.form.name, placeholder: "Lumi App").gridCellColumns(2) }
+                GridRow { field("name", L("projects.field.name"), $model.form.name, placeholder: "Lumi App").gridCellColumns(2) }
                 GridRow {
-                    field("key", "Chave", Binding(get: { model.form.key }, set: { model.form.key = $0.uppercased(); keyTouched = true }),
-                          placeholder: "APP", hint: "Prefixo das issues: APP-1, APP-2…")
-                    choice("Cadência", $model.form.cadence, ProjectForms.cadences.map { ($0, PMFormat.cadence($0)) })
+                    field("key", L("projects.field.key"), Binding(get: { model.form.key }, set: { model.form.key = $0.uppercased(); keyTouched = true }),
+                          placeholder: "APP", hint: L("projects.form.key_hint"))
+                    choice(L("projects.field.cadence"), $model.form.cadence, ProjectForms.cadences.map { ($0, PMFormat.cadence($0)) })
                 }
-                GridRow { field("path", "Pasta", Binding(get: { model.form.path }, set: { model.form.path = $0; pathTouched = true })).gridCellColumns(2) }
-                GridRow { field("owner", "Responsável", $model.form.owner, placeholder: "ana") }
+                GridRow { field("path", L("projects.field.folder"), Binding(get: { model.form.path }, set: { model.form.path = $0; pathTouched = true })).gridCellColumns(2) }
+                GridRow { field("owner", L("projects.field.assignee"), $model.form.owner, placeholder: "ana") }
             case .sprint:
                 GridRow {
-                    field("start", "Início", $model.form.start, placeholder: model.today, hint: "Vazio = hoje")
-                    field("end", "Fim", $model.form.end, placeholder: "AAAA-MM-DD", hint: "Vazio = início + cadência")
+                    field("start", L("projects.field.start"), $model.form.start, placeholder: model.today, hint: L("projects.form.empty_today"))
+                    field("end", L("projects.field.end"), $model.form.end, placeholder: L("projects.form.date_placeholder"), hint: L("projects.form.empty_end"))
                 }
                 GridRow {
-                    field("name", "Nome", $model.form.name, placeholder: "2026-S49", hint: "Vazio = semana do início")
-                    field("capacity", "Capacidade (pontos)", $model.form.capacity, placeholder: "18")
+                    field("name", L("projects.field.name"), $model.form.name, placeholder: "2026-S49", hint: L("projects.form.empty_name"))
+                    field("capacity", L("projects.field.capacity"), $model.form.capacity, placeholder: "18")
                 }
-                GridRow { field("goal", "Objetivo", $model.form.goal).gridCellColumns(2) }
+                GridRow { field("goal", L("projects.field.goal"), $model.form.goal).gridCellColumns(2) }
             case .milestone:
-                GridRow { field("name", "Nome", $model.form.name, placeholder: "Beta").gridCellColumns(2) }
+                GridRow { field("name", L("projects.field.name"), $model.form.name, placeholder: "Beta").gridCellColumns(2) }
                 GridRow {
-                    field("due", "Prazo", $model.form.due, placeholder: "AAAA-MM-DD")
-                    field("goal", "Objetivo", $model.form.goal)
+                    field("due", L("projects.field.due"), $model.form.due, placeholder: L("projects.form.date_placeholder"))
+                    field("goal", L("projects.field.goal"), $model.form.goal)
                 }
-                GridRow { field("description", "Descrição", $model.form.description).gridCellColumns(2) }
+                GridRow { field("description", L("projects.field.description"), $model.form.description).gridCellColumns(2) }
             case .epic:
-                GridRow { field("name", "Nome", $model.form.name, placeholder: "Autenticação").gridCellColumns(2) }
+                GridRow { field("name", L("projects.field.name"), $model.form.name, placeholder: "Autenticação").gridCellColumns(2) }
                 GridRow {
-                    choice("Marco", $model.form.milestone, [("", "—")] + (st?.milestones ?? []).map { ($0.title, $0.title) })
-                    field("owner", "Responsável", $model.form.owner, placeholder: "ana")
+                    choice(L("projects.field.milestone"), $model.form.milestone, [("", "—")] + (st?.milestones ?? []).map { ($0.title, $0.title) })
+                    field("owner", L("projects.field.assignee"), $model.form.owner, placeholder: "ana")
                 }
                 GridRow {
-                    field("start", "Início", $model.form.start, placeholder: "AAAA-MM-DD")
-                    field("target", "Alvo", $model.form.target, placeholder: "AAAA-MM-DD")
+                    field("start", L("projects.field.start"), $model.form.start, placeholder: L("projects.form.date_placeholder"))
+                    field("target", L("projects.field.target"), $model.form.target, placeholder: L("projects.form.date_placeholder"))
                 }
                 GridRow {
-                    choice("Cor", $model.form.color, [("", "—")] + (1...6).map { (String($0), ["Vermelho", "Laranja", "Amarelo", "Verde", "Ciano", "Roxo"][$0 - 1]) })
+                    choice(L("projects.field.color"), $model.form.color, [("", "—")] + (1...6).map { (String($0), ["red", "orange", "yellow", "green", "cyan", "purple"].map { L("projects.color." + $0) }[$0 - 1]) })
                 }
-                GridRow { field("description", "Descrição", $model.form.description).gridCellColumns(2) }
+                GridRow { field("description", L("projects.field.description"), $model.form.description).gridCellColumns(2) }
             case .issue:
-                GridRow { field("title", "Título", $model.form.title, placeholder: "Exportar para PDF").gridCellColumns(2) }
+                GridRow { field("title", L("projects.field.title"), $model.form.title, placeholder: "Exportar para PDF").gridCellColumns(2) }
                 GridRow {
-                    field("est", "Estimativa", $model.form.est, placeholder: "3")
-                    field("assignee", "Responsável", $model.form.assignee, placeholder: "ana")
+                    field("est", L("projects.field.est"), $model.form.est, placeholder: "3")
+                    field("assignee", L("projects.field.assignee"), $model.form.assignee, placeholder: "ana")
                 }
                 GridRow {
-                    field("due", "Prazo", $model.form.due, placeholder: "AAAA-MM-DD")
-                    choice("Prioridade", $model.form.priority, [("", "—")] + ProjectForms.priorities.map { ($0, $0) })
+                    field("due", L("projects.field.due"), $model.form.due, placeholder: L("projects.form.date_placeholder"))
+                    choice(L("projects.field.priority"), $model.form.priority, [("", "—")] + ProjectForms.priorities.map { ($0, $0) })
                 }
                 GridRow {
-                    choice("Épico", $model.form.epic, [("", "—")] + (st?.epics ?? []).map { ($0.title, $0.title) })
-                    choice("Marco", $model.form.milestone, [("", "—")] + (st?.milestones ?? []).map { ($0.title, $0.title) })
+                    choice(L("projects.field.epic"), $model.form.epic, [("", "—")] + (st?.epics ?? []).map { ($0.title, $0.title) })
+                    choice(L("projects.field.milestone"), $model.form.milestone, [("", "—")] + (st?.milestones ?? []).map { ($0.title, $0.title) })
                 }
                 GridRow {
-                    choice("Sprint", $model.form.sprint, [("", "Backlog")] + (st?.sprints ?? []).filter { !$0.isClosed }.map { ($0.path, $0.name) },
-                           hint: "Sem sprint: o cartão vai para a primeira coluna do backlog.")
+                    choice(L("projects.field.sprint"), $model.form.sprint, [("", L("projects.backlog"))] + (st?.sprints ?? []).filter { !$0.isClosed }.map { ($0.path, $0.name) },
+                           hint: L("projects.form.no_sprint_hint"))
                 }
-                GridRow { field("labels", "Rótulos", $model.form.labels, placeholder: "ui, sync", hint: "Separados por vírgula").gridCellColumns(2) }
+                GridRow { field("labels", L("projects.field.labels"), $model.form.labels, placeholder: "ui, sync", hint: L("projects.form.comma_separated")).gridCellColumns(2) }
             }
         }
     }

@@ -131,13 +131,13 @@ struct AttachmentGate<Content: View>: View {
             case .loading:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("carregando…").font(.system(.callout)).foregroundStyle(theme.textDim)
+                    Text(L("markdown.media.loading")).font(.system(.callout)).foregroundStyle(theme.textDim)
                 }
                 .frame(maxWidth: .infinity, minHeight: 60)
             case let .ready(file, img):
                 content(file, img)
             case let .missing(name):
-                AttachmentChip(name: name, detail: "não encontrado", symbol: image ? "photo" : "doc", framed: !image)
+                AttachmentChip(name: name, detail: L("markdown.media.not_found"), symbol: image ? "photo" : "doc", framed: !image)
             case let .failed(msg):
                 AttachmentChip(name: displayName, detail: msg, symbol: "exclamationmark.triangle", framed: !image)
             }
@@ -161,19 +161,19 @@ struct AttachmentGate<Content: View>: View {
         case let .file(f):
             if image {
                 let data = await Task.detached(priority: .userInitiated) { try? Data(contentsOf: f) }.value
-                if let data, let img = PlatformImage(data: data) { state = .ready(f, img) } else { state = .failed("imagem ilegível") }
+                if let data, let img = PlatformImage(data: data) { state = .ready(f, img) } else { state = .failed(L("markdown.media.unreadable")) }
             } else {
                 state = .ready(f, nil)
             }
         case let .data(d, ext):
             if image {
-                if let img = PlatformImage(data: d) { state = .ready(nil, img) } else { state = .failed("imagem ilegível") }
+                if let img = PlatformImage(data: d) { state = .ready(nil, img) } else { state = .failed(L("markdown.media.unreadable")) }
             } else if let f = AttachmentCenter.tempFile(d, ext: ext) {
                 if let t = tempURL { try? FileManager.default.removeItem(at: t) }
                 tempURL = f
                 state = .ready(f, nil)
             } else {
-                state = .failed("não deu para abrir")
+                state = .failed(L("markdown.media.cannot_open"))
             }
         case let .missing(name):
             state = .missing(NoteTree.baseName(name))

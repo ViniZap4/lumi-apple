@@ -14,7 +14,7 @@ import LumiUI
 //     books, a local changeset (before / after texts, created files) on
 //     local books.
 
-/// A local book's project write, kept for "Desfazer" / `u`.
+/// A local book's project write, kept for L("projects.toast.undo") / `u`.
 struct LocalProjectChangeset {
     /// The book written (nil: the open book; else a cross-book pane's).
     var book: String? = nil
@@ -48,12 +48,12 @@ extension AppState {
     func revertProjectWrite(_ token: String, book: ProjectBook) async throws {
         if token.hasPrefix("local:") {
             guard case let .local(root) = book.source, let cs = localChangesets[token], cs.book == book.id else {
-                throw ProjectError("Nada para desfazer.")
+                throw ProjectError(L("projects.msg.nothing_to_undo"))
             }
             localChangesets[token] = nil
             for rw in cs.rewrites.reversed() {
                 guard let cur = liveNoteText(rw.path, in: book), cur == rw.after else {
-                    throw ProjectError("A nota mudou; não dá para desfazer: \(rw.path)", code: "conflict")
+                    throw ProjectError(L("projects.error.changed_no_undo", rw.path), code: "conflict")
                 }
             }
             for rw in cs.rewrites.reversed() {
@@ -70,7 +70,7 @@ extension AppState {
             if removed { localNotesAdded(in: book) }
             return
         }
-        guard case let .remote(vaultID) = book.source else { throw ProjectError("Nada para desfazer.") }
+        guard case let .remote(vaultID) = book.source else { throw ProjectError(L("projects.msg.nothing_to_undo")) }
         let opsExecutor = executor(for: book)
         do {
             let r = try await opsExecutor.revert(changesetID: token)
@@ -83,7 +83,7 @@ extension AppState {
         await refreshListing(of: book, vaultID: vaultID)
     }
 
-    /// A success toast with "Desfazer" when the write left a token.
+    /// A success toast with L("projects.toast.undo") when the write left a token.
     /// `book`: the book written (a cross-book pane's; nil = the open book).
     func offerProjectUndo(_ text: String, token: String?, book: ProjectBook? = nil, after: @escaping @MainActor () -> Void = {}) {
         guard let token else {
@@ -91,14 +91,14 @@ extension AppState {
             return
         }
         let book = book ?? openProjectBook
-        showToast(text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+        showToast(text, tone: .success, action: ShellToast.Action(title: L("projects.toast.undo")) { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 do {
                     try await self.revertProjectWrite(token, book: book)
-                    self.showToast("Desfeito", tone: .info)
+                    self.showToast(L("projects.toast.undone"), tone: .info)
                 } catch {
-                    self.showToast(ProjectError.message(error, fallback: "Não foi possível desfazer."), tone: .warning)
+                    self.showToast(ProjectError.message(error, fallback: L("projects.error.undo")), tone: .warning)
                 }
                 self.projectIssuesChanged()
                 for m in self.projectPanes.values { await m.changed() }
@@ -126,7 +126,7 @@ extension AppState {
             do {
                 for c in calls {
                     if let note = c.note {
-                        guard let text = texts[note] else { throw ProjectError("Nota não encontrada: \(note)", code: "not_found") }
+                        guard let text = texts[note] else { throw ProjectError(L("projects.error.note_not_found", note), code: "not_found") }
                         let ctx = TemplateContext.make(settings: settings, book: book, kind: Ops.kindOfPath(GS(note), GS(text)).str,
                                                        frontmatter: "inline", meta: Ops.readFrontmatter(GS(text)), path: note, linkStyle: linkStyle)
                         let out = try Ops.run(c.op, GS(text), c.args, ctx)
@@ -142,7 +142,7 @@ extension AppState {
                         let ctx = TemplateContext.make(settings: settings, book: book, frontmatter: "inline", linkStyle: linkStyle)
                         let plan = try LocalTemplateOps.plan(c.op, args: c.args, texts: texts, paths: Array(paths), ctx: ctx)
                         for cr in plan.creates {
-                            if texts[cr.path] != nil { throw ProjectError("\(cr.path) já existe.", code: "conflict") }
+                            if texts[cr.path] != nil { throw ProjectError(L("projects.error.exists", cr.path), code: "conflict") }
                             texts[cr.path] = cr.text
                             created[cr.path] = cr.text
                             paths.insert(cr.path)
@@ -159,7 +159,7 @@ extension AppState {
             } catch let e as ProjectError {
                 return .failure(e)
             } catch {
-                return .failure(ProjectError("Não foi possível planejar a operação."))
+                return .failure(ProjectError(L("projects.error.plan_op")))
             }
             var plan = LocalOpPlan()
             for p in created.keys.sorted() { plan.creates.append(.init(path: p, text: created[p]!)) }
@@ -176,7 +176,7 @@ extension AppState {
         case let .success(v): (plan, results) = v
         }
         for rw in plan.rewrites where liveNoteText(rw.path, in: target) != rw.before {
-            throw ProjectError("A nota mudou; tente de novo: \(rw.path)", code: "conflict")
+            throw ProjectError(L("projects.error.changed_retry", rw.path), code: "conflict")
         }
         var written: [URL] = []
         for c in plan.creates {
@@ -187,11 +187,11 @@ extension AppState {
                 written.append(url)
             } catch {
                 for u in written { try? FileManager.default.removeItem(at: u) }
-                throw ProjectError("Não foi possível criar \(c.path).")
+                throw ProjectError(L("projects.error.create_path", c.path))
             }
         }
         for rw in plan.rewrites where !applyNoteEdits(rw.path, rw.edits, before: rw.before, in: target) {
-            throw ProjectError("A nota mudou; tente de novo: \(rw.path)", code: "conflict")
+            throw ProjectError(L("projects.error.changed_retry", rw.path), code: "conflict")
         }
         if !plan.creates.isEmpty { localNotesAdded(in: target) }
         return (results, recordLocalChangeset(plan, book: target))
@@ -256,7 +256,7 @@ extension AppState {
             do {
                 _ = try await backend.batch(calls.map { ProjectVerbCall(op: "card.promote", args: $0) })
                 guard let self else { return }
-                self.offerProjectUndo("\(n) \(n == 1 ? "cartão virou issue" : "cartões viraram issues").", token: backend.undoToken(), book: book)
+                self.offerProjectUndo(L("projects.toast.cards_promoted", n), token: backend.undoToken(), book: book)
                 if book.isForeign {
                     if let p = self.projectOfBoard(board, leaf: leaf) { self.loadProjectIssues(self.projectIssueKey(p, leaf: leaf), soon: true) }
                 } else {
@@ -264,7 +264,7 @@ extension AppState {
                 }
                 for m in self.projectPanes.values { await m.changed() }
             } catch {
-                self?.showToast(ProjectError.message(error, fallback: "Não foi possível converter os cartões."), tone: .warning)
+                self?.showToast(ProjectError.message(error, fallback: L("projects.error.promote_cards")), tone: .warning)
             }
         }
     }

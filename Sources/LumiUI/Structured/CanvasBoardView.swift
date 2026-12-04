@@ -241,7 +241,7 @@ public struct CanvasBoardView: View {
                 let mid = CanvasGeometry.toScreen(v, CanvasGeometry.edgeGeometry(e, a.rect, b.rect).mid)
                 Group {
                     if model.editing == .edge(id: e.id) {
-                        TextField("Label", text: $model.draft)
+                        TextField(L("canvas.edge.label"), text: $model.draft)
                             .textFieldStyle(.plain)
                             .font(.caption)
                             .frame(width: 140)
@@ -338,7 +338,7 @@ public struct CanvasBoardView: View {
         HStack(spacing: 10) {
             Image(systemName: "square.on.square.dashed")
                 .foregroundStyle(theme.accent)
-            Text(title.isEmpty ? "Canvas" : title)
+            Text(title.isEmpty ? L("canvas.title") : title)
                 .font(.headline)
                 .foregroundStyle(theme.text)
                 .lineLimit(1)
@@ -357,15 +357,15 @@ public struct CanvasBoardView: View {
             Spacer(minLength: 8)
             if model.hasSelection && model.isEditable { palette }
             HStack(spacing: 2) {
-                iconButton("minus", help: "Zoom out (_ zo ⌘-)") { model.zoom(by: 1 / CanvasGeometry.zoomStep) }
+                iconButton("minus", help: L("canvas.zoom.out")) { model.zoom(by: 1 / CanvasGeometry.zoomStep) }
                 Text("\(Int((v.zoom * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(theme.textDim)
                     .frame(width: 42)
-                iconButton("plus", help: "Zoom in (+ = zi ⌘+)") { model.zoom(by: CanvasGeometry.zoomStep) }
-                iconButton("arrow.up.left.and.arrow.down.right", help: "Fit (0)") { model.fitAll() }
+                iconButton("plus", help: L("canvas.zoom.in")) { model.zoom(by: CanvasGeometry.zoomStep) }
+                iconButton("arrow.up.left.and.arrow.down.right", help: L("canvas.zoom.fit")) { model.fitAll() }
             }
-            if let onSource { ViewToggle(selection: "Canvas", onSource: onSource) }
+            if let onSource { ViewToggle(selection: L("canvas.title"), onSource: onSource) }
         }
         .padding(.horizontal, 14)
         .frame(height: CanvasBoardModel.toolbarHeight)
@@ -389,15 +389,15 @@ public struct CanvasBoardView: View {
             }
             if model.hasSelection && model.isEditable { palette }
             HStack(spacing: 2) {
-                iconButton("minus", help: "Zoom out (_ zo ⌘-)") { model.zoom(by: 1 / CanvasGeometry.zoomStep) }
+                iconButton("minus", help: L("canvas.zoom.out")) { model.zoom(by: 1 / CanvasGeometry.zoomStep) }
                 Text("\(Int((v.zoom * 100).rounded()))%")
                     .font(.caption.monospacedDigit())
                     .foregroundStyle(theme.textDim)
                     .frame(width: 42)
-                iconButton("plus", help: "Zoom in (+ = zi ⌘+)") { model.zoom(by: CanvasGeometry.zoomStep) }
-                iconButton("arrow.up.left.and.arrow.down.right", help: "Fit (0)") { model.fitAll() }
+                iconButton("plus", help: L("canvas.zoom.in")) { model.zoom(by: CanvasGeometry.zoomStep) }
+                iconButton("arrow.up.left.and.arrow.down.right", help: L("canvas.zoom.fit")) { model.fitAll() }
             }
-            if let onSource { ViewToggle(selection: "Canvas", onSource: onSource) }
+            if let onSource { ViewToggle(selection: L("canvas.title"), onSource: onSource) }
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(theme.background.opacity(0.92)))
@@ -413,13 +413,13 @@ public struct CanvasBoardView: View {
                     Circle().fill(StructuredStyle.preset(n)).frame(width: 13, height: 13)
                 }
                 .buttonStyle(.plain)
-                .help("\(StructuredStyle.presetNames[n - 1]) (c\(n))")
+                .help("\(StructuredStyle.presetLabels[n - 1]) (c\(n))")
             }
             Button { model.setColor(nil) } label: {
                 Image(systemName: "circle.slash").font(.system(size: 12)).foregroundStyle(theme.textDim)
             }
             .buttonStyle(.plain)
-            .help("No color (c0)")
+            .help(L("canvas.color.none_help"))
         }
         .padding(.horizontal, 8).padding(.vertical, 4)
         .background(Capsule().fill(theme.muted.opacity(0.14)))
@@ -464,10 +464,10 @@ public struct CanvasBoardView: View {
                 .allowsHitTesting(false)
             }
             if state == .readingWritable, let edit = model.onRequestEdit {
-                Button("Editar", action: edit)
+                Button(L("canvas.edit"), action: edit)
                     .controlSize(.small)
                     .padding(.top, 4)
-                    .help("Edit mode (e · ⌘E)")
+                    .help(L("canvas.edit_help"))
             }
         }
         .padding(24)
@@ -481,7 +481,7 @@ public struct CanvasBoardView: View {
         guard model.isEditable, model.upload != nil else { return false }
         let files = urls.filter { $0.isFileURL && CanvasBoardModel.droppable($0.lastPathComponent) }
         guard !files.isEmpty else {
-            model.flash("Tipo não suportado: imagens, vídeo, áudio ou PDF")
+            model.flash(L("canvas.drop.unsupported"))
             return false
         }
         let at = model.world(location)
@@ -499,7 +499,7 @@ public struct CanvasBoardView: View {
         }
     }
 
-    /// "Enviar arquivo do Mac…": an open panel inside the app.
+    /// L("canvas.upload.from_mac"): an open panel inside the app.
     private func chooseFiles() {
         #if canImport(AppKit)
         let at = model.picker?.at ?? model.centerWorld
@@ -508,10 +508,10 @@ public struct CanvasBoardView: View {
         panel.canChooseDirectories = false
         panel.allowedContentTypes = [.image]
         panel.prompt = "Enviar"
-        panel.message = "Imagens para o canvas (vão para attachments/)"
+        panel.message = L("canvas.upload.message")
         guard panel.runModal() == .OK else { return }
         let files = panel.urls.filter { CanvasBoardModel.droppable($0.lastPathComponent) }
-        guard !files.isEmpty else { return model.flash("Tipo não suportado") }
+        guard !files.isEmpty else { return model.flash(L("canvas.drop.unsupported_short")) }
         Task { await model.uploadAndAdd(Self.read(files), at: at) }
         #endif
     }
@@ -521,7 +521,7 @@ public struct CanvasBoardView: View {
         if model.uploading > 0 {
             HStack(spacing: 8) {
                 ProgressView().controlSize(.small)
-                Text(model.uploading == 1 ? "enviando…" : "enviando \(model.uploading) arquivos…")
+                Text(model.uploading == 1 ? L("canvas.upload.sending") : L("canvas.upload.sending_n", model.uploading))
             }
             .font(.callout)
             .foregroundStyle(theme.text)
@@ -563,15 +563,15 @@ public struct CanvasBoardView: View {
                 Button(action: chooseFiles) {
                     HStack(spacing: 8) {
                         Image(systemName: "square.and.arrow.up").foregroundStyle(theme.accent)
-                        Text("Enviar arquivo do Mac…").foregroundStyle(theme.text)
+                        Text(L("canvas.upload.from_mac")).foregroundStyle(theme.text)
                         Spacer()
-                        Text("vai para attachments/").font(.caption).foregroundStyle(theme.textDim)
+                        Text(L("canvas.upload.goes_to")).font(.caption).foregroundStyle(theme.textDim)
                     }
                     .padding(.horizontal, 10).padding(.vertical, 7)
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Escolher imagens no Mac e enviar para o livro")
+                .help(L("canvas.upload.help"))
                 Divider().overlay(theme.separator)
             }
             ScrollView {
@@ -608,17 +608,17 @@ public struct CanvasBoardView: View {
 
     private var pickerPlaceholder: String {
         switch model.picker?.kind {
-        case .link?: return "Cole um link (https://…) e Enter"
-        case .image?: return "Imagem do livro (ou digite o caminho)…"
-        default: return "Adicionar uma nota ao canvas…"
+        case .link?: return L("canvas.picker.link")
+        case .image?: return L("canvas.picker.image")
+        default: return L("canvas.picker.note")
         }
     }
 
     private var pickerEmpty: String {
         switch model.picker?.kind {
-        case .link?: return "Enter adiciona o link como cartão"
-        case .image?: return "Nenhuma imagem listada: digite o caminho (ex.: anexos/foto.png)"
-        default: return "Nenhuma nota"
+        case .link?: return L("canvas.picker.link_hint")
+        case .image?: return L("canvas.picker.no_images")
+        default: return L("canvas.picker.no_notes")
         }
     }
 
@@ -630,13 +630,13 @@ public struct CanvasBoardView: View {
     private var addBar: some View {
         if model.isEditable && model.picker == nil {
             HStack(spacing: 2) {
-                addButton("Texto", "text.alignleft", "Novo cartão de texto (a t)") { model.add(.text) }
-                addButton("Nota…", "doc.text", "Adicionar nota (a f)") { model.add(.note) }
-                addButton("Link", "link", "Adicionar link") { model.add(.link) }
-                addButton("Grupo", "square.dashed", "Novo grupo") { model.add(.group) }
-                addButton("Imagem", "photo", "Adicionar imagem") { model.add(.image) }
+                addButton(L("canvas.add.text"), "text.alignleft", L("canvas.add.text_help")) { model.add(.text) }
+                addButton(L("canvas.add.note"), "doc.text", L("canvas.add.note_help")) { model.add(.note) }
+                addButton(L("canvas.add.link"), "link", L("canvas.add.link_help")) { model.add(.link) }
+                addButton(L("canvas.add.group"), "square.dashed", L("canvas.add.group_help")) { model.add(.group) }
+                addButton(L("canvas.add.image"), "photo", L("canvas.add.image_help")) { model.add(.image) }
                 Divider().frame(height: 14)
-                addButton("Linha do tempo", "calendar.day.timeline.left", "Organizar por data: colunas por dia, linhas por cor (desfaz com u)") {
+                addButton(L("canvas.add.timeline"), "calendar.day.timeline.left", L("canvas.add.timeline_help")) {
                     model.layoutTimeline()
                 }
             }
@@ -668,10 +668,10 @@ public struct CanvasBoardView: View {
             HStack(spacing: 2) {
                 Menu {
                     ForEach(1...6, id: \.self) { i in
-                        Button(StructuredStyle.presetNamesPT[i - 1]) { model.setColor(String(i)) }
+                        Button(StructuredStyle.presetLabels[i - 1]) { model.setColor(String(i)) }
                     }
                     Divider()
-                    Button("Sem cor") { model.setColor(nil) }
+                    Button(L("canvas.color.none")) { model.setColor(nil) }
                 } label: {
                     Circle()
                         .fill(StructuredStyle.color(Canvas.color(n.color)) ?? theme.muted.opacity(0.5))
@@ -684,14 +684,14 @@ public struct CanvasBoardView: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Cor (c1–c6, c0)")
+                .help(L("canvas.color.help"))
                 if n.type == .text || n.type == .group {
-                    barButton("pencil", "Editar (Enter)") { model.startEdit(n) }
+                    barButton("pencil", L("canvas.bar.edit")) { model.startEdit(n) }
                 }
                 if n.type == .link || (n.type == .file && !CanvasBoardModel.isImagePath(n.file) && !CanvasBoardModel.isMediaPath(n.file)) {
-                    barButton("arrow.up.right.square", "Abrir (g f · ⌘-clique ao lado)") { model.open(n, split: Self.commandDown) }
+                    barButton("arrow.up.right.square", L("canvas.bar.open")) { model.open(n, split: Self.commandDown) }
                 }
-                barButton("trash", "Excluir (d · desfaz com u)", tint: theme.error) { model.deleteSelection() }
+                barButton("trash", L("canvas.bar.delete"), tint: theme.error) { model.deleteSelection() }
             }
             .padding(.horizontal, 4).padding(.vertical, 2)
             .background(Capsule().fill(theme.background.opacity(0.96)))
@@ -845,7 +845,7 @@ struct CanvasNodeCard: View {
                 .stroke((tint ?? theme.border).opacity(0.7), lineWidth: 1.5)
             Group {
                 if let editing {
-                    TextField("Rótulo do grupo", text: editing)
+                    TextField(L("canvas.group.label"), text: editing)
                         .textFieldStyle(.plain)
                         .focused(field)
                         .onSubmit(onCommit)
@@ -916,8 +916,8 @@ struct CanvasNodeCard: View {
     static func mediaLabel(_ p: String) -> String {
         switch (p as NSString).pathExtension.lowercased() {
         case "pdf": return "PDF"
-        case "mp3", "m4a", "ogg", "wav": return "áudio"
-        default: return "vídeo"
+        case "mp3", "m4a", "ogg", "wav": return L("canvas.media.audio")
+        default: return L("canvas.media.video")
         }
     }
 
@@ -962,7 +962,7 @@ struct CanvasNodeCard: View {
         switch node.type {
         case .text:
             if let editing {
-                TextField("Texto (markdown)", text: editing, axis: .vertical)
+                TextField(L("canvas.text.placeholder"), text: editing, axis: .vertical)
                     .textFieldStyle(.plain)
                     .font(.system(size: 14))
                     .focused(field)
@@ -989,7 +989,7 @@ struct CanvasNodeCard: View {
                                        symbol: Self.mediaSymbol(node.file))
                             .padding(12)
                     } else {
-                        Text(node.file.isEmpty ? "Sem arquivo" : "Nota não encontrada: \(node.file)")
+                        Text(node.file.isEmpty ? L("canvas.file.none") : L("canvas.file.not_found", node.file))
                             .font(.callout)
                             .foregroundStyle(theme.textDim)
                             .padding(12)
@@ -1142,8 +1142,8 @@ struct CanvasInvalidBanner: View {
     @Environment(\.theme) private var theme
 
     static func headline(_ loc: CanvasErrorLocation?) -> String {
-        guard let loc else { return "JSON inválido" }
-        return "JSON inválido na linha \(loc.line), coluna \(loc.column)"
+        guard let loc else { return L("canvas.invalid.json") }
+        return L("canvas.invalid.json_at", loc.line, loc.column)
     }
 
     var body: some View {
@@ -1154,11 +1154,11 @@ struct CanvasInvalidBanner: View {
                 Text(Self.headline(model.invalidLocation))
                     .font(.callout.weight(.semibold))
                     .foregroundStyle(theme.text)
-                Text("Mostrando a última versão válida, somente leitura.")
+                Text(L("canvas.invalid.showing_last"))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
                 if model.twoDocuments != nil {
-                    Text("O arquivo tem dois canvases seguidos (provavelmente duas edições simultâneas).")
+                    Text(L("canvas.invalid.two_documents"))
                         .font(.caption)
                         .foregroundStyle(theme.textDim)
                 } else if let detail = model.invalidLocation?.message ?? model.invalid?.replacingOccurrences(of: "Invalid JSON: ", with: "") {
@@ -1171,22 +1171,22 @@ struct CanvasInvalidBanner: View {
             }
             Spacer(minLength: 8)
             if let onSource {
-                Button(model.invalidLocation.map { "Abrir Source (linha \($0.line))" } ?? "Abrir Source", action: onSource)
+                Button(model.invalidLocation.map { L("canvas.invalid.open_source_line", $0.line) } ?? L("canvas.invalid.open_source"), action: onSource)
                     .buttonStyle(.borderless)
-                    .help("Abre o Source com o cursor no erro")
+                    .help(L("canvas.invalid.open_source_help"))
             }
             if model.canKeepNewerDocument {
-                Button("Manter a versão mais recente") { model.keepNewerDocument() }
+                Button(L("canvas.invalid.keep_newer")) { model.keepNewerDocument() }
                     .buttonStyle(.bordered)
                     .controlSize(.small)
-                    .help("Desfaz com u ou ⌘Z")
+                    .help(L("canvas.invalid.undo_help"))
             }
             if model.canRestoreLastValid {
-                Button("Restaurar última versão válida") { model.restoreLastValid() }
+                Button(L("canvas.invalid.restore")) { model.restoreLastValid() }
                     .buttonStyle(.borderedProminent)
                     .controlSize(.small)
                     .tint(theme.warning)
-                    .help("Desfaz com u ou ⌘Z")
+                    .help(L("canvas.invalid.undo_help"))
             }
         }
         .padding(.horizontal, 14).padding(.vertical, 8)
@@ -1207,13 +1207,13 @@ struct CanvasAttachmentImage: View {
                 if let img {
                     Image(platformImage: img).resizable().scaledToFit()
                 } else {
-                    AttachmentChip(name: NoteTree.baseName(path), detail: "imagem ilegível").padding(12)
+                    AttachmentChip(name: NoteTree.baseName(path), detail: L("canvas.image.unreadable")).padding(12)
                 }
             }
             // Canvas file paths are book paths (Obsidian): no note folder.
             .environment(\.markdownEmbedHost, nil)
         } else {
-            AttachmentChip(name: NoteTree.baseName(path), detail: "sem acesso aos anexos").padding(12)
+            AttachmentChip(name: NoteTree.baseName(path), detail: L("canvas.image.no_access")).padding(12)
         }
     }
 }

@@ -48,7 +48,7 @@ final class HeadingLinkAffordance {
             b.removeFromSuperview()
             host.addSubview(b)
         }
-        b.toolTip = "Copiar link para este título (⌥: transclusão)"
+        b.toolTip = L("markdown.heading.copy_link_help")
         button = b
         self.heading = heading
         b.needsDisplay = true
@@ -107,7 +107,7 @@ final class HeadingLinkAffordance {
         }
 
         override func accessibilityRole() -> NSAccessibility.Role? { .button }
-        override func accessibilityLabel() -> String? { "Copiar link para este título" }
+        override func accessibilityLabel() -> String? { L("markdown.heading.copy_link") }
         override func isAccessibilityElement() -> Bool { true }
     }
 }

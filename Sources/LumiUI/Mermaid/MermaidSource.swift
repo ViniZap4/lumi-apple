@@ -1,3 +1,4 @@
+import LumiKit
 import Foundation
 
 /// Fence detection + diagram classification for Mermaid sources. Pure
@@ -32,29 +33,29 @@ public enum MermaidSource {
         /// Human name used in accessibility labels and the zoom sheet.
         public var displayName: String {
             switch self {
-            case .flowchart: return "Flowchart"
-            case .sequence: return "Sequence diagram"
-            case .classDiagram: return "Class diagram"
-            case .state: return "State diagram"
-            case .entityRelationship: return "Entity relationship diagram"
-            case .gantt: return "Gantt chart"
-            case .pie: return "Pie chart"
-            case .journey: return "User journey"
-            case .gitGraph: return "Git graph"
-            case .mindmap: return "Mind map"
-            case .timeline: return "Timeline"
-            case .quadrant: return "Quadrant chart"
-            case .requirement: return "Requirement diagram"
-            case .c4: return "C4 diagram"
-            case .sankey: return "Sankey diagram"
-            case .xyChart: return "XY chart"
-            case .block: return "Block diagram"
-            case .packet: return "Packet diagram"
-            case .architecture: return "Architecture diagram"
-            case .kanban: return "Kanban diagram"
-            case .radar: return "Radar chart"
-            case .treemap: return "Treemap"
-            case .unknown: return "Diagram"
+            case .flowchart: return L("mermaid.kind.flowchart")
+            case .sequence: return L("mermaid.kind.sequence")
+            case .classDiagram: return L("mermaid.kind.classdiagram")
+            case .state: return L("mermaid.kind.state")
+            case .entityRelationship: return L("mermaid.kind.entityrelationship")
+            case .gantt: return L("mermaid.kind.gantt")
+            case .pie: return L("mermaid.kind.pie")
+            case .journey: return L("mermaid.kind.journey")
+            case .gitGraph: return L("mermaid.kind.gitgraph")
+            case .mindmap: return L("mermaid.kind.mindmap")
+            case .timeline: return L("mermaid.kind.timeline")
+            case .quadrant: return L("mermaid.kind.quadrant")
+            case .requirement: return L("mermaid.kind.requirement")
+            case .c4: return L("mermaid.kind.c4")
+            case .sankey: return L("mermaid.kind.sankey")
+            case .xyChart: return L("mermaid.kind.xychart")
+            case .block: return L("mermaid.kind.block")
+            case .packet: return L("mermaid.kind.packet")
+            case .architecture: return L("mermaid.kind.architecture")
+            case .kanban: return L("mermaid.kind.kanban")
+            case .radar: return L("mermaid.kind.radar")
+            case .treemap: return L("mermaid.kind.treemap")
+            case .unknown: return L("mermaid.kind.unknown")
             }
         }
     }
@@ -118,6 +119,6 @@ public enum MermaidSource {
             let t = $0.trimmingCharacters(in: .whitespaces)
             return !t.isEmpty && !t.hasPrefix("%%")
         }
-        return "\(kind.displayName), Mermaid, \(lines.count) line\(lines.count == 1 ? "" : "s")"
+        return L("mermaid.a11y.summary", kind.displayName, lines.count)
     }
 }

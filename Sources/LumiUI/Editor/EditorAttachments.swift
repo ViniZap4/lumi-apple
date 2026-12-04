@@ -107,12 +107,12 @@ final class UploadPlaceholderView: NSView {
         layer?.backgroundColor = color.withAlphaComponent(0.10).cgColor
         layer?.borderColor = color.withAlphaComponent(0.25).cgColor
         layer?.borderWidth = 1
-        label.stringValue = "enviando… \(name)"
+        label.stringValue = L("editor.upload.sending", name)
         label.font = .systemFont(ofSize: 11.5, weight: .medium)
         label.textColor = color
         label.lineBreakMode = .byTruncatingMiddle
         addSubview(label)
-        setAccessibilityLabel("enviando \(name)")
+        setAccessibilityLabel(L("editor.upload.sending_a11y", name))
     }
 
     required init?(coder: NSCoder) { nil }

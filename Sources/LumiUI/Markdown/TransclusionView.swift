@@ -219,7 +219,7 @@ struct TransclusionView: View {
                     .allowsHitTesting(!lite)
             }
         case .missing:
-            chip("não encontrado: " + written, symbol: "questionmark.circle", note: nil)
+            chip(L("markdown.transclusion.not_found", written), symbol: "questionmark.circle", note: nil)
         case .cycle:
             chip("⟲ " + embed.label(), symbol: nil, note: resolvedNote)
         case .limit:
@@ -260,7 +260,7 @@ struct TransclusionView: View {
                         if lite {
                             // Compact (Kanban card, canvas node): say it opens.
                             Spacer(minLength: 6)
-                            Text("abrir")
+                            Text(L("markdown.transclusion.open"))
                                 .foregroundStyle(theme.accent)
                         } else {
                             Image(systemName: "arrow.up.right")
@@ -274,8 +274,8 @@ struct TransclusionView: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hovering = $0 }
-                .help("Abrir \(label)")
-                .accessibilityLabel("Transclusão de \(label). Abrir.")
+                .help(L("markdown.transclusion.open_help", label))
+                .accessibilityLabel(L("markdown.transclusion.a11y", label))
             }
             body()
         }

@@ -32,7 +32,7 @@ struct ProjectIssuesView: View {
                         if model.groupBy != .none {
                             HStack(spacing: 8) {
                                 Text(g.label).font(.system(size: LumiType.xs, weight: .semibold))
-                                Text("\(g.issues.count) · \(PMFormat.est(g.est)) pts · \(PMFormat.plural(g.done, "fechada", "fechadas"))")
+                                Text("\(g.issues.count) · \(PMFormat.est(g.est)) pts · " + L("projects.count.closed", g.done))
                                     .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
                             }
                             .padding(.horizontal, LumiSpace.sp2).padding(.top, 10).padding(.bottom, 4)
@@ -44,13 +44,13 @@ struct ProjectIssuesView: View {
                         }
                     }
                     if rows.isEmpty {
-                        Text(model.issues.isEmpty ? "Nenhuma issue neste projeto. n cria uma." : "Nenhuma issue com esses filtros.")
+                        Text(model.issues.isEmpty ? L("projects.issues.empty") : L("projects.issues.empty_filtered"))
                             .font(.callout).foregroundStyle(ramp.ink3).padding(LumiSpace.sp5)
                     }
                 }
                 .frame(minWidth: Self.widths.values.reduce(0, +) + 20, alignment: .topLeading)
             }
-            PMHints(text: "j/k linhas · h/l colunas · e edita · s/S ordena · ↩ abre · v abre ao lado · n nova")
+            PMHints(text: L("projects.hints.issues"))
         }
         .foregroundStyle(ramp.ink1)
         .onChange(of: model.editing?.path) { _, p in editFocused = p != nil }
@@ -64,36 +64,36 @@ struct ProjectIssuesView: View {
         let milestones = model.status?.milestones ?? []
         return HStack(spacing: LumiSpace.sp2) {
             Picker("", selection: $model.query.state) {
-                Text("Abertas").tag(IssueQuery.State.open)
-                Text("Fechadas").tag(IssueQuery.State.closed)
-                Text("Todas").tag(IssueQuery.State.all)
+                Text(L("projects.issues.open")).tag(IssueQuery.State.open)
+                Text(L("projects.issues.closed")).tag(IssueQuery.State.closed)
+                Text(L("projects.issues.all")).tag(IssueQuery.State.all)
             }
             .pickerStyle(.segmented).labelsHidden().fixedSize()
-            TextField("Filtrar… (/)", text: $model.query.text)
+            TextField(L("projects.issues.filter"), text: $model.query.text)
                 .textFieldStyle(.roundedBorder).frame(width: 130)
                 .focused($filterFocused)
                 // ↩ / Esc hand the keys back to the table (n/N, j/k).
                 .onSubmit { filterFocused = false }
                 .onExitCommand { filterFocused = false }
-            menu("Responsável", value: model.query.assignee.map { "@" + $0 }, options: f.assignees.map { ($0, "@" + $0) }) { model.query.assignee = $0 }
-            menu("Épico", value: model.query.epic.map(ProjectPaths.name), options: epics.map { ($0.path, $0.title) }) { model.query.epic = $0 }
-            menu("Marco", value: model.query.milestone.map(ProjectPaths.name), options: milestones.map { ($0.path, $0.title) }) { model.query.milestone = $0 }
-            menu("Rótulo", value: model.query.label, options: f.labels.map { ($0, $0) }) { model.query.label = $0 }
-            Text("Agrupar").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+            menu(L("projects.field.assignee"), value: model.query.assignee.map { "@" + $0 }, options: f.assignees.map { ($0, "@" + $0) }) { model.query.assignee = $0 }
+            menu(L("projects.field.epic"), value: model.query.epic.map(ProjectPaths.name), options: epics.map { ($0.path, $0.title) }) { model.query.epic = $0 }
+            menu(L("projects.field.milestone"), value: model.query.milestone.map(ProjectPaths.name), options: milestones.map { ($0.path, $0.title) }) { model.query.milestone = $0 }
+            menu(L("projects.field.label"), value: model.query.label, options: f.labels.map { ($0, $0) }) { model.query.label = $0 }
+            Text(L("projects.issues.group")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
             Picker("", selection: $model.groupBy) {
                 ForEach(IssueGroupBy.allCases) { Text($0.label).tag($0) }
             }
             .labelsHidden().fixedSize()
             Spacer()
             Text("\(count) · \(PMFormat.est(est)) pts").font(.system(size: LumiType.xs).monospacedDigit()).foregroundStyle(ramp.ink3)
-            if !model.readOnly { PMButton(title: "Nova issue", primary: true, help: "Nova issue (n)") { model.beginCreate(.issue) } }
+            if !model.readOnly { PMButton(title: L("projects.new.issue"), primary: true, help: L("projects.new.issue_help_n")) { model.beginCreate(.issue) } }
         }
         .padding(.horizontal, LumiSpace.sp4).padding(.vertical, LumiSpace.sp2)
     }
 
     private func menu(_ title: String, value: String?, options: [(String, String)], set: @escaping (String?) -> Void) -> some View {
         Menu {
-            Button("Todos") { set(nil) }
+            Button(L("projects.issues.any")) { set(nil) }
             Divider()
             ForEach(options, id: \.0) { o in Button(o.1) { set(o.0) } }
         } label: {
@@ -119,7 +119,7 @@ struct ProjectIssuesView: View {
                     .padding(.horizontal, 4)
                 }
                 .buttonStyle(.plain)
-                .help("Ordenar por \(c.label) (s / S)")
+                .help(L("projects.issues.sort_by", c.label))
             }
         }
         .padding(.horizontal, LumiSpace.sp2).padding(.vertical, 8)
@@ -151,8 +151,8 @@ struct ProjectIssuesView: View {
         .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
         .opacity(i.done && model.query.state != .closed ? 0.62 : 1)
         .contextMenu {
-            Button("Abrir") { model.onOpen(i.path, false) }
-            Button("Abrir ao lado") { model.onOpen(i.path, true) }
+            Button(L("projects.action.open")) { model.onOpen(i.path, false) }
+            Button(L("projects.action.open_beside")) { model.onOpen(i.path, true) }
         }
     }
 
@@ -213,7 +213,7 @@ struct ProjectIssuesView: View {
             let all = (IssuesTable.facets(model.issues).statuses + IssuesTable.commonStatuses).filter { seen.insert($0).inserted }
             return [("", "—")] + all.map { ($0, $0) }
         case .sprint:
-            return [("", "Backlog")] + (model.status?.sprints ?? []).filter { !$0.isClosed }.map { ($0.path, $0.name) }
+            return [("", L("projects.backlog"))] + (model.status?.sprints ?? []).filter { !$0.isClosed }.map { ($0.path, $0.name) }
         case .epic:
             return [("", "—")] + (model.status?.epics ?? []).map { ($0.path, $0.title) }
         case .milestone:

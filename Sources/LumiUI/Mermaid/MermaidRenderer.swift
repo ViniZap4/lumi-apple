@@ -1,3 +1,4 @@
+import LumiKit
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -94,7 +95,7 @@ public final class MermaidRenderer {
             return failure
         }
         if source.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            return .failure(.syntax("The diagram is empty."))
+            return .failure(.syntax(L("mermaid.engine.empty")))
         }
         return await withCheckedContinuation { cont in
             if waiters[key] != nil {
@@ -190,7 +191,7 @@ public final class MermaidRenderer {
     private func run(_ job: Job, on worker: MermaidWorker) async -> MermaidRenderResult {
         guard await worker.ensureLoaded() else {
             worker.tearDown()
-            return .failure(.unavailable("The diagram engine failed to load."))
+            return .failure(.unavailable(L("mermaid.engine.load_failed")))
         }
         let raw = await worker.render(
             source: job.key.source,
@@ -215,7 +216,7 @@ public final class MermaidRenderer {
         guard let data = Data(base64Encoded: payload.pngBase64),
               let source = CGImageSourceCreateWithData(data as CFData, nil),
               let image = CGImageSourceCreateImageAtIndex(source, 0, nil)
-        else { return .failure(.unavailable("The diagram could not be rasterised.")) }
+        else { return .failure(.unavailable(L("mermaid.engine.raster_failed"))) }
         return .success(MermaidDiagram(
             svg: MermaidSVGSanitizer.sanitize(payload.svg),
             bitmap: MermaidBitmap(image),
@@ -497,7 +498,7 @@ final class MermaidWorker: NSObject, WKNavigationDelegate, WKUIDelegate {
         maxPixelDimension: CGFloat,
         timeout: Duration
     ) async -> Result<Payload, MermaidRenderError> {
-        guard let webView, loadState == .ready else { return .failure(.unavailable("The diagram engine is not loaded.")) }
+        guard let webView, loadState == .ready else { return .failure(.unavailable(L("mermaid.engine.not_loaded"))) }
         return await withCheckedContinuation { cont in
             var done = false
             func complete(_ r: Result<Payload, MermaidRenderError>) {
@@ -533,15 +534,15 @@ final class MermaidWorker: NSObject, WKNavigationDelegate, WKUIDelegate {
 
     nonisolated static func payload(from value: Any) -> Result<Payload, MermaidRenderError> {
         guard let dict = value as? [String: Any] else {
-            return .failure(.unavailable("Unexpected renderer response."))
+            return .failure(.unavailable(L("mermaid.engine.unexpected")))
         }
         guard dict["ok"] as? Bool == true else {
-            return .failure(.syntax(cleanError(dict["error"] as? String ?? "Unknown error")))
+            return .failure(.syntax(cleanError(dict["error"] as? String ?? L("mermaid.engine.unknown"))))
         }
         guard let svg = dict["svg"] as? String, let png = dict["png"] as? String, !png.isEmpty,
               let w = (dict["width"] as? NSNumber)?.doubleValue, let h = (dict["height"] as? NSNumber)?.doubleValue,
               let s = (dict["scale"] as? NSNumber)?.doubleValue
-        else { return .failure(.unavailable("The diagram could not be rasterised.")) }
+        else { return .failure(.unavailable(L("mermaid.engine.raster_failed"))) }
         return .success(Payload(svg: svg, pngBase64: png, size: CGSize(width: w, height: h), scale: s))
     }
 

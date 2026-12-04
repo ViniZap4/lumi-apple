@@ -66,7 +66,7 @@ public struct ProjectSheetView: View {
             HStack(spacing: LumiSpace.sp3) {
                 Image(systemName: "archivebox").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.warning)
                 Text(c.prompt).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
-                Text("y arquiva · n / Esc cancela").font(.system(size: LumiType.xxs)).foregroundStyle(theme.ramp.ink3)
+                Text(L("projects.confirm.hint")).font(.system(size: LumiType.xxs)).foregroundStyle(theme.ramp.ink3)
                 Spacer(minLength: 0)
             }
             .lineLimit(1)
@@ -159,7 +159,7 @@ public struct ProjectSheetView: View {
                         Button(p.label) { model.run { await $0.select(p.path) } }
                     }
                 } label: {
-                    Text(model.current?.label ?? "Projeto").font(.system(size: LumiType.sm, weight: .semibold))
+                    Text(model.current?.label ?? L("projects.view.home")).font(.system(size: LumiType.sm, weight: .semibold))
                 }
                 .menuStyle(.borderlessButton)
                 .fixedSize()
@@ -191,7 +191,7 @@ public struct ProjectSheetView: View {
             Button(action: model.onClose) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                 .buttonStyle(.plain)
                 .foregroundStyle(ramp.ink3)
-                .help("Fechar (Esc)")
+                .help(L("projects.action.close_esc"))
         }
         .padding(.horizontal, LumiSpace.sp4)
         .frame(height: 46)
@@ -203,8 +203,8 @@ public struct ProjectSheetView: View {
             Text(e).foregroundStyle(theme.warning).padding(LumiSpace.sp5)
         } else if !model.loading, model.projects.isEmpty {
             VStack(spacing: LumiSpace.sp3) {
-                Text("Nenhum projeto neste livro.").foregroundStyle(theme.ramp.ink3)
-                if !model.readOnly { PMButton(title: "Novo projeto", primary: true) { model.beginCreate(.project) } }
+                Text(L("projects.empty")).foregroundStyle(theme.ramp.ink3)
+                if !model.readOnly { PMButton(title: L("projects.new.project"), primary: true) { model.beginCreate(.project) } }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if model.path != nil {
@@ -286,18 +286,18 @@ struct ProjectHomeView: View {
                 if let s = st.status {
                     HStack(spacing: 4) {
                         Circle().fill(s == "active" ? theme.primary : ramp.ink3).frame(width: 6, height: 6)
-                        Text(s == "active" ? "ativo" : s).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
+                        Text(s == "active" ? L("projects.status.active") : s).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
                     }
                 }
                 Spacer()
-                Button("Abrir project.md") { if let p = model.path { model.onOpen(p, false) } }
+                Button(L("projects.action.open_project_md")) { if let p = model.path { model.onOpen(p, false) } }
                     .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(ramp.ink1)
             }
             let parts: [String] = [
-                st.cadence.map { "Cadência \(PMFormat.cadence($0))" },
-                "\(st.issuesOpen) abertas · \(st.issuesClosed) fechadas",
-                "\(st.backlogCards) no backlog",
-                st.velocity.isEmpty ? nil : "Velocidade média \(PMFormat.est(st.velocityAverage))",
+                st.cadence.map { L("projects.summary.cadence", PMFormat.cadence($0)) },
+                L("projects.summary.issues", st.issuesOpen, st.issuesClosed),
+                L("projects.summary.backlog", st.backlogCards),
+                st.velocity.isEmpty ? nil : L("projects.summary.velocity", PMFormat.est(st.velocityAverage)),
                 st.owner.map { "@\($0)" },
             ].compactMap { $0 }
             Text(parts.joined(separator: "   ")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
@@ -307,16 +307,16 @@ struct ProjectHomeView: View {
     private func actions(_ st: ProjectStatus) -> some View {
         HStack(spacing: 6) {
             if !model.readOnly {
-                PMButton(title: "Nova issue", primary: true, help: "Nova issue (␣ni)") { model.beginCreate(.issue) }
-                PMButton(title: "Novo sprint", help: "Novo sprint (␣ns)") { model.beginCreate(.sprint) }
-                PMButton(title: "Planejar sprint", help: "Planejar sprint (␣Pl)") { model.run { await $0.quickPlan() } }
-                if st.current != nil { PMButton(title: "Fechar sprint") { model.run { await $0.quickClose() } } }
-                PMButton(title: "Novo marco", help: "Novo marco (␣nm)") { model.beginCreate(.milestone) }
-                PMButton(title: "Novo épico", help: "Novo épico (␣ne)") { model.beginCreate(.epic) }
+                PMButton(title: L("projects.new.issue"), primary: true, help: L("projects.new.issue") + " (␣ni)") { model.beginCreate(.issue) }
+                PMButton(title: L("projects.new.sprint"), help: L("projects.new.sprint") + " (␣ns)") { model.beginCreate(.sprint) }
+                PMButton(title: L("projects.action.plan_sprint"), help: L("projects.action.plan_sprint") + " (␣Pl)") { model.run { await $0.quickPlan() } }
+                if st.current != nil { PMButton(title: L("projects.action.close_sprint")) { model.run { await $0.quickClose() } } }
+                PMButton(title: L("projects.new.milestone"), help: L("projects.new.milestone") + " (␣nm)") { model.beginCreate(.milestone) }
+                PMButton(title: L("projects.new.epic"), help: L("projects.new.epic") + " (␣ne)") { model.beginCreate(.epic) }
                 Rectangle().fill(theme.ramp.hairline).frame(width: 1, height: 16).padding(.horizontal, 4)
-                linkButton("Daily") { model.run { await $0.openDaily() } }
-                linkButton("Revisão/Retro") { model.run { await $0.openReview() } }
-                linkButton("Criar modelos de projeto") { model.run { await $0.createTemplates() } }
+                linkButton(L("projects.ceremony.daily")) { model.run { await $0.openDaily() } }
+                linkButton(L("projects.ceremony.review")) { model.run { await $0.openReview() } }
+                linkButton(L("projects.action.create_templates")) { model.run { await $0.createTemplates() } }
             }
         }
     }
@@ -328,7 +328,7 @@ struct ProjectHomeView: View {
 
     private func sprintCard(_ st: ProjectStatus) -> some View {
         let ramp = theme.ramp
-        return PMPanel(title: "Sprint atual") {
+        return PMPanel(title: L("projects.panel.current_sprint")) {
             if let sp = st.currentSprint {
                 VStack(alignment: .leading, spacing: LumiSpace.sp2) {
                     HStack(spacing: 6) {
@@ -336,7 +336,7 @@ struct ProjectHomeView: View {
                         if let g = sp.goal { Text(g).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink2).lineLimit(1) }
                     }
                     HStack(spacing: 6) {
-                        Text("\(PMDate.ddmm(sp.start)) – \(PMDate.ddmm(sp.end))" + (st.health.map { " · \($0.daysLeft) dias restantes" } ?? ""))
+                        Text("\(PMDate.ddmm(sp.start)) – \(PMDate.ddmm(sp.end))" + (st.health.map { " · " + L("projects.days_left", $0.daysLeft) } ?? ""))
                             .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
                         if let h = st.health {
                             Circle().fill(PMStyle.health(h.state, theme)).frame(width: 7, height: 7)
@@ -346,9 +346,9 @@ struct ProjectHomeView: View {
                     PMSparkline(points: model.homeBurndown, today: model.today).frame(height: 44)
                     HStack(spacing: 0) {
                         CountUpText(sp.doneEst)
-                        Text(" de ")
+                        Text(L("projects.progress.of"))
                         CountUpText(sp.totalEst)
-                        Text(" pontos concluídos")
+                        Text(L("projects.progress.points_done"))
                     }
                     .font(.system(size: LumiType.xs).monospacedDigit()).foregroundStyle(ramp.ink2)
                     HStack {
@@ -358,13 +358,13 @@ struct ProjectHomeView: View {
                             .foregroundStyle(ramp.ink2)
                     }
                     if let h = st.health, h.scopeAdded > 0 {
-                        Text("+\(PMFormat.est(h.scopeAdded)) pontos adicionados após o início").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                        Text(L("projects.scope_added_after_start", PMFormat.est(h.scopeAdded))).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
                     }
                 }
             } else {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("Nenhum sprint em andamento.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
-                    if !model.readOnly { PMButton(title: "Novo sprint") { model.beginCreate(.sprint) } }
+                    Text(L("projects.panel.no_current_sprint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                    if !model.readOnly { PMButton(title: L("projects.new.sprint")) { model.beginCreate(.sprint) } }
                 }
             }
         }
@@ -372,9 +372,9 @@ struct ProjectHomeView: View {
 
     private func milestones(_ st: ProjectStatus) -> some View {
         let ramp = theme.ramp
-        return PMPanel(title: "Marcos") {
+        return PMPanel(title: L("projects.panel.milestones")) {
             if st.milestones.isEmpty {
-                Text("Nenhum marco.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.panel.no_milestones")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             }
             ForEach(st.milestones) { m in
                 VStack(alignment: .leading, spacing: 4) {
@@ -400,9 +400,9 @@ struct ProjectHomeView: View {
 
     private func epics(_ st: ProjectStatus) -> some View {
         let ramp = theme.ramp
-        return PMPanel(title: "Épicos") {
+        return PMPanel(title: L("projects.panel.epics")) {
             if st.epics.isEmpty {
-                Text("Nenhum épico.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.panel.no_epics")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             }
             ForEach(st.epics) { e in
                 VStack(alignment: .leading, spacing: 4) {
@@ -427,9 +427,9 @@ struct ProjectHomeView: View {
 
     private func recent(_ st: ProjectStatus) -> some View {
         let ramp = theme.ramp
-        return PMPanel(title: "Issues recentes") {
+        return PMPanel(title: L("projects.panel.recent_issues")) {
             if st.recentIssues.isEmpty {
-                Text("Nenhuma issue ainda. Crie uma com ␣ni.").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.panel.no_issues")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             }
             VStack(spacing: 0) {
                 ForEach(Array(st.recentIssues.enumerated()), id: \.element.id) { i, issue in
@@ -452,7 +452,7 @@ struct ProjectHomeView: View {
         if let s = i.status ?? i.lane { parts.append(s) }
         if let a = i.assignee { parts.append("@" + a) }
         parts.append("\(PMFormat.est(i.est)) pt")
-        if let d = i.due { parts.append("prazo " + PMDate.ddmm(d)) }
+        if let d = i.due { parts.append(L("projects.date.due") + " " + PMDate.ddmm(d)) }
         return parts.joined(separator: " · ")
     }
 }

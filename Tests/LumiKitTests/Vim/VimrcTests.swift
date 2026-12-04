@@ -25,8 +25,8 @@ struct VimrcNormalizeTests {
 
     @Test("rejects unknown names but keeps a literal <")
     func unknown() {
-        #expect(Vimrc.normalizeKeys("<foo>").error?.contains("unknown key") == true)
-        #expect(Vimrc.normalizeKeys("<x>").error?.contains("unknown key") == true)
+        #expect(Vimrc.normalizeKeys("<foo>").error?.contains("tecla desconhecida") == true)
+        #expect(Vimrc.normalizeKeys("<x>").error?.contains("tecla desconhecida") == true)
         #expect(Vimrc.normalizeKeys("a < b").keys == "a < b")
     }
 }
@@ -186,7 +186,7 @@ struct VimrcParseTests {
         let p = Vimrc.parse("set nu\nfrob\nset ts=99")
         #expect(p.diagnostics(forLine: 1).isEmpty)
         #expect(p.diagnostics(forLine: 2).first?.severity == .error)
-        #expect(p.diagnostics(forLine: 3).first?.message == "ts must be a number from 1 to 16")
+        #expect(p.diagnostics(forLine: 3).first?.message == "ts deve ser um número de 1 a 16")
     }
 }
 

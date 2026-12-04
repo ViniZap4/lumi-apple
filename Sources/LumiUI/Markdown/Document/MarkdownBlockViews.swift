@@ -57,7 +57,7 @@ struct MarkdownCodeBlockView: View {
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(palette.codeBorder), lineWidth: 1))
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(language ?? "code") block")
+        .accessibilityLabel(L("markdown.code.block_a11y", language ?? L("markdown.code.code")))
     }
 
     private func header(_ palette: MarkdownPalette) -> some View {
@@ -67,15 +67,15 @@ struct MarkdownCodeBlockView: View {
                 .tracking(0.44)
                 .foregroundStyle(Color(palette.marker))
             Spacer(minLength: 8)
-            toolButton(copied ? "copied" : "copy", active: copied, palette: palette) {
+            toolButton(copied ? L("markdown.code.copied") : L("markdown.code.copy"), active: copied, palette: palette) {
                 copy()
             }
-            .help("Copy code")
-            toolButton("wrap", active: wrapped, palette: palette) {
+            .help(L("markdown.code.copy_help"))
+            toolButton(L("markdown.code.wrap"), active: wrapped, palette: palette) {
                 wrapped.toggle()
                 MarkdownCodeWrapStore.set(code, wrapped: wrapped)
             }
-            .help(wrapped ? "Don't wrap long lines" : "Wrap long lines")
+            .help(wrapped ? L("markdown.code.nowrap_help") : L("markdown.code.wrap_help"))
             .accessibilityAddTraits(wrapped ? .isSelected : [])
         }
         .padding(.leading, 1.0 * em)
@@ -219,7 +219,7 @@ struct MarkdownTableView: View {
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(palette.rule), lineWidth: 1))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("table")
+        .accessibilityLabel(L("markdown.table.a11y"))
     }
 
     private func alignment(_ col: Int) -> (Alignment, TextAlignment) {

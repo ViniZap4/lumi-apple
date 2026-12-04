@@ -49,7 +49,10 @@ struct MermaidDetectionTests {
           A->>B: hi
         """
         #expect(MermaidSource.diagramKind(of: src) == .sequence)
-        #expect(MermaidSource.accessibilityLabel(for: src).hasPrefix("Sequence diagram"))
+        #expect(MermaidSource.accessibilityLabel(for: src).hasPrefix("Diagrama de sequência"))
+        L10n.$override.withValue(.en) {
+            #expect(MermaidSource.accessibilityLabel(for: src).hasPrefix("Sequence diagram"))
+        }
     }
 
     @MainActor
@@ -274,8 +277,12 @@ struct MermaidCacheTests {
     }
 
     @Test func errorCopyIsFriendly() {
-        #expect(MermaidRenderError.syntax("Parse error").title.contains("syntax error"))
-        #expect(MermaidRenderError.tooLarge(length: 60_000).detail.contains("60000"))
+        #expect(MermaidRenderError.syntax("Parse error").title.contains("erro de sintaxe"))
+        #expect(MermaidRenderError.tooLarge(length: 60_000).detail.filter(\.isNumber).contains("60000"))
+        L10n.$override.withValue(.en) {
+            #expect(MermaidRenderError.syntax("Parse error").title.contains("syntax error"))
+            #expect(MermaidRenderError.tooLarge(length: 60_000).detail.filter(\.isNumber).contains("60000"))
+        }
     }
 
     @Test func bundledScriptIsThePinnedVersion() throws {

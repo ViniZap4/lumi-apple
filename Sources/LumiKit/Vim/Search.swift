@@ -334,21 +334,21 @@ extension VimEngine {
         var opts = SearchCaseOptions(ignorecase: state.options.ignorecase, smartcase: state.options.smartcase && smartcase)
         if !smartcase { opts.smartcase = false }
         guard compileVimPattern(pattern, case: opts) != nil else {
-            state.message = VimMessage("E486: Pattern not found: \(pattern)", isError: true)
+            state.message = VimMessage(L("vim.e486", pattern), isError: true)
             return nil
         }
         var pos = from
         var wrapped = false
         for _ in 0..<max(1, count) {
             guard let hit = nextMatchWrapping(in: doc.string, pattern: pattern, from: pos, direction: direction, case: opts) else {
-                state.message = VimMessage("E486: Pattern not found: \(pattern)", isError: true)
+                state.message = VimMessage(L("vim.e486", pattern), isError: true)
                 return nil
             }
             if hit.wrapped { wrapped = true }
             pos = hit.range.lowerBound
         }
         if wrapped {
-            state.message = VimMessage(direction == .forward ? "search hit BOTTOM, continuing at TOP" : "search hit TOP, continuing at BOTTOM", isError: true)
+            state.message = VimMessage(direction == .forward ? L("vim.search.wrap_top") : L("vim.search.wrap_bottom"), isError: true)
         }
         return pos
     }

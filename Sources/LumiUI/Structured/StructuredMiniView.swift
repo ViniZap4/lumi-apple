@@ -93,7 +93,7 @@ public struct CanvasMiniView: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 if mini.hiddenNodes > 0 {
-                    Text("+\(mini.hiddenNodes) more")
+                    Text(L("board.mini.more", mini.hiddenNodes))
                         .font(ShellFont.small)
                         .foregroundStyle(theme.textDim)
                         .padding(6)
@@ -101,7 +101,7 @@ public struct CanvasMiniView: View {
             }
         }
         .accessibilityElement()
-        .accessibilityLabel("Canvas preview, \(mini.nodes.count) nodes")
+        .accessibilityLabel(L("board.mini.canvas_a11y", mini.nodes.count))
     }
 }
 
@@ -117,7 +117,7 @@ public struct KanbanMiniView: View {
             ForEach(Array(mini.lanes.enumerated()), id: \.offset) { _, lane in
                 VStack(alignment: .leading, spacing: 5) {
                     HStack(spacing: 4) {
-                        Text(lane.title.isEmpty ? "Untitled" : lane.title)
+                        Text(lane.title.isEmpty ? L("board.lane.untitled") : lane.title)
                             .font(.system(size: 10.5, weight: .semibold))
                             .foregroundStyle(theme.text)
                             .lineLimit(1)
@@ -143,7 +143,7 @@ public struct KanbanMiniView: View {
                         .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
                     }
                     if lane.count > lane.cards.count {
-                        Text("+\(lane.count - lane.cards.count) more")
+                        Text(L("board.mini.more", lane.count - lane.cards.count))
                             .font(.system(size: 9))
                             .foregroundStyle(theme.textDim)
                     }
@@ -161,6 +161,6 @@ public struct KanbanMiniView: View {
         .padding(12)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .accessibilityElement()
-        .accessibilityLabel("Board preview, \(mini.lanes.count) lists")
+        .accessibilityLabel(L("board.mini.board_a11y", mini.lanes.count))
     }
 }

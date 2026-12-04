@@ -122,7 +122,7 @@ struct KanbanBoardModelTests {
         let m = KanbanBoardModel(doc: lt)
         _ = m.handleKey(StructuredKey("x"))
         #expect(lt.read() == base)
-        #expect(m.notice == "Read-only")
+        #expect(m.notice == "Somente leitura")
     }
 }
 
@@ -284,7 +284,7 @@ struct CanvasBoardModelTests {
         #expect(m.nodes.count == 5)
         #expect(!m.isEditable)
         _ = m.handleKey(StructuredKey("a"))
-        #expect(m.notice == "Invalid JSON: fix it in Source")
+        #expect(m.notice == "JSON inválido: corrija em Fonte")
         lt.remote([TextEdit(from: 0, to: 0, insert: "{")])
         #expect(m.invalid == nil && m.isEditable)
     }

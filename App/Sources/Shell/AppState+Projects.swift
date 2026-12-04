@@ -29,13 +29,13 @@ final class AppProjectBackend: ProjectUndoable {
     }
 
     func revert(_ token: String) async throws {
-        guard let app else { throw ProjectError("Livro fechado.") }
+        guard let app else { throw ProjectError(L("projects.error.book_closed")) }
         try await app.revertProjectWrite(token, book: book)
         scanned = nil
     }
 
     func runBatch(_ calls: [ProjectVerbCall]) async throws -> [JV?] {
-        guard let app else { throw ProjectError("Livro fechado.") }
+        guard let app else { throw ProjectError(L("projects.error.book_closed")) }
         switch source {
         case let .local(root):
             let r = try await app.runLocalProjectBatch(calls, root: root, book: book)
@@ -43,14 +43,14 @@ final class AppProjectBackend: ProjectUndoable {
             lastUndo = r.token
             return r.results
         case let .remote(vaultID):
-            if !app.requireOnline("editar o projeto") { throw ProjectError("Sem conexão: tente de novo.", code: "offline") }
+            if !app.requireOnline(L("projects.online.edit_project")) { throw ProjectError(L("projects.error.offline"), code: "offline") }
             let ops = calls.map { OpCall(op: $0.op, note: $0.note.map { app.noteID($0, in: book) ?? $0 }, args: $0.args) }
             let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, ops, book: book)
             lastUndo = cs
             await app.refreshListing(of: book, vaultID: vaultID)
             return results
         case .none:
-            throw ProjectError("Abra um livro primeiro.")
+            throw ProjectError(L("projects.error.open_book_first"))
         }
     }
 
@@ -84,7 +84,7 @@ final class AppProjectBackend: ProjectUndoable {
     }
 
     func runMulti(_ op: String, args: JV) async throws -> JV? {
-        guard let app else { throw ProjectError("Livro fechado.") }
+        guard let app else { throw ProjectError(L("projects.error.book_closed")) }
         let write = !["project.list", "project.status", "roadmap.read", "issue.list"].contains(op)
         switch source {
         case let .local(root):
@@ -98,7 +98,7 @@ final class AppProjectBackend: ProjectUndoable {
             case let .failure(m): throw ProjectError(m)
             }
         case let .remote(vaultID):
-            if write, !app.requireOnline("editar o projeto") { throw ProjectError("Sem conexão: tente de novo.", code: "offline") }
+            if write, !app.requireOnline(L("projects.online.edit_project")) { throw ProjectError(L("projects.error.offline"), code: "offline") }
             if write {
                 let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, [OpCall(op: op, args: args)], book: book)
                 lastUndo = cs
@@ -107,15 +107,15 @@ final class AppProjectBackend: ProjectUndoable {
             }
             return try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, args: args), book: book)
         case .none:
-            throw ProjectError("Abra um livro primeiro.")
+            throw ProjectError(L("projects.error.open_book_first"))
         }
     }
 
     func runNote(_ op: String, path: String, args: JV) async throws -> JV? {
-        guard let app else { throw ProjectError("Livro fechado.") }
+        guard let app else { throw ProjectError(L("projects.error.book_closed")) }
         switch source {
         case .local:
-            guard let text = app.liveNoteText(path, in: book) else { throw ProjectError("Nota não encontrada: \(path)", code: "not_found") }
+            guard let text = app.liveNoteText(path, in: book) else { throw ProjectError(L("projects.error.note_not_found", path), code: "not_found") }
             let ctx = OpsLive.context(kind: AppState.opKind(path, text: text), frontmatter: "inline", meta: Ops.readFrontmatter(GS(text)),
                                       book: app.settings(of: book))
             let out: OpOutput
@@ -128,13 +128,13 @@ final class AppProjectBackend: ProjectUndoable {
             }
             if after != text {
                 let edits = TextDiff.edit(from: text, to: after).map { [$0] } ?? []
-                guard app.applyNoteEdits(path, edits, before: text, in: book) else { throw ProjectError("A nota mudou; tente de novo: \(path)", code: "conflict") }
+                guard app.applyNoteEdits(path, edits, before: text, in: book) else { throw ProjectError(L("projects.error.changed_retry", path), code: "conflict") }
                 lastUndo = app.recordLocalChangeset(LocalOpPlan(rewrites: [.init(path: path, before: text, after: after, edits: edits, inverse: [])]),
                                                     book: book)
             }
             return out.result
         case let .remote(vaultID):
-            guard let id = app.noteID(path, in: book) else { throw ProjectError("Nota não encontrada: \(path)", code: "not_found") }
+            guard let id = app.noteID(path, in: book) else { throw ProjectError(L("projects.error.note_not_found", path), code: "not_found") }
             let read = ["sprint.status", "board.read", "outline", "structure"].contains(op)
             if read { return try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, note: id, args: args), book: book) }
             let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, [OpCall(op: op, note: id, args: args)], book: book)
@@ -142,7 +142,7 @@ final class AppProjectBackend: ProjectUndoable {
             if op == "note.meta.set" { await book.store.refreshFrontmatter(noteID: id) }
             return results.first ?? nil
         case .none:
-            throw ProjectError("Abra um livro primeiro.")
+            throw ProjectError(L("projects.error.open_book_first"))
         }
     }
 

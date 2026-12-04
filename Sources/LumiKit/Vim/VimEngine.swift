@@ -430,7 +430,7 @@ public enum VimEngine {
 
         case let .put(after, cursorAfter):
             guard let reg = readRegister(cmd.register, st) else {
-                if let r = cmd.register { st.message = VimMessage("E353: Nothing in register \(r)", isError: true) }
+                if let r = cmd.register { st.message = VimMessage(L("vim.e353", String(r)), isError: true) }
                 break
             }
             put(reg, after: after, cursorAfter: cursorAfter, count: n, &st, &b)
@@ -537,9 +537,9 @@ public enum VimEngine {
             fx = .host(command)
 
         case .fileInfo:
-            let name = st.fileName.map { "\"\($0)\"" } ?? "[No Name]"
+            let name = st.fileName.map { "\"\($0)\"" } ?? L("vim.no_name")
             let pct = doc.lineCount > 0 ? (line + 1) * 100 / doc.lineCount : 0
-            st.message = VimMessage("\(name) \(doc.lineCount) lines --\(pct)%--")
+            st.message = VimMessage(L("vim.file_lines", name, doc.lineCount) + " --\(pct)%--")
 
         case .objectSelect, .visualOperator, .visualLinewise, .visualToEnd, .swapEnds,
              .visualInsert, .visualReplace, .visualPut, .visualJoin:
@@ -669,7 +669,7 @@ public enum VimEngine {
             case let .chars(f, _): b.cursor = f
             case let .lines(a, z):
                 if doc.line(of: cursor) != a { b.cursor = doc.offset(line: a, column: doc.column(of: cursor)) }
-                if z - a + 1 > 2 { st.message = VimMessage("\(z - a + 1) lines yanked") }
+                if z - a + 1 > 2 { st.message = VimMessage(L("vim.lines_yanked", z - a + 1)) }
             case let .block(r): b.cursor = doc.offset(line: r.firstLine, column: r.left)
             }
 
@@ -677,7 +677,7 @@ public enum VimEngine {
             pushUndo(&st, b)
             storeRegister(text, kind: kind, register: register, isDelete: true, forceNumbered: forceNumbered, &st)
             deleteRegion(region, doc: doc, &st, &b)
-            if case let .lines(a, z) = region, z - a + 1 > 2 { st.message = VimMessage("\(z - a + 1) fewer lines") }
+            if case let .lines(a, z) = region, z - a + 1 > 2 { st.message = VimMessage(L("vim.fewer_lines", z - a + 1)) }
             st.marks["."] = b.cursor
 
         case .change:
@@ -702,7 +702,7 @@ public enum VimEngine {
             pushUndo(&st, b)
             shiftLines(a, z, right: op == .shiftRight, amount: amount, doc: doc, &st, &b)
             b.cursor = Doc(b.text).firstNonBlank(a)
-            if z - a + 1 > 2 { st.message = VimMessage("\(z - a + 1) lines \(op == .shiftRight ? ">" : "<")ed 1 time") }
+            if z - a + 1 > 2 { st.message = VimMessage(L("vim.lines_shifted", z - a + 1, op == .shiftRight ? ">" : "<")) }
 
         case .reindent:
             let (a, _) = lineSpan(region, doc: doc)
@@ -1038,7 +1038,7 @@ public enum VimEngine {
     static func undo(_ st: inout VimState, _ b: inout TextBuffer) {
         let current = VimHistory.Snapshot(buffer: b)
         guard let snap = st.history.popUndo(current: current) else {
-            st.message = VimMessage("Already at oldest change")
+            st.message = VimMessage(L("vim.oldest_change"))
             return
         }
         restore(snap, &st, &b)
@@ -1047,7 +1047,7 @@ public enum VimEngine {
     static func redo(_ st: inout VimState, _ b: inout TextBuffer) {
         let current = VimHistory.Snapshot(buffer: b)
         guard let snap = st.history.popRedo(current: current) else {
-            st.message = VimMessage("Already at newest change")
+            st.message = VimMessage(L("vim.newest_change"))
             return
         }
         restore(snap, &st, &b)

@@ -226,7 +226,7 @@ extension VimEngine {
 
         case let .searchNext(reverse):
             guard let last = state.lastSearch else {
-                state.message = VimMessage("E35: No previous regular expression", isError: true)
+                state.message = VimMessage(L("vim.e35"), isError: true)
                 return nil
             }
             let dir = reverse ? last.direction.reversed : last.direction
@@ -236,7 +236,7 @@ extension VimEngine {
 
         case let .searchWord(forward, whole):
             guard let (word, start) = wordAtOrAfter(doc, cursor) else {
-                state.message = VimMessage("E348: No string under cursor", isError: true)
+                state.message = VimMessage(L("vim.e348"), isError: true)
                 return nil
             }
             let escaped = escapeVimPattern(word)
@@ -252,7 +252,7 @@ extension VimEngine {
 
         case let .mark(name, exact):
             guard let off = markOffset(name, state: state, doc: doc) else {
-                state.message = VimMessage("E20: Mark not set", isError: true)
+                state.message = VimMessage(L("vim.e20"), isError: true)
                 return nil
             }
             let t = min(off, doc.count)

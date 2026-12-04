@@ -5,7 +5,7 @@ import LumiUI
 // The generic "visão de tabela" (SPEC-PROJECTS §4.5) in every reader: a
 // markdown note whose frontmatter says `lumi-view: table` reads as a
 // table of its folder's notes (or a hand-written `folder:`), with
-// "Ver nota" / "Ver tabela" to switch. Read-only; Live and Source keep
+// L("projects.table.show_note") / L("projects.table.show_table") to switch. Read-only; Live and Source keep
 // editing the definition. Keys (j/k, gg/G, ↩, v) reach it through the
 // pane's structured key sink.
 
@@ -101,14 +101,14 @@ struct TableViewGate<Content: View>: View {
             if let model, !showNote {
                 TableNoteView(model: model, title: NoteTree.stem(path))
                     .overlay(alignment: .topTrailing) {
-                        switchButton("Ver nota", "doc.text") { showNote = true }
+                        switchButton(L("projects.table.show_note"), "doc.text") { showNote = true }
                     }
                     .onAppear { register(model) }
                     .onDisappear { appState.structuredKeySinks.set(nil, for: leaf, owner: "table:" + path) }
             } else {
                 ProjectViewGate(leaf: leaf, path: path, revision: revision) { content }
                     .overlay(alignment: .topTrailing) {
-                        if model != nil { switchButton("Ver tabela", "tablecells") { showNote = false } }
+                        if model != nil { switchButton(L("projects.table.show_table"), "tablecells") { showNote = false } }
                     }
             }
         }
@@ -122,7 +122,7 @@ struct TableViewGate<Content: View>: View {
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(theme.overlayBackground))
             .padding(10)
-            .help("A visão de tabela vem do frontmatter (lumi-view: table)")
+            .help(L("projects.table.help"))
     }
 
     private func register(_ m: TableNoteModel) {

@@ -137,7 +137,7 @@ public enum Vimrc {
                     } else if let named = normalizeNamedKey(body) {
                         out += named
                     } else {
-                        return KeyNormResult(keys: out, error: "unknown key <\(body)>")
+                        return KeyNormResult(keys: out, error: L("vim.rc.unknown_key", "\(body)"))
                     }
                     i = close + 1
                     continue
@@ -218,7 +218,7 @@ public enum Vimrc {
 
         var src = text
         if src.utf8.count > maxBytes {
-            diag(1, .error, "vimrc is larger than \(maxBytes / 1024) KB; only the first \(maxBytes / 1024) KB are read")
+            diag(1, .error, L("vim.rc.too_large", "\(maxBytes / 1024)"))
             src = String(src.prefix(maxBytes))
         }
         let lines = src.components(separatedBy: "\n").map { $0.hasSuffix("\r") ? String($0.dropLast()) : $0 }
@@ -228,13 +228,13 @@ public enum Vimrc {
             var line = rawLine.replacingOccurrences(of: "\t", with: " ").trimmingCharacters(in: .whitespaces)
             if line.isEmpty || line.hasPrefix("\"") { continue }
             if line.unicodeScalars.contains(where: { ($0.value <= 0x08) || (0x0b...0x1f).contains($0.value) || $0.value == 0x7f }) {
-                diag(n, .error, "control characters are not allowed")
+                diag(n, .error, L("vim.rc.control_chars"))
                 continue
             }
             line = replace(#"^:+\s*"#, in: line, with: "")
             if line.isEmpty { continue }
             if line.hasPrefix("\\") {
-                diag(n, .error, "line continuations (\\) are not supported")
+                diag(n, .error, L("vim.rc.continuations"))
                 continue
             }
             guard let m = firstMatch(#"^(\S+)\s*(.*)$"#, line), let cmd = m[1] else { continue }
@@ -242,14 +242,14 @@ public enum Vimrc {
 
             if let (mode, noremap) = mapCommands[cmd] {
                 if out.maps.count >= maxMaps {
-                    diag(n, .error, "more than \(maxMaps) mappings; ignored")
+                    diag(n, .error, L("vim.rc.too_many_maps", "\(maxMaps)"))
                     continue
                 }
                 var args = rest
                 var bad = false
                 while let fm = firstMatch(#"^(<[a-z]+>)\s*"#, args, caseInsensitive: true), let flag = fm[0], let f = fm[1]?.lowercased() {
                     if f == "<expr>" {
-                        diag(n, .error, "<expr> mappings evaluate code and are not supported")
+                        diag(n, .error, L("vim.rc.expr"))
                         bad = true
                         break
                     }
@@ -259,8 +259,8 @@ public enum Vimrc {
                 if bad { continue }
                 guard let parts = firstMatch(#"^(\S+)\s+(.+)$"#, args), let lhsRaw = parts[1], let rhsRaw = parts[2] else {
                     diag(n, .error, args.trimmingCharacters(in: .whitespaces).isEmpty
-                         ? "\(cmd): listing mappings is not supported here"
-                         : "\(cmd): missing right-hand side")
+                         ? L("vim.rc.listing", "\(cmd)")
+                         : L("vim.rc.missing_rhs", "\(cmd)"))
                     continue
                 }
                 let leaderPrefixed = lhsRaw.lowercased().hasPrefix("<leader>") && mode != .insert
@@ -271,20 +271,20 @@ public enum Vimrc {
                     continue
                 }
                 if (lhsN.keys.isEmpty && !leaderPrefixed) || rhsN.keys.isEmpty {
-                    diag(n, .error, "\(cmd): empty key")
+                    diag(n, .error, L("vim.rc.empty_key", "\(cmd)"))
                     continue
                 }
                 if lhsN.keys.utf16.count > maxLhsLength || rhsN.keys.utf16.count > maxRhsLength {
-                    diag(n, .error, "mapping too long (max \(maxLhsLength) keys left, \(maxRhsLength) right)")
+                    diag(n, .error, L("vim.rc.too_long", "\(maxLhsLength)", "\(maxRhsLength)"))
                     continue
                 }
                 if lhsN.keys.hasPrefix(":"), lhsN.keys != ":" {
                     if mode != .all {
-                        diag(n, .error, "ex-command aliases (:Name) need plain map/noremap, not a mode-specific map")
+                        diag(n, .error, L("vim.rc.alias_plain"))
                         continue
                     }
                     if firstMatch(#"^:[A-Za-z][A-Za-z0-9]*$"#, lhsN.keys) == nil {
-                        diag(n, .error, "ex-command alias must be a word, e.g. map :W :write")
+                        diag(n, .error, L("vim.rc.alias_word"))
                         continue
                     }
                 }
@@ -297,7 +297,7 @@ public enum Vimrc {
                 let arg = replace(#"^(<(silent|buffer|nowait)>\s*)+"#, in: rest, with: "", caseInsensitive: true)
                     .trimmingCharacters(in: .whitespaces)
                 if arg.isEmpty {
-                    diag(n, .error, "\(cmd): missing key")
+                    diag(n, .error, L("vim.rc.missing_key", "\(cmd)"))
                     continue
                 }
                 let leaderPrefixed = arg.lowercased().hasPrefix("<leader>")
@@ -311,7 +311,7 @@ public enum Vimrc {
                     $0.lhs == lhsN.keys && $0.leader == leaderPrefixed && (mode == .all || $0.mode == mode || $0.mode == .all)
                 }
                 if out.maps.count == before {
-                    diag(n, .warning, "no mapping of \(lhsN.keys) above; built-in keys cannot be removed")
+                    diag(n, .warning, L("vim.rc.no_mapping_above", "\(lhsN.keys)"))
                 }
                 continue
             }
@@ -319,11 +319,11 @@ public enum Vimrc {
             if cmd == "let" {
                 guard let lm = firstMatch(#"^(g:)?(mapleader|maplocalleader)\s*=\s*(.+)$"#, stripTrailingComment(rest).trimmingCharacters(in: .whitespaces)),
                       let which = lm[2], let value = lm[3] else {
-                    diag(n, .warning, "only `let mapleader` / `let maplocalleader` are supported (variables are never evaluated)")
+                    diag(n, .warning, L("vim.rc.only_leader"))
                     continue
                 }
                 guard let v = parseLeaderValue(value) else {
-                    diag(n, .error, "\(which) must be one quoted key, e.g. \" \" or \",\"")
+                    diag(n, .error, L("vim.rc.leader_value", "\(which)"))
                     continue
                 }
                 if which == "mapleader" { out.leader = v } else { localLeader = v }
@@ -333,7 +333,7 @@ public enum Vimrc {
             if ["set", "se", "setlocal", "setl", "setglobal"].contains(cmd) {
                 let body = stripTrailingComment(rest).trimmingCharacters(in: .whitespaces)
                 if body.isEmpty {
-                    diag(n, .error, "set: missing option")
+                    diag(n, .error, L("vim.rc.set_missing"))
                     continue
                 }
                 for tok in body.split(whereSeparator: { $0 == " " }).map(String.init) {
@@ -343,14 +343,14 @@ public enum Vimrc {
             }
 
             if ignoredCommands.contains(cmd) || ignoredCommands.contains(line) {
-                diag(n, .info, "ignored: lumi handles syntax and colours itself")
+                diag(n, .info, L("vim.rc.ignored_syntax"))
                 continue
             }
             if scriptCommands.contains(cmd) || cmd.hasPrefix("call") || (cmd.first?.isUppercase ?? false && cmd.first?.isASCII ?? false) {
-                diag(n, .warning, "`\(cmd)` is not supported: this vimrc never runs scripts or plugins")
+                diag(n, .warning, L("vim.rc.no_scripts", "\(cmd)"))
                 continue
             }
-            diag(n, .error, "unknown command `\(cmd)`")
+            diag(n, .error, L("vim.rc.unknown_command", "\(cmd)"))
         }
         return out
     }
@@ -364,32 +364,32 @@ public enum Vimrc {
         if let eq = firstMatch(#"^([a-z]+)\s*[=:]\s*(.*)$"#, tok), let name = eq[1] {
             let value = eq[2] ?? ""
             guard let key = numOpts[name] else {
-                diag(n, ignoredOpts.contains(name) ? .info : .warning, "option `\(name)` is not supported")
+                diag(n, ignoredOpts.contains(name) ? .info : .warning, L("vim.rc.option_unsupported", "\(name)"))
                 return
             }
             guard !value.isEmpty, value.allSatisfy({ $0.isASCII && $0.isNumber }), let v = Int(value), v >= 1, v <= 16 else {
-                diag(n, .error, "\(name) must be a number from 1 to 16")
+                diag(n, .error, L("vim.rc.number_range", "\(name)"))
                 return
             }
             switch key {
-            case "softtabstop": diag(n, .info, "softtabstop accepted (indent follows shiftwidth)")
+            case "softtabstop": diag(n, .info, L("vim.rc.softtabstop"))
             case "tabstop": out.options.tabstop = v
             default: out.options.shiftwidth = v
             }
             return
         }
         if firstMatch(#"[+^-]="#, tok) != nil {
-            diag(n, .warning, "`\(tok)`: += / -= / ^= are not supported")
+            diag(n, .warning, L("vim.rc.no_arith", "\(tok)"))
             return
         }
         var name = tok
         var value = true
         if name.hasSuffix("!") || name.hasPrefix("inv") {
-            diag(n, .warning, "`\(tok)`: toggling (! / inv) is not supported; use the plain or no… form")
+            diag(n, .warning, L("vim.rc.no_toggle", "\(tok)"))
             return
         }
         if name.hasSuffix("?") || name.hasSuffix("&") {
-            diag(n, .info, "`\(tok)` ignored")
+            diag(n, .info, L("vim.rc.ignored", "\(tok)"))
             return
         }
         var opt = boolOpts[name]
@@ -399,12 +399,12 @@ public enum Vimrc {
             name = String(name.dropFirst(2))
         }
         guard let opt else {
-            if numOpts[name] != nil { diag(n, .error, "\(name) needs a value, e.g. \(name)=4") }
-            else { diag(n, ignoredOpts.contains(tok) ? .info : .warning, "option `\(tok)` is not supported") }
+            if numOpts[name] != nil { diag(n, .error, L("vim.rc.needs_value", "\(name)")) }
+            else { diag(n, ignoredOpts.contains(tok) ? .info : .warning, L("vim.rc.option_unsupported", "\(tok)")) }
             return
         }
         if alwaysOn.contains(opt) {
-            diag(n, value ? .info : .warning, value ? "\(opt) is always on in this editor" : "\(opt) cannot be turned off in this editor")
+            diag(n, value ? .info : .warning, value ? L("vim.rc.always_on", "\(opt)") : L("vim.rc.cannot_off", "\(opt)"))
             return
         }
         switch opt {

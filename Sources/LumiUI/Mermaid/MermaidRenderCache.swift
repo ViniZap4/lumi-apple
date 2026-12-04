@@ -1,3 +1,4 @@
+import LumiKit
 import CoreGraphics
 import Foundation
 
@@ -52,10 +53,10 @@ public enum MermaidRenderError: Error, Sendable, Equatable {
 
     public var title: String {
         switch self {
-        case .syntax: return "This diagram has a syntax error"
-        case .tooLarge: return "This diagram is too large to render"
-        case .timedOut: return "This diagram took too long to render"
-        case .unavailable: return "Diagrams are unavailable right now"
+        case .syntax: return L("mermaid.error.syntax")
+        case .tooLarge: return L("mermaid.error.too_large")
+        case .timedOut: return L("mermaid.error.timed_out")
+        case .unavailable: return L("mermaid.error.unavailable")
         }
     }
 
@@ -72,8 +73,8 @@ public enum MermaidRenderError: Error, Sendable, Equatable {
         switch self {
         case let .syntax(m): return m
         case let .tooLarge(n):
-            return "\(n) characters — the limit is \(MermaidSource.maxSourceLength)."
-        case .timedOut: return "Try splitting it into smaller diagrams."
+            return L("mermaid.error.too_large_detail", n, MermaidSource.maxSourceLength)
+        case .timedOut: return L("mermaid.error.split_hint")
         case let .unavailable(m): return m
         }
     }

@@ -87,7 +87,7 @@ public extension ProjectBackend {
     func undoToken() -> String? { (self as? any ProjectUndoable)?.takeUndo() }
 
     func revertWrite(_ token: String) async throws {
-        guard let u = self as? any ProjectUndoable else { throw ProjectError("Nada para desfazer.") }
+        guard let u = self as? any ProjectUndoable else { throw ProjectError(L("projects.msg.nothing_to_undo")) }
         try await u.revert(token)
     }
 }
@@ -156,7 +156,7 @@ public final class MemoryProjectBackend: ProjectUndoable {
     }
 
     public func revert(_ token: String) async throws {
-        guard let snap = snapshots.removeValue(forKey: token) else { throw ProjectError("Nada para desfazer.") }
+        guard let snap = snapshots.removeValue(forKey: token) else { throw ProjectError(L("projects.msg.nothing_to_undo")) }
         log.append("revert")
         texts = snap
     }
@@ -174,7 +174,7 @@ public final class MemoryProjectBackend: ProjectUndoable {
         do {
             let plan = try LocalTemplateOps.plan(op, args: args, texts: texts, paths: Array(texts.keys), ctx: ctx())
             for c in plan.creates {
-                if texts[c.path] != nil { throw ProjectError("\(c.path) já existe.", code: "conflict") }
+                if texts[c.path] != nil { throw ProjectError(L("projects.error.exists", c.path), code: "conflict") }
                 texts[c.path] = c.text
             }
             for r in plan.rewrites { texts[r.path] = r.after }
@@ -186,7 +186,7 @@ public final class MemoryProjectBackend: ProjectUndoable {
 
     func runNoteRaw(_ op: String, path: String, args: JV) async throws -> JV? {
         log.append(op)
-        guard let text = texts[path] else { throw ProjectError("Nota não encontrada: \(path)", code: "not_found") }
+        guard let text = texts[path] else { throw ProjectError(L("projects.error.note_not_found", path), code: "not_found") }
         let c = ctx(kind: Ops.kindOfPath(GS(path), GS(text)).str, meta: Ops.readFrontmatter(GS(text)))
         do {
             let out = try Ops.run(op, GS(text), args, c)

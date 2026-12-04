@@ -661,7 +661,7 @@ struct VimExTableTests {
         #expect(b.edits.allSatisfy { $0.length == 1 && $0.replacement == "XY" })
         #expect(TextEdit.apply(b.edits, to: text) == b.text)
         #expect(st.history.undo.count == 1)
-        #expect(st.message?.text == "50 substitutions on 50 lines")
+        #expect(st.message?.text == "50 substituições em 50 linhas")
     }
 
     @Test(":set options and queries")

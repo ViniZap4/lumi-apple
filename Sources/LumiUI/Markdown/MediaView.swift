@@ -52,7 +52,7 @@ public struct MediaView: View {
                     .onHover { inside in if inside { NSCursor.pointingHand.set() } else { NSCursor.arrow.set() } }
                     #endif
                     .accessibilityAddTraits(.isButton)
-                    .accessibilityHint("Zoom image")
+                    .accessibilityHint(L("markdown.media.zoom_hint"))
                 if let caption = reference.title {
                     Text(caption)
                         .font(.system(size: 14))
@@ -212,7 +212,7 @@ private struct UnknownMediaView: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(reference.alt.isEmpty ? "media" : reference.alt)
+            Text(reference.alt.isEmpty ? L("markdown.media.media") : reference.alt)
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.text)
             Text(reference.url.absoluteString)

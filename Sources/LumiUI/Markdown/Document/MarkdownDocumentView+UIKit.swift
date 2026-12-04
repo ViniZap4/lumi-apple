@@ -115,7 +115,7 @@ final class MarkdownDocumentController: NSObject, UITextViewDelegate {
         tv.adjustsFontForContentSizeCategory = false
         tv.delegate = self
         tv.textLayoutManager?.delegate = layoutDelegate
-        tv.accessibilityLabel = "Note"
+        tv.accessibilityLabel = L("markdown.note_a11y")
 
         overlays.container = tv
         overlays.layoutManager = tv.textLayoutManager

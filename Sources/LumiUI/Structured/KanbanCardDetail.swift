@@ -75,13 +75,13 @@ struct KanbanCardDetail: View {
             // stays reachable with the checkbox hidden; owner decision
             // 2026-12-03).
             Button { model.toggleDone(cur) } label: {
-                Label(cur.card.checked ? "Reabrir" : "Concluir",
+                Label(cur.card.checked ? L("board.card.reopen") : L("board.card.complete"),
                       systemImage: cur.card.checked ? "arrow.uturn.backward.circle" : "checkmark.circle")
                     .font(.callout.weight(.medium))
                     .foregroundStyle(cur.card.checked ? StructuredStyle.preset(4) : theme.textDim)
             }
             .buttonStyle(.plain)
-            .help(cur.card.checked ? "Reabrir o cartão (x)" : "Concluir o cartão (x)")
+            .help(cur.card.checked ? L("board.card.reopen_help") : L("board.card.complete_help"))
             Spacer()
             if model.lanes.indices.contains(cur.card.lane) {
                 Text(model.lanes[cur.card.lane].lane.title)
@@ -97,14 +97,14 @@ struct KanbanCardDetail: View {
                     .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .help("Fechar (Esc)")
+            .help(L("board.close_esc"))
         }
         .padding(.horizontal, 16)
         .frame(height: 44)
     }
 
     private var titleField: some View {
-        TextField("Título", text: $title, axis: .vertical)
+        TextField(L("board.card.title"), text: $title, axis: .vertical)
             .textFieldStyle(.plain)
             .font(.system(size: 17, weight: .semibold))
             .foregroundStyle(theme.text)
@@ -116,27 +116,27 @@ struct KanbanCardDetail: View {
     private var fields: some View {
         Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 10) {
             GridRow {
-                label("Prazo", DateIcon.due.symbol)
+                label(L("board.card.due"), DateIcon.due.symbol)
                 HStack(spacing: 6) {
                     if let due = meta.due, let d = Self.date(due) {
                         DatePicker("", selection: Binding(get: { d }, set: { setDue(Self.iso($0)) }), displayedComponents: .date)
                             .labelsHidden()
                             .datePickerStyle(.field)
-                            .environment(\.locale, Locale(identifier: "pt_BR"))
+                            .environment(\.locale, L10n.locale)
                         let level = KanbanCardMeta.dueLevel(due, today: today)
                         Text(KanbanCardMeta.dueLabel(due, today: today))
                             .font(.caption)
                             .foregroundStyle(level == .overdue ? theme.error : level == .soon ? theme.warning : theme.textDim)
                         clearButton { setDue(nil) }
                     } else {
-                        quiet("Hoje") { setDue(today) }
-                        quiet("Amanhã") { setDue(Self.iso(Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())) }
-                        quiet("Escolher…") { setDue(Self.iso(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())) }
+                        quiet(L("board.due.today_button")) { setDue(today) }
+                        quiet(L("board.card.tomorrow")) { setDue(Self.iso(Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date())) }
+                        quiet(L("board.card.pick")) { setDue(Self.iso(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())) }
                     }
                 }
             }
             GridRow {
-                label("Hora", DateIcon.time.symbol)
+                label(L("board.card.time"), DateIcon.time.symbol)
                 HStack(spacing: 6) {
                     TextField("14:00", text: $time)
                         .textFieldStyle(.roundedBorder)
@@ -147,11 +147,11 @@ struct KanbanCardDetail: View {
                 }
             }
             GridRow {
-                label("Lembrete", DateIcon.remind.symbol)
+                label(L("board.card.reminder_label"), DateIcon.remind.symbol)
                 reminderRow
             }
             GridRow {
-                label("Repetir", DateIcon.recurrence.symbol)
+                label(L("board.card.repeat"), DateIcon.recurrence.symbol)
                 recurrenceRow
             }
             GridRow {
@@ -170,18 +170,18 @@ struct KanbanCardDetail: View {
             }
             GridRow {
                 label("Etiquetas", "number")
-                tokenList(meta.tags, prefix: "#", draft: $newTag, field: .tag, placeholder: "nova etiqueta") { t in
+                tokenList(meta.tags, prefix: "#", draft: $newTag, field: .tag, placeholder: L("board.card.new_tag")) { t in
                     model.setMeta(cur, KanbanMetaChange(removeTags: [t]))
                 }
             }
             GridRow {
                 label("Pessoas", "person")
-                tokenList(meta.assignees, prefix: "@", draft: $newAssignee, field: .assignee, placeholder: "usuário") { u in
+                tokenList(meta.assignees, prefix: "@", draft: $newAssignee, field: .assignee, placeholder: L("board.card.user")) { u in
                     model.setMeta(cur, KanbanMetaChange(removeAssignees: [u]))
                 }
             }
             GridRow {
-                label("Estimativa", "gauge.with.dots.needle.33percent")
+                label(L("board.card.estimate"), "gauge.with.dots.needle.33percent")
                 HStack(spacing: 6) {
                     TextField("pts", text: $estimate)
                         .textFieldStyle(.roundedBorder)
@@ -206,7 +206,7 @@ struct KanbanCardDetail: View {
                 DatePicker("", selection: Binding(get: { d }, set: { setRemind(Self.iso($0), remindTimeValue) }), displayedComponents: .date)
                     .labelsHidden()
                     .datePickerStyle(.field)
-                    .environment(\.locale, Locale(identifier: "pt_BR"))
+                    .environment(\.locale, L10n.locale)
                 TextField("09:00", text: $remindTime)
                     .textFieldStyle(.roundedBorder)
                     .frame(width: 62)
@@ -215,10 +215,10 @@ struct KanbanCardDetail: View {
                 clearButton { model.setDate(cur, field: "remind", value: nil) }
             } else {
                 if let due = meta.due {
-                    quiet("No prazo") { setRemind(due, meta.time ?? "09:00") }
+                    quiet(L("board.card.at_due")) { setRemind(due, meta.time ?? "09:00") }
                 }
-                quiet("Hoje") { setRemind(today, "18:00") }
-                quiet("Amanhã") { setRemind(Self.iso(Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()), "09:00") }
+                quiet(L("board.due.today_button")) { setRemind(today, "18:00") }
+                quiet(L("board.card.tomorrow")) { setRemind(Self.iso(Calendar.current.date(byAdding: .day, value: 1, to: Date()) ?? Date()), "09:00") }
             }
         }
     }
@@ -228,33 +228,33 @@ struct KanbanCardDetail: View {
         return t.isEmpty ? nil : t
     }
 
-    static let rules: [(String, String)] = [
-        ("every day", "Todo dia"), ("every weekday", "Dias úteis"), ("every week", "Toda semana"),
-        ("every 2 weeks", "A cada 2 semanas"), ("every month", "Todo mês"), ("every year", "Todo ano"),
-    ]
+    static var rules: [(String, String)] { [
+        ("every day", L("board.rule.every_day")), ("every weekday", L("board.rule.every_weekday")), ("every week", L("board.rule.every_week")),
+        ("every 2 weeks", L("board.rule.every_2_weeks")), ("every month", L("board.rule.every_month")), ("every year", L("board.rule.every_year")),
+    ] }
 
     /// `🔁 rule` (Tasks-compatible): common rules, or one typed.
     private var recurrenceRow: some View {
         let rule = dates.recurrence.str
         return VStack(alignment: .leading, spacing: 6) {
             Menu {
-                Button("Não repetir") { if !rule.isEmpty { model.setDate(cur, field: "recurrence", value: nil) } }
+                Button(L("board.rule.none")) { if !rule.isEmpty { model.setDate(cur, field: "recurrence", value: nil) } }
                 Divider()
                 ForEach(Self.rules, id: \.0) { r in
                     Button(r.1) { model.setDate(cur, field: "recurrence", value: r.0) }
                 }
             } label: {
-                Text(rule.isEmpty ? "Não repetir" : Self.ruleLabel(rule))
+                Text(rule.isEmpty ? L("board.rule.none") : Self.ruleLabel(rule))
             }
             .menuStyle(.borderlessButton)
             .fixedSize()
-            TextField("outra: every monday, friday", text: $customRule)
+            TextField(L("board.rule.custom"), text: $customRule)
                 .textFieldStyle(.roundedBorder)
                 .frame(width: 190)
                 .focused($field, equals: .rule)
                 .onSubmit { commit(.rule) }
         }
-        .help(meta.due == nil && rule.isEmpty ? "A repetição parte do prazo: defina um prazo" : "Ao concluir, o próximo cartão nasce acima deste")
+        .help(meta.due == nil && rule.isEmpty ? L("board.rule.needs_due") : L("board.rule.help"))
     }
 
     /// pt-BR label of a rule ("every 2 weeks when done" → "A cada 2 semanas, após concluir").
@@ -263,7 +263,7 @@ struct KanbanCardDetail: View {
         let whenDone = lower.hasSuffix("when done")
         let base = whenDone ? String(lower.dropLast("when done".count)).trimmingCharacters(in: .whitespaces) : lower
         let label = rules.first { $0.0 == base }?.1 ?? rule
-        return whenDone && label != rule ? label + ", após concluir" : label
+        return whenDone && label != rule ? label + L("board.rule.when_done") : label
     }
 
     private func setRemind(_ day: String, _ time: String?) {
@@ -272,7 +272,7 @@ struct KanbanCardDetail: View {
 
     private var bodyField: some View {
         VStack(alignment: .leading, spacing: 6) {
-            label("Descrição", "text.alignleft")
+            label(L("board.card.description"), "text.alignleft")
             TextEditor(text: $body_)
                 .font(.system(size: 13))
                 .scrollContentBackground(.hidden)
@@ -280,7 +280,7 @@ struct KanbanCardDetail: View {
                 .focused($field, equals: .body)
                 .overlay(alignment: .topLeading) {
                     if body_.isEmpty {
-                        Text("Markdown: detalhes, - [ ] subtarefas…")
+                        Text(L("board.card.description_placeholder"))
                             .font(.system(size: 13))
                             .foregroundStyle(theme.textDim.opacity(0.7))
                             .padding(.leading, 5)
@@ -297,7 +297,7 @@ struct KanbanCardDetail: View {
                     commit(.body)
                     return .handled
                 }
-            Text("⌘↩ ou clique fora para salvar")
+            Text(L("board.card.save_hint"))
                 .font(.caption2)
                 .foregroundStyle(theme.textDim)
         }
@@ -329,8 +329,8 @@ struct KanbanCardDetail: View {
     private var stamps: some View {
         if meta.created != nil || meta.done != nil {
             HStack(spacing: 10) {
-                if let c = meta.created { Text("Criado \(KanbanCardMeta.dueLabel(c, today: today))") }
-                if let d = meta.done { Text("Concluído \(KanbanCardMeta.dueLabel(d, today: today))") }
+                if let c = meta.created { Text(L("board.card.created", KanbanCardMeta.dueLabel(c, today: today))) }
+                if let d = meta.done { Text(L("board.card.done", KanbanCardMeta.dueLabel(d, today: today))) }
             }
             .font(.caption)
             .foregroundStyle(theme.textDim)
@@ -342,23 +342,23 @@ struct KanbanCardDetail: View {
             Divider().overlay(theme.separator)
             if confirmDelete {
                 HStack(spacing: 8) {
-                    Text("Excluir este cartão?")
+                    Text(L("board.card.delete_this"))
                         .font(.callout.weight(.medium))
                         .foregroundStyle(theme.error)
                     Spacer()
-                    Button("Cancelar") { confirmDelete = false }
+                    Button(L("board.cancel")) { confirmDelete = false }
                         .controlSize(.small)
-                    Button("Excluir", role: .destructive) { model.delete(cur) }
+                    Button(L("board.delete"), role: .destructive) { model.delete(cur) }
                         .controlSize(.small)
                 }
             } else {
                 HStack(spacing: 14) {
-                    Button { model.archive(cur) } label: { Label("Arquivar", systemImage: "archivebox") }
-                        .help("Move para ## Archive (desfaz com u)")
-                    Button { model.requestPromote(cur) } label: { Label("Promover a nota…", systemImage: "doc.badge.plus") }
-                        .help("Cria uma nota a partir do cartão (com um modelo) e troca o cartão por um link")
+                    Button { model.archive(cur) } label: { Label(L("board.card.archive"), systemImage: "archivebox") }
+                        .help(L("board.card.archive_help"))
+                    Button { model.requestPromote(cur) } label: { Label(L("board.card.promote"), systemImage: "doc.badge.plus") }
+                        .help(L("board.card.promote_help"))
                     Spacer()
-                    Button(role: .destructive) { confirmDelete = true } label: { Label("Excluir", systemImage: "trash") }
+                    Button(role: .destructive) { confirmDelete = true } label: { Label(L("board.delete"), systemImage: "trash") }
                         .foregroundStyle(theme.error)
                 }
                 .buttonStyle(.plain)
@@ -452,7 +452,7 @@ struct KanbanCardDetail: View {
                 if t.range(of: #"^\d{1,2}:\d{2}$"#, options: .regularExpression) != nil {
                     model.setMeta(cur, KanbanMetaChange(time: .some(t)))
                 } else {
-                    model.flash("Hora no formato 14:00")
+                    model.flash(L("board.card.time_format"))
                     time = meta.time ?? ""
                 }
             }
@@ -463,7 +463,7 @@ struct KanbanCardDetail: View {
             } else if let v = Double(t), v >= 0 {
                 if v != meta.estimate { model.setMeta(cur, KanbanMetaChange(estimate: .some(t))) }
             } else {
-                model.flash("Estimativa: um número")
+                model.flash(L("board.card.est_number"))
                 load(keepFocused: false)
             }
         case .remindTime:
@@ -474,7 +474,7 @@ struct KanbanCardDetail: View {
                 let v = String(r.prefix(10)) + (t.isEmpty ? "" : " " + t)
                 if v != r { model.setDate(cur, field: "remind", value: v) }
             } else {
-                model.flash("Hora no formato 09:00")
+                model.flash(L("board.card.time_format_9"))
                 load(keepFocused: false)
             }
         case .rule:
@@ -484,7 +484,7 @@ struct KanbanCardDetail: View {
                 model.setDate(cur, field: "recurrence", value: t)
                 customRule = ""
             } else {
-                model.flash("Regra: every day, every 2 weeks, every monday…")
+                model.flash(L("board.card.rule_format"))
             }
         case .tag:
             let tags = Self.words(newTag, strip: "#").filter { !meta.tags.contains($0) }

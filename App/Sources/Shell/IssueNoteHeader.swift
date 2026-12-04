@@ -6,7 +6,7 @@ import LumiUI
 // reads with its fields as a properties header above the body — status,
 // assignee, estimate, dates, priority, labels, epic, milestone, sprint —
 // each editable in place (one `issue.set` per field, so the board card
-// and the sprint follow and `u` / "Desfazer" undo it). Keyboard: `gI`
+// and the sprint follow and `u` / L("projects.toast.undo") undo it). Keyboard: `gI`
 // focuses the first field, Tab / ⇧Tab move, ↩ commits, Esc cancels.
 
 extension AppState {
@@ -35,22 +35,22 @@ extension AppState {
             if target.isForeign {
                 // Undo through the backend (its book's folder / executor).
                 if let token = backend.undoToken() {
-                    showToast("\(label) atualizado.", tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+                    showToast(L("projects.toast.updated", label), tone: .success, action: ShellToast.Action(title: L("projects.toast.undo")) { [weak self] in
                         Task { @MainActor [weak self] in
                             do {
                                 try await backend.revert(token)
-                                self?.showToast("Desfeito", tone: .info)
+                                self?.showToast(L("projects.toast.undone"), tone: .info)
                             } catch {
-                                self?.showToast(ProjectError.message(error, fallback: "Não foi possível desfazer."), tone: .warning)
+                                self?.showToast(ProjectError.message(error, fallback: L("projects.error.undo")), tone: .warning)
                             }
                             if let id = self?.noteID(path, in: target) { await store.refreshFrontmatter(noteID: id) }
                         }
                     })
                 } else {
-                    showToast("\(label) atualizado.", tone: .success)
+                    showToast(L("projects.toast.updated", label), tone: .success)
                 }
             } else {
-                offerProjectUndo("\(label) atualizado.", token: backend.undoToken()) { [weak self] in
+                offerProjectUndo(L("projects.toast.updated", label), token: backend.undoToken()) { [weak self] in
                     if let id = self?.remoteNoteID(path) { Task { await self?.remoteVaultsStore.refreshFrontmatter(noteID: id) } }
                 }
             }
@@ -59,7 +59,7 @@ extension AppState {
             for m in projectPanes.values { await m.changed() }
             return true
         } catch {
-            showToast(ProjectError.message(error, fallback: "Não foi possível salvar."), tone: .warning)
+            showToast(ProjectError.message(error, fallback: L("projects.error.save")), tone: .warning)
             return false
         }
     }

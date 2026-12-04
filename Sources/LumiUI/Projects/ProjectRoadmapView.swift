@@ -26,7 +26,7 @@ struct ProjectRoadmapView: View {
             if model.roadmap == nil {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if model.roadItems.isEmpty && model.roadBands.isEmpty {
-                Text("Sem sprints, marcos ou épicos com datas. Crie um marco (␣nm) ou um épico (␣ne).")
+                Text(L("projects.roadmap.empty"))
                     .font(.callout).foregroundStyle(ramp.ink3).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollView(.vertical) {
@@ -51,13 +51,13 @@ struct ProjectRoadmapView: View {
             .frame(width: 170)
             Button("Hoje") { model.scrollToTodayTick += 1 }.buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .medium))
             HStack(spacing: LumiSpace.sp3) {
-                legend(AnyView(RoundedRectangle(cornerRadius: 2).fill(ramp.surface3).frame(width: 14, height: 8)), "Sprint")
+                legend(AnyView(RoundedRectangle(cornerRadius: 2).fill(ramp.surface3).frame(width: 14, height: 8)), L("projects.field.sprint"))
                 legend(AnyView(Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundStyle(theme.info)), "Marco")
-                legend(AnyView(Capsule().fill(theme.accent).frame(width: 14, height: 5)), "Épico")
-                legend(AnyView(Rectangle().fill(theme.error).frame(width: 2, height: 11)), "Hoje")
+                legend(AnyView(Capsule().fill(theme.accent).frame(width: 14, height: 5)), L("projects.field.epic"))
+                legend(AnyView(Rectangle().fill(theme.error).frame(width: 2, height: 11)), L("projects.chart.today"))
             }
             Spacer()
-            Text("j/k · h/l move um dia (⇧ semana) · arraste para mudar datas · ↩ abre")
+            Text(L("projects.hints.roadmap"))
                 .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
         }
         .padding(.horizontal, LumiSpace.sp4).padding(.vertical, LumiSpace.sp2)
@@ -173,7 +173,7 @@ struct ProjectRoadmapView: View {
                 .offset(x: cx - 8, y: y + 8)
                 .gesture(dragGesture(i, .move, scale))
                 .onTapGesture { model.roadSelected = i }
-                .help("\(live.title) · prazo \(PMDate.short(PMDate.iso(s)))")
+                .help("\(live.title) · " + L("projects.date.due") + " \(PMDate.short(PMDate.iso(s)))")
             } else {
                 let x = scale.x(s), w = max(scale.pxPerDay, scale.x(e + 1) - x)
                 let tint = PMStyle.epic(live.color, theme)

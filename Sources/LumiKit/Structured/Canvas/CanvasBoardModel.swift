@@ -226,7 +226,7 @@ public final class CanvasBoardModel {
     @discardableResult
     public func run(_ ops: [OpRequest]) -> Bool {
         guard isEditable else {
-            flash(readOnly ? "Reading — e to edit" : (invalid != nil ? "Invalid JSON: fix it in Source" : "Read-only"))
+            flash(readOnly ? L("board.notice.reading") : (invalid != nil ? L("canvas.notice.invalid_json") : L("board.notice.read_only")))
             return false
         }
         guard !ops.isEmpty else { return false }
@@ -242,7 +242,7 @@ public final class CanvasBoardModel {
         }
         guard r.changed else { return false }
         guard r.text.utf8.count <= Canvas.maxBytes else {
-            flash("Canvas too large (4 MiB limit)")
+            flash(L("canvas.notice.too_large"))
             return false
         }
         doc.applySequential(r.sequential)
@@ -257,7 +257,7 @@ public final class CanvasBoardModel {
         var args: [(GS, JV)] = [("algo", .str("timeline"))]
         if selection.count > 1 { args.append(("ids", .strs(selection.map { GS($0) }))) }
         let moved = run([OpRequest("canvas.layout", .obj(pairs: args))])
-        flash(moved ? "Linha do tempo: cartões por data" : "Nada a reorganizar")
+        flash(moved ? L("canvas.notice.timeline") : L("canvas.notice.nothing_to_arrange"))
         return moved
     }
 
@@ -292,13 +292,13 @@ public final class CanvasBoardModel {
     @discardableResult
     public func commit(_ op: @escaping CanvasOp) -> Bool {
         guard isEditable else {
-            flash(readOnly ? "Reading — e to edit" : (invalid != nil ? "Invalid JSON: fix it in Source" : "Read-only"))
+            flash(readOnly ? L("board.notice.reading") : (invalid != nil ? L("canvas.notice.invalid_json") : L("board.notice.read_only")))
             return false
         }
         let cur = doc.read()
         let edits = Canvas.commit(cur, op)
         guard Canvas.fitsLimit(cur, edits) else {
-            flash("Canvas too large (4 MiB limit)")
+            flash(L("canvas.notice.too_large"))
             return false
         }
         if !edits.isEmpty { doc.apply(edits) }
@@ -334,7 +334,7 @@ public final class CanvasBoardModel {
         guard let docs = CanvasRecover.splitDocuments(cur) else { return false }
         let keep = CanvasRecover.newerDocument(docs, lastValid: lastValidText)
         guard write(cur, CanvasRecover.keepDocumentText(cur, keep)) else { return false }
-        flash("Versão mais recente mantida (u desfaz)")
+        flash(L("canvas.notice.kept_newest"))
         return true
     }
 
@@ -343,7 +343,7 @@ public final class CanvasBoardModel {
         let edits = RangedEdits.diffEdits(cur, next)
         guard !edits.isEmpty else { return false }
         guard Canvas.fitsLimit(cur, edits) else {
-            flash("Canvas too large (4 MiB limit)")
+            flash(L("canvas.notice.too_large"))
             return false
         }
         doc.apply(edits)
@@ -450,7 +450,7 @@ public final class CanvasBoardModel {
     }
 
     public func startEdit(_ n: CanvasNode, isNew: Bool = false) {
-        guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
+        guard isEditable else { return flash(readOnly ? L("board.notice.reading") : L("board.notice.read_only")) }
         select([n.id])
         switch n.type {
         case .text:
@@ -464,7 +464,7 @@ public final class CanvasBoardModel {
     }
 
     public func startEdgeEdit(_ e: CanvasEdge) {
-        guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
+        guard isEditable else { return flash(readOnly ? L("board.notice.reading") : L("board.notice.read_only")) }
         select([], edge: e.id)
         editing = .edge(id: e.id)
         draft = e.label ?? ""
@@ -505,7 +505,7 @@ public final class CanvasBoardModel {
     // MARK: - Creating
 
     public func addText(at p: CGPoint) {
-        guard isEditable else { return flash(readOnly ? "Reading — e to edit" : (invalid != nil ? "Invalid JSON: fix it in Source" : "Read-only")) }
+        guard isEditable else { return flash(readOnly ? L("board.notice.reading") : (invalid != nil ? L("canvas.notice.invalid_json") : L("board.notice.read_only"))) }
         let id = newID()
         let add = OpRequest("canvas.node.add", .obj([
             "id": .str(id), "type": .str("text"), "text": .str(""), "x": .num(JSNumber.round(p.x - 125)), "y": .num(JSNumber.round(p.y - 30)),
@@ -560,7 +560,7 @@ public final class CanvasBoardModel {
     /// on the canvas, or "Enviar arquivo…" in the image picker).
     public func uploadAndAdd(_ files: [(name: String, data: Data)], at: CGPoint) async {
         guard isEditable, let upload, !files.isEmpty else {
-            if !isEditable { flash(readOnly ? "Reading — e to edit" : "Read-only") }
+            if !isEditable { flash(readOnly ? L("board.notice.reading") : L("board.notice.read_only")) }
             return
         }
         picker = nil
@@ -584,7 +584,7 @@ public final class CanvasBoardModel {
     }
 
     public func openPicker(at: CGPoint? = nil, kind: Picker.Kind = .note) {
-        guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
+        guard isEditable else { return flash(readOnly ? L("board.notice.reading") : L("board.notice.read_only")) }
         if editing != nil { finishEdit() }
         picker = Picker(query: "", at: at ?? nextSlot(400), cursor: 0, kind: kind)
         if kind == .image, let loadImages {
@@ -616,7 +616,7 @@ public final class CanvasBoardModel {
         switch p.kind {
         case .link:
             guard Self.safeURL(q) != nil else {
-                flash("Cole um link http(s)")
+                flash(L("canvas.notice.paste_link"))
                 return true
             }
             picker = nil
@@ -648,7 +648,7 @@ public final class CanvasBoardModel {
         case .image: openPicker(at: c, kind: .image)
         case .link: openPicker(at: c, kind: .link)
         case .group:
-            guard isEditable else { return flash(readOnly ? "Reading — e to edit" : "Read-only") }
+            guard isEditable else { return flash(readOnly ? L("board.notice.reading") : L("board.notice.read_only")) }
             let id = newID()
             let add = OpRequest("canvas.node.add", .obj([
                 "id": .str(id), "type": .str("group"), "label": .str("Grupo"), "x": .num(JSNumber.round(c.x - 240)),
@@ -692,11 +692,11 @@ public final class CanvasBoardModel {
         switch n.type {
         case .file:
             // An attachment is not a note: the node shows it.
-            if Self.isImagePath(n.file) || Self.isMediaPath(n.file) { return flash("Anexo: não abre como nota") }
+            if Self.isImagePath(n.file) || Self.isMediaPath(n.file) { return flash(L("canvas.notice.attachment")) }
             // `subpath` (`#Título`, `#^id`): opening goes to it.
             if !n.file.isEmpty { onOpenFile?(n.file + (n.subpath.map { $0.hasPrefix("#") ? $0 : "#" + $0 } ?? ""), split) }
         case .link:
-            guard let u = Self.safeURL(n.url) else { return flash("Only http(s) links open") }
+            guard let u = Self.safeURL(n.url) else { return flash(L("canvas.notice.only_http")) }
             onOpenURL?(u)
         default: break
         }
@@ -1000,7 +1000,7 @@ public final class CanvasBoardModel {
         case .empty:
             // Reading: the gesture that creates in Edit is the way in.
             if readOnly {
-                if canRequestEdit, let onRequestEdit { onRequestEdit() } else { flash("Read-only") }
+                if canRequestEdit, let onRequestEdit { onRequestEdit() } else { flash(L("board.notice.read_only")) }
                 return
             }
             addText(at: world(p))
@@ -1070,12 +1070,12 @@ public enum CanvasEmptyState: Sendable, Equatable {
     /// Nothing can change (Viewer, mirror, loading): the title only.
     case readOnly
 
-    public static let title = "Canvas vazio"
+    public static var title: String { L("canvas.empty.title") }
     /// The hint line as (text, isKey) runs; nil for `.readOnly`.
     public var hint: [(String, Bool)]? {
         switch self {
-        case .readingWritable: return [("Aperte ", false), ("e", true), (" ou dê um duplo clique para editar", false)]
-        case .editing: return [("a", true), (" ou duplo clique cria um cartão · ", false), ("f", true), (" adiciona uma nota", false)]
+        case .readingWritable: return [(L("canvas.empty.press"), false), ("e", true), (L("canvas.empty.to_edit"), false)]
+        case .editing: return [("a", true), (L("canvas.empty.creates_card"), false), ("f", true), (L("canvas.empty.adds_note"), false)]
         case .readOnly: return nil
         }
     }

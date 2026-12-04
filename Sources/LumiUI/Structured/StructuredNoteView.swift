@@ -240,11 +240,11 @@ public struct StructuredNoteView: View {
 
     private var status: String? {
         switch source {
-        case .readOnly: return "read-only"
-        case let .local(lt): return lt.isEditable ? nil : "read-only"
+        case .readOnly: return L("board.status.read_only")
+        case let .local(lt): return lt.isEditable ? nil : L("board.status.read_only")
         case .session:
             if state.error != nil { return nil }
-            guard let s = state.session else { return "loading…" }
+            guard let s = state.session else { return L("board.status.loading") }
             return s.structuredStatus
         }
     }
@@ -254,10 +254,10 @@ public struct StructuredNoteView: View {
             if let e = state.error { banner(e, tone: theme.error) }
             if let s = state.session, s.isEditable, s.emptyAtSync, !restBody.isEmpty {
                 HStack {
-                    Text("The server has no live-editing state for this \(kind == .kanban ? "board" : "canvas") yet.")
+                    Text(kind == .kanban ? L("board.server_empty") : L("canvas.server_empty"))
                         .font(.callout)
                     Spacer()
-                    Button("Load file contents") { _ = s.initialiseFromFile(restBody) }
+                    Button(L("board.load_file")) { _ = s.initialiseFromFile(restBody) }
                 }
                 .padding(10)
                 .background(theme.warning.opacity(0.12))

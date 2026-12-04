@@ -141,13 +141,13 @@ struct MarkdownTableGridView: View {
                 .fixedSize()
                 .padding(.top, 3)
                 .padding(.trailing, 3)
-                .help("Tabela: linhas, colunas, alinhamento, ordenação")
-                .accessibilityLabel("ações da tabela")
+                .help(L("table.menu.help"))
+                .accessibilityLabel(L("table.menu.a11y"))
             }
         }
         .onHover { hovering = $0 }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("tabela editável")
+        .accessibilityLabel(L("table.editable_a11y"))
     }
 
     private func alignment(_ col: Int) -> (Alignment, TextAlignment, NSTextAlignment) {
@@ -244,33 +244,33 @@ struct MarkdownTableGridView: View {
     @ViewBuilder
     private func menu(at pos: TablePosition, model: TableModel, header: [String]) -> some View {
         let body = pos.row > 0
-        Section("Linha") {
-            item("Inserir linha acima", "Space | O", .addRow(at: pos.row, .above), pos)
-            item("Inserir linha abaixo", "Space | o", .addRow(at: pos.row, .below), pos)
-            item("Duplicar linha", "Space | y", .duplicateRow(pos.row), pos).disabled(!body)
-            item("Mover linha para cima", "Space | k", .moveRow(pos.row, .up), pos).disabled(pos.row < 2)
-            item("Mover linha para baixo", "Space | j", .moveRow(pos.row, .down), pos).disabled(!body || pos.row >= model.rowCount - 1)
-            item("Apagar linha", "Space | d", .deleteRow(pos.row), pos).disabled(!body)
+        Section(L("table.section.row")) {
+            item(L("table.item.row_above"), "Space | O", .addRow(at: pos.row, .above), pos)
+            item(L("table.item.row_below"), "Space | o", .addRow(at: pos.row, .below), pos)
+            item(L("table.item.row_duplicate"), "Space | y", .duplicateRow(pos.row), pos).disabled(!body)
+            item(L("table.item.row_up"), "Space | k", .moveRow(pos.row, .up), pos).disabled(pos.row < 2)
+            item(L("table.item.row_down"), "Space | j", .moveRow(pos.row, .down), pos).disabled(!body || pos.row >= model.rowCount - 1)
+            item(L("table.item.row_delete"), "Space | d", .deleteRow(pos.row), pos).disabled(!body)
         }
-        Section("Coluna") {
-            item("Inserir coluna à esquerda", "Space | i", .addColumn(at: pos.col, .left), pos)
-            item("Inserir coluna à direita", "Space | a", .addColumn(at: pos.col, .right), pos)
-            item("Mover coluna para a esquerda", "Space | h", .moveColumn(pos.col, .left), pos).disabled(pos.col == 0)
-            item("Mover coluna para a direita", "Space | l", .moveColumn(pos.col, .right), pos).disabled(pos.col >= model.columnCount - 1)
-            item("Apagar coluna", "Space | D", .deleteColumn(pos.col), pos).disabled(model.columnCount < 2)
+        Section(L("table.section.column")) {
+            item(L("table.item.col_left"), "Space | i", .addColumn(at: pos.col, .left), pos)
+            item(L("table.item.col_right"), "Space | a", .addColumn(at: pos.col, .right), pos)
+            item(L("table.item.col_move_left"), "Space | h", .moveColumn(pos.col, .left), pos).disabled(pos.col == 0)
+            item(L("table.item.col_move_right"), "Space | l", .moveColumn(pos.col, .right), pos).disabled(pos.col >= model.columnCount - 1)
+            item(L("table.item.col_delete"), "Space | D", .deleteColumn(pos.col), pos).disabled(model.columnCount < 2)
         }
-        Section("Alinhar coluna") {
-            item("À esquerda", "Space | <", .align(column: pos.col, .left), pos)
-            item("Ao centro", "Space | =", .align(column: pos.col, .center), pos)
-            item("À direita", "Space | >", .align(column: pos.col, .right), pos)
+        Section(L("table.section.align")) {
+            item(L("table.item.align_left"), "Space | <", .align(column: pos.col, .left), pos)
+            item(L("table.item.align_center"), "Space | =", .align(column: pos.col, .center), pos)
+            item(L("table.item.align_right"), "Space | >", .align(column: pos.col, .right), pos)
         }
-        Section("Ordenar pela coluna") {
-            item("Crescente", "Space | s", .sort(column: pos.col, descending: false), pos).disabled(model.body.count < 2)
-            item("Decrescente", "Space | S", .sort(column: pos.col, descending: true), pos).disabled(model.body.count < 2)
+        Section(L("table.section.sort")) {
+            item(L("table.item.sort_asc"), "Space | s", .sort(column: pos.col, descending: false), pos).disabled(model.body.count < 2)
+            item(L("table.item.sort_desc"), "Space | S", .sort(column: pos.col, descending: true), pos).disabled(model.body.count < 2)
         }
-        item("Formatar tabela", "Space | f", .format(pos), pos)
+        item(L("table.item.format"), "Space | f", .format(pos), pos)
         if let reveal = host.revealSource {
-            Button("Editar código-fonte") {
+            Button(L("table.edit_source")) {
                 host.end()
                 reveal(anchor)
             }

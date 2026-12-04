@@ -1,3 +1,4 @@
+import LumiKit
 import SwiftUI
 
 /// A Mermaid diagram as a native image: skeleton while the offscreen
@@ -58,7 +59,7 @@ public struct MermaidDiagramView: View {
             MermaidErrorCard(source: source, error: error, compact: compact)
         case nil:
             MermaidSkeleton(height: Self.placeholderHeight(source, compact: compact))
-                .accessibilityLabel("Rendering \(MermaidSource.diagramKind(of: source).displayName.lowercased())")
+                .accessibilityLabel(L("mermaid.a11y.rendering", MermaidSource.diagramKind(of: source).displayName.lowercased()))
         }
     }
 
@@ -110,14 +111,14 @@ struct MermaidDiagramCard: View {
                 .onTapGesture { MermaidZoomPresenter.present(source: source, diagram: diagram, theme: theme) }
                 .onHover { hovering = $0 }
                 .contextMenu { menu }
-                .help("Click to zoom")
+                .help(L("mermaid.zoom.click"))
                 .accessibilityElement(children: .ignore)
                 .accessibilityLabel(MermaidSource.accessibilityLabel(for: source))
                 .accessibilityAddTraits([.isImage, .isButton])
-                .accessibilityHint("Opens the diagram in a zoomable view")
+                .accessibilityHint(L("mermaid.zoom.hint"))
                 .accessibilityAction { MermaidZoomPresenter.present(source: source, diagram: diagram, theme: theme) }
-                .accessibilityAction(named: "Copy source") { MermaidExport.copySource(source) }
-                .accessibilityAction(named: "Copy image") { MermaidExport.copyPNG(diagram) }
+                .accessibilityAction(named: L("mermaid.copy.source_short")) { MermaidExport.copySource(source) }
+                .accessibilityAction(named: L("mermaid.copy.image_short")) { MermaidExport.copyPNG(diagram) }
         }
     }
 
@@ -147,11 +148,11 @@ struct MermaidDiagramCard: View {
 
     @ViewBuilder
     private var menu: some View {
-        Button("Open Diagram") { MermaidZoomPresenter.present(source: source, diagram: diagram, theme: theme) }
+        Button(L("mermaid.open")) { MermaidZoomPresenter.present(source: source, diagram: diagram, theme: theme) }
         Divider()
-        Button("Copy Image") { MermaidExport.copyPNG(diagram) }
-        Button("Copy SVG") { MermaidExport.copySVG(diagram) }
-        Button("Copy Mermaid Source") { MermaidExport.copySource(source) }
+        Button(L("mermaid.copy.image")) { MermaidExport.copyPNG(diagram) }
+        Button(L("mermaid.copy.svg")) { MermaidExport.copySVG(diagram) }
+        Button(L("mermaid.copy.source")) { MermaidExport.copySource(source) }
     }
 }
 
@@ -176,11 +177,11 @@ struct MermaidErrorCard: View {
                     Button {
                         MermaidExport.copySource(source)
                     } label: {
-                        Label("Copy source", systemImage: "doc.on.doc").labelStyle(.iconOnly)
+                        Label(L("mermaid.copy.source_short"), systemImage: "doc.on.doc").labelStyle(.iconOnly)
                     }
                     .buttonStyle(.plain)
                     .foregroundStyle(theme.textDim)
-                    .help("Copy the Mermaid source")
+                    .help(L("mermaid.copy.source_help"))
                 }
             }
             if !compact {
@@ -201,7 +202,7 @@ struct MermaidErrorCard: View {
         .background(RoundedRectangle(cornerRadius: compact ? 6 : 10, style: .continuous).fill(theme.warning.opacity(0.08)))
         .overlay(RoundedRectangle(cornerRadius: compact ? 6 : 10, style: .continuous).stroke(theme.warning.opacity(0.45), lineWidth: 0.75))
         .accessibilityElement(children: .combine)
-        .accessibilityLabel("Mermaid diagram error. \(error.title). \(error.detail)")
+        .accessibilityLabel(L("mermaid.a11y.error", error.title, error.detail))
     }
 }
 

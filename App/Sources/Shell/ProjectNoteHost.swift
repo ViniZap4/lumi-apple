@@ -45,7 +45,7 @@ extension AppState {
     /// vertical split). Several projects and nothing to go by → a picker.
     func navigateToProject(view: ProjectViewKind, plan: Bool = false, split: Bool = false) {
         guard openBook != nil else {
-            showToast("Abra um livro para ver os projetos", tone: .warning)
+            showToast(L("projects.toast.open_book"), tone: .warning)
             return
         }
         if showFloatingExplorer { closeFloatingExplorer(restore: false) }
@@ -120,7 +120,7 @@ extension AppState {
     /// `Space n p/s/m/e/i`: the dialog of the project pane in focus, else
     /// the small dialog over the shell.
     func openProjectCreate(_ kind: ProjectCreateKind) {
-        if case .remote = explorer.source, !requireOnline("editar o projeto") { return }
+        if case .remote = explorer.source, !requireOnline(L("projects.online.edit_project")) { return }
         if let m = projectPanes[focusedLeaf], m.path != nil {
             m.beginCreate(kind)
             return
@@ -254,7 +254,7 @@ struct ProjectPane: View {
         m.onFlash = { [weak appState, weak m] f in
             guard let appState else { return }
             if let token = f.undo, let m {
-                appState.showToast(f.text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak m] in
+                appState.showToast(f.text, tone: .success, action: ShellToast.Action(title: L("projects.toast.undo")) { [weak m] in
                     Task { @MainActor in await m?.undo(token: token) }
                 })
             } else {
@@ -306,7 +306,7 @@ extension AppState {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(link, forType: .string)
         #endif
-        showToast("Link copiado: \(name)", tone: .success)
+        showToast(L("projects.toast.link_copied", name), tone: .success)
     }
 }
 
@@ -321,7 +321,7 @@ struct ProjectPickerOverlay: View {
     var body: some View {
         let ramp = theme.ramp
         VStack(alignment: .leading, spacing: 2) {
-            Text("Abrir projeto · \(request.view.label)")
+            Text(L("projects.open_project_view", request.view.label))
                 .font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 .padding(.horizontal, 10).padding(.bottom, 4)
             ForEach(Array(request.projects.enumerated()), id: \.offset) { i, p in
@@ -412,11 +412,11 @@ extension AppState {
                     do {
                         _ = try await backend.runMulti("issue.move", args: .obj(["issue": .str(GS(issue)), "board": .str(GS(boardPath)),
                                                                                  "to_lane": .str(GS(lane)), "to_index": .int(index)]))
-                        self?.offerProjectUndo("Movida para \(lane).", token: backend.undoToken(), book: book)
+                        self?.offerProjectUndo(L("projects.toast.moved_to", lane), token: backend.undoToken(), book: book)
                         self?.loadProjectIssues(key, soon: true)
                         for m in self?.projectPanes.values ?? [:].values { await m.changed() }
                     } catch {
-                        self?.showToast(ProjectError.message(error, fallback: "Não foi possível mover a issue."), tone: .warning)
+                        self?.showToast(ProjectError.message(error, fallback: L("projects.error.move_issue")), tone: .warning)
                     }
                 }
                 return true
@@ -437,10 +437,10 @@ extension AppState {
                     do {
                         let r = try await backend.runMulti("issue.create", args: args)
                         if case .local = book.source { self?.localNotesAdded(in: book) }
-                        self?.offerProjectUndo("Issue criada: \(r?.pmString("key") ?? title)", token: backend.undoToken(), book: book)
+                        self?.offerProjectUndo(L("projects.toast.issue_created", r?.pmString("key") ?? title), token: backend.undoToken(), book: book)
                         self?.loadProjectIssues(key, soon: true)
                     } catch {
-                        self?.showToast(ProjectError.message(error, fallback: "Não foi possível criar a issue."), tone: .warning)
+                        self?.showToast(ProjectError.message(error, fallback: L("projects.error.create_issue")), tone: .warning)
                     }
                 }
                 return true

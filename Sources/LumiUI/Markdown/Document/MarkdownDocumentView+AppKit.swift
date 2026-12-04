@@ -334,7 +334,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         tv.textContainer?.lineFragmentPadding = 0
         tv.delegate = self
         tv.textLayoutManager?.delegate = layoutDelegate
-        tv.setAccessibilityLabel("Note")
+        tv.setAccessibilityLabel(L("markdown.note_a11y"))
         scrollView.documentView = tv
 
         overlays.container = tv

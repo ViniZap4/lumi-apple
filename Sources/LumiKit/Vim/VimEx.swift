@@ -172,7 +172,7 @@ extension VimEngine {
 
         case "g", "gl", "global", "v", "vg", "vglobal":
             guard depth == 0 else {
-                st.message = VimMessage("E147: Cannot do :global recursive", isError: true)
+                st.message = VimMessage(L("vim.e147"), isError: true)
                 return
             }
             global(range: range ?? (0, doc.lastLine), args: argsRaw, invert: bang || name.hasPrefix("v"), &st, &b, &fx, depth: depth)
@@ -263,18 +263,18 @@ extension VimEngine {
         case "imgsize", "imgs", "imgalign", "imga":
             let isSize = name.hasPrefix("imgs")
             if args.isEmpty {
-                st.message = VimMessage(isSize ? "imgsize: use 400, 640x360, 50%, s, m, l, full ou orig"
-                                               : "imgalign: use left, center, right ou none", isError: true)
+                st.message = VimMessage(isSize ? L("vim.imgsize.usage")
+                                               : L("vim.imgalign.usage"), isError: true)
                 return
             }
             guard let change = isSize ? MediaEmbedChange.sizeArgument(args) : MediaEmbedChange.alignArgument(args) else {
-                st.message = VimMessage("E474: Invalid argument: \(args)", isError: true)
+                st.message = VimMessage(L("vim.e474", args), isError: true)
                 return
             }
             let target = lines().0
             let lineText = doc.lineText(target)
             guard let syntax = MediaEmbedSyntax.find(in: lineText) else {
-                st.message = VimMessage("No embed on this line", isError: true)
+                st.message = VimMessage(L("vim.no_embed"), isError: true)
                 return
             }
             guard let e = MediaEmbedPlanner.plan(syntax, change: change) else { return }
@@ -286,11 +286,11 @@ extension VimEngine {
             sortLines(range ?? (0, doc.lastLine), flags: args, reverse: bang, doc: doc, &st, &b)
 
         case "f", "fi", "file":
-            let name = st.fileName.map { "\"\($0)\"" } ?? "[No Name]"
-            st.message = VimMessage("\(name) \(doc.lineCount) lines")
+            let name = st.fileName.map { "\"\($0)\"" } ?? L("vim.no_name")
+            st.message = VimMessage(L("vim.file_lines", name, doc.lineCount))
 
         default:
-            st.message = VimMessage("E492: Not an editor command: \(line)", isError: true)
+            st.message = VimMessage(L("vim.e492", line), isError: true)
         }
         clamp(st, &b)
     }
@@ -306,7 +306,7 @@ extension VimEngine {
         if c.peek == "*" {
             c.i += 1
             guard let lo = markOffset("<", state: st, doc: doc), let hi = markOffset(">", state: st, doc: doc) else {
-                throw AddressError.message("E20: Mark not set")
+                throw AddressError.message(L("vim.e20"))
             }
             return (doc.line(of: lo), doc.line(of: hi))
         }
@@ -335,7 +335,7 @@ extension VimEngine {
         var lo = addrs.count >= 2 ? addrs[addrs.count - 2] : addrs[0]
         var hi = addrs[addrs.count - 1]
         if lo > hi { swap(&lo, &hi) }
-        guard lo >= 0, hi <= doc.lastLine else { throw AddressError.message("E16: Invalid range") }
+        guard lo >= 0, hi <= doc.lastLine else { throw AddressError.message(L("vim.e16")) }
         return (lo, hi)
     }
 
@@ -352,9 +352,9 @@ extension VimEngine {
             value = doc.lastLine
         case "'":
             c.i += 1
-            guard let m = c.peek else { throw AddressError.message("E20: Mark not set") }
+            guard let m = c.peek else { throw AddressError.message(L("vim.e20")) }
             c.i += 1
-            guard let off = markOffset(m, state: st, doc: doc) else { throw AddressError.message("E20: Mark not set") }
+            guard let off = markOffset(m, state: st, doc: doc) else { throw AddressError.message(L("vim.e20")) }
             value = doc.line(of: min(off, doc.count))
         case "/", "?":
             c.i += 1
@@ -366,12 +366,12 @@ extension VimEngine {
             }
             if c.peek == p { c.i += 1 }
             if pat.isEmpty { pat = st.lastSearch?.pattern ?? "" }
-            guard !pat.isEmpty else { throw AddressError.message("E35: No previous regular expression") }
+            guard !pat.isEmpty else { throw AddressError.message(L("vim.e35")) }
             let from = p == "/" ? doc.lineEnd(base) : doc.lineStart(base)
             let dir: SearchDirection = p == "/" ? .forward : .backward
             let opts = SearchCaseOptions(ignorecase: st.options.ignorecase, smartcase: st.options.smartcase)
             guard let r = nextMatch(in: doc.string, pattern: pat, from: from, direction: dir, case: opts) else {
-                throw AddressError.message("E486: Pattern not found: \(pat)")
+                throw AddressError.message(L("vim.e486", pat))
             }
             st.lastSearch = SearchMemory(pattern: pat, direction: dir)
             value = doc.line(of: r.lowerBound)
@@ -381,7 +381,7 @@ extension VimEngine {
                 c.i += 1
                 guard let pat = st.lastSearch?.pattern,
                       let r = nextMatch(in: doc.string, pattern: pat, from: doc.lineEnd(base), direction: q == "?" ? .backward : .forward)
-                else { throw AddressError.message("E35: No previous regular expression") }
+                else { throw AddressError.message(L("vim.e35")) }
                 value = doc.line(of: r.lowerBound)
             }
         default:
@@ -397,7 +397,7 @@ extension VimEngine {
         }
         if let v = value, v < 0 || v > doc.lastLine {
             if v == -1 { return 0 }
-            throw AddressError.message("E16: Invalid range")
+            throw AddressError.message(L("vim.e16"))
         }
         return value
     }
@@ -450,7 +450,7 @@ extension VimEngine {
         let tail = parts.count > 2 ? parts[2] : ""
         if pattern.isEmpty {
             guard let last = st.lastSearch?.pattern else {
-                st.message = VimMessage("E35: No previous regular expression", isError: true)
+                st.message = VimMessage(L("vim.e35"), isError: true)
                 return
             }
             pattern = last
@@ -478,7 +478,7 @@ extension VimEngine {
 
     private static func substituteRepeat(range: (Int, Int)?, flags rawFlags: String, usingLastSearch: Bool, _ st: inout VimState, _ b: inout TextBuffer) {
         guard let last = st.lastSubstitute else {
-            st.message = VimMessage("E35: No previous regular expression", isError: true)
+            st.message = VimMessage(L("vim.e35"), isError: true)
             return
         }
         var flags = ""
@@ -505,7 +505,7 @@ extension VimEngine {
         if flags.contains("i") { opts = SearchCaseOptions(ignorecase: true, smartcase: false) }
         if flags.contains("I") { opts = SearchCaseOptions(ignorecase: false, smartcase: false) }
         guard let regex = compileVimPattern(pattern, case: opts) else {
-            st.message = VimMessage("E486: Pattern not found: \(pattern)", isError: true)
+            st.message = VimMessage(L("vim.e486", pattern), isError: true)
             return
         }
         let global = flags.contains("g")
@@ -521,12 +521,12 @@ extension VimEngine {
             confirm.current = nextConfirmMatch(confirm, regex: regex, st: st, b: b)
             guard let cm = confirm.current else {
                 st.trackedOffsets.removeLast()
-                st.message = VimMessage("E486: Pattern not found: \(pattern)", isError: true)
+                st.message = VimMessage(L("vim.e486", pattern), isError: true)
                 return
             }
             st.substituteConfirm = confirm
             b.cursor = cm.lowerBound
-            st.message = VimMessage("replace with \(replacement) (y/n/a/q/l)?")
+            st.message = VimMessage(L("vim.replace_with", replacement))
             return
         }
 
@@ -554,11 +554,11 @@ extension VimEngine {
         }
         let n = chosen.count
         if flags.contains("n") {
-            st.message = VimMessage("\(n) match\(n == 1 ? "" : "es")")
+            st.message = VimMessage(L("vim.matches", n))
             return
         }
         guard n > 0 else {
-            if !flags.contains("e") { st.message = VimMessage("E486: Pattern not found: \(pattern)", isError: true) }
+            if !flags.contains("e") { st.message = VimMessage(L("vim.e486", pattern), isError: true) }
             return
         }
         pushUndo(&st, b)
@@ -578,7 +578,7 @@ extension VimEngine {
         let lineCount = Set(chosen.map { m -> Int in
             doc.line(of: characterOffset(utf16: m.range.location, in: text))
         }).count
-        if n > 1 { st.message = VimMessage("\(n) substitution\(n == 1 ? "" : "s") on \(lineCount) line\(lineCount == 1 ? "" : "s")") }
+        if n > 1 { st.message = VimMessage(L("vim.substitutions", n) + L("vim.on_lines", lineCount)) }
     }
 
     /// Expand `&`, `\1`, `\r`, `\u` … in a replacement string.
@@ -685,14 +685,14 @@ extension VimEngine {
             finishConfirm(&st, &b)
             return
         default:
-            st.message = VimMessage("replace with \(c.replacement) (y/n/a/q/l)?")
+            st.message = VimMessage(L("vim.replace_with", c.replacement))
             return
         }
         c.current = c.searchFrom <= b.text.count ? nextConfirmMatch(c, regex: regex, st: st, b: b) : nil
         st.substituteConfirm = c
         if let next = c.current {
             b.cursor = next.lowerBound
-            st.message = VimMessage("replace with \(c.replacement) (y/n/a/q/l)?")
+            st.message = VimMessage(L("vim.replace_with", c.replacement))
         } else {
             finishConfirm(&st, &b)
         }
@@ -704,7 +704,7 @@ extension VimEngine {
         if c.limitIndex < st.trackedOffsets.count { st.trackedOffsets.remove(at: c.limitIndex) }
         st.recordingInputs = []
         st.recordingBaseline = nil
-        st.message = VimMessage("\(c.replacedCount) substitution\(c.replacedCount == 1 ? "" : "s")")
+        st.message = VimMessage(L("vim.substitutions", c.replacedCount))
         if c.lastLine >= 0 { b.cursor = Doc(b.text).firstNonBlank(Doc(b.text).line(of: c.lastLine)) }
         clamp(st, &b)
     }
@@ -713,7 +713,7 @@ extension VimEngine {
 
     private static func global(range: (Int, Int), args: String, invert: Bool, _ st: inout VimState, _ b: inout TextBuffer, _ fx: inout VimEffect?, depth: Int) {
         guard let (d, _) = splitDelimited(args.trimmingCharacters(in: .whitespaces)) else {
-            st.message = VimMessage("E476: Invalid command", isError: true)
+            st.message = VimMessage(L("vim.e476"), isError: true)
             return
         }
         // pattern up to the next unescaped delimiter; the rest is the command.
@@ -729,7 +729,7 @@ extension VimEngine {
         if pattern.isEmpty { pattern = st.lastSearch?.pattern ?? "" }
         let opts = SearchCaseOptions(ignorecase: st.options.ignorecase, smartcase: st.options.smartcase)
         guard !pattern.isEmpty, let regex = compileVimPattern(pattern, case: opts) else {
-            st.message = VimMessage("E35: No previous regular expression", isError: true)
+            st.message = VimMessage(L("vim.e35"), isError: true)
             return
         }
         st.lastSearch = SearchMemory(pattern: pattern, direction: .forward)
@@ -742,7 +742,7 @@ extension VimEngine {
             if matched != invert { hits.append(doc.lineStart(l)) }
         }
         guard !hits.isEmpty else {
-            st.message = VimMessage("Pattern not found: \(pattern)", isError: true)
+            st.message = VimMessage(L("vim.pattern_not_found", pattern), isError: true)
             return
         }
         let cmd = command.isEmpty ? "p" : command
@@ -800,10 +800,10 @@ extension VimEngine {
 
     private static func moveLines(_ span: (Int, Int), to arg: String, doc: Doc, _ st: inout VimState, _ b: inout TextBuffer) {
         guard let t = targetLine(arg, doc: doc, st: &st, cur: span.0) else {
-            st.message = VimMessage("E14: Invalid address", isError: true)
+            st.message = VimMessage(L("vim.e14"), isError: true)
             return
         }
-        if t >= span.0 && t < span.1 { st.message = VimMessage("E134: Cannot move a range of lines into itself", isError: true); return }
+        if t >= span.0 && t < span.1 { st.message = VimMessage(L("vim.e134"), isError: true); return }
         if t == span.0 - 1 || t == span.1 { return }
         let text = (span.0...span.1).map { doc.lineText($0) }.joined(separator: "\n")
         pushUndo(&st, b)
@@ -834,7 +834,7 @@ extension VimEngine {
 
     private static func copyLines(_ span: (Int, Int), to arg: String, doc: Doc, _ st: inout VimState, _ b: inout TextBuffer) {
         guard let t = targetLine(arg, doc: doc, st: &st, cur: span.0) else {
-            st.message = VimMessage("E14: Invalid address", isError: true)
+            st.message = VimMessage(L("vim.e14"), isError: true)
             return
         }
         let text = (span.0...span.1).map { doc.lineText($0) }.joined(separator: "\n")
@@ -924,8 +924,8 @@ extension VimEngine {
             var name = String(tok[..<eq])
             var op: Character?
             if let l = name.last, "+-^".contains(l) { op = l; name.removeLast() }
-            guard let key = numOptions[name] else { return "E518: Unknown option: \(name)" }
-            guard let v = Int(tok[tok.index(after: eq)...]) else { return "E521: Number required after =: \(tok)" }
+            guard let key = numOptions[name] else { return L("vim.e518", name) }
+            guard let v = Int(tok[tok.index(after: eq)...]) else { return L("vim.e521", String(tok)) }
             func apply(_ old: Int) -> Int {
                 switch op {
                 case "+": return old + v
@@ -956,7 +956,7 @@ extension VimEngine {
                 }
                 st.message = VimMessage("  \(key)=\(v)")
             } else {
-                return "E518: Unknown option: \(name)"
+                return L("vim.e518", name)
             }
             return nil
         }
@@ -969,8 +969,8 @@ extension VimEngine {
             name = String(name.dropFirst(2))
         }
         guard let key = boolOptions[name] else {
-            if numOptions[name] != nil { return "E521: Number required after =: \(name)" }
-            return "E518: Unknown option: \(name)"
+            if numOptions[name] != nil { return L("vim.e521", name) }
+            return L("vim.e518", name)
         }
         if toggle { value = !boolValue(key, st) }
         switch key {
@@ -1025,7 +1025,7 @@ extension VimEngine {
             guard norm.error == nil, let lhs = VimInput.parse(notation: norm.keys) else { return }
             let before = st.mappings.count
             st.mappings.removeAll { $0.lhs == lhs && (mode == .all || $0.mode == mode || $0.mode == .all) }
-            if st.mappings.count == before { st.message = VimMessage("E31: No such mapping", isError: true) }
+            if st.mappings.count == before { st.message = VimMessage(L("vim.e31"), isError: true) }
             return
         }
         for m in parsed.maps {
@@ -1036,7 +1036,7 @@ extension VimEngine {
     }
 
     private static func listMappings(_ st: VimState) -> String {
-        guard !st.mappings.isEmpty else { return "No mapping found" }
+        guard !st.mappings.isEmpty else { return L("vim.no_mapping") }
         return st.mappings.map { m in
             let mode: String
             switch m.mode {

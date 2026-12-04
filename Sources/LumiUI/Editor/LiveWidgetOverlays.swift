@@ -351,7 +351,7 @@ struct MediaEmbedToolbar: View {
             Rectangle().fill(theme.border).frame(width: 1, height: 14).padding(.horizontal, 3)
             ForEach(Array(MediaEmbedChange.presets.enumerated()), id: \.offset) { _, preset in
                 button(text: preset.id == "orig" ? "1:1" : preset.label,
-                       label: preset.id == "orig" ? "Tamanho original" : "Tamanho \(preset.label)",
+                       label: preset.id == "orig" ? L("editor.media.size_original") : L("editor.media.size", preset.label),
                        on: display.size == preset.size) {
                     onChange(.size(preset.size))
                 }
@@ -374,9 +374,9 @@ struct MediaEmbedToolbar: View {
 
     static func label(_ a: MediaAlign) -> String {
         switch a {
-        case .left: return "Alinhar à esquerda"
-        case .center: return "Centralizar"
-        case .right: return "Alinhar à direita"
+        case .left: return L("editor.media.align_left")
+        case .center: return L("editor.media.align_center")
+        case .right: return L("editor.media.align_right")
         }
     }
 

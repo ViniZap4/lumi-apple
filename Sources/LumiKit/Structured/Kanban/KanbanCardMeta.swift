@@ -202,7 +202,7 @@ public struct KanbanCardMeta: Sendable, Equatable {
         case later
     }
 
-    static let months = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+    static var months: [String] { PMDate.monthsShort }
 
     static func day(_ iso: String) -> Date? {
         let p = iso.split(separator: "-").compactMap { Int($0) }
@@ -223,12 +223,12 @@ public struct KanbanCardMeta: Sendable, Equatable {
     public static func dueLabel(_ iso: String, today: String) -> String {
         guard let d = daysUntil(iso, today: today) else { return iso }
         switch d {
-        case 0: return "hoje"
-        case 1: return "amanhã"
-        case -1: return "ontem"
+        case 0: return L("board.due.today")
+        case 1: return L("board.due.tomorrow")
+        case -1: return L("board.due.yesterday")
         default:
             let p = iso.split(separator: "-").compactMap { Int($0) }
-            let label = "\(p[2]) \(months[max(0, min(11, p[1] - 1))])"
+            let label = PMDate.dayMonth(p[2], max(1, min(12, p[1])))
             return iso.prefix(4) == today.prefix(4) ? label : "\(label) \(p[0])"
         }
     }
@@ -240,7 +240,7 @@ public struct KanbanCardMeta: Sendable, Equatable {
 
     /// "3 pts" / "1 pt" / "2,5 pts".
     public static func estimateLabel(_ e: Double) -> String {
-        let n = e == e.rounded() ? String(Int(e)) : String(e).replacingOccurrences(of: ".", with: ",")
+        let n = e == e.rounded() ? String(Int(e)) : (L10n.current == .en ? String(e) : String(e).replacingOccurrences(of: ".", with: ","))
         return n + (e == 1 ? " pt" : " pts")
     }
 

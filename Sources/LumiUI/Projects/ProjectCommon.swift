@@ -124,11 +124,11 @@ struct PMMeter: View {
     }
 
     func label(_ s: PMCharts.Capacity, _ total: Double) -> String {
-        guard let capacity else { return "\(PMFormat.est(total)) pontos · sem capacidade definida" }
-        let base = "\(PMFormat.est(total)) de \(PMFormat.est(capacity)) pontos"
+        guard let capacity else { return L("projects.capacity.none", PMFormat.est(total)) }
+        let base = L("projects.capacity.of", PMFormat.est(total), PMFormat.est(capacity))
         switch s {
-        case .over: return base + " · acima da capacidade"
-        case .near: return base + " · perto do limite"
+        case .over: return base + L("projects.capacity.over")
+        case .near: return base + L("projects.capacity.near")
         default: return base
         }
     }
@@ -166,7 +166,7 @@ struct PMSparkline: View {
                 ctx.stroke(tl, with: .color(theme.warning.opacity(0.7)), lineWidth: 1)
             }
         }
-        .accessibilityLabel("Burndown")
+        .accessibilityLabel(L("projects.chart.burndown"))
     }
 }
 
@@ -374,16 +374,16 @@ public struct IssuePanelView: View {
                 }
                 Text(lane.uppercased()).font(.system(size: LumiType.xxs, weight: .medium)).tracking(0.6).foregroundStyle(ramp.ink3)
                 Spacer(minLength: 4)
-                Button("ao lado", action: onSplit)
+                Button(L("projects.action.beside"), action: onSplit)
                     .buttonStyle(.plain).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
-                    .help("Abrir ao lado (o)")
-                Button("abrir nota", action: onOpen)
+                    .help(L("projects.action.open_beside_o"))
+                Button(L("projects.action.open_note"), action: onOpen)
                     .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(theme.accent)
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(theme.accent.opacity(0.12)))
-                    .help("Abrir a nota (O · ⇧↩)")
+                    .help(L("projects.action.open_note_help"))
                 Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 10, weight: .semibold)) }
-                    .buttonStyle(.plain).foregroundStyle(ramp.ink3).help("Fechar (Esc)")
+                    .buttonStyle(.plain).foregroundStyle(ramp.ink3).help(L("projects.action.close_esc"))
             }
             Text(title)
                 .font(.system(size: LumiType.lg, weight: .semibold)).foregroundStyle(ramp.ink1)
@@ -399,11 +399,11 @@ public struct IssuePanelView: View {
                     MarkdownView(body_).environment(\.markdownLite, true)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 } else {
-                    Text("Sem descrição.").font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink3)
+                    Text(L("projects.no_description")).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink3)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            Text("j/k campo · e edita · o ao lado · ⏎ abre a nota · Esc fecha")
+            Text(L("projects.hints.peek"))
                 .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
         }
         .padding(.horizontal, 16).padding(.vertical, 12)

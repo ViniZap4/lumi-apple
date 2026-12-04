@@ -33,8 +33,8 @@ struct ProjectBacklogView: View {
                     if let a = motion.animation(.glide) { withAnimation(a) { proxy.scrollTo(id) } } else { proxy.scrollTo(id) }
                 }
             }
-            PMHints(text: model.planning ? "j/k move · x ou espaço marca · P planeja · Esc sai do planejamento · ↩ abre"
-                    : "j/k move · ↩ abre · v abre ao lado · n nova issue")
+            PMHints(text: model.planning ? L("projects.hints.backlog_planning")
+                    : L("projects.hints.backlog"))
         }
         .foregroundStyle(ramp.ink1)
     }
@@ -42,40 +42,40 @@ struct ProjectBacklogView: View {
     private var head: some View {
         let ramp = theme.ramp
         return HStack(spacing: LumiSpace.sp2) {
-            Text("Backlog").font(.system(size: LumiType.md, weight: .semibold))
-            Text("\(PMFormat.plural(model.backlogCards.count, "cartão", "cartões")) · \(PMFormat.est(PlanCards.sum(model.backlogCards))) pontos")
+            Text(L("projects.backlog")).font(.system(size: LumiType.md, weight: .semibold))
+            Text(L("projects.count.cards", model.backlogCards.count) + " · " + L("projects.points", PMFormat.est(PlanCards.sum(model.backlogCards))))
                 .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             Spacer()
             if !model.readOnly {
-                PMButton(title: model.planning ? "Sair do planejamento" : "Planejar sprint", primary: false) { model.run { await $0.togglePlanning() } }
-                PMButton(title: "Nova issue") { model.beginCreate(.issue) }
+                PMButton(title: model.planning ? L("projects.action.leave_planning") : L("projects.action.plan_sprint"), primary: false) { model.run { await $0.togglePlanning() } }
+                PMButton(title: L("projects.new.issue")) { model.beginCreate(.issue) }
             }
-            PMButton(title: "Abrir quadro") { model.onOpen(model.backlogPath, false) }
+            PMButton(title: L("projects.action.open_board")) { model.onOpen(model.backlogPath, false) }
         }
     }
 
     private var planBar: some View {
         let ramp = theme.ramp
         return HStack(spacing: LumiSpace.sp3) {
-            Text("Sprint").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+            Text(L("projects.field.sprint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             if model.plannableSprints.isEmpty {
-                Text("Nenhum sprint aberto.").font(.system(size: LumiType.xs)).foregroundStyle(theme.warning)
-                PMButton(title: "Novo sprint") { model.beginCreate(.sprint) }
+                Text(L("projects.sprint.none_open")).font(.system(size: LumiType.xs)).foregroundStyle(theme.warning)
+                PMButton(title: L("projects.new.sprint")) { model.beginCreate(.sprint) }
             } else {
                 Picker("", selection: Binding(get: { model.planTarget }, set: { v in model.planTarget = v; model.run { await $0.loadPlanTarget() } })) {
                     ForEach(model.plannableSprints) { s in
-                        Text(s.name + (s.path == model.status?.current ? " (atual)" : "")).tag(s.path)
+                        Text(s.name + (s.path == model.status?.current ? L("projects.sprint.current_paren") : "")).tag(s.path)
                     }
                 }
                 .labelsHidden()
                 .fixedSize()
             }
             VStack(alignment: .leading, spacing: 3) {
-                Text("\(PMFormat.plural(model.selected.count, "selecionado", "selecionados")) · +\(PMFormat.est(model.pickedEst)) pontos")
+                Text(L("projects.count.selected", model.selected.count) + " · +" + L("projects.points", PMFormat.est(model.pickedEst)))
                     .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
                 PMMeter(used: model.planTargetUsed, extra: model.pickedEst, capacity: model.planTargetData?.capacity)
             }
-            PMButton(title: "Planejar (\(model.selected.count))", primary: true, help: "Planejar (P)") { model.run { await $0.planSelected() } }
+            PMButton(title: L("projects.action.plan_n", model.selected.count), primary: true, help: L("projects.action.plan_help")) { model.run { await $0.planSelected() } }
                 .disabled(model.selected.isEmpty || model.planTarget.isEmpty || model.busy)
                 .opacity(model.selected.isEmpty ? 0.5 : 1)
         }
@@ -125,7 +125,7 @@ struct ProjectBacklogView: View {
                 .foregroundStyle(c.estKnown ? ramp.ink2 : ramp.ink4)
                 .frame(minWidth: 18, minHeight: 18)
                 .background(Circle().strokeBorder(ramp.hairline, lineWidth: 1))
-                .help(c.estKnown ? "Estimativa" : "Sem estimativa (conta 1)")
+                .help(c.estKnown ? L("projects.field.est") : L("projects.est.unknown"))
         }
         .padding(.horizontal, 10).padding(.vertical, 8)
         .background(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).fill(picked ? ramp.accentWash : ramp.surface1))
@@ -153,8 +153,8 @@ struct ProjectSprintView: View {
         VStack(spacing: 0) {
             if (model.status?.sprints ?? []).isEmpty {
                 VStack(spacing: LumiSpace.sp3) {
-                    Text("Nenhum sprint neste projeto.").foregroundStyle(ramp.ink3)
-                    if !model.readOnly { PMButton(title: "Novo sprint", primary: true) { model.beginCreate(.sprint) } }
+                    Text(L("projects.msg.no_sprint")).foregroundStyle(ramp.ink3)
+                    if !model.readOnly { PMButton(title: L("projects.new.sprint"), primary: true) { model.beginCreate(.sprint) } }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
@@ -173,7 +173,7 @@ struct ProjectSprintView: View {
                     .padding(LumiSpace.sp4)
                     .animation(motion.animation(.snappy), value: model.closing)
                 }
-                PMHints(text: "j/k cartões · ↩ abre · v abre ao lado · n nova issue")
+                PMHints(text: L("projects.hints.sprint"))
             }
         }
         .foregroundStyle(ramp.ink1)
@@ -185,7 +185,7 @@ struct ProjectSprintView: View {
         return HStack(spacing: LumiSpace.sp3) {
             Picker("", selection: Binding(get: { model.sprintChosen }, set: { v in model.run { await $0.chooseSprint(v) } })) {
                 ForEach(all.reversed()) { s in
-                    Text(s.name + (s.path == model.status?.current ? " · atual" : s.isClosed ? " · fechado" : "")).tag(s.path)
+                    Text(s.name + (s.path == model.status?.current ? L("projects.sprint.current_dot") : s.isClosed ? L("projects.sprint.closed_dot") : "")).tag(s.path)
                 }
             }
             .labelsHidden()
@@ -193,10 +193,10 @@ struct ProjectSprintView: View {
             if let g = model.sprintData?.goal { Text(g).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink2).lineLimit(1) }
             Spacer()
             if !model.readOnly {
-                PMButton(title: "Novo sprint") { model.beginCreate(.sprint) }
-                if !model.sprintIsClosed { PMButton(title: "Fechar sprint") { model.closing.toggle() } }
+                PMButton(title: L("projects.new.sprint")) { model.beginCreate(.sprint) }
+                if !model.sprintIsClosed { PMButton(title: L("projects.action.close_sprint")) { model.closing.toggle() } }
             }
-            PMButton(title: "Abrir quadro") { model.onOpen(model.sprintChosen, false) }
+            PMButton(title: L("projects.action.open_board")) { model.onOpen(model.sprintChosen, false) }
         }
     }
 
@@ -204,18 +204,18 @@ struct ProjectSprintView: View {
         let ramp = theme.ramp
         let open = (model.sprintData?.cards ?? []).filter { !$0.done }
         return VStack(alignment: .leading, spacing: LumiSpace.sp2) {
-            Text("Fechar \(model.sprintRow?.name ?? ProjectPaths.name(model.sprintChosen))").font(.system(size: LumiType.sm, weight: .semibold))
-            Text("\(PMFormat.plural(open.count, "cartão não terminado", "cartões não terminados")) (\(PMFormat.est(PlanCards.sum(open))) pontos) vão para:")
+            Text(L("projects.close.title", model.sprintRow?.name ?? ProjectPaths.name(model.sprintChosen))).font(.system(size: LumiType.sm, weight: .semibold))
+            Text(L("projects.close.carry", open.count, PMFormat.est(PlanCards.sum(open))))
                 .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
             Picker("", selection: $model.carryNext) {
-                Text("o backlog").tag(false)
-                Text("o próximo sprint").tag(true)
+                Text(L("projects.msg.the_backlog")).tag(false)
+                Text(L("projects.close.next_sprint")).tag(true)
             }
             .pickerStyle(.radioGroup)
             .labelsHidden()
             if model.carryNext {
                 if model.carryOptions.isEmpty {
-                    Text("Nenhum sprint aberto: crie um primeiro.").font(.system(size: LumiType.xs)).foregroundStyle(theme.warning)
+                    Text(L("projects.sprint.none_open_create")).font(.system(size: LumiType.xs)).foregroundStyle(theme.warning)
                 } else {
                     Picker("", selection: $model.carryTarget) {
                         ForEach(model.carryOptions) { s in Text(s.name).tag(s.path) }
@@ -225,8 +225,8 @@ struct ProjectSprintView: View {
                 }
             }
             HStack {
-                PMButton(title: "Fechar sprint", primary: true) { model.run { await $0.closeSprint() } }
-                PMButton(title: "Cancelar") { model.closing = false }
+                PMButton(title: L("projects.action.close_sprint"), primary: true) { model.run { await $0.closeSprint() } }
+                PMButton(title: L("projects.action.cancel")) { model.closing = false }
             }
         }
         .padding(LumiSpace.sp3)
@@ -250,10 +250,10 @@ struct ProjectSprintView: View {
             }
         }
         return HStack(spacing: LumiSpace.sp6) {
-            stat("Datas", "\(PMDate.ddmm(st?.start ?? row?.start)) – \(PMDate.ddmm(st?.end ?? row?.end))")
-            if let d = st?.daysLeft, !model.sprintIsClosed { stat("Restam", d == 1 ? "1 dia" : "\(d) dias") }
+            stat(L("projects.stat.dates"), "\(PMDate.ddmm(st?.start ?? row?.start)) – \(PMDate.ddmm(st?.end ?? row?.end))")
+            if let d = st?.daysLeft, !model.sprintIsClosed { stat(L("projects.stat.left"), L("projects.count.days", d)) }
             VStack(alignment: .leading, spacing: 3) {
-                Text("Concluído").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.chart.done")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
                 HStack(spacing: 0) {
                     CountUpText(model.sprintDoneEst)
                     Text(" / ")
@@ -262,10 +262,10 @@ struct ProjectSprintView: View {
                 .font(.system(size: LumiType.md, weight: .semibold).monospacedDigit())
             }
             if let h = health {
-                stat("Ritmo", PMFormat.health(h.state), tint: PMStyle.health(h.state, theme), dot: true)
-                stat("Escopo adicionado", "+\(PMFormat.est(h.scopeAdded))")
+                stat(L("projects.stat.pace"), PMFormat.health(h.state), tint: PMStyle.health(h.state, theme), dot: true)
+                stat(L("projects.stat.scope_added"), "+\(PMFormat.est(h.scopeAdded))")
             } else if model.sprintIsClosed {
-                stat("Estado", "Fechado")
+                stat(L("projects.stat.state"), L("projects.stat.closed"))
             }
             Spacer()
         }
@@ -276,14 +276,14 @@ struct ProjectSprintView: View {
         let total = model.sprintTotalEst, done = model.sprintDoneEst
         return VStack(alignment: .leading, spacing: LumiSpace.sp3) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Progresso").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.stat.progress")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
                 HStack {
                     PMBar(value: total > 0 ? done / total : 0, height: 6)
                     Text("\(Int(total > 0 ? floor(100 * done / total) : 0))%").font(.system(size: LumiType.xs).monospacedDigit())
                 }
             }
             VStack(alignment: .leading, spacing: 4) {
-                Text("Capacidade").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Text(L("projects.stat.capacity")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
                 PMMeter(used: total, capacity: model.sprintData?.capacity)
             }
             VStack(spacing: 0) {
@@ -305,7 +305,7 @@ struct ProjectSprintView: View {
         let ramp = theme.ramp
         let list = model.sprintData?.cards ?? []
         return VStack(alignment: .leading, spacing: 4) {
-            Text("CARTÕES").font(.system(size: LumiType.xxs, weight: .semibold)).tracking(0.8).foregroundStyle(ramp.ink3)
+            Text(L("projects.board.cards_header")).font(.system(size: LumiType.xxs, weight: .semibold)).tracking(0.8).foregroundStyle(ramp.ink3)
             if let e = model.sprintError { Text(e).font(.callout).foregroundStyle(theme.warning) }
             ForEach(Array(list.enumerated()), id: \.element.key) { i, c in
                 PMRow(selected: model.cursor == i, onTap: { model.cursor = i }, onOpen: { model.onOpen(c.issue?.path ?? model.sprintChosen, $0) }) {

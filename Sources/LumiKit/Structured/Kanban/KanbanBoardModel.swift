@@ -324,8 +324,8 @@ public final class KanbanBoardModel {
         guard let project, let run = project.promote else { return }
         guard canMoveCards else { return flash(readOnlyNotice) }
         let calls = ProjectBoardIssues.promoteCalls(text: doc.read(), board: project.boardPath, issues: projectIssues)
-        guard !calls.isEmpty else { return flash("Todos os cartões já são issues") }
-        flash("Convertendo \(calls.count) \(calls.count == 1 ? "cartão" : "cartões")…")
+        guard !calls.isEmpty else { return flash(L("board.notice.all_issues")) }
+        flash(L("board.notice.converting", calls.count))
         run(calls)
     }
 
@@ -382,9 +382,9 @@ public final class KanbanBoardModel {
         case all, soon, overdue
         public var title: String {
             switch self {
-            case .all: return "Todos"
-            case .soon: return "Vencendo"
-            case .overdue: return "Atrasados"
+            case .all: return L("board.due.all")
+            case .soon: return L("board.due.soon")
+            case .overdue: return L("board.due.overdue")
             }
         }
     }
@@ -396,7 +396,7 @@ public final class KanbanBoardModel {
     public var showCalendar = false
     /// Today for the due filter (tests pin it).
     @ObservationIgnored public var todayProvider: () -> String = { KanbanCardMeta.today() }
-    var readOnlyNotice: String { readOnly ? "Reading — e to edit" : "Read-only" }
+    var readOnlyNotice: String { readOnly ? L("board.notice.reading") : L("board.notice.read_only") }
 
     public func setCursor(_ c: KanbanCursor) {
         let cl = clampKanbanCursor(c, shape)
@@ -461,7 +461,7 @@ public final class KanbanBoardModel {
     }
 
     private func needsNoFilter() -> Bool {
-        if isFiltering { flash("Clear the filter (Esc) to reorder or add") }
+        if isFiltering { flash(L("board.notice.clear_filter")) }
         return !isFiltering
     }
 
@@ -683,7 +683,7 @@ public final class KanbanBoardModel {
         guard let c = findByKey(Kanban.parse(text), vm.id),
               let a = OpsLive.cardAddress(text, lane: c.lane, index: c.index) else { return }
         guard let hook = TemplateHooks.onPromoteCard else {
-            flash("Promover a nota não está disponível aqui")
+            flash(L("board.notice.promote_unavailable"))
             return
         }
         hook(CardPromoteRequest(boardText: text, card: a, title: vm.meta.title))
@@ -810,7 +810,7 @@ public final class KanbanBoardModel {
         if cardOp(vm, { c in address(c).map { OpRequest("card.archive", .obj(["card": $0])) } }) {
             if detailKey != nil { detailKey = nil; detailAnchor = nil }
             focusKey = nil
-            flash("Cartão arquivado")
+            flash(L("board.notice.archived"))
         }
     }
 
@@ -884,7 +884,7 @@ public final class KanbanBoardModel {
     public func setWip(lane li: Int, limit: Int?) {
         guard isEditable else { return flash(readOnlyNotice) }
         guard doc.opsFrontmatter == "inline" || onMetaPatch != nil else {
-            return flash("Limite WIP: edite o frontmatter (lumi-wip) por enquanto")
+            return flash(L("board.notice.wip_frontmatter"))
         }
         guard let ref = OpsLive.laneRef(doc.read(), lane: li) else { return }
         do {

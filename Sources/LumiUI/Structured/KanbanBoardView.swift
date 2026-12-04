@@ -140,7 +140,7 @@ public struct KanbanBoardView: View {
         HStack(spacing: 10) {
             Image(systemName: "rectangle.split.3x1")
                 .foregroundStyle(theme.accent)
-            Text(title.isEmpty ? "Quadro" : title)
+            Text(title.isEmpty ? L("board.title") : title)
                 .font(.headline)
                 .foregroundStyle(theme.text)
                 .lineLimit(1)
@@ -184,7 +184,7 @@ public struct KanbanBoardView: View {
                 HStack(spacing: 4) {
                     Image(systemName: "line.3.horizontal.decrease")
                         .foregroundStyle(theme.textDim)
-                    TextField("Filtrar cartões", text: $model.filter)
+                    TextField(L("board.filter"), text: $model.filter)
                         .textFieldStyle(.plain)
                         .frame(width: 160)
                         .focused($filterFocused)
@@ -201,7 +201,7 @@ public struct KanbanBoardView: View {
             dateTools
             boardMenu
             if let onSource {
-                ViewToggle(selection: "Board", onSource: onSource)
+                ViewToggle(selection: L("board.view.board"), onSource: onSource)
             }
         }
     }
@@ -217,22 +217,22 @@ public struct KanbanBoardView: View {
                 }
             }
         } label: {
-            Label(model.dueFilter == .all ? "Prazos" : model.dueFilter.title, systemImage: "clock.badge.exclamationmark")
+            Label(model.dueFilter == .all ? L("board.due.label") : model.dueFilter.title, systemImage: "clock.badge.exclamationmark")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(model.dueFilter == .all ? theme.textDim : model.dueFilter == .overdue ? theme.error : theme.warning)
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
-        .help("Filtrar por prazo: Vencendo (até 2 dias) / Atrasados")
+        .help(L("board.due.help"))
         Button {
             withAnimation(StructuredStyle.animation(animates)) { model.showCalendar.toggle() }
         } label: {
-            Label("Calendário", systemImage: model.showCalendar ? "rectangle.split.3x1" : "calendar")
+            Label(L("board.calendar.label"), systemImage: model.showCalendar ? "rectangle.split.3x1" : "calendar")
                 .font(.caption.weight(.medium))
                 .foregroundStyle(model.showCalendar ? theme.accent : theme.textDim)
         }
         .buttonStyle(.plain)
-        .help(model.showCalendar ? "Voltar ao quadro" : "Ver os cartões no calendário")
+        .help(model.showCalendar ? L("board.calendar.back") : L("board.calendar.show"))
     }
 
     // MARK: - Lanes
@@ -261,7 +261,7 @@ public struct KanbanBoardView: View {
                 }
                 if case let .new(nl, _, idx) = model.editing, nl == li, idx >= slots.count { newCardField }
                 if lane.cards.isEmpty && model.drag == nil && model.editing == nil {
-                    Text(model.isFiltering ? "Nada encontrado" : "Sem cartões")
+                    Text(model.isFiltering ? L("board.empty.no_match") : L("board.empty.no_cards"))
                         .font(.caption)
                         .foregroundStyle(theme.textDim)
                         .frame(maxWidth: .infinity, minHeight: 36)
@@ -272,7 +272,7 @@ public struct KanbanBoardView: View {
                 Button {
                     model.startNew(lane: li, index: lane.total)
                 } label: {
-                    Label("Adicionar cartão", systemImage: "plus")
+                    Label(L("board.add_card_label"), systemImage: "plus")
                         .font(.callout)
                         .foregroundStyle(theme.textDim)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -281,7 +281,7 @@ public struct KanbanBoardView: View {
                 .buttonStyle(.plain)
                 .padding(.horizontal, 4)
                 .padding(.vertical, 2)
-                .help("Adicionar cartão (a)")
+                .help(L("board.add_card"))
             }
         }
         .padding(10)
@@ -315,14 +315,14 @@ public struct KanbanBoardView: View {
         let level = KanbanBoardModel.wipLevel(count: lane.total, limit: lane.wip)
         return HStack(spacing: 6) {
             if case let .lane(el, _) = model.editing, el == li {
-                TextField("Título da coluna", text: $model.draft)
+                TextField(L("board.lane.title_placeholder"), text: $model.draft)
                     .textFieldStyle(.plain)
                     .font(.system(.subheadline, weight: .semibold))
                     .focused($fieldFocused)
                     .onSubmit { model.commitEdit() }
                     .onKeyPress(.escape) { model.cancelEdit(); return .handled }
             } else {
-                Text(lane.lane.title.isEmpty ? "Sem título" : lane.lane.title)
+                Text(lane.lane.title.isEmpty ? L("board.lane.untitled") : lane.lane.title)
                     .font(.system(.subheadline, weight: .semibold))
                     .foregroundStyle(focused ? theme.text : theme.text.opacity(0.85))
                     .lineLimit(1)
@@ -331,13 +331,13 @@ public struct KanbanBoardView: View {
                 Image(systemName: "checkmark.seal.fill")
                     .font(.caption)
                     .foregroundStyle(StructuredStyle.preset(4))
-                    .help("Cartões movidos para cá ficam concluídos")
+                    .help(L("board.lane.complete_help"))
             }
             Spacer(minLength: 4)
             Group {
                 if let wip = lane.wip {
                     Text(model.isFiltering ? "\(lane.cards.count) · \(lane.total)/\(wip)" : "\(lane.total)/\(wip)")
-                        .help(level == .over ? "Acima do limite WIP (\(wip))" : level == .at ? "No limite WIP (\(wip))" : "Limite WIP \(wip)")
+                        .help(level == .over ? L("board.wip.over", wip) : level == .at ? L("board.wip.at", wip) : L("board.wip.limit_n", wip))
                 } else {
                     Text(model.isFiltering ? "\(lane.cards.count)/\(lane.total)" : "\(lane.total)")
                 }
@@ -355,10 +355,10 @@ public struct KanbanBoardView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.laneHeaderFrames[lane.id] = $0 }
     }
 
-    /// "Mostrar caixa de concluir": one `board.settings.set` op on the
+    /// L("board.options.show_checkbox"): one `board.settings.set` op on the
     /// board's `show-checkboxes` (undoable as one step).
     private var checkboxToggle: some View {
-        Toggle("Mostrar caixa de concluir", isOn: Binding(
+        Toggle(L("board.options.show_checkbox"), isOn: Binding(
             get: { model.showCheckboxes },
             set: { model.setShowCheckboxes($0) }
         ))
@@ -372,7 +372,7 @@ public struct KanbanBoardView: View {
                 if model.isEditable { checkboxToggle }
                 if model.project?.promote != nil {
                     let n = model.convertibleCount
-                    Button(n > 0 ? "Converter cartões em issues (\(n))" : "Converter cartões em issues") { model.convertCards() }
+                    Button(n > 0 ? L("board.options.convert_n", n) : L("board.options.convert")) { model.convertCards() }
                         .disabled(n == 0)
                 }
             } label: {
@@ -385,30 +385,30 @@ public struct KanbanBoardView: View {
             .buttonStyle(.plain)
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Opções do quadro")
+            .help(L("board.options.help"))
         }
     }
 
     private func laneMenu(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some View {
         Menu {
-            Button("Renomear") { model.startRename(lane: li) }
-            Menu("Limite WIP") {
-                Button(lane.wip == nil ? "✓ Sem limite" : "Sem limite") { model.setWip(lane: li, limit: nil) }
+            Button(L("board.lane.rename")) { model.startRename(lane: li) }
+            Menu(L("board.wip.limit")) {
+                Button(lane.wip == nil ? "✓ " + L("board.wip.none") : L("board.wip.none")) { model.setWip(lane: li, limit: nil) }
                 Divider()
                 ForEach(1...10, id: \.self) { n in
                     Button(lane.wip == n ? "✓ \(n)" : "\(n)") { model.setWip(lane: li, limit: n) }
                 }
             }
             Divider()
-            Button("Mover para a esquerda") { model.moveLane(from: li, toIndex: li - 1) }
+            Button(L("board.lane.move_left")) { model.moveLane(from: li, toIndex: li - 1) }
                 .disabled(li == 0)
-            Button("Mover para a direita") { model.moveLane(from: li, toIndex: li + 1) }
+            Button(L("board.lane.move_right")) { model.moveLane(from: li, toIndex: li + 1) }
                 .disabled(li >= model.lanes.count - 1)
-            Button("Nova coluna") { model.startNewLane() }
+            Button(L("board.lane.new")) { model.startNewLane() }
             Divider()
             checkboxToggle
             Divider()
-            Button("Excluir coluna…", role: .destructive) { model.requestDeleteLane(li) }
+            Button(L("board.lane.delete"), role: .destructive) { model.requestDeleteLane(li) }
         } label: {
             Image(systemName: "ellipsis")
                 .font(.system(size: 11, weight: .semibold))
@@ -420,18 +420,18 @@ public struct KanbanBoardView: View {
         .buttonStyle(.plain)
         .menuIndicator(.hidden)
         .fixedSize()
-        .help("Ações da coluna")
+        .help(L("board.lane.actions"))
     }
 
     private func laneDeleteConfirm(_ lane: KanbanBoardModel.LaneVM, index li: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(lane.total == 0 ? "Excluir a coluna?" : "Excluir a coluna e \(lane.total) \(lane.total == 1 ? "cartão" : "cartões")?")
+            Text(lane.total == 0 ? L("board.lane.delete_confirm") : L("board.lane.delete_confirm_cards", lane.total))
                 .font(.caption.weight(.medium))
                 .foregroundStyle(theme.error)
             HStack(spacing: 8) {
-                Button("Excluir", role: .destructive) { model.confirmDeleteLane(true) }
+                Button(L("board.delete"), role: .destructive) { model.confirmDeleteLane(true) }
                     .controlSize(.small)
-                Button("Cancelar") { model.confirmDeleteLane(false) }
+                Button(L("board.cancel")) { model.confirmDeleteLane(false) }
                     .controlSize(.small)
                 Text("y / n").font(.caption2.monospaced()).foregroundStyle(theme.textDim)
             }
@@ -450,7 +450,7 @@ public struct KanbanBoardView: View {
     private var addLaneColumn: some View {
         Group {
             if model.editing == .newLane {
-                TextField("Nova coluna", text: $model.draft)
+                TextField(L("board.lane.new"), text: $model.draft)
                     .textFieldStyle(.plain)
                     .font(.system(.subheadline, weight: .semibold))
                     .focused($fieldFocused)
@@ -462,7 +462,7 @@ public struct KanbanBoardView: View {
                     .overlay(RoundedRectangle(cornerRadius: 12).stroke(theme.accent, lineWidth: 1))
             } else if model.isEditable {
                 Button { model.startNewLane() } label: {
-                    Label("Nova coluna", systemImage: "plus")
+                    Label(L("board.lane.new"), systemImage: "plus")
                         .font(.callout)
                         .foregroundStyle(theme.textDim)
                         .padding(12)
@@ -471,7 +471,7 @@ public struct KanbanBoardView: View {
                         .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .help("Nova coluna (A)")
+                .help(L("board.lane.new_help"))
             }
         }
     }
@@ -482,7 +482,7 @@ public struct KanbanBoardView: View {
     /// the next card), Shift-Enter is a new line, Esc closes.
     private var newCardField: some View {
         let adding: Bool = { if case .new = model.editing { return true }; return false }()
-        return TextField(adding ? "Título do cartão — @{data} #tag @pessoa" : "Texto do cartão", text: $model.draft, axis: .vertical)
+        return TextField(adding ? L("board.card.title_placeholder") : L("board.card.text_placeholder"), text: $model.draft, axis: .vertical)
             .textFieldStyle(.plain)
             .lineLimit(1...8)
             .focused($fieldFocused)
@@ -695,7 +695,7 @@ struct KanbanCardView: View, Equatable {
     var selected: Bool = false
     let confirming: Bool
     var editable: Bool = true
-    /// The board's "Mostrar caixa de concluir" (`show-checkboxes`): off
+    /// The board's L("board.options.show_checkbox") (`show-checkboxes`): off
     /// by default, done is the complete lane; `x` / `gt` still toggle.
     var showCheckbox: Bool = false
     let onToggle: () -> Void
@@ -727,7 +727,7 @@ struct KanbanCardView: View, Equatable {
                     .buttonStyle(.plain)
                     .padding(.top, 1)
                     .allowsHitTesting(editable && onStatus != nil)
-                    .help(TaskStatusLook.resolve(card.checkChar, modifier: card.modifier).label + " — clique avança, botão direito escolhe")
+                    .help(TaskStatusLook.resolve(card.checkChar, modifier: card.modifier).label + L("board.card.status_help"))
                 } else if hasBox {
                     Button(action: onToggle) {
                         Image(systemName: card.checked ? "checkmark.circle.fill" : "circle")
@@ -738,8 +738,8 @@ struct KanbanCardView: View, Equatable {
                     .padding(.top, 1)
                     .opacity(showBox ? 1 : 0)
                     .allowsHitTesting(showBox && editable)
-                    .help(card.checked ? "Reabrir (x)" : "Concluir (x)")
-                    .accessibilityLabel(card.checked ? "Concluído" : "Concluir")
+                    .help(card.checked ? L("board.card.reopen_x") : L("board.card.complete_x"))
+                    .accessibilityLabel(card.checked ? L("board.card.done_a11y") : L("board.card.complete"))
                 }
                 CompactProse(text: meta.title.isEmpty ? card.text.components(separatedBy: "\n").first ?? "" : meta.title)
                     .opacity(card.checked ? 0.55 : 1)
@@ -757,7 +757,7 @@ struct KanbanCardView: View, Equatable {
             if confirming {
                 HStack(spacing: 6) {
                     Image(systemName: "trash")
-                    Text("Excluir cartão?  y / n")
+                    Text(L("board.card.delete_confirm"))
                         .font(.caption.weight(.medium))
                 }
                 .foregroundStyle(theme.error)
@@ -821,7 +821,7 @@ struct KanbanChips: View {
                     Image(systemName: "flag.fill")
                     Text(p.uppercased())
                 }
-                .help("Prioridade \(p.dropFirst())")
+                .help(L("board.card.priority", String(p.dropFirst())))
             }
             ForEach(meta.tags, id: \.self) { t in
                 Text("#" + t)
@@ -836,11 +836,11 @@ struct KanbanChips: View {
             }
             if let r = meta.remind {
                 chip(tint: theme.textDim) { DateIcon.remind.image(); Text(r.count > 11 ? String(r.dropFirst(11)) : KanbanCardMeta.dueLabel(r, today: today)) }
-                    .help("Lembrete \(r)")
+                    .help(L("board.card.reminder", r))
             }
             if meta.recurrence != nil {
                 chip(tint: theme.textDim) { DateIcon.recurrence.image() }
-                    .help("Repete: \(meta.recurrence ?? "")")
+                    .help(L("board.card.repeats", meta.recurrence ?? ""))
             }
             let sub = meta.subtasks
             if sub.total > 0 {
@@ -852,7 +852,7 @@ struct KanbanChips: View {
                 Image(systemName: "text.alignleft")
                     .font(.system(size: 10))
                     .foregroundStyle(theme.textDim)
-                    .help("Tem descrição")
+                    .help(L("board.card.has_description"))
             }
             if !meta.assignees.isEmpty {
                 HStack(spacing: -5) {
@@ -919,7 +919,7 @@ struct ViewToggle: View {
     var body: some View {
         HStack(spacing: 0) {
             segment(selection, active: true) {}
-            segment("Source", active: false, action: onSource)
+            segment(L("board.view.source"), active: false, action: onSource)
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: 7).fill(theme.muted.opacity(0.16)))
@@ -960,9 +960,9 @@ struct BoardCalendar: View {
                 Text(AgendaCalendar.monthTitle(a)).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
                 Button { anchor = mode == .month ? AgendaCalendar.addMonths(a, 1) : AgendaCalendar.add(a, 7) } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.plain)
-                Button("Hoje") { anchor = today }.buttonStyle(.plain).foregroundStyle(theme.accent)
+                Button(L("board.due.today_button")) { anchor = today }.buttonStyle(.plain).foregroundStyle(theme.accent)
                 Spacer()
-                Text(entries.isEmpty ? "Nenhum cartão com prazo" : "\(entries.count) cartões com data")
+                Text(entries.isEmpty ? L("board.calendar.none") : L("board.calendar.count", entries.count))
                     .font(.caption).foregroundStyle(theme.textDim)
             }
             .foregroundStyle(theme.textDim)

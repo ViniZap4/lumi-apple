@@ -121,7 +121,7 @@ extension AppState {
     /// that book (beside, or in the pane itself).
     private func openTransclusion(_ note: TransclusionSource.Note?, target: NoteEmbedTarget) {
         guard let note else {
-            showToast("não encontrado: \(target.note)\(target.subpath.map { "#" + $0 } ?? "")", tone: .warning)
+            showToast(L("markdown.transclusion.not_found", target.note + (target.subpath.map { "#" + $0 } ?? "")), tone: .warning)
             return
         }
         let (book, scoped) = transclusionScope(note.key)
@@ -221,7 +221,7 @@ extension AppState {
         guard let path = panePath(leaf ?? focusedLeaf) else { return }
         let link = embed ? LinkWriter.embed(path: path, fragment: heading) : writeLink(to: path, fragment: heading, from: nil)
         copyLinkToPasteboard(link)
-        showToast("Link copiado")
+        showToast(L("markdown.link_copied"))
     }
 
     /// The reader / Live hook for pane `leaf`.
@@ -245,15 +245,15 @@ extension AppState {
     func copyHeadingLinkAtCaret() {
         let leaf = focusedLeaf
         guard let path = panePath(leaf), let at = focusedLine(leaf) else {
-            showToast("abra uma nota primeiro", tone: .warning)
+            showToast(L("markdown.open_note_first"), tone: .warning)
             return
         }
         guard let h = Transclusion.heading(in: at.text, atOrAbove: at.line) else {
-            showToast("nenhum título aqui", tone: .warning)
+            showToast(L("markdown.no_heading_here"), tone: .warning)
             return
         }
         copyLinkToPasteboard(writeLink(to: path, fragment: h.text, from: nil))
-        showToast("Link copiado")
+        showToast(L("markdown.link_copied"))
     }
 
     /// `Space y b` / palette "Copiar link para este bloco": the caret's
@@ -262,31 +262,31 @@ extension AppState {
     func copyBlockLinkAtCaret() {
         let leaf = focusedLeaf
         guard let path = panePath(leaf), let at = focusedLine(leaf) else {
-            showToast("abra uma nota primeiro", tone: .warning)
+            showToast(L("markdown.open_note_first"), tone: .warning)
             return
         }
         let id: String
         if let editor = paneEditor(leaf), editor.isEditable, canWritePane(path, leaf: leaf) {
             guard let r = Transclusion.blockLink(in: at.text, at: at.line) else {
-                showToast("nenhum bloco aqui", tone: .warning)
+                showToast(L("markdown.no_block_here"), tone: .warning)
                 return
             }
             if let edit = r.edit { editor.applyProgrammaticEdit(edit) }
             id = r.id
         } else {
             guard let b = Transclusion.block(in: at.text, at: at.line) else {
-                showToast("nenhum bloco aqui", tone: .warning)
+                showToast(L("markdown.no_block_here"), tone: .warning)
                 return
             }
             guard let existing = b.id else {
                 showToast(paneEditor(leaf) == nil && canWritePane(path, leaf: leaf)
-                    ? "Este bloco não tem ^id: no editor, Space y b cria um."
-                    : "Este livro é somente leitura: não dá para criar o ^id do bloco.", tone: .warning)
+                    ? L("markdown.block_no_id")
+                    : L("markdown.block_read_only"), tone: .warning)
                 return
             }
             id = existing
         }
         copyLinkToPasteboard(writeLink(to: path, fragment: "^" + id, from: nil))
-        showToast("Link copiado")
+        showToast(L("markdown.link_copied"))
     }
 }

@@ -14,12 +14,12 @@ public enum ProjectViewKind: String, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .home: return "Projeto"
-        case .backlog: return "Backlog"
-        case .sprint: return "Sprint"
-        case .roadmap: return "Roadmap"
-        case .issues: return "Issues"
-        case .reports: return "Relatórios"
+        case .home: return L("projects.view.home")
+        case .backlog: return L("projects.backlog")
+        case .sprint: return L("projects.field.sprint")
+        case .roadmap: return L("projects.view.roadmap")
+        case .issues: return L("projects.view.issues")
+        case .reports: return L("projects.view.reports")
         }
     }
 
@@ -78,7 +78,7 @@ public struct ProjectFlash: Equatable, Sendable {
 public struct ProjectConfirm: Equatable, Sendable {
     public var verb: ProjectVerb
     public var item: ProjectItem
-    public var prompt: String { "Arquivar \(item.label)? y / n" }
+    public var prompt: String { L("projects.confirm.archive", item.label) }
 }
 
 @Observable
@@ -226,7 +226,7 @@ public final class ProjectSheetModel {
             let pick = [want].compactMap { $0 }.first { w in projects.contains { $0.path == w } } ?? projects.first?.path
             await select(pick)
         } catch {
-            self.error = ProjectError.message(error, fallback: "Não foi possível ler os projetos.")
+            self.error = ProjectError.message(error, fallback: L("projects.error.read_projects"))
         }
         loading = false
         if let create { beginCreate(create) } else if projects.isEmpty && !readOnly { beginCreate(.project) }
@@ -264,7 +264,7 @@ public final class ProjectSheetModel {
             status = st
             error = nil
         } catch {
-            self.error = ProjectError.message(error, fallback: "Não foi possível ler o projeto.")
+            self.error = ProjectError.message(error, fallback: L("projects.error.read_project"))
         }
     }
 
@@ -355,7 +355,7 @@ public final class ProjectSheetModel {
     public func loadBacklog() async {
         let p = backlogPath
         guard backend.exists(p) else {
-            backlogError = "Este projeto não tem backlog.md."
+            backlogError = L("projects.msg.no_backlog")
             backlogCards = []
             return
         }
@@ -369,7 +369,7 @@ public final class ProjectSheetModel {
             selected = selected.filter { keys.contains($0) }
             cursor = min(cursor, max(0, backlogCards.count - 1))
         } catch {
-            backlogError = ProjectError.message(error, fallback: "Não foi possível ler o backlog.")
+            backlogError = ProjectError.message(error, fallback: L("projects.error.read_backlog"))
         }
         if planTarget.isEmpty || !plannableSprints.contains(where: { $0.path == planTarget }) {
             planTarget = plannableSprints.first?.path ?? ""
@@ -405,11 +405,11 @@ public final class ProjectSheetModel {
             _ = try await backend.runMulti("sprint.plan", args: PlanCards.sprintPlanArgs(backlogCards, selected: selected, sprint: planTarget,
                                                                                           backlog: backlogPath))
             selected = []
-            onFlash(ProjectFlash(text: "\(PMFormat.plural(n, "cartão planejado", "cartões planejados")) para \(ProjectPaths.name(planTarget)).", warn: false,
+            onFlash(ProjectFlash(text: L("projects.msg.planned", n, ProjectPaths.name(planTarget)), warn: false,
                                  undo: recordUndo()))
             await changed()
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível planejar o sprint."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.plan_sprint")), warn: true))
         }
     }
 
@@ -437,9 +437,9 @@ public final class ProjectSheetModel {
         }
         do {
             sprintData = try await loadSprint(sprintChosen)
-            sprintError = sprintData == nil ? "Sprint não encontrado neste livro." : nil
+            sprintError = sprintData == nil ? L("projects.msg.sprint_not_found") : nil
         } catch {
-            sprintError = ProjectError.message(error, fallback: "Não foi possível ler o sprint.")
+            sprintError = ProjectError.message(error, fallback: L("projects.error.read_sprint"))
         }
         if carryTarget.isEmpty || !carryOptions.contains(where: { $0.path == carryTarget }) { carryTarget = carryOptions.first?.path ?? "" }
         cursor = min(cursor, max(0, (sprintData?.cards.count ?? 1) - 1))
@@ -457,7 +457,7 @@ public final class ProjectSheetModel {
         let args = JV.obj(["sprint": .str(sprintChosen), "carry": .str(carryNext ? "next" : "backlog")])
         if carryNext {
             guard !carryTarget.isEmpty else {
-                onFlash(ProjectFlash(text: "Escolha o próximo sprint.", warn: true))
+                onFlash(ProjectFlash(text: L("projects.msg.pick_next_sprint"), warn: true))
                 return
             }
             args.set("next", .str(carryTarget))
@@ -471,15 +471,15 @@ public final class ProjectSheetModel {
             _ = recordUndo()
             let carried = r?.pmInt("carried") ?? 0
             if r?.pmBool("already_closed") == true {
-                onFlash(ProjectFlash(text: "Este sprint já estava fechado.", warn: false))
+                onFlash(ProjectFlash(text: L("projects.msg.sprint_already_closed"), warn: false))
             } else {
-                let to = carryNext ? ProjectPaths.name(r?.pmString("to") ?? carryTarget) : "o backlog"
-                onFlash(ProjectFlash(text: "Sprint fechado · \(PMFormat.plural(carried, "cartão levado", "cartões levados")) para \(to).", warn: false))
+                let to = carryNext ? ProjectPaths.name(r?.pmString("to") ?? carryTarget) : L("projects.msg.the_backlog")
+                onFlash(ProjectFlash(text: L("projects.msg.sprint_closed", carried, to), warn: false))
             }
             closing = false
             await changed()
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível fechar o sprint."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.close_sprint")), warn: true))
         }
     }
 
@@ -497,7 +497,7 @@ public final class ProjectSheetModel {
             roadItems = roadmap.map(RoadmapModel.items) ?? []
             if let s = roadSelected, s >= roadItems.count { roadSelected = roadItems.isEmpty ? nil : roadItems.count - 1 }
         } catch {
-            self.error = ProjectError.message(error, fallback: "Não foi possível ler o roadmap.")
+            self.error = ProjectError.message(error, fallback: L("projects.error.read_roadmap"))
         }
     }
 
@@ -508,7 +508,7 @@ public final class ProjectSheetModel {
         let it = roadItems[index]
         let ch = RoadmapModel.change(it, mode, days: days)
         guard !ch.isEmpty else {
-            if it.start == nil { onFlash(ProjectFlash(text: "Sem data: defina uma no marco ou épico.", warn: true)) }
+            if it.start == nil { onFlash(ProjectFlash(text: L("projects.msg.no_date"), warn: true)) }
             return
         }
         roadItems[index] = RoadmapModel.applying(ch, to: it)
@@ -537,11 +537,11 @@ public final class ProjectSheetModel {
         for k in p.change.keys.sorted() { set.set(GS(k), .str(p.change[k]!)) }
         do {
             _ = try await backend.runNote("note.meta.set", path: p.path, args: .obj(["set": set]))
-            let what = p.change.keys.sorted().map { k in "\(k == "due" ? "prazo" : k == "start" ? "início" : "alvo") \(PMDate.short(p.change[k]))" }
+            let what = p.change.keys.sorted().map { k in "\(k == "due" ? L("projects.date.due") : k == "start" ? L("projects.date.start") : L("projects.date.target")) \(PMDate.short(p.change[k]))" }
             onFlash(ProjectFlash(text: "\(ProjectPaths.name(p.path)): " + what.joined(separator: ", "), warn: false, undo: recordUndo()))
             await changed()
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível mudar as datas."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.change_dates")), warn: true))
             await loadRoadmap()
         }
     }
@@ -562,7 +562,7 @@ public final class ProjectSheetModel {
             issues = try await listIssues()
             issueRow = min(issueRow, max(0, issueRows.count - 1))
         } catch {
-            self.error = ProjectError.message(error, fallback: "Não foi possível ler as issues.")
+            self.error = ProjectError.message(error, fallback: L("projects.error.read_issues"))
         }
     }
 
@@ -620,7 +620,7 @@ public final class ProjectSheetModel {
             _ = recordUndo()
             await changed()
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível salvar."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.save")), warn: true))
             await loadIssues()
         }
     }
@@ -652,11 +652,11 @@ public final class ProjectSheetModel {
 
     public func beginCreate(_ k: ProjectCreateKind) {
         guard !readOnly else {
-            onFlash(ProjectFlash(text: "Seu papel neste livro não permite criar.", warn: true))
+            onFlash(ProjectFlash(text: L("projects.msg.cannot_create"), warn: true))
             return
         }
         if k != .project, path == nil {
-            onFlash(ProjectFlash(text: "Crie um projeto primeiro.", warn: true))
+            onFlash(ProjectFlash(text: L("projects.msg.create_project_first"), warn: true))
             creating = .project
         } else {
             creating = k
@@ -707,7 +707,7 @@ public final class ProjectSheetModel {
             onDialogClosed(closedWith)
             return created
         } catch {
-            formServerError = ProjectError.message(error, fallback: "Não foi possível criar.")
+            formServerError = ProjectError.message(error, fallback: L("projects.error.create"))
             return nil
         }
     }
@@ -723,10 +723,10 @@ public final class ProjectSheetModel {
                 n += 1
             }
             onCreated(nil)
-            onFlash(ProjectFlash(text: n == 0 ? "Os modelos de projeto já existem em \(ProjectCeremonies.templateDir)."
-                                 : "\(PMFormat.plural(n, "modelo criado", "modelos criados")) em \(ProjectCeremonies.templateDir).", warn: false))
+            onFlash(ProjectFlash(text: n == 0 ? L("projects.msg.templates_exist", ProjectCeremonies.templateDir)
+                                 : L("projects.msg.templates_created", n, ProjectCeremonies.templateDir), warn: false))
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível criar os modelos."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.create_templates")), warn: true))
         }
     }
 
@@ -767,7 +767,7 @@ public final class ProjectSheetModel {
     /// "Revisão/Retro": creates (or opens) the review note of a sprint.
     public func openReview(_ sprint: String? = nil) async {
         guard let sp = sprint ?? status?.current ?? status?.sprints.last(where: { $0.isClosed })?.path ?? status?.sprints.last?.path else {
-            onFlash(ProjectFlash(text: "Nenhum sprint neste projeto.", warn: true))
+            onFlash(ProjectFlash(text: L("projects.msg.no_sprint"), warn: true))
             return
         }
         let name = ProjectPaths.name(sp)
@@ -785,7 +785,7 @@ public final class ProjectSheetModel {
 
     func createAndOpen(_ p: String, _ text: String) async {
         guard !readOnly else {
-            onFlash(ProjectFlash(text: "Seu papel neste livro não permite criar.", warn: true))
+            onFlash(ProjectFlash(text: L("projects.msg.cannot_create"), warn: true))
             return
         }
         do {
@@ -793,7 +793,7 @@ public final class ProjectSheetModel {
             onCreated(p)
             onOpen(p, false)
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível criar a nota."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.create_note")), warn: true))
         }
     }
 
@@ -859,7 +859,7 @@ public final class ProjectSheetModel {
     /// `x` / `dd` on the item under the cursor (`dd` asks y / n first).
     public func verb(_ v: ProjectVerb) {
         guard !readOnly else {
-            onFlash(ProjectFlash(text: "Seu papel neste livro não permite editar.", warn: true))
+            onFlash(ProjectFlash(text: L("projects.msg.cannot_edit"), warn: true))
             return
         }
         guard let it = currentItem else { return }
@@ -873,7 +873,7 @@ public final class ProjectSheetModel {
     /// One op for a verb (one changeset, "Desfazer").
     public func runVerb(_ v: ProjectVerb, _ it: ProjectItem) async {
         guard let call = ProjectVerbs.plan(v, it, workflow: await workflow()) else {
-            onFlash(ProjectFlash(text: "Nada a fazer neste item.", warn: false))
+            onFlash(ProjectFlash(text: L("projects.msg.nothing_to_do"), warn: false))
             return
         }
         do {
@@ -883,14 +883,14 @@ public final class ProjectSheetModel {
             await changed()
             onFlash(ProjectFlash(text: ProjectVerbs.done(v, it), warn: false, undo: undo))
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "A operação falhou."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.op_failed")), warn: true))
         }
     }
 
     /// `u`: revert the last project change.
     public func undo() async {
         guard let t = undoStack.popLast() else {
-            onFlash(ProjectFlash(text: "Nada para desfazer.", warn: false))
+            onFlash(ProjectFlash(text: L("projects.msg.nothing_to_undo"), warn: false))
             return
         }
         await undo(token: t)
@@ -901,9 +901,9 @@ public final class ProjectSheetModel {
         undoStack.removeAll { $0 == token }
         do {
             try await backend.revertWrite(token)
-            onFlash(ProjectFlash(text: "Desfeito.", warn: false))
+            onFlash(ProjectFlash(text: L("projects.msg.undone"), warn: false))
         } catch {
-            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível desfazer."), warn: true))
+            onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.undo")), warn: true))
         }
         await changed()
     }
@@ -948,17 +948,18 @@ public final class ProjectSheetModel {
 
     /// The keys each tab answers (the legend line and `?`).
     public var keyLegend: [(keys: String, label: String)] {
-        var out: [(String, String)] = [("1–6 ]v [v", "abas"), ("j k", "mover"), ("↩", "abrir"), ("o", "ao lado")]
+        func k(_ s: String) -> String { L("projects.key." + s) }
+        var out: [(String, String)] = [("1–6 ]v [v", k("tabs")), ("j k", k("move")), ("↩", k("open")), ("o", k("beside"))]
         switch view {
-        case .home: out += [("x", "concluir"), ("dd", "arquivar"), ("a", "nova issue"), ("u", "desfazer")]
+        case .home: out += [("x", k("complete")), ("dd", k("archive")), ("a", k("new_issue")), ("u", k("undo"))]
         case .backlog:
-            out += planning ? [("V x", "marcar"), ("p", "planejar no sprint"), ("P", "no próximo"), ("Esc", "sair")]
-                : [("V", "planejar"), ("H L", "mover de coluna"), ("x", "concluir"), ("dd", "arquivar"), ("a", "nova issue"), ("u", "desfazer")]
-        case .sprint: out += [("H L", "mover de coluna"), ("x", "concluir"), ("dd", "arquivar"), ("a", "nova issue"), (".", "repetir"), ("u", "desfazer")]
-        case .roadmap: out += [("h l", "±dia"), ("H L", "fim"), ("+ -", "zoom"), ("t", "hoje"), ("x", "concluir"), ("u", "desfazer")]
-        case .issues: out = [("1–6 ]v [v", "abas"), ("j k h l", "célula"), ("↩ e", "editar"), ("o", "abrir ao lado"), ("x", "concluir"),
-                              ("dd", "arquivar"), ("s S", "ordenar"), ("gr", "agrupar"), ("/", "filtrar"), ("u", "desfazer")]
-        case .reports: out += [("h l", "gráfico"), ("t", "tabela")]
+            out += planning ? [("V x", k("mark")), ("p", k("plan_in_sprint")), ("P", k("in_next")), ("Esc", k("leave"))]
+                : [("V", k("plan")), ("H L", k("move_lane")), ("x", k("complete")), ("dd", k("archive")), ("a", k("new_issue")), ("u", k("undo"))]
+        case .sprint: out += [("H L", k("move_lane")), ("x", k("complete")), ("dd", k("archive")), ("a", k("new_issue")), (".", k("repeat")), ("u", k("undo"))]
+        case .roadmap: out += [("h l", k("day")), ("H L", k("end")), ("+ -", k("zoom")), ("t", k("today")), ("x", k("complete")), ("u", k("undo"))]
+        case .issues: out = [("1–6 ]v [v", k("tabs")), ("j k h l", k("cell")), ("↩ e", k("edit")), ("o", k("open_beside")), ("x", k("complete")),
+                              ("dd", k("archive")), ("s S", k("sort")), ("gr", k("group")), ("/", k("filter")), ("u", k("undo"))]
+        case .reports: out += [("h l", k("chart")), ("t", k("table"))]
         }
         return out
     }
@@ -1042,7 +1043,7 @@ public final class ProjectSheetModel {
         case ".":
             count = 0
             guard let v = lastVerb else {
-                onFlash(ProjectFlash(text: "Nada para repetir.", warn: false))
+                onFlash(ProjectFlash(text: L("projects.msg.nothing_to_repeat"), warn: false))
                 return true
             }
             verb(v)
@@ -1143,7 +1144,7 @@ public final class ProjectSheetModel {
                 await changed()
                 onFlash(ProjectFlash(text: "\(c.title) → \(lanes[j])", warn: false, undo: undo))
             } catch {
-                onFlash(ProjectFlash(text: ProjectError.message(error, fallback: "Não foi possível mover o cartão."), warn: true))
+                onFlash(ProjectFlash(text: ProjectError.message(error, fallback: L("projects.error.move_card")), warn: true))
             }
         }
     }

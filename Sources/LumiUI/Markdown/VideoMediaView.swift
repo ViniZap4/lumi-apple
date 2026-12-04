@@ -1,3 +1,4 @@
+import LumiKit
 import SwiftUI
 import AVKit
 
@@ -20,7 +21,7 @@ struct VideoMediaView: View {
                 Image(systemName: "film")
                     .font(.caption)
                     .foregroundStyle(theme.accent)
-                Text("video · \(url.lastPathComponent)")
+                Text(L("canvas.media.video") + " · \(url.lastPathComponent)")
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(theme.textDim)
                     .lineLimit(1)
@@ -65,7 +66,7 @@ struct AudioMediaView: View {
                 Image(systemName: "waveform")
                     .font(.caption)
                     .foregroundStyle(theme.accent)
-                Text("audio · \(url.lastPathComponent)")
+                Text(L("canvas.media.audio") + " · \(url.lastPathComponent)")
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(theme.textDim)
                     .lineLimit(1)

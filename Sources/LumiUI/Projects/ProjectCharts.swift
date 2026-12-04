@@ -4,7 +4,7 @@ import LumiKit
 
 // Swift Charts for the project views (SPEC-PROJECTS §4.3, §4.6):
 // burndown (remaining vs ideal, today rule), burn-up (done vs scope) and
-// velocity (done points per closed sprint, average rule). A "Tabela"
+// velocity (done points per closed sprint, average rule). A L("projects.chart.table")
 // toggle shows the same numbers as text (accessibility, web parity).
 
 struct PMChartFrame<Chart: View, Table: View>: View {
@@ -27,7 +27,7 @@ struct PMChartFrame<Chart: View, Table: View>: View {
                     }
                 }
                 Spacer()
-                Button(asTable ? "Gráfico" : "Tabela") { asTable.toggle() }
+                Button(asTable ? L("projects.chart.chart") : L("projects.chart.table")) { asTable.toggle() }
                     .buttonStyle(.plain)
                     .font(.system(size: LumiType.xxs, weight: .medium))
                     .foregroundStyle(ramp.ink2)
@@ -67,7 +67,7 @@ public struct BurndownChart: View {
     let title: String
     @Environment(\.theme) private var theme
 
-    public init(points: [SprintStatusRead.BurnPoint], today: String, title: String = "Burndown") {
+    public init(points: [SprintStatusRead.BurnPoint], today: String, title: String = L("projects.chart.burndown")) {
         self.points = points
         self.today = today
         self.title = title
@@ -77,24 +77,24 @@ public struct BurndownChart: View {
         let ideal = PMCharts.ideal(points)
         let actual = PMCharts.actual(points, today: today)
         let ramp = theme.ramp
-        PMChartFrame(title: title, legend: [("Restante", theme.accent, true), ("Ideal", ramp.ink3, false)]) {
+        PMChartFrame(title: title, legend: [(L("projects.chart.remaining"), theme.accent, true), (L("projects.chart.ideal"), ramp.ink3, false)]) {
             if points.isEmpty {
-                Text("Sem datas de início e fim neste sprint.").font(.callout).foregroundStyle(ramp.ink3)
+                Text(L("projects.chart.no_dates")).font(.callout).foregroundStyle(ramp.ink3)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 Chart {
                     ForEach(Array(points.enumerated()), id: \.offset) { i, p in
-                        LineMark(x: .value("Dia", PMChartDay.date(p.date)), y: .value("Ideal", ideal[i]), series: .value("Série", "Ideal"))
+                        LineMark(x: .value(L("projects.chart.day"), PMChartDay.date(p.date)), y: .value(L("projects.chart.ideal"), ideal[i]), series: .value(L("projects.chart.series"), L("projects.chart.ideal")))
                             .foregroundStyle(ramp.ink3)
                             .lineStyle(StrokeStyle(lineWidth: 1))
                     }
                     ForEach(actual, id: \.date) { p in
-                        LineMark(x: .value("Dia", PMChartDay.date(p.date)), y: .value("Restante", p.remaining), series: .value("Série", "Restante"))
+                        LineMark(x: .value(L("projects.chart.day"), PMChartDay.date(p.date)), y: .value(L("projects.chart.remaining"), p.remaining), series: .value(L("projects.chart.series"), L("projects.chart.remaining")))
                             .foregroundStyle(theme.accent)
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round, lineJoin: .round))
                     }
                     if let last = actual.last {
-                        PointMark(x: .value("Dia", PMChartDay.date(last.date)), y: .value("Restante", last.remaining))
+                        PointMark(x: .value(L("projects.chart.day"), PMChartDay.date(last.date)), y: .value(L("projects.chart.remaining"), last.remaining))
                             .foregroundStyle(theme.accent)
                             .symbolSize(30)
                             .annotation(position: .top, spacing: 4) {
@@ -102,11 +102,11 @@ public struct BurndownChart: View {
                             }
                     }
                     if points.contains(where: { $0.date == today }) {
-                        RuleMark(x: .value("Hoje", PMChartDay.date(today)))
+                        RuleMark(x: .value(L("projects.chart.today"), PMChartDay.date(today)))
                             .foregroundStyle(theme.warning.opacity(0.75))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                             .annotation(position: .top, alignment: .leading, spacing: 2) {
-                                Text("hoje").font(.system(size: 9)).foregroundStyle(theme.warning)
+                                Text(L("projects.key.today")).font(.system(size: 9)).foregroundStyle(theme.warning)
                             }
                     }
                 }
@@ -114,7 +114,7 @@ public struct BurndownChart: View {
                 .frame(minHeight: 160)
             }
         } table: {
-            PMNumberTable(header: ["Dia", "Restante", "Ideal"],
+            PMNumberTable(header: [L("projects.chart.day"), L("projects.chart.remaining"), L("projects.chart.ideal")],
                           rows: points.enumerated().map { [PMDate.ddmm($1.date), PMFormat.est($1.remaining), PMFormat.est(ideal[$0])] })
         }
     }
@@ -127,7 +127,7 @@ public struct BurnUpChart: View {
     let title: String
     @Environment(\.theme) private var theme
 
-    public init(points: [PMCharts.BurnUp], today: String, title: String = "Burn-up") {
+    public init(points: [PMCharts.BurnUp], today: String, title: String = L("projects.chart.burnup")) {
         self.points = points
         self.today = today
         self.title = title
@@ -136,24 +136,24 @@ public struct BurnUpChart: View {
     public var body: some View {
         let ramp = theme.ramp
         let actual = points.filter { $0.date <= today }
-        PMChartFrame(title: title, legend: [("Concluído", theme.primary, true), ("Escopo", ramp.ink3, false)]) {
+        PMChartFrame(title: title, legend: [(L("projects.chart.done"), theme.primary, true), (L("projects.chart.scope"), ramp.ink3, false)]) {
             if points.isEmpty {
-                Text("Sem datas de início e fim neste sprint.").font(.callout).foregroundStyle(ramp.ink3)
+                Text(L("projects.chart.no_dates")).font(.callout).foregroundStyle(ramp.ink3)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 Chart {
                     ForEach(points, id: \.date) { p in
-                        LineMark(x: .value("Dia", PMChartDay.date(p.date)), y: .value("Escopo", p.scope), series: .value("Série", "Escopo"))
+                        LineMark(x: .value(L("projects.chart.day"), PMChartDay.date(p.date)), y: .value(L("projects.chart.scope"), p.scope), series: .value(L("projects.chart.series"), L("projects.chart.scope")))
                             .foregroundStyle(ramp.ink3)
                             .interpolationMethod(.stepEnd)
                     }
                     ForEach(actual, id: \.date) { p in
-                        LineMark(x: .value("Dia", PMChartDay.date(p.date)), y: .value("Concluído", p.done), series: .value("Série", "Concluído"))
+                        LineMark(x: .value(L("projects.chart.day"), PMChartDay.date(p.date)), y: .value(L("projects.chart.done"), p.done), series: .value(L("projects.chart.series"), L("projects.chart.done")))
                             .foregroundStyle(theme.primary)
                             .lineStyle(StrokeStyle(lineWidth: 2, lineCap: .round))
                     }
                     if let last = actual.last {
-                        PointMark(x: .value("Dia", PMChartDay.date(last.date)), y: .value("Concluído", last.done))
+                        PointMark(x: .value(L("projects.chart.day"), PMChartDay.date(last.date)), y: .value(L("projects.chart.done"), last.done))
                             .foregroundStyle(theme.primary)
                             .symbolSize(30)
                             .annotation(position: .top, spacing: 4) {
@@ -161,14 +161,14 @@ public struct BurnUpChart: View {
                             }
                     }
                     if points.contains(where: { $0.date == today }) {
-                        RuleMark(x: .value("Hoje", PMChartDay.date(today))).foregroundStyle(theme.warning.opacity(0.75))
+                        RuleMark(x: .value(L("projects.chart.today"), PMChartDay.date(today))).foregroundStyle(theme.warning.opacity(0.75))
                     }
                 }
                 .pmAxes(theme)
                 .frame(minHeight: 160)
             }
         } table: {
-            PMNumberTable(header: ["Dia", "Concluído", "Escopo"], rows: points.map { [PMDate.ddmm($0.date), PMFormat.est($0.done), PMFormat.est($0.scope)] })
+            PMNumberTable(header: [L("projects.chart.day"), L("projects.chart.done"), L("projects.chart.scope")], rows: points.map { [PMDate.ddmm($0.date), PMFormat.est($0.done), PMFormat.est($0.scope)] })
         }
     }
 }
@@ -186,14 +186,14 @@ public struct VelocityChart: View {
 
     public var body: some View {
         let ramp = theme.ramp
-        PMChartFrame(title: "Velocidade (pontos concluídos por sprint)", legend: []) {
+        PMChartFrame(title: L("projects.chart.velocity"), legend: []) {
             if sprints.isEmpty {
-                Text("Feche um sprint para ver a velocidade.").font(.callout).foregroundStyle(ramp.ink3)
+                Text(L("projects.chart.no_velocity")).font(.callout).foregroundStyle(ramp.ink3)
                     .frame(maxWidth: .infinity, minHeight: 120)
             } else {
                 Chart {
                     ForEach(Array(sprints.enumerated()), id: \.offset) { _, s in
-                        BarMark(x: .value("Sprint", s.name), y: .value("Pontos", s.done), width: .fixed(26))
+                        BarMark(x: .value(L("projects.field.sprint"), s.name), y: .value(L("projects.chart.points"), s.done), width: .fixed(26))
                             .foregroundStyle(theme.accent)
                             .clipShape(UnevenRoundedRectangle(topLeadingRadius: 4, topTrailingRadius: 4))
                             .annotation(position: .top, spacing: 4) {
@@ -201,11 +201,11 @@ public struct VelocityChart: View {
                             }
                     }
                     if average > 0 {
-                        RuleMark(y: .value("Média", average))
+                        RuleMark(y: .value(L("projects.chart.average"), average))
                             .foregroundStyle(ramp.ink3)
                             .lineStyle(StrokeStyle(lineWidth: 1))
                             .annotation(position: .top, alignment: .trailing, spacing: 2) {
-                                Text("média \(PMFormat.est(average))").font(.system(size: 9)).foregroundStyle(ramp.ink2)
+                                Text(L("projects.chart.average_n", PMFormat.est(average))).font(.system(size: 9)).foregroundStyle(ramp.ink2)
                             }
                     }
                 }
@@ -214,7 +214,7 @@ public struct VelocityChart: View {
                 .frame(minHeight: 170)
             }
         } table: {
-            PMNumberTable(header: ["Sprint", "Pontos"], rows: sprints.map { [$0.name, PMFormat.est($0.done)] } + [["Média", PMFormat.est(average)]])
+            PMNumberTable(header: [L("projects.field.sprint"), L("projects.chart.points")], rows: sprints.map { [$0.name, PMFormat.est($0.done)] } + [[L("projects.chart.average"), PMFormat.est(average)]])
         }
     }
 }

@@ -479,7 +479,7 @@ final class MarkdownAttributedBuilder {
             border: palette.checkBorder, fill: palette.primary, check: palette.background
         )
         #if canImport(UIKit)
-        attachment.accessibilityLabel = checked ? "checked" : "unchecked"
+        attachment.accessibilityLabel = checked ? L("markdown.task.checked") : L("markdown.task.unchecked")
         #endif
         attachment.bounds = CGRect(x: 0, y: -0.15 * font.pointSize, width: side, height: side)
         checkboxes[checked] = attachment
@@ -553,14 +553,14 @@ final class MarkdownAttributedBuilder {
 
     private func spokenText(for payload: MarkdownBlockAttachment.Payload) -> String {
         switch payload {
-        case let .mathBlock(latex): return "math: \(latex)"
+        case let .mathBlock(latex): return L("markdown.a11y.math", latex)
         case let .mathParagraph(inline), let .mathHeading(inline, _): return plainSource(inline)
-        case .mermaid: return "mermaid diagram"
+        case .mermaid: return L("markdown.a11y.mermaid")
         case let .media(ref):
-            let label = ref.alt.isEmpty ? "media: \(ref.url.lastPathComponent)" : ref.alt
+            let label = ref.alt.isEmpty ? L("markdown.a11y.media", ref.url.lastPathComponent) : ref.alt
             return ref.title.map { "\(label). \($0)" } ?? label
-        case let .code(language, code): return "\(language ?? "code") block: \(code)"
-        case let .table(t): return "table, \(t.header.count) columns, \(t.rows.count) rows"
+        case let .code(language, code): return L("markdown.a11y.code", language ?? L("markdown.code.code"), code)
+        case let .table(t): return L("markdown.a11y.table", t.header.count, t.rows.count)
         }
     }
 

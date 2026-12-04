@@ -759,8 +759,8 @@ final class LivePreviewStyler {
             a[.lumiLiveLink] = LiveLinkBox(link)
             #if canImport(AppKit)
             switch link {
-            case let .external(href): a[.toolTip] = "\(href) — ⌘-click opens in the browser"
-            case let .note(href): a[.toolTip] = "\(href) — ⌘-click: split · ⇧⌘-click: stacked"
+            case let .external(href): a[.toolTip] = L("editor.link.external_tip", href)
+            case let .note(href): a[.toolTip] = L("editor.link.note_tip", href)
             case .inert: break
             }
             #endif

@@ -13,18 +13,18 @@ public struct IssueField: Identifiable, Equatable, Sendable {
     public var value: String
     public var id: String { key }
 
-    public static let order: [(String, String, String)] = [
-        ("status", "Status", "circle.dashed"),
-        ("assignee", "Responsável", "person"),
-        ("est", "Estimativa", "number"),
-        ("priority", "Prioridade", "flag"),
-        ("start", "Início", "calendar"),
-        ("due", "Prazo", "calendar.badge.clock"),
-        ("labels", "Rótulos", "tag"),
-        ("epic", "Épico", "square.stack"),
-        ("milestone", "Marco", "flag.checkered"),
-        ("sprint", "Sprint", "arrow.triangle.2.circlepath"),
-    ]
+    public static var order: [(String, String, String)] { [
+        ("status", L("projects.field.status"), "circle.dashed"),
+        ("assignee", L("projects.field.assignee"), "person"),
+        ("est", L("projects.field.est"), "number"),
+        ("priority", L("projects.field.priority"), "flag"),
+        ("start", L("projects.field.start"), "calendar"),
+        ("due", L("projects.field.due"), "calendar.badge.clock"),
+        ("labels", L("projects.field.labels"), "tag"),
+        ("epic", L("projects.field.epic"), "square.stack"),
+        ("milestone", L("projects.field.milestone"), "flag.checkered"),
+        ("sprint", L("projects.field.sprint"), "arrow.triangle.2.circlepath"),
+    ] }
 
     /// The fields of an issue's frontmatter (all of them, empty ones too:
     /// the header is where you set them).
@@ -97,7 +97,7 @@ public struct IssuePropertiesHeader: View {
                         .background(Capsule().fill(theme.accent.opacity(0.14)))
                         .foregroundStyle(theme.accent)
                 }
-                Text("Issue").font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
+                Text(L("projects.issue.label")).font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
                 Spacer()
             } }
             LazyVGrid(columns: [GridItem(.adaptive(minimum: compact ? 150 : 170), spacing: 6, alignment: .leading)], alignment: .leading, spacing: 6) {
@@ -113,7 +113,7 @@ public struct IssuePropertiesHeader: View {
             if let cursor, fields.indices.contains(cursor) { begin(fields[cursor]) }
         }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Propriedades da issue")
+        .accessibilityLabel(L("projects.issue.properties"))
     }
 
     @ViewBuilder
@@ -144,7 +144,7 @@ public struct IssuePropertiesHeader: View {
             .stroke(theme.accent.opacity(focused && editing != f.key ? 0.8 : 0), lineWidth: 1.2))
         .contentShape(Rectangle())
         .onTapGesture { begin(f) }
-        .help("Editar \(f.label.lowercased())")
+        .help(L("projects.issue.edit_field", f.label.lowercased()))
     }
 
     private func statusTint(_ s: String) -> Color {

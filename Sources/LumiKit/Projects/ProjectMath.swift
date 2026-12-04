@@ -51,20 +51,31 @@ public enum PMDate {
         return Int((d.timeIntervalSince1970 / 86_400).rounded())
     }
 
-    public static let monthsShort = ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+    /// Short month names in the UI language (`dez` / `Dec`).
+    public static var monthsShort: [String] {
+        L10n.current == .en
+            ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+            : ["jan", "fev", "mar", "abr", "mai", "jun", "jul", "ago", "set", "out", "nov", "dez"]
+    }
 
-    /// `03/12`.
+    /// `03/12` (English: `12/03`).
     public static func ddmm(_ iso: String?) -> String {
         guard let iso, iso.count >= 10 else { return iso ?? "" }
         let a = Array(iso)
-        return String(a[8...9]) + "/" + String(a[5...6])
+        let dd = String(a[8...9]), mm = String(a[5...6])
+        return L10n.current == .en ? mm + "/" + dd : dd + "/" + mm
     }
 
-    /// `3 dez`.
+    /// `3 dez` (English: `Dec 3`).
     public static func short(_ iso: String?) -> String {
         guard let d = day(iso) else { return "" }
         let c = components(d)
-        return "\(c.day) \(monthsShort[c.month - 1])"
+        return dayMonth(c.day, c.month)
+    }
+
+    /// `3 dez` / `Dec 3`.
+    public static func dayMonth(_ day: Int, _ month: Int) -> String {
+        L10n.current == .en ? "\(monthsShort[month - 1]) \(day)" : "\(day) \(monthsShort[month - 1])"
     }
 
     /// Today in the local zone.
@@ -83,27 +94,28 @@ public enum PMFormat {
     public static func est(_ n: Double?) -> String {
         guard let n, !n.isNaN else { return "–" }
         if n == n.rounded() { return String(Int(n)) }
-        return String(format: "%.1f", n).replacingOccurrences(of: ".", with: ",")
+        let s = String(format: "%.1f", n)
+        return L10n.current == .en ? s : s.replacingOccurrences(of: ".", with: ",")
     }
 
     public static func round2(_ n: Double) -> Double { (n * 100).rounded() / 100 }
 
-    /// pt-BR label of a sprint health state.
+    /// Label of a sprint health state.
     public static func health(_ s: String?) -> String {
         switch s {
-        case "on_track": return "No ritmo"
-        case "at_risk": return "Em risco"
-        case "behind": return "Atrasado"
+        case "on_track": return L("projects.health.on_track")
+        case "at_risk": return L("projects.health.at_risk")
+        case "behind": return L("projects.health.behind")
         default: return ""
         }
     }
 
-    /// pt-BR label of a computed milestone / epic state.
+    /// Label of a computed milestone / epic state.
     public static func state(_ s: String?) -> String {
         switch s {
-        case "concluído": return "Concluído"
-        case "atrasado": return "Atrasado"
-        case "aberto": return "Aberto"
+        case "concluído": return L("projects.state.done")
+        case "atrasado": return L("projects.state.late")
+        case "aberto": return L("projects.state.open")
         default: return s ?? ""
         }
     }
@@ -111,10 +123,13 @@ public enum PMFormat {
     /// "1 cartão" / "3 cartões".
     public static func plural(_ n: Int, _ one: String, _ many: String) -> String { "\(n) \(n == 1 ? one : many)" }
 
-    /// pt-BR cadence (`2w` → `2 semanas`).
+    /// A count through a plural catalog key (`projects.count.cards`).
+    public static func count(_ key: String, _ n: Int) -> String { L(key, n) }
+
+    /// Cadence (`2w` → `2 semanas` / `2 weeks`).
     public static func cadence(_ c: String?) -> String {
         guard let c, c.hasSuffix("w"), let n = Int(c.dropLast()) else { return c ?? "" }
-        return n == 1 ? "1 semana" : "\(n) semanas"
+        return L("projects.cadence.weeks", n)
     }
 }
 
@@ -315,7 +330,7 @@ public enum RoadmapZoom: String, CaseIterable, Sendable {
     case weeks, months
 
     public var pxPerDay: Double { self == .weeks ? 28 : 7 }
-    public var label: String { self == .weeks ? "Semanas" : "Meses" }
+    public var label: String { self == .weeks ? L("projects.zoom.weeks") : L("projects.zoom.months") }
 }
 
 public struct RoadmapScale: Equatable, Sendable {
@@ -360,9 +375,9 @@ public struct RoadmapScale: Equatable, Sendable {
         for d in from...to {
             let c = PMDate.components(d)
             if zoom == .weeks, PMDate.weekday(d) == 1 {
-                out.append(Tick(day: d, x: x(d), label: "\(c.day) \(PMDate.monthsShort[c.month - 1])", major: c.day <= 7))
+                out.append(Tick(day: d, x: x(d), label: PMDate.dayMonth(c.day, c.month), major: c.day <= 7))
             } else if zoom == .months, c.day == 1 {
-                out.append(Tick(day: d, x: x(d), label: c.month == 1 ? "jan \(c.year)" : PMDate.monthsShort[c.month - 1], major: true))
+                out.append(Tick(day: d, x: x(d), label: c.month == 1 ? "\(PMDate.monthsShort[0]) \(c.year)" : PMDate.monthsShort[c.month - 1], major: true))
             }
         }
         return out
@@ -470,15 +485,15 @@ public enum IssueColumn: String, CaseIterable, Sendable, Identifiable {
 
     public var label: String {
         switch self {
-        case .key: return "KEY"
-        case .title: return "Título"
-        case .status: return "Status"
-        case .assignee: return "Responsável"
-        case .est: return "Est"
-        case .sprint: return "Sprint"
-        case .epic: return "Épico"
-        case .milestone: return "Marco"
-        case .due: return "Prazo"
+        case .key: return L("projects.column.key")
+        case .title: return L("projects.field.title")
+        case .status: return L("projects.field.status")
+        case .assignee: return L("projects.field.assignee")
+        case .est: return L("projects.column.est")
+        case .sprint: return L("projects.field.sprint")
+        case .epic: return L("projects.field.epic")
+        case .milestone: return L("projects.field.milestone")
+        case .due: return L("projects.field.due")
         }
     }
 
@@ -491,12 +506,12 @@ public enum IssueGroupBy: String, CaseIterable, Sendable, Identifiable {
     public var id: String { rawValue }
     public var label: String {
         switch self {
-        case .none: return "Nenhum"
-        case .status: return "Status"
-        case .sprint: return "Sprint"
-        case .epic: return "Épico"
-        case .milestone: return "Marco"
-        case .assignee: return "Responsável"
+        case .none: return L("projects.group.none")
+        case .status: return L("projects.field.status")
+        case .sprint: return L("projects.field.sprint")
+        case .epic: return L("projects.field.epic")
+        case .milestone: return L("projects.field.milestone")
+        case .assignee: return L("projects.field.assignee")
         }
     }
 }
@@ -549,7 +564,7 @@ public enum IssuesTable {
         case .status: return i.status ?? i.lane ?? ""
         case .assignee: return i.assignee.map { "@" + $0 } ?? ""
         case .est: return PMFormat.est(i.est)
-        case .sprint: return i.sprint.map { ProjectPaths.name($0) } ?? (i.board != nil ? "Backlog" : "")
+        case .sprint: return i.sprint.map { ProjectPaths.name($0) } ?? (i.board != nil ? L("projects.backlog") : "")
         case .epic: return ProjectPaths.name(i.epic)
         case .milestone: return ProjectPaths.name(i.milestone)
         case .due: return i.due ?? ""
@@ -617,14 +632,14 @@ public enum IssuesTable {
     static func groupLabel(_ k: String, _ by: IssueGroupBy) -> String {
         if k.isEmpty {
             switch by {
-            case .assignee: return "Sem responsável"
-            case .epic: return "Sem épico"
-            case .milestone: return "Sem marco"
-            case .sprint: return "Sem quadro"
-            default: return "Sem status"
+            case .assignee: return L("projects.group.no_assignee")
+            case .epic: return L("projects.group.no_epic")
+            case .milestone: return L("projects.group.no_milestone")
+            case .sprint: return L("projects.group.no_board")
+            default: return L("projects.group.no_status")
             }
         }
-        if k == backlogKey { return "Backlog" }
+        if k == backlogKey { return L("projects.backlog") }
         if by == .assignee { return "@" + k }
         if by == .status { return k }
         return ProjectPaths.name(k)
@@ -686,11 +701,11 @@ public enum IssuesTable {
         switch field {
         case "est":
             guard let n = Double(v.replacingOccurrences(of: ",", with: ".")), n >= 0, n.isFinite else {
-                return .error("Estimativa deve ser um número.")
+                return .error(L("projects.error.est_number"))
             }
             return .value(.num(n))
         case "due", "start", "target":
-            guard PMDate.day(v) != nil else { return .error("Data no formato AAAA-MM-DD.") }
+            guard PMDate.day(v) != nil else { return .error(L("projects.error.date_format")) }
             return .value(.str(v))
         case "labels", "tags":
             let xs = v.split(separator: ",").map { s -> GS in
@@ -739,11 +754,11 @@ public enum ProjectCreateKind: String, CaseIterable, Sendable, Identifiable {
 
     public var title: String {
         switch self {
-        case .project: return "Novo projeto"
-        case .sprint: return "Novo sprint"
-        case .milestone: return "Novo marco"
-        case .epic: return "Novo épico"
-        case .issue: return "Nova issue"
+        case .project: return L("projects.new.project")
+        case .sprint: return L("projects.new.sprint")
+        case .milestone: return L("projects.new.milestone")
+        case .epic: return L("projects.new.epic")
+        case .issue: return L("projects.new.issue")
         }
     }
 
@@ -821,46 +836,46 @@ public enum ProjectForms {
         return "Projetos/" + clean
     }
 
-    /// Field → pt-BR error; empty = valid.
+    /// Field → localized error; empty = valid.
     public static func validate(_ kind: ProjectCreateKind, _ f: ProjectCreateForm) -> [String: String] {
         var e: [String: String] = [:]
-        func date(_ k: String, _ v: String) { if !isoOK(v) { e[k] = "Use uma data AAAA-MM-DD." } }
+        func date(_ k: String, _ v: String) { if !isoOK(v) { e[k] = L("projects.form.date") } }
         switch kind {
         case .project:
-            if t(f.name).isEmpty { e["name"] = "Dê um nome ao projeto." }
+            if t(f.name).isEmpty { e["name"] = L("projects.form.project_name") }
             if t(f.key).range(of: #"^[A-Z][A-Z0-9]{1,9}$"#, options: .regularExpression) == nil {
-                e["key"] = "Chave de 2 a 10 maiúsculas ou dígitos, começando por letra (ex.: APP)."
+                e["key"] = L("projects.form.key")
             }
             let p = t(f.path)
-            if p.isEmpty { e["path"] = "Escolha a pasta do projeto." }
+            if p.isEmpty { e["path"] = L("projects.form.path_missing") }
             else if p.hasPrefix("/") || p.contains("\\") || p.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) {
-                e["path"] = "Pasta inválida."
+                e["path"] = L("projects.form.path_invalid")
             }
-            if !cadences.contains(f.cadence) { e["cadence"] = "Cadência de 1 a 4 semanas." }
+            if !cadences.contains(f.cadence) { e["cadence"] = L("projects.form.cadence") }
         case .sprint:
             date("start", f.start)
             date("end", f.end)
             if e["start"] == nil, e["end"] == nil, !t(f.start).isEmpty, !t(f.end).isEmpty, t(f.end) < t(f.start) {
-                e["end"] = "O fim vem depois do início."
+                e["end"] = L("projects.form.end_after_start")
             }
-            if num(f.capacity) == nil { e["capacity"] = "Capacidade é um número." }
+            if num(f.capacity) == nil { e["capacity"] = L("projects.form.capacity") }
         case .milestone:
-            if t(f.name).isEmpty { e["name"] = "Dê um nome ao marco." }
+            if t(f.name).isEmpty { e["name"] = L("projects.form.milestone_name") }
             date("due", f.due)
         case .epic:
-            if t(f.name).isEmpty { e["name"] = "Dê um nome ao épico." }
+            if t(f.name).isEmpty { e["name"] = L("projects.form.epic_name") }
             date("start", f.start)
             date("target", f.target)
             if e["start"] == nil, e["target"] == nil, !t(f.start).isEmpty, !t(f.target).isEmpty, t(f.target) < t(f.start) {
-                e["target"] = "O alvo vem depois do início."
+                e["target"] = L("projects.form.target_after_start")
             }
             if !t(f.color).isEmpty,
                t(f.color).range(of: #"^(#[0-9a-fA-F]{6}|[1-6]|[a-z][a-z0-9-]{0,31})$"#, options: .regularExpression) == nil {
-                e["color"] = "Cor #rrggbb, 1–6 ou um tom."
+                e["color"] = L("projects.form.color")
             }
         case .issue:
-            if t(f.title).isEmpty { e["title"] = "Dê um título à issue." }
-            if num(f.est) == nil { e["est"] = "Estimativa é um número." }
+            if t(f.title).isEmpty { e["title"] = L("projects.form.issue_title") }
+            if num(f.est) == nil { e["est"] = L("projects.form.est") }
             date("due", f.due)
         }
         return e

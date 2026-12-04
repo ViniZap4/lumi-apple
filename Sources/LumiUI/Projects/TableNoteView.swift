@@ -73,7 +73,7 @@ public struct TableNoteView: View {
             HStack(spacing: LumiSpace.sp2) {
                 Image(systemName: "tablecells").foregroundStyle(ramp.ink3)
                 Text(title).font(.system(size: LumiType.md, weight: .semibold))
-                Text((model.def.folder.isEmpty ? "raiz do livro" : model.def.folder) + " · " + PMFormat.plural(rows.count, "nota", "notas"))
+                Text((model.def.folder.isEmpty ? L("projects.table.book_root") : model.def.folder) + " · " + L("projects.count.notes", rows.count))
                     .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
                 if model.loading { ProgressView().controlSize(.small) }
                 Spacer()
@@ -117,7 +117,7 @@ public struct TableNoteView: View {
                     }
                     .padding(.horizontal, LumiSpace.sp2)
                     if rows.isEmpty, !model.loading {
-                        Text("Nenhuma nota em \(model.def.folder.isEmpty ? "raiz do livro" : model.def.folder).")
+                        Text(L("projects.table.empty", model.def.folder.isEmpty ? L("projects.table.book_root") : model.def.folder))
                             .font(.callout).foregroundStyle(ramp.ink3).padding(LumiSpace.sp4)
                     }
                 }
@@ -125,7 +125,7 @@ public struct TableNoteView: View {
                     if let a = motion.animation(.glide) { withAnimation(a) { proxy.scrollTo(c) } } else { proxy.scrollTo(c) }
                 }
             }
-            PMHints(text: "j/k linhas · ↩ abre · v abre ao lado · clique no cabeçalho ordena · a definição fica no Source (lumi-view, columns, folder)")
+            PMHints(text: L("projects.hints.table"))
         }
         .foregroundStyle(ramp.ink1)
         .background(theme.background)

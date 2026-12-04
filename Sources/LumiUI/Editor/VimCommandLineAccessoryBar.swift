@@ -43,13 +43,13 @@ final class VimCommandLineAccessoryBar: UIToolbar {
     }
 
     private func configureItems() {
-        let cancel = UIBarButtonItem(primaryAction: UIAction(title: "Cancel") { [weak self] _ in
+        let cancel = UIBarButtonItem(primaryAction: UIAction(title: L("editor.cmdline.cancel")) { [weak self] _ in
             self?.onTap?(.cancel)
         })
         bufferLabel.font = .monospacedSystemFont(ofSize: 14, weight: .regular)
         bufferLabel.textAlignment = .center
         let labelItem = UIBarButtonItem(customView: bufferLabel)
-        let done = UIBarButtonItem(primaryAction: UIAction(title: "Done") { [weak self] _ in
+        let done = UIBarButtonItem(primaryAction: UIAction(title: L("editor.cmdline.done")) { [weak self] _ in
             self?.onTap?(.done)
         })
         items = [

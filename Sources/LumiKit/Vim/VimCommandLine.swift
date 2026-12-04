@@ -129,7 +129,7 @@ extension VimEngine {
         if pattern.count > 1, pattern.last == prefix, pattern.dropLast().last != "\\" { pattern.removeLast() }
         if pattern.isEmpty {
             guard let last = st.lastSearch else {
-                st.message = VimMessage("E35: No previous regular expression", isError: true)
+                st.message = VimMessage(L("vim.e35"), isError: true)
                 clamp(st, &b)
                 return
             }

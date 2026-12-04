@@ -1,3 +1,4 @@
+import LumiKit
 import SwiftUI
 
 #if canImport(AppKit)
@@ -83,29 +84,29 @@ struct MermaidZoomView: View {
             Group {
                 Button { zoom = clamp(zoom / 1.25) } label: { Image(systemName: "minus.magnifyingglass") }
                     .keyboardShortcut("-", modifiers: .command)
-                    .help("Zoom out")
+                    .help(L("mermaid.zoom.out"))
                 Text("\(Int((zoom * 100).rounded()))%")
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(theme.textDim)
                     .frame(minWidth: 44)
                 Button { zoom = clamp(zoom * 1.25) } label: { Image(systemName: "plus.magnifyingglass") }
                     .keyboardShortcut("=", modifiers: .command)
-                    .help("Zoom in")
+                    .help(L("mermaid.zoom.in"))
                 Button("100%") { zoom = 1 }
                     .keyboardShortcut("0", modifiers: .command)
-                    .help("Actual size")
+                    .help(L("mermaid.zoom.actual"))
             }
             Menu {
-                Button("Copy Image") { MermaidExport.copyPNG(shown); flash("Image copied") }
-                Button("Copy SVG") { MermaidExport.copySVG(shown); flash("SVG copied") }
-                Button("Copy Mermaid Source") { MermaidExport.copySource(source); flash("Source copied") }
+                Button(L("mermaid.copy.image")) { MermaidExport.copyPNG(shown); flash(L("mermaid.copied.image")) }
+                Button(L("mermaid.copy.svg")) { MermaidExport.copySVG(shown); flash(L("mermaid.copied.svg")) }
+                Button(L("mermaid.copy.source")) { MermaidExport.copySource(source); flash(L("mermaid.copied.source")) }
             } label: {
                 Image(systemName: "doc.on.doc")
             }
             .menuIndicator(.hidden)
             .fixedSize()
-            .help("Copy")
-            Button("Done", action: onClose)
+            .help(L("mermaid.copy.menu"))
+            Button(L("mermaid.done"), action: onClose)
                 .keyboardShortcut(.cancelAction)
         }
         .buttonStyle(.borderless)

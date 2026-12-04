@@ -115,7 +115,7 @@ extension AppState {
             targets.insert(chip, at: 0)
         }
         guard !targets.isEmpty else {
-            showToast("Nada para clicar aqui")
+            showToast(L("editor.hints.nothing"))
             return
         }
         hintSession = HintSession(targets: targets, labels: HintLabels.make(targets.count))
@@ -181,69 +181,69 @@ extension AppState {
         let canPaste = explorer.yanked != nil
         guard let entry else {
             return [
-                ShellMenuItem(id: "new", label: "New note…", keys: "a", enabled: !offline) { self.beginCreate() },
-                ShellMenuItem(id: "new-board", label: "Novo quadro (kanban)…", keys: LeaderCommand.newBoard.hint, enabled: !offline) {
+                ShellMenuItem(id: "new", label: L("editor.menu.new_note"), keys: "a", enabled: !offline) { self.beginCreate() },
+                ShellMenuItem(id: "new-board", label: L("editor.menu.new_board"), keys: LeaderCommand.newBoard.hint, enabled: !offline) {
                     self.beginCreateBoard()
                 },
-                ShellMenuItem(id: "new-from-template", label: "Nova nota a partir de modelo…", keys: LeaderCommand.newFromTemplate.hint,
+                ShellMenuItem(id: "new-from-template", label: L("editor.menu.new_from_template"), keys: LeaderCommand.newFromTemplate.hint,
                               enabled: !offline) {
                     self.beginNewFromTemplate(folder: self.explorer.nav.dir)
                 },
-                ShellMenuItem(id: "new-folder", label: "New folder…", keys: "", enabled: !offline && explorer.isLocal) {
+                ShellMenuItem(id: "new-folder", label: L("editor.menu.new_folder"), keys: "", enabled: !offline && explorer.isLocal) {
                     self.beginCreate()
                     self.explorer.prompt?.text = "/"
                 },
-                ShellMenuItem(id: "paste", label: "Paste copy here", keys: "p", enabled: !offline && canPaste) { self.paste() },
-                ShellMenuItem(id: "filter", label: "Filter…", keys: "/", separatorAbove: true) {
+                ShellMenuItem(id: "paste", label: L("editor.menu.paste"), keys: "p", enabled: !offline && canPaste) { self.paste() },
+                ShellMenuItem(id: "filter", label: L("editor.menu.filter"), keys: "/", separatorAbove: true) {
                     self.explorer.prompt = .init(kind: .filter, text: self.explorer.nav.filter)
                 },
-                ShellMenuItem(id: "hidden", label: preferences.explorerShowHidden ? "Hide hidden files" : "Show hidden files", keys: ".") {
+                ShellMenuItem(id: "hidden", label: preferences.explorerShowHidden ? L("editor.menu.hide_hidden") : L("editor.menu.show_hidden"), keys: ".") {
                     self.preferences.explorerShowHidden.toggle()
                     self.explorer.setShowHidden(self.preferences.explorerShowHidden)
                 },
-                ShellMenuItem(id: "refresh", label: "Refresh", keys: "R") { self.refreshBook() },
+                ShellMenuItem(id: "refresh", label: L("editor.menu.refresh"), keys: "R") { self.refreshBook() },
             ]
         }
         if entry.kind == .folder {
             return [
-                ShellMenuItem(id: "open", label: "Open folder", keys: "⏎") { self.explorer.nav.goTo(entry.path) },
-                ShellMenuItem(id: "new", label: "New note here…", keys: "a", enabled: !offline, separatorAbove: true) {
+                ShellMenuItem(id: "open", label: L("editor.menu.open_folder"), keys: "⏎") { self.explorer.nav.goTo(entry.path) },
+                ShellMenuItem(id: "new", label: L("editor.menu.new_note_here"), keys: "a", enabled: !offline, separatorAbove: true) {
                     self.explorer.nav.goTo(entry.path)
                     self.beginCreate()
                 },
-                ShellMenuItem(id: "rename", label: "Rename / move…", keys: "r", enabled: explorer.isLocal) {
+                ShellMenuItem(id: "rename", label: L("editor.menu.rename"), keys: "r", enabled: explorer.isLocal) {
                     self.selectExplorerEntry(entry)
                     self.beginRename()
                 },
-                ShellMenuItem(id: "paste", label: "Paste copy here", keys: "p", enabled: !offline && canPaste) {
+                ShellMenuItem(id: "paste", label: L("editor.menu.paste"), keys: "p", enabled: !offline && canPaste) {
                     self.explorer.nav.goTo(entry.path)
                     self.paste()
                 },
-                ShellMenuItem(id: "delete", label: "Delete…", keys: "d", enabled: explorer.isLocal, danger: true, separatorAbove: true) {
+                ShellMenuItem(id: "delete", label: L("editor.menu.delete"), keys: "d", enabled: explorer.isLocal, danger: true, separatorAbove: true) {
                     self.selectExplorerEntry(entry)
                     self.beginDelete()
                 },
             ]
         }
         return [
-            ShellMenuItem(id: "open", label: "Open", keys: "⏎") { self.floatingOpen(entry, .current) },
-            ShellMenuItem(id: "open-right", label: "Open right", keys: "⌃v") { self.floatingOpen(entry, .vsplit) },
-            ShellMenuItem(id: "open-below", label: "Open below", keys: "⌃s") { self.floatingOpen(entry, .hsplit) },
-            ShellMenuItem(id: "edit", label: "Edit", keys: "e", enabled: explorer.isLocal || can(NoteCapability.edit)) { self.open(entry, edit: true) },
-            ShellMenuItem(id: "rename", label: "Rename / move…", keys: "r", enabled: !offline, separatorAbove: true) {
+            ShellMenuItem(id: "open", label: L("editor.menu.open"), keys: "⏎") { self.floatingOpen(entry, .current) },
+            ShellMenuItem(id: "open-right", label: L("editor.menu.open_right"), keys: "⌃v") { self.floatingOpen(entry, .vsplit) },
+            ShellMenuItem(id: "open-below", label: L("editor.menu.open_below"), keys: "⌃s") { self.floatingOpen(entry, .hsplit) },
+            ShellMenuItem(id: "edit", label: L("editor.menu.edit"), keys: "e", enabled: explorer.isLocal || can(NoteCapability.edit)) { self.open(entry, edit: true) },
+            ShellMenuItem(id: "rename", label: L("editor.menu.rename"), keys: "r", enabled: !offline, separatorAbove: true) {
                 self.selectExplorerEntry(entry)
                 self.beginRename()
             },
-            ShellMenuItem(id: "yank", label: "Yank (copy note)", keys: "y") {
+            ShellMenuItem(id: "yank", label: L("editor.menu.yank"), keys: "y") {
                 self.explorer.yanked = entry
-                self.showToast("yanked \(entry.name) · p to paste")
+                self.showToast(L("editor.toast.yanked", entry.name))
             },
-            ShellMenuItem(id: "paste", label: "Paste copy here", keys: "p", enabled: !offline && canPaste) {
+            ShellMenuItem(id: "paste", label: L("editor.menu.paste"), keys: "p", enabled: !offline && canPaste) {
                 self.explorer.nav.goTo(NoteTree.dirOf(entry.path))
                 self.paste()
             },
-            ShellMenuItem(id: "link", label: "Copy markdown link", keys: "") { self.copyMarkdownLink(entry) },
-            ShellMenuItem(id: "delete", label: "Delete…", keys: "d", enabled: !offline, danger: true, separatorAbove: true) {
+            ShellMenuItem(id: "link", label: L("editor.menu.copy_link"), keys: "") { self.copyMarkdownLink(entry) },
+            ShellMenuItem(id: "delete", label: L("editor.menu.delete"), keys: "d", enabled: !offline, danger: true, separatorAbove: true) {
                 self.selectExplorerEntry(entry)
                 self.beginDelete()
             },
@@ -259,7 +259,7 @@ extension AppState {
         #else
         UIPasteboard.general.string = link
         #endif
-        showToast("copied \(link)")
+        showToast(L("editor.toast.copied", link))
     }
 }
 
@@ -308,16 +308,16 @@ extension AppState {
         guard NoteTree.dirOf(path) != folder else { return }
         guard explorer.tree.allNotes.contains(where: { $0.path == path }) else { return }
         if case .remote = explorer.source {
-            guard requireOnline("moving notes") else { return }
+            guard requireOnline(L("editor.online.move_notes")) else { return }
             guard can(NoteCapability.move) else {
-                showToast("Seu papel neste livro não permite mover notas.", tone: .warning)
+                showToast(L("editor.role.cannot_move"), tone: .warning)
                 return
             }
         }
         // note.move with the link preview (CONTRACT links §4); the plain
         // move when nothing links here or the rewrite is skipped.
         let file = NoteTree.baseName(path)
-        moveNoteRewritingLinks(from: path, to: folder.isEmpty ? file : folder + "/" + file, verb: "Mover") { [weak self] in
+        moveNoteRewritingLinks(from: path, to: folder.isEmpty ? file : folder + "/" + file, verb: L("editor.verb.move")) { [weak self] in
             self?.plainMoveNote(path: path, toFolder: folder)
         }
     }
@@ -332,14 +332,14 @@ extension AppState {
                 let moved = try FileOperations.move(src, into: dest)
                 let rel = (folder.isEmpty ? "" : folder + "/") + moved.lastPathComponent
                 explorer.rescanLocal(reveal: rel)
-                showToast("moved \(entry.name) → \(folder.isEmpty ? "/" : folder + "/")")
+                showToast(L("editor.toast.moved", entry.name, folder.isEmpty ? "/" : folder + "/"))
             } catch {
                 showToast(describe(error), tone: .error)
             }
         case .remote:
-            guard requireOnline("moving notes") else { return }
+            guard requireOnline(L("editor.online.move_notes")) else { return }
             guard can(NoteCapability.move), let note = entry.note else {
-                showToast("Seu papel neste livro não permite mover notas.", tone: .warning)
+                showToast(L("editor.role.cannot_move"), tone: .warning)
                 return
             }
             let file = NoteTree.baseName(path)
@@ -348,7 +348,7 @@ extension AppState {
                     let updated = try await remoteVaultsStore.updateNoteMeta(noteID: note.id, path: folder.isEmpty ? file : folder + "/" + file)
                     explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
                     explorer.nav.reveal(noteID: updated.id)
-                    showToast("moved \(entry.name) → \(folder.isEmpty ? "/" : folder + "/")")
+                    showToast(L("editor.toast.moved", entry.name, folder.isEmpty ? "/" : folder + "/"))
                 } catch {
                     showToast(describe(error), tone: .error)
                 }
@@ -387,7 +387,7 @@ extension AppState {
         }
         if let id = selectedRemoteNoteID {
             guard can(NoteCapability.edit) else {
-                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+                showToast(L("editor.role.read_only"), tone: .warning)
                 return
             }
             guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable else {
@@ -396,7 +396,7 @@ extension AppState {
                     headlessToggleTask(vaultID: vault, noteID: id, text: openNoteText,
                                        epoch: remoteVaultsStore.openNoteSnapshot?.crdtEpoch, index: index, change: change)
                 } else {
-                    showToast("not connected yet — try again in a moment", tone: .warning)
+                    showToast(L("editor.not_connected"), tone: .warning)
                 }
                 return
             }
@@ -423,11 +423,11 @@ extension AppState {
         }
         if let id = selectedRemoteNoteID {
             guard can(NoteCapability.edit) else {
-                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+                showToast(L("editor.role.read_only"), tone: .warning)
                 return false
             }
             guard let session = remoteVaultsStore.openSession, session.noteID == id, !session.isDestroyed, session.isEditable else {
-                showToast("not connected yet — try again in a moment", tone: .warning)
+                showToast(L("editor.not_connected"), tone: .warning)
                 return false
             }
             guard let plan = TableOps.plan(request, in: session.text) else { return false }
@@ -459,7 +459,7 @@ extension AppState {
         case let c where c.hasPrefix("ai-"):
             performAIHost(c)
         default:
-            showToast("unknown command: \(command)", tone: .warning)
+            showToast(L("editor.unknown_command", command), tone: .warning)
         }
     }
 
@@ -504,9 +504,9 @@ extension AppState {
             return
         }
         if let id = selectedRemoteNoteID {
-            guard requireOnline("renaming notes") else { return }
+            guard requireOnline(L("editor.online.rename_notes")) else { return }
             guard can(NoteCapability.move) else {
-                showToast("Seu papel neste livro não permite renomear notas.", tone: .warning)
+                showToast(L("editor.role.cannot_rename"), tone: .warning)
                 return
             }
             Task {

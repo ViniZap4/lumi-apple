@@ -189,13 +189,13 @@ public struct SourceSplit<Editor: View>: View {
             showsHeader: false
         )
         .background(theme.background)
-        .accessibilityLabel("Preview")
+        .accessibilityLabel(L("editor.split.preview"))
     }
 
     private var tabs: some View {
         Picker("Pane", selection: $tab) {
-            Text("Source").tag(Tab.source)
-            Text("Preview").tag(Tab.preview)
+            Text(L("editor.split.source")).tag(Tab.source)
+            Text(L("editor.split.preview")).tag(Tab.preview)
         }
         .pickerStyle(.segmented)
         .labelsHidden()
@@ -251,8 +251,8 @@ public struct SourceSplit<Editor: View>: View {
             return .handled
         }
         .accessibilityElement()
-        .accessibilityLabel("Resize editor and preview")
-        .accessibilityValue("\(Int((ratio * 100).rounded())) percent editor")
+        .accessibilityLabel(L("editor.split.resize_a11y"))
+        .accessibilityValue(L("editor.split.ratio_a11y", Int((ratio * 100).rounded())))
         .accessibilityAdjustableAction { direction in
             switch direction {
             case .increment: ratio = ScrollSync.clampRatio(ratio + 0.05)
@@ -260,6 +260,6 @@ public struct SourceSplit<Editor: View>: View {
             @unknown default: break
             }
         }
-        .help("Drag, or focus and use ← → / h l to resize · ⏎ resets")
+        .help(L("editor.split.resize_help"))
     }
 }
