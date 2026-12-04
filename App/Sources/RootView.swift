@@ -171,6 +171,9 @@ struct ShellMain: View {
         // Depth: what is behind the floating explorer recedes (smaller,
         // softer, a touch desaturated) — it reads as *behind*, not gone.
         .lumiRecede(appState.showFloatingExplorer || appState.showPalette)
+        // Under the floating explorer / palette / help / hints: the panes
+        // take no pointer scrolling (a canvas would pan behind the panel).
+        .environment(\.lumiOverlayCovering, appState.overlayCovering)
         .background(theme.background)
         .coordinateSpace(.named(shellHintSpace))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(shellHintSpace)) } action: { frame in

@@ -29,6 +29,7 @@ public struct CanvasBoardView: View {
     let embedded: Bool
 
     @Environment(\.theme) private var theme
+    @Environment(\.lumiOverlayCovering) private var overlayCovering
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
     @FocusState private var focused: Bool
     @FocusState private var fieldFocused: Bool
@@ -90,7 +91,7 @@ public struct CanvasBoardView: View {
                 if case let .active(p) = phase { model.hover(p) } else { model.hover(nil) }
             }
             #if canImport(AppKit)
-            .background(ScrollWheelCatcher { e, p in model.wheel(e, at: p) })
+            .background(ScrollWheelCatcher(covered: overlayCovering) { e, p in model.wheel(e, at: p) })
             #endif
             .onAppear { model.setSize(geo.size) }
             .onChange(of: geo.size) { _, s in model.setSize(s) }
@@ -1022,10 +1023,14 @@ struct CanvasNodeCard: View {
 /// has no wheel API on macOS): plain scroll pans, ⌘/⌃-scroll zooms at the
 /// pointer. A local event monitor scoped to this view's frame.
 struct ScrollWheelCatcher: NSViewRepresentable {
+    /// An overlay floats over the canvas: scroll events are not its.
+    var covered = false
     let onWheel: @MainActor (CanvasGeometry.Wheel, CGPoint) -> Void
 
     final class CatcherView: NSView {
         var onWheel: (@MainActor (CanvasGeometry.Wheel, CGPoint) -> Void)?
+        var covered = false
+        private var gate = CanvasWheelGate()
         nonisolated(unsafe) private var monitor: Any?
 
         override var isFlipped: Bool { true }
@@ -1037,7 +1042,9 @@ struct ScrollWheelCatcher: NSViewRepresentable {
             monitor = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { [weak self] event in
                 guard let self, event.window === self.window else { return event }
                 let p = self.convert(event.locationInWindow, from: nil)
-                guard self.bounds.contains(p) else { return event }
+                guard self.gate.accept(phase: .init(event.phase), momentum: .init(event.momentumPhase),
+                                       inside: self.bounds.contains(p), covered: self.covered)
+                else { return event }
                 let mods = event.modifierFlags
                 let wheel = CanvasGeometry.Wheel(
                     deltaX: -event.scrollingDeltaX, deltaY: -event.scrollingDeltaY,
@@ -1058,10 +1065,14 @@ struct ScrollWheelCatcher: NSViewRepresentable {
     func makeNSView(context: Context) -> CatcherView {
         let v = CatcherView()
         v.onWheel = onWheel
+        v.covered = covered
         return v
     }
 
-    func updateNSView(_ v: CatcherView, context: Context) { v.onWheel = onWheel }
+    func updateNSView(_ v: CatcherView, context: Context) {
+        v.onWheel = onWheel
+        v.covered = covered
+    }
 }
 #endif
 

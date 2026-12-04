@@ -194,8 +194,12 @@ extension AppState {
     /// A pane's editor that just mounted may grab the keyboard only when
     /// its pane is the focused one and no overlay is up (EditorAutoFocus).
     func editorMayTakeFocus(_ leaf: PaneLeafID) -> Bool {
-        EditorAutoFocus.allows(owner: leaf, focused: focusedLeaf,
-                               overlayOpen: showFloatingExplorer || showPalette || showHelp || hintSession != nil)
+        EditorAutoFocus.allows(owner: leaf, focused: focusedLeaf, overlayOpen: overlayCovering)
+    }
+
+    /// An overlay floats over the panes (explorer, palette, help, hints).
+    var overlayCovering: Bool {
+        showFloatingExplorer || showPalette || showHelp || hintSession != nil
     }
 
     func adoptSplit(_ split: SplitScrollSync) {
