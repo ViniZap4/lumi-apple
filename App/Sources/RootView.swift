@@ -71,6 +71,11 @@ struct RootView: View {
         .onChange(of: appState.preferences.ctrlHJKLPanes) { _, on in
             appState.activeEditor?.paneKeys.ctrlHJKL = on
         }
+        .onChange(of: appState.emptyBookSnapshot, initial: true) { _, _ in
+            // No dead ends (HOME2): a book that arrives at showing nothing
+            // gets the explorer at the right folder (AppState+EmptyBook).
+            appState.settleEmptyBook()
+        }
         .onChange(of: appState.explorer.tree.noteCount) { _, n in
             // Notes deleted / moved outside the app: their panes close.
             if n > 0 { appState.pruneDeletedPanes() }

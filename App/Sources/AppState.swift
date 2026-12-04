@@ -381,6 +381,11 @@ final class AppState {
     var booksCursor = 0
     /// Last known note count per book (shown on the Livros shelf).
     var bookNoteCounts: [String: Int] = [:]
+    /// "No dead ends": brings the explorer up whenever the open book
+    /// arrives at showing nothing (AppState+EmptyBook).
+    @ObservationIgnored var emptyBookGuard = EmptyBookGuard()
+    /// The server book whose note list `selectBook` is still loading.
+    var bookLoading: String?
     @ObservationIgnored var floatingReturnSlot: FocusSlot?
     /// Books level `/` filter (HOME2) and whether it is being typed.
     var booksFilter = ""
@@ -536,6 +541,7 @@ final class AppState {
     /// its own account's client.
     func selectBook(_ book: Book, markOpened: Bool = true, explore: Bool = true) async {
         hideInicio()
+        bookLoading = nil
         if editor.isDirty { editor.save() }
         selectedNoteID = nil
         selectedEntry = nil
@@ -585,7 +591,13 @@ final class AppState {
                 remoteVaultsStore.clear()
                 return
             }
-            defer { if openBook?.id == book.id, !isNoteOpen { showLastNoteOrHome(book, explore: explore) } }
+            // Until the list is in, the backdrop says it is loading and
+            // the explorer waits (the book's opening decides after).
+            bookLoading = book.id
+            defer {
+                if bookLoading == book.id { bookLoading = nil }
+                if openBook?.id == book.id, !isNoteOpen, !inicio.shown { showLastNoteOrHome(book, explore: explore) }
+            }
             explorer.openRemote(vaultID: vault)
             attachmentBookChanged()
             Task { [weak self] in await self?.refreshAIPolicy(book) }

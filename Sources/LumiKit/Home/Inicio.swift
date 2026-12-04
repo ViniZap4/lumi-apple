@@ -546,4 +546,12 @@ public enum BookOpenPlan: Equatable, Sendable {
         case .lastNote: return .note(last)
         }
     }
+
+    /// The navigation part only: a note that was not (or could not be)
+    /// opened falls back to the root (SPEC-PARTE2 §2, "else root
+    /// navigation") — the book never ends on nothing.
+    public var exploring: BookOpenPlan {
+        if case .note = self { return .explore(dir: "", select: nil) }
+        return self
+    }
 }

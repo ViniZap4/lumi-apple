@@ -165,4 +165,13 @@ public enum ExternalFileChange: Equatable, Sendable {
         if disk == buffer { return .same }
         return buffer == baseline ? .reload : .keepConflict
     }
+
+    /// The open note's file went away outside the app (deleted, renamed
+    /// or moved): close it — the explorer comes up on its folder — unless
+    /// it has unsaved changes, which stay on screen (saving writes them
+    /// back rather than losing them).
+    public static func openNoteGone(open: String?, changed: Set<String>, existsOnDisk: Bool, dirty: Bool) -> Bool {
+        guard let open, changed.contains(open) else { return false }
+        return !existsOnDisk && !dirty
+    }
 }

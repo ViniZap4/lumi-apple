@@ -34,9 +34,21 @@ extension AppState {
         let external = paths.filter { !isOwnLocalWrite($0, key: $0, root: root) }
         guard !external.isEmpty else { return }
         reloadExternallyChanged(external, root: root, book: nil)
+        // The open note itself went away (deleted, renamed or moved
+        // outside): it closes rather than showing a file that is gone,
+        // and the explorer comes up on its folder (never a blank book).
+        var rescanned = false
+        if let open = selectedEntry?.relativePath,
+           ExternalFileChange.openNoteGone(open: open, changed: external, existsOnDisk: Self.fileExists(open, in: root),
+                                           dirty: editor.isDirty) {
+            explorer.rescanLocal()
+            rescanned = true
+            closePrimaryNoteForRemoval()
+            showToast("“\(NoteTree.stem(open))” saiu do livro (apagada ou movida fora do lumi)", tone: .warning)
+        }
         // A note created or removed outside: the explorer lists it.
         let known = Set(explorer.tree.allNotes.map(\.path))
-        if external.contains(where: { !known.contains($0) || !Self.fileExists($0, in: root) }) {
+        if !rescanned, external.contains(where: { !known.contains($0) || !Self.fileExists($0, in: root) }) {
             explorer.rescanLocal()
         }
         var projects = Set(projectIssueIndex.keys)
