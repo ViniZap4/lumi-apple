@@ -41,7 +41,7 @@ public struct AIConfirmationRequest: Sendable, Equatable, Identifiable {
     /// A row of `GET /api/ai/confirmations`. The row carries the token id,
     /// not its name: `tokenName` comes from the token list when known.
     public init(row c: AIConfirmation, account: AccountKey, tokenName: String?, now: Date = Date()) {
-        self.init(id: c.id, account: account, vaultID: c.vaultID, tokenName: tokenName ?? "agente de IA", runtime: "",
+        self.init(id: c.id, account: account, vaultID: c.vaultID, tokenName: tokenName ?? L("ai.confirm.default_agent"), runtime: "",
                   ops: c.ops, notes: c.notes, reasons: c.reasons, addsRemoteURLs: c.addsRemoteURLs,
                   expiresAt: c.expiresAt ?? now.addingTimeInterval(Self.ttl))
     }
@@ -54,12 +54,12 @@ public struct AIConfirmationRequest: Sendable, Equatable, Identifiable {
         var out: [String] = []
         for r in reasons {
             switch r {
-            case "destructive": out.append("Apaga ou remove conteúdo.")
-            case "tainted": out.append("A IA leu conteúdo de um livro compartilhado ou de fora (pode ter sido manipulada).")
+            case "destructive": out.append(L("ai.confirm.reason.destructive"))
+            case "tainted": out.append(L("ai.confirm.reason.tainted"))
             default: out.append(r)
             }
         }
-        if addsRemoteURLs { out.append("Adiciona links para endereços fora do lumi.") }
+        if addsRemoteURLs { out.append(L("ai.confirm.reason.remote_urls")) }
         return out
     }
 }
@@ -201,20 +201,20 @@ public final class AIConfirmationQueue {
         } catch let e as LumiAPIError {
             switch e {
             case .network:
-                lastError = "Sem conexão com o servidor — tente de novo."
+                lastError = L("ai.confirm.error.network")
                 return nil
             case .server(let status, let code, _) where status == 404 || status == 409 || code == "not_found":
                 resolve(r, .gone)
                 return .gone
             case .server(_, "confirmation_needs_app", _):
-                lastError = "Este app não pode aprovar: entre de novo na conta."
+                lastError = L("ai.confirm.error.needs_app")
                 return nil
             default:
-                lastError = "Não foi possível decidir agora."
+                lastError = L("ai.confirm.error.generic")
                 return nil
             }
         } catch {
-            lastError = "Não foi possível decidir agora."
+            lastError = L("ai.confirm.error.generic")
             return nil
         }
     }

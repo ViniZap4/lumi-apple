@@ -59,7 +59,7 @@ struct ExplorerButton: View {
                 .contentShape(Rectangle())
         }
         .buttonStyle(LiftButtonStyle(enabled: appState.motionEnabled))
-        .help("Explorer (- · <leader>e · :explore · ⌘\\)")
-        .accessibilityLabel("Explorer")
+        .help(L("home.explorer.help"))
+        .accessibilityLabel(L("home.explorer.label"))
     }
 }

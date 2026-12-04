@@ -20,24 +20,24 @@ extension AppState {
     /// `Space a d`.
     func aiDocumentNote() {
         guard inAppAI.isOn else { aiNotConfigured(); return }
-        guard isNoteOpen else { showToast("Abra uma nota para documentar.", tone: .info); return }
+        guard isNoteOpen else { showToast(L("ai.leader.open_note_document"), tone: .info); return }
         if let editor = paneEditor(focusedLeaf) ?? (isEditing ? activeEditor : nil) {
             guard editor.isEditable else {
-                showToast("Somente leitura: esta nota não pode ser alterada.", tone: .warning)
+                showToast(L("ai.leader.note_read_only"), tone: .warning)
                 return
             }
             let ns = editor.buffer.text as NSString
             var r = editor.selectionUTF16Range
             if r.length == 0 { r = NSRange(location: 0, length: ns.length) }
             guard r.length > 0, !ns.substring(with: r).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                showToast("A nota está vazia.", tone: .info)
+                showToast(L("ai.leader.note_empty"), tone: .info)
                 return
             }
             inAppAI.menuTarget = AISelectionTarget(range: r, text: ns.substring(with: r), base: editor.buffer.text, editor: editor)
         } else {
             let base = openNoteText
             guard !base.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-                showToast("A nota está vazia.", tone: .info)
+                showToast(L("ai.leader.note_empty"), tone: .info)
                 return
             }
             let all = NSRange(location: 0, length: (base as NSString).length)
@@ -49,7 +49,7 @@ extension AppState {
     /// `Space a r`.
     func aiReviewNote() {
         guard inAppAI.isOn else { aiNotConfigured(); return }
-        guard isNoteOpen else { showToast("Abra uma nota para revisar.", tone: .info); return }
+        guard isNoteOpen else { showToast(L("ai.leader.open_note_review"), tone: .info); return }
         openAIPanel(note: true, prompt: Self.aiReviewPrompt, readOnly: true)
     }
 
@@ -62,11 +62,11 @@ extension AppState {
     func aiCanvasFromSelection() {
         guard inAppAI.isOn else { aiNotConfigured(); return }
         guard isNoteOpen, let book = openBook, let notePath = panePath(focusedLeaf) ?? openNotePath else {
-            showToast("Abra uma nota para gerar um canvas.", tone: .info)
+            showToast(L("ai.leader.open_note_canvas"), tone: .info)
             return
         }
         guard explorer.isLocal || can("note.create") else {
-            showToast("Seu papel neste livro não permite criar notas.", tone: .warning)
+            showToast(L("ai.leader.no_create_role"), tone: .warning)
             return
         }
         let text: String
@@ -79,7 +79,7 @@ extension AppState {
             text = openNoteText
         }
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            showToast("Selecione o texto que vira canvas.", tone: .info)
+            showToast(L("ai.leader.select_for_canvas"), tone: .info)
             return
         }
         let provider: any AIModelProvider
@@ -91,10 +91,10 @@ extension AppState {
         Task { @MainActor [weak self] in
             guard let self, let gate = await self.aiGate(provider) else { return }
             guard gate.1 == .write else {
-                self.showToast("A política de IA deste livro não permite criar notas.", tone: .warning)
+                self.showToast(L("ai.leader.policy_no_create"), tone: .warning)
                 return
             }
-            self.showToast("Gerando o canvas…", tone: .info)
+            self.showToast(L("ai.leader.generating_canvas"), tone: .info)
             let sketch: AIHelpers.CanvasSketch
             do {
                 sketch = try await AIHelpers.canvasFromText(text, provider: provider)
@@ -118,7 +118,7 @@ extension AppState {
             case let .failed(message, _):
                 self.showToast(message, tone: .warning)
             case .denied:
-                self.showToast("Aprovação negada; nada foi criado.", tone: .info)
+                self.showToast(L("ai.leader.denied_create"), tone: .info)
             case .cancelled:
                 break
             }
@@ -135,11 +135,11 @@ extension AppState {
         let name = ((path as NSString).lastPathComponent as NSString).deletingPathExtension
         if let cs = changesetID, let key = book.accountKey {
             inAppAI.ownChangesets.insert(cs)
-            showToast("Canvas criado: \(name)", tone: .success, action: ShellToast.Action(title: "Desfazer alteração da IA") { [weak self] in
+            showToast(L("ai.leader.canvas_created", name), tone: .success, action: ShellToast.Action(title: L("ai.toast.undo_change")) { [weak self] in
                 self?.revertAIChangeset(id: cs, account: key)
             })
         } else {
-            showToast("Canvas criado: \(name)", tone: .success)
+            showToast(L("ai.leader.canvas_created", name), tone: .success)
         }
         // The local listing rescans off the main thread: give it a beat.
         if case .local = explorer.source { try? await Task.sleep(for: .milliseconds(250)) }

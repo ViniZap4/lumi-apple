@@ -167,7 +167,7 @@ public final class AIConversation {
             }
             if case let .assistant(t, true) = entries[i].kind { entries[i].kind = .assistant(t, streaming: false) }
         }
-        append(.notice("Cancelado.", warning: false))
+        append(.notice(L("ai.provider.error.cancelled"), warning: false))
     }
 
     /// Waits for the current run (tests).
@@ -233,7 +233,7 @@ public final class AIConversation {
         toolCalls += 1
         guard toolCalls <= Self.maxToolCalls else {
             if toolCalls == Self.maxToolCalls + 1 {
-                append(.notice("A IA chegou ao limite de \(Self.maxToolCalls) chamadas de ferramenta nesta resposta.", warning: true))
+                append(.notice(L("ai.chat.tool_limit", Self.maxToolCalls), warning: true))
             }
             return AIToolOutcome(content: "Tool call limit (\(Self.maxToolCalls)) reached. Stop and answer with what you have.",
                                  isError: true, stop: true)
@@ -256,11 +256,11 @@ public final class AIConversation {
         }
         // The book ceiling (SPEC-AI §3.2): never write past it.
         guard AIInAppGate.permits(access, read: spec.read) else {
-            set(.refused("A política de IA deste livro só permite leitura."))
+            set(.refused(L("ai.chat.refused_read_only")))
             return AIToolOutcome(content: "Refused: this book is read-only for AI.", isError: true)
         }
         guard let executor else {
-            set(.refused("Sem acesso às notas neste livro."))
+            set(.refused(L("ai.chat.refused_no_access")))
             return AIToolOutcome(content: "Refused: no executor.", isError: true)
         }
         if spec.read, book.shared { tainted = true }
@@ -273,7 +273,7 @@ public final class AIConversation {
         switch status {
         case let .ok(result, cs, notes):
             activity.changesetID = cs
-            set(.ok(spec.read ? "lido" : "feito"))
+            set(.ok(spec.read ? L("ai.chat.tool_read") : L("ai.chat.tool_done")))
             if let cs { changesets.append(cs) }
             if !notes.isEmpty {
                 for n in notes where !changedNotes.contains(n) { changedNotes.append(n) }

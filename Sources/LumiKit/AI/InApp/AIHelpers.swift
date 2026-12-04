@@ -12,19 +12,19 @@ public enum AIHelpers {
 
         public var label: String {
             switch self {
-            case .titleTags: return "Título e tags sugeridos"
-            case .cardSummary: return "Resumo de cartão"
-            case .cardsFromText: return "Gerar cartões a partir de um texto"
-            case .sprintSummary: return "Resumo do sprint"
+            case .titleTags: return L("ai.helper.title_tags")
+            case .cardSummary: return L("ai.helper.card_summary")
+            case .cardsFromText: return L("ai.helper.cards_from_text")
+            case .sprintSummary: return L("ai.helper.sprint_summary")
             }
         }
 
         public var explanation: String {
             switch self {
-            case .titleTags: return "Propõe um título e tags para a nota aberta; você escolhe o que aplicar."
-            case .cardSummary: return "Uma linha que resume o cartão do quadro."
-            case .cardsFromText: return "Transforma o trecho selecionado em cartões de um quadro."
-            case .sprintSummary: return "Um parágrafo sobre o andamento do sprint."
+            case .titleTags: return L("ai.helper.title_tags.detail")
+            case .cardSummary: return L("ai.helper.card_summary.detail")
+            case .cardsFromText: return L("ai.helper.cards_from_text.detail")
+            case .sprintSummary: return L("ai.helper.sprint_summary.detail")
             }
         }
     }

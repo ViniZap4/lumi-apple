@@ -49,9 +49,9 @@ public struct AppleFoundationProvider: AIModelProvider {
             case .unavailable(let why): return .unavailable(reason(why))
             }
         }
-        return .unavailable("A IA da Apple precisa do macOS 26 ou mais recente.")
+        return .unavailable(L("ai.apple.needs_macos26"))
         #else
-        return .unavailable("Esta versão do lumi foi compilada sem a IA da Apple.")
+        return .unavailable(L("ai.apple.not_compiled"))
         #endif
     }
 
@@ -60,13 +60,13 @@ public struct AppleFoundationProvider: AIModelProvider {
     static func reason(_ r: SystemLanguageModel.Availability.UnavailableReason) -> String {
         switch r {
         case .deviceNotEligible:
-            return "Este Mac não é compatível com a Apple Intelligence (precisa de um chip Apple)."
+            return L("ai.apple.not_eligible")
         case .appleIntelligenceNotEnabled:
-            return "Ative a Apple Intelligence em Ajustes do Sistema → Apple Intelligence e Siri."
+            return L("ai.apple.not_enabled")
         case .modelNotReady:
-            return "O modelo da Apple ainda está sendo baixado. Tente de novo em alguns minutos."
+            return L("ai.apple.not_ready")
         @unknown default:
-            return "A IA da Apple não está disponível agora."
+            return L("ai.apple.unavailable")
         }
     }
     #endif
@@ -180,7 +180,7 @@ public struct AppleFoundationProvider: AIModelProvider {
         case .rateLimited: return .rateLimited
         case .concurrentRequests: return .busy
         case .unsupportedLanguageOrLocale: return .unsupportedLanguage
-        case .assetsUnavailable: return .unavailable("O modelo da Apple ainda está sendo baixado. Tente de novo em alguns minutos.")
+        case .assetsUnavailable: return .unavailable(L("ai.apple.not_ready"))
         default: return .invalidResponse
         }
     }

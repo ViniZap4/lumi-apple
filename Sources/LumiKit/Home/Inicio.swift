@@ -150,9 +150,9 @@ public enum InicioClock {
     /// "Bom dia" 05–11, "Boa tarde" 12–17, "Boa noite" otherwise.
     public static func greeting(hour: Int) -> String {
         switch hour {
-        case 5..<12: return "Bom dia"
-        case 12..<18: return "Boa tarde"
-        default: return "Boa noite"
+        case 5..<12: return L("home.greeting.morning")
+        case 12..<18: return L("home.greeting.afternoon")
+        default: return L("home.greeting.evening")
         }
     }
 
@@ -169,6 +169,12 @@ public enum InicioClock {
     /// "quarta-feira, 2 de dezembro de 2026" (pt-BR long form, no locale
     /// data needed: the same on every Mac).
     public static func longDate(_ now: Date = Date(), zone: TimeZone = .current) -> String {
+        if L10n.current == .en {
+            // "Wednesday, December 2, 2026": the locale's own long form.
+            var style = Date.FormatStyle(date: .complete, time: .omitted, locale: L10n.locale)
+            style.timeZone = zone
+            return now.formatted(style)
+        }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = zone
         let c = cal.dateComponents([.weekday, .day, .month, .year], from: now)
@@ -180,14 +186,21 @@ public enum InicioClock {
     /// "agora", "há 5 min", "há 2 h", "ontem", "há 3 dias", "12 nov".
     public static func relative(_ date: Date, now: Date = Date(), zone: TimeZone = .current) -> String {
         let s = now.timeIntervalSince(date)
-        if s < 60 { return "agora" }
-        if s < 3600 { return "há \(Int(s / 60)) min" }
+        if s < 60 { return L("home.relative.now") }
+        if s < 3600 { return L("home.relative.minutes", Int(s / 60)) }
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = zone
         let days = cal.dateComponents([.day], from: cal.startOfDay(for: date), to: cal.startOfDay(for: now)).day ?? 0
-        if days == 0 { return "há \(Int(s / 3600)) h" }
-        if days == 1 { return "ontem" }
-        if days < 7 { return "há \(days) dias" }
+        if days == 0 { return L("home.relative.hours", Int(s / 3600)) }
+        if days == 1 { return L("home.relative.yesterday") }
+        if days < 7 { return L("home.relative.days", days) }
+        if L10n.current == .en {
+            // "Nov 12" / "Nov 12, 2025".
+            var style = Date.FormatStyle(locale: L10n.locale).month(.abbreviated).day()
+            if cal.component(.year, from: now) != cal.component(.year, from: date) { style = style.year() }
+            style.timeZone = zone
+            return date.formatted(style)
+        }
         let c = cal.dateComponents([.day, .month, .year], from: date)
         let short = String(months[((c.month ?? 1) - 1) % 12].prefix(3))
         let thisYear = cal.component(.year, from: now) == c.year
@@ -316,12 +329,12 @@ public enum InicioAction: String, CaseIterable, Identifiable, Sendable {
 
     public var title: String {
         switch self {
-        case .newNote: return "Nova nota"
-        case .agenda: return "Agenda"
-        case .calendar: return "Calendário"
-        case .today: return "Hoje"
-        case .palette: return "Paleta"
-        case .search: return "Buscar"
+        case .newNote: return L("home.action.new_note")
+        case .agenda: return L("home.action.agenda")
+        case .calendar: return L("home.action.calendar")
+        case .today: return L("home.action.today")
+        case .palette: return L("home.action.palette")
+        case .search: return L("home.action.search")
         }
     }
 
@@ -363,10 +376,10 @@ public struct InicioNav: Equatable, Sendable {
 
         public var title: String {
             switch self {
-            case .hoje: return "Hoje"
-            case .recentes: return "Recentes"
-            case .livros: return "Livros"
-            case .acoes: return "Ações"
+            case .hoje: return L("home.section.today")
+            case .recentes: return L("home.section.recent")
+            case .livros: return L("home.section.books")
+            case .acoes: return L("home.section.actions")
             }
         }
     }

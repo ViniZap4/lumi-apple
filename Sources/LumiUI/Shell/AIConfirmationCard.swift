@@ -55,7 +55,7 @@ public struct AIConfirmationCard: View {
         .frame(width: 460, alignment: .leading)
         .background(ElevatedSurface(radius: 14))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Pedido de confirmação da IA")
+        .accessibilityLabel(L("ai.confirm.a11y"))
     }
 
     private var header: some View {
@@ -63,10 +63,10 @@ public struct AIConfirmationCard: View {
             Image(systemName: destructive ? "exclamationmark.triangle.fill" : "sparkles")
                 .foregroundStyle(destructive ? theme.warning : theme.primary)
             VStack(alignment: .leading, spacing: 3) {
-                Text("A IA quer alterar suas notas")
+                Text(L("ai.confirm.title"))
                     .font(.system(size: 15, weight: .semibold))
                     .foregroundStyle(theme.text)
-                Text("\(request.tokenName) pede a sua aprovação")
+                Text(L("ai.confirm.asks", request.tokenName))
                     .font(ShellFont.chrome)
                     .foregroundStyle(theme.text.opacity(0.7))
             }
@@ -74,15 +74,15 @@ public struct AIConfirmationCard: View {
             Text(Self.countdown(secondsLeft))
                 .font(ShellFont.chromeBold.monospacedDigit())
                 .foregroundStyle(secondsLeft <= 20 ? theme.warning : theme.text.opacity(0.7))
-                .accessibilityLabel("expira em \(secondsLeft) segundos")
+                .accessibilityLabel(L("ai.confirm.expires_in", secondsLeft))
         }
     }
 
     private var facts: some View {
         VStack(alignment: .leading, spacing: 8) {
-            fact("Livro", bookName)
-            fact(noteTitles.count == 1 ? "Nota" : "Notas", noteTitles.isEmpty ? "—" : Self.list(noteTitles, max: 4))
-            fact("Operações", request.ops.isEmpty ? "—" : Self.list(request.ops, max: 6), mono: true)
+            fact(L("ai.confirm.fact.book"), bookName)
+            fact(noteTitles.count == 1 ? L("ai.confirm.fact.note") : L("ai.confirm.fact.notes"), noteTitles.isEmpty ? "—" : Self.list(noteTitles, max: 4))
+            fact(L("ai.confirm.fact.ops"), request.ops.isEmpty ? "—" : Self.list(request.ops, max: 6), mono: true)
         }
     }
 
@@ -120,17 +120,17 @@ public struct AIConfirmationCard: View {
     private var footer: some View {
         HStack(spacing: 10) {
             if queued > 0 {
-                Text("+\(queued) na fila")
+                Text(L("ai.confirm.queued", queued))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.text.opacity(0.6))
             }
             Spacer()
-            Button("Recusar", action: onDeny)
+            Button(L("ai.confirm.deny"), action: onDeny)
                 .keyboardShortcut(.cancelAction)
                 .disabled(busy)
             // No .keyboardShortcut and no focus: Return / Space never reach it.
             Button(action: onApprove) {
-                Text(busy ? "Enviando…" : "Aprovar")
+                Text(busy ? L("ai.confirm.sending") : L("ai.confirm.approve"))
                     .font(.system(size: 13, weight: .semibold))
                     .padding(.horizontal, 14)
                     .padding(.vertical, 5)
@@ -144,7 +144,7 @@ public struct AIConfirmationCard: View {
             .focusable(false)
             .focusEffectDisabled()
             .disabled(!canApprove || busy)
-            .help("Clique para aprovar (o teclado não aprova)")
+            .help(L("ai.confirm.click_help"))
         }
     }
 
@@ -153,6 +153,6 @@ public struct AIConfirmationCard: View {
     }
 
     static func list(_ items: [String], max n: Int) -> String {
-        items.count <= n ? items.joined(separator: ", ") : items.prefix(n).joined(separator: ", ") + " e mais \(items.count - n)"
+        items.count <= n ? items.joined(separator: ", ") : items.prefix(n).joined(separator: ", ") + L("ai.confirm.and_more", items.count - n)
     }
 }

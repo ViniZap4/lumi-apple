@@ -234,12 +234,12 @@ extension AppState {
         guard let book = books.book(e.bookID) else { return }
         let checked = !(e.item.done || inicio.toggled.contains(e.id))
         guard let op = AgendaOps.toggle(e.item, checked: checked, today: inicio.day) else {
-            showToast("Só tarefas e cartões são marcados aqui", tone: .info)
+            showToast(L("home.toast.only_tasks_check"), tone: .info)
             return
         }
         if openBook?.id == book.id {
             toggleAgendaItem(e)
-        } else if !runInicioOp(e, op, done: checked ? "Concluída" : "Reaberta") {
+        } else if !runInicioOp(e, op, done: checked ? L("home.toast.completed") : L("home.toast.reopened")) {
             return
         }
         withMotion(.fast) {
@@ -281,11 +281,11 @@ extension AppState {
                 showToast(err.messagePT, tone: .warning)
                 return false
             } catch {
-                showToast("Não foi possível alterar o item", tone: .warning)
+                showToast(L("home.toast.change_failed"), tone: .warning)
                 return false
             }
         } else {
-            showToast("Livro indisponível: \(book.name)", tone: .warning)
+            showToast(L("home.toast.book_unavailable", book.name), tone: .warning)
             return false
         }
         return true
@@ -295,7 +295,7 @@ extension AppState {
     func rescheduleInicioItem(_ e: AgendaEntry, to q: QuickDate) {
         let day = q.date(today: inicio.day)
         guard runInicioOp(e, AgendaOps.reschedule(e.item, to: day),
-                          done: day.map { "Reagendada para \(AgendaCalendar.shortLabel($0))" } ?? "Data removida") else { return }
+                          done: day.map { L("home.toast.rescheduled", AgendaCalendar.shortLabel($0)) } ?? L("home.toast.date_removed")) else { return }
         if let id = books.book(e.bookID)?.id { Task { await inicio.cache.invalidate(id) } }
         reminders.replanSoon()
         loadInicioToday(soon: true)
@@ -305,11 +305,11 @@ extension AppState {
     /// card.setStatus on the item, one op.
     func setInicioItemStatus(_ e: AgendaEntry, _ change: TaskStatusChange) {
         guard let addr = e.item.addr, e.item.kind == "task" || e.item.kind == "card" else {
-            showToast("Só tarefas e cartões têm status", tone: .info)
+            showToast(L("home.toast.only_tasks_status"), tone: .info)
             return
         }
         let board = e.item.kind == "card"
-        guard runInicioOp(e, change.op(board ? "card" : "task", addr, board: board), done: "Status alterado") else { return }
+        guard runInicioOp(e, change.op(board ? "card" : "task", addr, board: board), done: L("home.toast.status_changed")) else { return }
         if let id = books.book(e.bookID)?.id { Task { await inicio.cache.invalidate(id) } }
         loadInicioToday(soon: true)
     }
@@ -330,7 +330,7 @@ extension AppState {
         guard let book = books.book(e.bookID) else { return }
         Task { @MainActor in
             await inicioEnter(book, explore: false)
-            if !openNote(atPath: e.item.note.str) { showToast("Nota não encontrada: \(e.item.note.str)", tone: .warning) }
+            if !openNote(atPath: e.item.note.str) { showToast(L("home.toast.note_not_found", e.item.note.str), tone: .warning) }
         }
     }
 
@@ -344,7 +344,7 @@ extension AppState {
             await inicioEnter(book, explore: false)
             if !openNote(atPath: r.path) {
                 inicioRecents.forget(path: r.path, book: r.bookID)
-                showToast("Nota não encontrada: \(r.title)", tone: .warning)
+                showToast(L("home.toast.note_not_found", r.title), tone: .warning)
                 if openBook?.id == book.id, !isNoteOpen { showLastNoteOrHome(book) }
             }
         }
@@ -370,7 +370,7 @@ extension AppState {
             openPalette()
         case .newNote, .agenda, .calendar, .today:
             guard let book = openBook ?? InicioToday.defaultBook(books.books, active: books.activeBookID) else {
-                showToast("Crie ou vincule um livro primeiro", tone: .warning)
+                showToast(L("home.toast.create_book_first"), tone: .warning)
                 showNewBook = true
                 return
             }
@@ -431,7 +431,7 @@ extension AppState {
             if inicio.nav.section == .hoje, list.indices.contains(inicio.nav.index) {
                 toggleInicioItem(list[inicio.nav.index])
             } else {
-                showToast("x conclui os itens de Hoje", tone: .info)
+                showToast(L("home.toast.x_completes"), tone: .info)
             }
         case .recentsBook: cycleInicioRecentsBook()
         case .split: touchInicioNav(); openInicioInSplit()
@@ -504,11 +504,11 @@ extension AppState {
         touchInicioNav()
         let title: String
         switch n.section {
-        case .hoje: title = inicioCursorEntry?.title ?? "Hoje"
-        case .recentes: title = inicioRecentsVisible.indices.contains(n.index) ? inicioRecentsVisible[n.index].title : "Recentes"
-        case .livros: title = inicioBookList.indices.contains(n.index) ? inicioBookList[n.index].name : "Livros"
+        case .hoje: title = inicioCursorEntry?.title ?? L("home.section.today")
+        case .recentes: title = inicioRecentsVisible.indices.contains(n.index) ? inicioRecentsVisible[n.index].title : L("home.section.recent")
+        case .livros: title = inicioBookList.indices.contains(n.index) ? inicioBookList[n.index].name : L("home.section.books")
         case .acoes:
-            showToast("As ações não têm menu: ⏎ executa", tone: .info)
+            showToast(L("home.toast.actions_no_menu"), tone: .info)
             return
         }
         let entries = InicioMenu.entries(n.section, entry: inicioCursorEntry,
@@ -521,18 +521,18 @@ extension AppState {
     /// `gS` / "Mudar status…": the status picker of the Hoje task / card.
     func openInicioStatusPicker() {
         guard let e = inicioCursorEntry, e.item.addr != nil, e.item.kind == "task" || e.item.kind == "card" else {
-            showToast("gS muda o status das tarefas de Hoje", tone: .info)
+            showToast(L("home.toast.gs_today"), tone: .info)
             return
         }
         if inicioBookReadOnly(e) {
-            showToast("Somente leitura: este livro não aceita alterações", tone: .warning)
+            showToast(L("home.toast.read_only"), tone: .warning)
             return
         }
         let symbol = e.item.status?.symbol.str ?? (e.item.done ? "x" : " ")
         let modifier = e.item.status?.modifier.str ?? ""
         keymap.reset()
         withMotion(.fast) {
-            inicio.menu = InicioMenuState(kind: .status, title: "Status", entries: InicioMenu.statuses(OpsLive.activeStatuses, symbol: symbol, modifier: modifier),
+            inicio.menu = InicioMenuState(kind: .status, title: L("home.menu.status_title"), entries: InicioMenu.statuses(OpsLive.activeStatuses, symbol: symbol, modifier: modifier),
                                           anchor: inicio.nav)
         }
     }
@@ -615,7 +615,7 @@ extension AppState {
     /// The current book is the open one, else the last one open.
     func inicioOpenBeside(book noteBook: String, path: String) {
         guard books.book(noteBook) != nil else {
-            showToast("Esse livro não está mais neste aparelho.", tone: .warning)
+            showToast(L("home.toast.book_gone"), tone: .warning)
             return
         }
         let current = openBook?.id ?? books.activeBookID
@@ -633,7 +633,7 @@ extension AppState {
                 // the note when the book opens on nothing).
                 await inicioOpenWithOpening(book)
                 if !isNoteOpen {
-                    if !openNote(atPath: path) { showToast("Nota não encontrada: \(NoteTree.stem(path))", tone: .warning) }
+                    if !openNote(atPath: path) { showToast(L("home.toast.note_not_found", NoteTree.stem(path)), tone: .warning) }
                 } else if openNotePath != path {
                     openNoteIn(path, where: .vsplit, from: primaryLeaf)
                 }
@@ -724,18 +724,21 @@ extension AppState {
         settleInicioNav()
     }
 
-    static let inicioLegendItems: [LegendItem] = [
-        .init("j k", "mover", .keys("j")), .init("Tab", "seção"), .init("⏎", "abrir", .keys("l")),
-        .init("x", "concluir"), .init("m", "menu", .keys("m")), .init("gS", "status"), .init("f", "dicas", .keys("f")),
-        .init("/", "filtrar", .keys("/")), .init("b", "recentes por livro", .keys("b")),
-        .init("gb", "livros", .keys("gb")), .init("space", "comandos", .keys(" ")),
-        .init("␣da", "agenda"), .init("␣dh", "hoje"), .init("r", "atualizar", .keys("r")), .init("?", "teclas", .keys("?")),
-    ]
+    static var inicioLegendItems: [LegendItem] { [
+        .init("j k", L("home.legend.move"), .keys("j")), .init("Tab", L("home.legend.section")), .init("⏎", L("home.legend.open"), .keys("l")),
+        .init("x", L("home.legend.complete")), .init("m", L("home.legend.menu"), .keys("m")), .init("gS", L("home.legend.status")),
+        .init("f", L("home.legend.hints"), .keys("f")),
+        .init("/", L("home.legend.filter"), .keys("/")), .init("b", L("home.legend.recents_by_book"), .keys("b")),
+        .init("gb", L("home.legend.books"), .keys("gb")), .init("space", L("home.legend.commands"), .keys(" ")),
+        .init("␣da", L("home.legend.agenda")), .init("␣dh", L("home.legend.today")), .init("r", L("home.legend.refresh"), .keys("r")),
+        .init("?", L("home.legend.keys"), .keys("?")),
+    ] }
 
     /// While the row menu / status picker is open: its own keys.
-    static let inicioMenuLegendItems: [LegendItem] = [
-        .init("j k", "mover"), .init("⏎", "executar"), .init("letra", "atalho da linha"), .init("Esc", "fechar"),
-    ]
+    static var inicioMenuLegendItems: [LegendItem] { [
+        .init("j k", L("home.legend.move")), .init("⏎", L("home.legend.run")), .init(L("home.legend.letter_key"), L("home.legend.row_shortcut")),
+        .init("Esc", L("home.legend.close")),
+    ] }
 }
 
 /// Início in the main area (LumiUI `InicioView` over the app's data).
@@ -775,7 +778,7 @@ struct InicioHost: View {
                     menuPick: { appState.runInicioMenu($0) }
                 ),
                 filter: s.filter, filterTyping: s.filterTyping,
-                recentsScope: appState.inicioRecentsBook.flatMap { appState.books.book($0)?.name } ?? "Todos os livros",
+                recentsScope: appState.inicioRecentsBook.flatMap { appState.books.book($0)?.name } ?? L("home.recents.all_books"),
                 menu: s.menu
             )
         }
@@ -792,13 +795,13 @@ struct InicioHost: View {
     /// The 7-state reducer's status in pt-BR.
     static func statusPT(_ s: BookSyncStatus) -> String {
         switch s {
-        case .local: return "neste Mac"
-        case .needsSignIn: return "entrar de novo"
-        case .error: return "erro de sincronização"
-        case .offline: return "offline"
-        case .syncing: return "sincronizando"
-        case .readOnly: return "somente leitura"
-        case .upToDate: return "atualizado"
+        case .local: return L("home.status.local")
+        case .needsSignIn: return L("home.status.needs_sign_in")
+        case .error: return L("home.status.error")
+        case .offline: return L("home.status.offline")
+        case .syncing: return L("home.status.syncing")
+        case .readOnly: return L("home.status.read_only")
+        case .upToDate: return L("home.status.up_to_date")
         }
     }
 
@@ -832,17 +835,17 @@ struct InicioHost: View {
                 let open = book.id == appState.openBook?.id
                 let count = open ? appState.explorer.tree.noteCount : appState.bookNoteCounts[book.id]
                 var parts: [String] = []
-                if let count, count > 0 { parts.append(BooksShelf.plural(count, "nota", "notas")) }
-                if let last = appState.bookMemory.lastNote(forBook: book.id) { parts.append("última: " + NoteTree.stem(last)) }
+                if let count, count > 0 { parts.append(L("home.books.notes", count)) }
+                if let last = appState.bookMemory.lastNote(forBook: book.id) { parts.append(L("home.books.last_note", NoteTree.stem(last))) }
                 if parts.isEmpty {
                     parts.append(book.kind == .local
-                        ? (book.path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "neste Mac")
+                        ? (book.path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L("home.status.local"))
                         : book.serverURL.map(ServerURL.displayHost) ?? "")
                 }
                 return InicioBookCard(id: book.id, name: book.name, isLocal: book.kind == .local, statusLabel: Self.statusPT(status),
                                       statusColor: BookStatusStyle.color(status, theme), detail: parts.joined(separator: " · "),
                                       isOpen: open, account: BookStatusStyle.accountLine(book),
-                                      notes: count.flatMap { $0 > 0 ? BooksShelf.plural($0, "nota", "notas") : nil },
+                                      notes: count.flatMap { $0 > 0 ? L("home.books.notes", $0) : nil },
                                       when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "",
                                       syncing: status == .syncing)
             })

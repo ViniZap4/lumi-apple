@@ -142,7 +142,7 @@ public struct InicioView: View {
     public init(greeting: String, date: String, accounts: [InicioAccountDot], today: [AgendaEntry], todayTotal: Int,
                 day: String, todayLoading: Bool, recents: [InicioRecentRow], groups: [InicioBookGroup], nav: InicioNav?,
                 callbacks: InicioCallbacks, filter: String = "", filterTyping: Bool = false,
-                recentsScope: String = "Todos os livros", menu: InicioMenuState? = nil) {
+                recentsScope: String = L("home.recents.all_books"), menu: InicioMenuState? = nil) {
         self.menu = menu
         self.filter = filter
         self.filterTyping = filterTyping
@@ -207,7 +207,7 @@ public struct InicioView: View {
         }
         .background(theme.background)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Início")
+        .accessibilityLabel(L("home.title"))
     }
 
     var filtering: Bool { filterTyping || !filter.isEmpty }
@@ -302,7 +302,7 @@ public struct InicioView: View {
                             .frame(width: [280, 220, 250][i], height: 12).padding(.vertical, 10)
                     }
                 } else {
-                    Text("Nada para hoje nem atrasado.")
+                    Text(L("home.today.empty"))
                         .font(ShellFont.chrome)
                         .foregroundStyle(theme.ramp.ink3)
                         .padding(.vertical, 6)
@@ -322,11 +322,11 @@ public struct InicioView: View {
             }
             HStack(spacing: 14) {
                 if todayTotal > today.count {
-                    Text("+\(todayTotal - today.count) na agenda").font(ShellFont.small).foregroundStyle(theme.ramp.ink3)
+                    Text(L("home.today.more_in_agenda", todayTotal - today.count)).font(ShellFont.small).foregroundStyle(theme.ramp.ink3)
                 }
-                link("Ver agenda", "␣da") { callbacks.action(.agenda) }
+                link(L("home.today.see_agenda"), "␣da") { callbacks.action(.agenda) }
                     .lumiHint("inicio.link.agenda") { callbacks.action(.agenda) }
-                link("Nota de hoje", "␣dh") { callbacks.action(.today) }
+                link(L("home.today.daily_note"), "␣dh") { callbacks.action(.today) }
                     .lumiHint("inicio.link.hoje") { callbacks.action(.today) }
             }
             .padding(.top, 8)
@@ -361,8 +361,8 @@ public struct InicioView: View {
                 KeyCap("b").padding(.bottom, 6)
             }
             if recents.isEmpty {
-                Text(filtering ? "Nada encontrado." : recentsScope == "Todos os livros"
-                     ? "As notas que você abrir aparecem aqui." : "Nenhuma nota aberta neste livro ainda.")
+                Text(filtering ? L("home.recents.nothing_found") : recentsScope == L("home.recents.all_books")
+                     ? L("home.recents.empty") : L("home.recents.empty_book"))
                     .font(ShellFont.chrome)
                     .foregroundStyle(ramp.ink3)
                     .padding(.vertical, 6)
@@ -414,14 +414,14 @@ public struct InicioView: View {
             HStack {
                 sectionTitle(.livros, count: flat.isEmpty ? "" : "\(flat.count)")
                 Spacer()
-                link("Novo livro", "") { callbacks.newBook() }
+                link(L("home.books.new"), "") { callbacks.newBook() }
                     .lumiHint("inicio.link.novo-livro") { callbacks.newBook() }
-                link("Vincular pasta", "") { callbacks.linkBook() }
+                link(L("home.books.link_folder"), "") { callbacks.linkBook() }
                     .lumiHint("inicio.link.vincular") { callbacks.linkBook() }
             }
             if flat.isEmpty {
-                Text(filtering ? "Nenhum livro com esse nome."
-                     : "Nenhum livro ainda. Um livro é um espaço de notas: uma pasta neste Mac ou um livro num servidor.")
+                Text(filtering ? L("home.books.none_named")
+                     : L("home.books.empty"))
                     .font(ShellFont.chrome)
                     .foregroundStyle(ramp.ink3)
                     .fixedSize(horizontal: false, vertical: true)
@@ -429,7 +429,7 @@ public struct InicioView: View {
                 HStack(alignment: .top, spacing: 48) {
                     BookHeroView(BookHeroInfo(name: hero.name, statusLabel: hero.statusLabel, statusColor: hero.statusColor,
                                               syncing: hero.syncing, notes: hero.notes, account: hero.account),
-                                 hints: [("⏎", "abrir"), ("b", "recentes do livro"), ("gb", "livros")], titleSize: LumiType.xxl + 6)
+                                 hints: [("⏎", L("home.hint.open")), ("b", L("home.hint.book_recents")), ("gb", L("home.hint.books"))], titleSize: LumiType.xxl + 6)
                         .frame(width: 320, alignment: .leading)
                         .id("hero-\(hero.id)")
                         .lumiEnter(MotionFrom(x: -6, opacity: 0), spring: .gentle)
@@ -462,7 +462,7 @@ public struct InicioView: View {
     @ViewBuilder
     private func menuItems(_ at: InicioNav) -> some View {
         ForEach(InicioMenu.entries(at.section), id: \.label) { e in
-            Button("\(e.label)") {
+            Button(e.label) {
                 callbacks.select(at)
                 callbacks.menuPick(e.action)
             }
@@ -495,7 +495,7 @@ public struct InicioView: View {
                     ForEach(g.books) { b in
                         let i = flat.firstIndex(of: b) ?? 0
                         Button { callbacks.openBook(b.id) } label: {
-                            DenseBookRow(name: b.name, badge: b.isLocal ? "local" : "servidor", when: b.when,
+                            DenseBookRow(name: b.name, badge: b.isLocal ? L("home.books.badge_local") : L("home.books.badge_server"), when: b.when,
                                          symbol: b.isLocal ? "folder" : "book.closed", selected: selected(.livros, i), isOpen: b.isOpen)
                         }
                         .buttonStyle(LiftButtonStyle(enabled: motion.allowed))

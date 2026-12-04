@@ -139,9 +139,9 @@ public enum AIAnthropicKey {
     public static func save(_ raw: String, in store: AISecretStore) -> String? {
         let k = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard k.hasPrefix("sk-ant-"), k.count >= 20, !k.contains(where: \.isWhitespace) else {
-            return "Isso não parece uma chave da Anthropic (começa com sk-ant-)."
+            return L("ai.key.invalid")
         }
-        do { try store.set(k, for: account) } catch { return "Não foi possível gravar no Porta-chaves." }
+        do { try store.set(k, for: account) } catch { return L("ai.key.keychain_failed") }
         return nil
     }
 

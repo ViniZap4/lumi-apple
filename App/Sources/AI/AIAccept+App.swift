@@ -27,10 +27,10 @@ extension AppState {
             return applyAIEdits(edits, expected: expected, near: range, editor: editor) ? .applied : .stale
         }
         guard let target = aiServerTarget(editor: editor) else {
-            return .failed("Abra a nota para aplicar a sugestão.")
+            return .failed(L("ai.accept.open_note"))
         }
         guard can(NoteCapability.edit) else {
-            return .failed("Somente leitura: seu papel neste livro não permite editar notas.")
+            return .failed(L("ai.accept.read_only"))
         }
         guard let text = target.text(), let at = AISuggestion.locate(expected, in: text, near: range) else { return .stale }
         let placed = AISuggestion.rebase(edits, from: range.location, to: at)
@@ -45,11 +45,11 @@ extension AppState {
         case let .ok(_, changesetID, _):
             if let cs = changesetID, let key = book.accountKey {
                 inAppAI.ownChangesets.insert(cs)
-                showToast("Sugestão da IA aplicada", tone: .success, action: ShellToast.Action(title: "Desfazer alteração da IA") { [weak self] in
+                showToast(L("ai.accept.applied"), tone: .success, action: ShellToast.Action(title: L("ai.toast.undo_change")) { [weak self] in
                     self?.revertAIChangeset(id: cs, account: key)
                 })
             } else {
-                showToast("Sugestão da IA aplicada", tone: .success)
+                showToast(L("ai.accept.applied"), tone: .success)
             }
             // The editor shows it once the server's update arrives; the
             // next accept (`s`) plans against that text.
@@ -58,7 +58,7 @@ extension AppState {
         case let .failed(message, code):
             return code == "stale_address" || code == "ambiguous" ? .stale : .failed(message)
         case .denied:
-            return .failed("Aprovação negada; nada foi alterado.")
+            return .failed(L("ai.accept.denied"))
         case .cancelled:
             return .failed(nil)
         }

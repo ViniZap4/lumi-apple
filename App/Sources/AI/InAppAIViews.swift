@@ -51,7 +51,7 @@ struct InAppAIOverlay: View {
     /// `e`: a new instruction for the same selection.
     private func instructionField(_ s: AISuggestion) -> some View {
         @Bindable var ai = appState.inAppAI
-        return TextField("Instrução (ex.: mais formal, em espanhol)", text: $ai.instructionDraft)
+        return TextField(L("ai.inapp.instruction_placeholder"), text: $ai.instructionDraft)
             .textFieldStyle(.roundedBorder)
             .frame(width: 520)
             .onSubmit {
@@ -92,7 +92,7 @@ struct InAppAISettingsSection: View {
     var body: some View {
         @Bindable var ai = appState.inAppAI
         VStack(alignment: .leading, spacing: 10) {
-            Text("IA neste Mac").font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.text)
+            Text(L("ai.inapp.on_this_mac")).font(.system(size: 15, weight: .semibold)).foregroundStyle(theme.text)
             AIInAppSettingsView(settings: $ai.settings, availability: ai.availability, appleOffered: ai.appleOffered,
                                 anthropicKeyMasked: ai.maskedKey,
                                 onSaveKey: { raw in

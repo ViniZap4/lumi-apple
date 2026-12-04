@@ -22,18 +22,18 @@ public enum AIProviderKind: String, Sendable, CaseIterable, Codable, Identifiabl
     /// Preferences → IA picker label.
     public var label: String {
         switch self {
-        case .apple: return "Apple Intelligence (neste Mac)"
-        case .ollama: return "Ollama (neste Mac)"
-        case .anthropic: return "Chave própria (Anthropic)"
+        case .apple: return L("ai.provider.apple")
+        case .ollama: return L("ai.provider.ollama")
+        case .anthropic: return L("ai.provider.anthropic")
         }
     }
 
     /// `<provedor>` in the consent copy (SPEC-AI §5).
     public var consentName: String {
         switch self {
-        case .apple: return "a Apple Intelligence, neste Mac"
-        case .ollama: return "o Ollama, neste Mac"
-        case .anthropic: return "a Anthropic (Claude), pela sua chave"
+        case .apple: return L("ai.provider.apple.consent_name")
+        case .ollama: return L("ai.provider.ollama.consent_name")
+        case .anthropic: return L("ai.provider.anthropic.consent_name")
         }
     }
 
@@ -41,11 +41,11 @@ public enum AIProviderKind: String, Sendable, CaseIterable, Codable, Identifiabl
     public var dataNote: String {
         switch self {
         case .apple:
-            return "Roda no próprio Mac, sem custo e sem internet. Nenhum texto sai do aparelho."
+            return L("ai.provider.apple.data_note")
         case .ollama:
-            return "Roda no Ollama deste Mac (só localhost). Nenhum texto sai do aparelho."
+            return L("ai.provider.ollama.data_note")
         case .anthropic:
-            return "Só o trecho que você escolher (ou o que a IA ler com a sua permissão) vai para a Anthropic. A chave fica no Porta-chaves e nunca é registrada."
+            return L("ai.provider.anthropic.data_note")
         }
     }
 }
@@ -210,18 +210,18 @@ public enum AIProviderError: Error, Equatable, Sendable {
     public var messagePT: String {
         switch self {
         case .unavailable(let why): return why
-        case .contextTooLarge: return "O texto é grande demais para o modelo. Selecione um trecho menor."
-        case .guardrail: return "O modelo preferiu não responder a este pedido. Tente reformular ou escolher outro trecho."
-        case .refusal: return "O modelo recusou este pedido. Tente reformular."
-        case .unsupportedLanguage: return "O modelo da Apple ainda não entende este idioma. Tente em português ou inglês."
-        case .rateLimited: return "Muitos pedidos seguidos. Espere um pouco e tente de novo."
-        case .busy: return "O modelo ainda está respondendo ao pedido anterior."
-        case .network(let m): return m.isEmpty ? "Sem conexão com o modelo." : "Sem conexão com o modelo: \(m)"
-        case .badKey: return "A chave da Anthropic foi recusada. Confira em Ajustes → IA."
+        case .contextTooLarge: return L("ai.provider.error.context_too_large")
+        case .guardrail: return L("ai.provider.error.guardrail")
+        case .refusal: return L("ai.provider.error.refusal")
+        case .unsupportedLanguage: return L("ai.provider.error.unsupported_language")
+        case .rateLimited: return L("ai.provider.error.rate_limited")
+        case .busy: return L("ai.provider.error.busy")
+        case .network(let m): return m.isEmpty ? L("ai.provider.error.network") : L("ai.provider.error.network_detail", m)
+        case .badKey: return L("ai.provider.error.bad_key")
         case .notConfigured(let m): return m
-        case .server(let status, let m): return m.isEmpty ? "O modelo respondeu com erro (\(status))." : "O modelo respondeu com erro (\(status)): \(m)"
-        case .invalidResponse: return "Resposta do modelo ilegível. Tente de novo."
-        case .cancelled: return "Cancelado."
+        case .server(let status, let m): return m.isEmpty ? L("ai.provider.error.server", status) : L("ai.provider.error.server_detail", status, m)
+        case .invalidResponse: return L("ai.provider.error.invalid_response")
+        case .cancelled: return L("ai.provider.error.cancelled")
         }
     }
 }

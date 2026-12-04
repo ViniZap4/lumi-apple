@@ -66,7 +66,7 @@ public enum AIInAppGate {
     /// The book policy ceiling for `provider` (§4.1, §4.3).
     public static func evaluate(_ book: AIBookContext, provider: AIProviderKind) -> AIGateResult {
         if book.sealed, !provider.isOnDevice, !book.sealedCloudOverride.contains(provider) {
-            return .denied("Livro selado: use a IA deste Mac (Apple ou Ollama).")
+            return .denied(L("ai.gate.sealed"))
         }
         switch book.kind {
         case .local:
@@ -74,13 +74,13 @@ public enum AIInAppGate {
             return .allowed(.write)
         case .bound:
             guard let p = book.policy else {
-                return .denied("Não foi possível ler a política de IA deste livro. Verifique a conexão.")
+                return .denied(L("ai.gate.policy_unreadable"))
             }
             switch p.effective {
             case .off:
                 return .denied(p.shared
-                    ? "A IA está desligada neste livro compartilhado. Um administrador do livro pode ativá-la em Ajustes do livro → IA."
-                    : "A IA está desligada neste livro (Ajustes do livro → IA).")
+                    ? L("ai.gate.off_shared")
+                    : L("ai.gate.off"))
             case .read: return .allowed(.read)
             case .allowed: return .allowed(.write)
             }
@@ -118,9 +118,9 @@ public enum AIInAppGate {
     }
 
     /// The consent dialog copy (SPEC-AI §5), identical in every client.
-    public static func consentTitle() -> String { "Usar IA neste livro?" }
+    public static func consentTitle() -> String { L("ai.consent.title") }
     public static func consentBody(_ provider: AIProviderKind) -> String {
-        "O conteúdo das notas que a IA ler vai para \(provider.consentName). Você pode mudar isso a qualquer momento em Ajustes → IA."
+        L("ai.consent.body", provider.consentName)
     }
 }
 

@@ -28,13 +28,13 @@ public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
 
     public var label: String {
         switch self {
-        case .resumir: return "Resumir"
-        case .reescrever: return "Reescrever"
-        case .traduzir: return "Traduzir"
-        case .continuar: return "Continuar"
-        case .explicar: return "Explicar"
-        case .corrigir: return "Corrigir"
-        case .documentar: return "Documentar"
+        case .resumir: return L("ai.action.summarize")
+        case .reescrever: return L("ai.action.rewrite")
+        case .traduzir: return L("ai.action.translate")
+        case .continuar: return L("ai.action.continue")
+        case .explicar: return L("ai.action.explain")
+        case .corrigir: return L("ai.action.fix")
+        case .documentar: return L("ai.action.document")
         }
     }
 
@@ -65,13 +65,13 @@ public enum AISelectionAction: String, Sendable, CaseIterable, Identifiable {
 
     public var hint: String {
         switch self {
-        case .resumir: return "um resumo logo abaixo do trecho"
-        case .reescrever: return "mais claro, mesmo sentido"
-        case .traduzir: return "português ⇄ inglês (ou diga o idioma)"
-        case .continuar: return "segue escrevendo depois do trecho"
-        case .explicar: return "explica sem alterar a nota"
-        case .corrigir: return "ortografia e gramática, só o necessário"
-        case .documentar: return "organiza em documento: títulos, seções, listas"
+        case .resumir: return L("ai.action.summarize.hint")
+        case .reescrever: return L("ai.action.rewrite.hint")
+        case .traduzir: return L("ai.action.translate.hint")
+        case .continuar: return L("ai.action.continue.hint")
+        case .explicar: return L("ai.action.explain.hint")
+        case .corrigir: return L("ai.action.fix.hint")
+        case .documentar: return L("ai.action.document.hint")
         }
     }
 
@@ -301,13 +301,13 @@ public final class AISuggestion {
             proposal = AISuggestionPrompts.clean(proposal)
         }
         guard !proposal.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
-            phase = .failed("O modelo não devolveu nada. Tente de novo.")
+            phase = .failed(L("ai.suggestion.empty"))
             return
         }
         if action.apply == .replace {
             hunks = AIDiff.hunks(old: original, new: proposal)
             if hunks.isEmpty {
-                phase = .failed("Nada a mudar neste trecho.")
+                phase = .failed(L("ai.suggestion.no_change"))
                 return
             }
         }

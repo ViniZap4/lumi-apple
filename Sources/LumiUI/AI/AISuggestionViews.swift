@@ -20,9 +20,9 @@ public struct AIActionMenu: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "sparkles").foregroundStyle(theme.primary)
-                Text("IA no trecho").font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                Text(L("ai.suggest.title")).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
                 Spacer(minLength: 8)
-                Text("\(selectionChars) caracteres").font(ShellFont.small).foregroundStyle(theme.textDim)
+                Text(L("ai.suggest.chars", selectionChars)).font(ShellFont.small).foregroundStyle(theme.textDim)
             }
             .padding(.horizontal, 12)
             .padding(.vertical, 9)
@@ -50,7 +50,7 @@ public struct AIActionMenu: View {
                 .buttonStyle(.plain)
             }
             Hairline()
-            Text("\(providerLabel) · Esc fecha")
+            Text(L("ai.suggest.footer", providerLabel))
                 .font(ShellFont.small)
                 .foregroundStyle(theme.textDim)
                 .padding(.horizontal, 12)
@@ -59,7 +59,7 @@ public struct AIActionMenu: View {
         .frame(width: 320)
         .background(ElevatedSurface(radius: 12))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Menu de IA no trecho selecionado")
+        .accessibilityLabel(L("ai.suggest.menu_a11y"))
     }
 }
 
@@ -95,7 +95,7 @@ public struct AISuggestionCard: View {
         .frame(width: 520, alignment: .leading)
         .background(ElevatedSurface(radius: 12))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Sugestão da IA")
+        .accessibilityLabel(L("ai.suggest.a11y"))
     }
 
     private var header: some View {
@@ -121,7 +121,7 @@ public struct AISuggestionCard: View {
         case .failed(let msg):
             Text(msg).font(.system(size: 13)).foregroundStyle(theme.warning).fixedSize(horizontal: false, vertical: true)
         case .streaming:
-            Text(suggestion.proposal.isEmpty ? "Pensando…" : suggestion.proposal)
+            Text(suggestion.proposal.isEmpty ? L("ai.suggest.thinking") : suggestion.proposal)
                 .font(.system(size: 13.5))
                 .foregroundStyle(suggestion.proposal.isEmpty ? theme.textDim : theme.text)
                 .fixedSize(horizontal: false, vertical: true)
@@ -172,11 +172,11 @@ public struct AISuggestionCard: View {
         HStack(spacing: 10) {
             Text(legend).font(ShellFont.small).foregroundStyle(theme.textDim).lineLimit(2)
             Spacer(minLength: 8)
-            Button("Descartar", action: onReject).keyboardShortcut(.cancelAction)
+            Button(L("ai.suggest.discard"), action: onReject).keyboardShortcut(.cancelAction)
             if suggestion.action.apply == .answer {
-                if let onInsertBelow { Button("Inserir abaixo", action: onInsertBelow).disabled(suggestion.phase != .ready) }
+                if let onInsertBelow { Button(L("ai.suggest.insert_below"), action: onInsertBelow).disabled(suggestion.phase != .ready) }
             } else {
-                Button(action: onAccept) { Text(suggestion.action.apply == .replace ? "Aceitar" : "Inserir").fontWeight(.semibold) }
+                Button(action: onAccept) { Text(suggestion.action.apply == .replace ? L("ai.suggest.accept") : L("ai.suggest.insert")).fontWeight(.semibold) }
                     .disabled(suggestion.phase != .ready)
             }
         }
@@ -184,9 +184,9 @@ public struct AISuggestionCard: View {
 
     private var legend: String {
         switch suggestion.action.apply {
-        case .replace: return "a aceitar · s trecho · X rejeitar · ]h [h · r de novo · e instrução"
-        case .insertAfter: return "a inserir · r de novo · e instrução"
-        case .answer: return "r de novo · e instrução"
+        case .replace: return L("ai.suggest.keys.replace")
+        case .insertAfter: return L("ai.suggest.keys.insert")
+        case .answer: return L("ai.suggest.keys.answer")
         }
     }
 }

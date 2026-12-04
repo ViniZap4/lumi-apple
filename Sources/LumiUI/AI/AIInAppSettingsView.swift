@@ -38,8 +38,8 @@ public struct AIInAppSettingsView: View {
         VStack(alignment: .leading, spacing: 14) {
             Toggle(isOn: $settings.enabled) {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Usar IA no lumi").font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
-                    Text("ga no trecho selecionado, conversa da nota (gA) e os ajudantes abaixo. Desligada, nada de IA aparece no app.")
+                    Text(L("ai.settings.use_ai")).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                    Text(L("ai.settings.use_ai.detail"))
                         .font(.system(size: 12)).foregroundStyle(theme.textDim).fixedSize(horizontal: false, vertical: true)
                 }
             }
@@ -58,8 +58,8 @@ public struct AIInAppSettingsView: View {
 
     private var providerSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text("Provedor").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textDim)
-            Picker("Provedor", selection: $settings.provider) {
+            Text(L("ai.settings.provider")).font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textDim)
+            Picker(L("ai.settings.provider"), selection: $settings.provider) {
                 ForEach(providers) { p in Text(p.label).tag(p) }
             }
             .pickerStyle(.radioGroup)
@@ -73,15 +73,15 @@ public struct AIInAppSettingsView: View {
             case .ollama:
                 HStack(spacing: 8) {
                     TextField("http://127.0.0.1:11434", text: $settings.ollamaURL).textFieldStyle(.roundedBorder).frame(width: 220)
-                    TextField("modelo", text: $settings.ollamaModel).textFieldStyle(.roundedBorder).frame(width: 140)
-                    Button("Verificar", action: onRefresh)
+                    TextField(L("ai.settings.model_placeholder"), text: $settings.ollamaModel).textFieldStyle(.roundedBorder).frame(width: 140)
+                    Button(L("ai.settings.check"), action: onRefresh)
                 }
                 if AIInAppSettings.ollamaBase(settings.ollamaURL) == nil {
-                    Text("Só endereços deste Mac (localhost / 127.0.0.1).").font(.system(size: 12)).foregroundStyle(theme.warning)
+                    Text(L("ai.settings.ollama_local_only")).font(.system(size: 12)).foregroundStyle(theme.warning)
                 }
             case .anthropic:
                 keyRow
-                Text("Modelos: \(AIAnthropicModels.agentic) na conversa, \(AIAnthropicModels.quick) em títulos, tags e resumos. O uso é cobrado na sua conta da Anthropic.")
+                Text(L("ai.settings.anthropic_models", AIAnthropicModels.agentic, AIAnthropicModels.quick))
                     .font(.system(size: 11.5)).foregroundStyle(theme.textDim).fixedSize(horizontal: false, vertical: true)
             }
         }
@@ -91,7 +91,7 @@ public struct AIInAppSettingsView: View {
         let a = availability[p]
         HStack(spacing: 7) {
             Circle().fill(a == .available ? theme.primary : (a == nil ? theme.textDim : theme.warning)).frame(width: 8, height: 8)
-            Text(a == nil ? "Verificando…" : (a == .available ? "Disponível" : (a?.reasonPT ?? "")))
+            Text(a == nil ? L("ai.settings.checking") : (a == .available ? L("ai.settings.available") : (a?.reasonPT ?? "")))
                 .font(.system(size: 12.5)).foregroundStyle(theme.text).fixedSize(horizontal: false, vertical: true)
         }
         .accessibilityElement(children: .combine)
@@ -103,13 +103,13 @@ public struct AIInAppSettingsView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "key.fill").foregroundStyle(theme.textDim)
                     Text(masked).font(ShellFont.chrome).foregroundStyle(theme.text)
-                    Text("no Porta-chaves").font(.system(size: 12)).foregroundStyle(theme.textDim)
-                    Button("Remover", role: .destructive, action: onClearKey)
+                    Text(L("ai.settings.in_keychain")).font(.system(size: 12)).foregroundStyle(theme.textDim)
+                    Button(L("ai.settings.remove"), role: .destructive, action: onClearKey)
                 }
             } else {
                 HStack(spacing: 8) {
                     SecureField("sk-ant-…", text: $keyDraft).textFieldStyle(.roundedBorder).frame(width: 300)
-                    Button("Gravar") {
+                    Button(L("ai.settings.save")) {
                         keyProblem = onSaveKey(keyDraft)
                         if keyProblem == nil { keyDraft = "" }
                     }
@@ -122,7 +122,7 @@ public struct AIInAppSettingsView: View {
 
     private var helpersSection: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("Ajudantes (opcionais)").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textDim)
+            Text(L("ai.settings.helpers")).font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textDim)
             helper(.titleTags, $settings.helperTitleTags)
             helper(.cardSummary, $settings.helperCardSummary)
             helper(.cardsFromText, $settings.helperCardsFromText)
@@ -144,13 +144,13 @@ public struct AIInAppSettingsView: View {
 
     private var privacySection: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text("O que sai do Mac").font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textDim)
-            bullet("Apple e Ollama: nada. O modelo roda neste Mac.")
-            bullet("Chave própria: só o trecho que você escolher, ou as notas que a IA ler na conversa, vão para a Anthropic.")
-            bullet("Antes do primeiro uso em cada livro o lumi pede o seu consentimento (por provedor).")
-            bullet("Livros compartilhados: a IA fica desligada até um administrador do livro ativar.")
-            bullet("Livros selados: só a IA deste Mac.")
-            bullet("Apagar sempre pede a sua aprovação, e toda alteração da IA pode ser desfeita.")
+            Text(L("ai.settings.what_leaves")).font(.system(size: 12, weight: .semibold)).foregroundStyle(theme.textDim)
+            bullet(L("ai.settings.leaves.local"))
+            bullet(L("ai.settings.leaves.anthropic"))
+            bullet(L("ai.settings.leaves.consent"))
+            bullet(L("ai.settings.leaves.shared"))
+            bullet(L("ai.settings.leaves.sealed"))
+            bullet(L("ai.settings.leaves.undo"))
         }
     }
 
@@ -185,10 +185,10 @@ public struct AIConsentPrompt: View {
             Text(AIInAppGate.consentBody(provider)).font(.system(size: 13)).foregroundStyle(theme.text)
                 .fixedSize(horizontal: false, vertical: true)
             HStack {
-                Button("Não") { onAnswer(.never) }.keyboardShortcut(.cancelAction)
+                Button(L("ai.consent.never")) { onAnswer(.never) }.keyboardShortcut(.cancelAction)
                 Spacer()
-                Button("Só desta vez") { onAnswer(.once) }
-                Button("Sempre neste livro") { onAnswer(.always) }
+                Button(L("ai.consent.once")) { onAnswer(.once) }
+                Button(L("ai.consent.always_book")) { onAnswer(.always) }
             }
         }
         .padding(20)

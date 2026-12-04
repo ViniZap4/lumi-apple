@@ -77,7 +77,7 @@ final class InAppAI {
             return .success(AppleFoundationProvider())
         case .ollama:
             guard let p = OllamaProvider(baseURL: settings.ollamaURL, model: settings.ollamaModel) else {
-                return .failure(.notConfigured("O Ollama precisa de um endereço deste Mac (localhost)."))
+                return .failure(.notConfigured(L("ai.ollama.needs_localhost")))
             }
             return .success(p)
         case .anthropic:
@@ -89,7 +89,7 @@ final class InAppAI {
     /// Apple is offered unless this Mac can never run it.
     var appleOffered: Bool {
         guard AppleFoundationProvider.isCompiled else { return false }
-        if case let .unavailable(r)? = availability[.apple], r.contains("não é compatível") { return false }
+        if case let .unavailable(r)? = availability[.apple], r == L("ai.apple.not_eligible") { return false }
         return true
     }
 
@@ -99,10 +99,10 @@ final class InAppAI {
         if let o = OllamaProvider(baseURL: settings.ollamaURL, model: settings.ollamaModel) {
             out[.ollama] = await o.availability()
         } else {
-            out[.ollama] = .unavailable("Só endereços deste Mac (localhost / 127.0.0.1).")
+            out[.ollama] = .unavailable(L("ai.settings.ollama_local_only"))
         }
         out[.anthropic] = AIAnthropicKey.read(secrets) == nil
-            ? .unavailable("Cole a sua chave da Anthropic abaixo para usar este provedor.") : .available
+            ? .unavailable(L("ai.anthropic.paste_key_below")) : .available
         availability = out
         if settings.provider == .apple, !appleOffered { settings.provider = .ollama }
     }
@@ -147,7 +147,7 @@ extension AppState {
         #if canImport(AppKit)
         let view = focusedSecondary.flatMap { paneReaders[$0]?.scrollView } ?? readCoordinator.scrollView
         guard let tv = view?.documentView as? NSTextView, tv.selectedRange().length > 0 else {
-            showToast("Selecione um trecho para usar a IA (ou gA para conversar sobre a nota).", tone: .info)
+            showToast(L("ai.inapp.select_text"), tone: .info)
             return
         }
         let selected = (tv.string as NSString).substring(with: tv.selectedRange())
@@ -161,7 +161,7 @@ extension AppState {
     func aiNotConfigured() {
         guard !inAppAI.notConfiguredShown else { return }
         inAppAI.notConfiguredShown = true
-        showToast("IA não configurada · :settings ia", tone: .info, action: ShellToast.Action(title: "Ajustes") { [weak self] in
+        showToast(L("ai.inapp.not_configured"), tone: .info, action: ShellToast.Action(title: L("ai.inapp.settings")) { [weak self] in
             self?.showSettings = true
         })
     }
@@ -217,7 +217,7 @@ extension AppState {
         let ctx = await aiBookContext(book)
         let gate = AIInAppGate.evaluate(ctx, provider: provider.kind)
         guard let access = gate.access else {
-            showToast(gate.reasonPT ?? "A IA não pode usar este livro.", tone: .warning)
+            showToast(gate.reasonPT ?? L("ai.inapp.gate_denied"), tone: .warning)
             return nil
         }
         guard await aiConsent(book, provider.kind) else { return nil }
@@ -230,14 +230,14 @@ extension AppState {
         var client: LumiAPIClient?
         if book.kind == .bound {
             guard let key = book.accountKey, let c = accounts.client(for: key) else {
-                showToast("Entre na conta deste livro para usar a IA.", tone: .warning)
+                showToast(L("ai.inapp.sign_in"), tone: .warning)
                 return false
             }
             client = c
             do {
                 state = AIInAppGate.consent(rows: try await c.listAIConsents(), provider: provider, vaultID: book.vaultID)
             } catch {
-                showToast("Não foi possível ler os seus consentimentos de IA.", tone: .warning)
+                showToast(L("ai.inapp.consents_unreadable"), tone: .warning)
                 return false
             }
         } else {
@@ -247,7 +247,7 @@ extension AppState {
         switch state {
         case .allowed: return true
         case .denied:
-            showToast("Você recusou o uso de IA (\(provider.label)) neste livro. Mude em Ajustes → IA.", tone: .info)
+            showToast(L("ai.inapp.consent_refused", provider.label), tone: .info)
             return false
         case .required:
             guard let scope = await askAIConsent(provider, bookName: book.name) else { return false }
@@ -315,7 +315,7 @@ extension AppState {
     func acceptAISuggestion(oneHunk: Bool = false, insertBelow: Bool = false) {
         guard let s = inAppAI.suggestion, let target = inAppAI.suggestionTarget, !inAppAI.committing else { return }
         guard target.range != nil else {
-            showToast("Abra o editor (i) para aplicar: o trecho do leitor não foi achado no texto da nota.", tone: .info)
+            showToast(L("ai.inapp.open_editor"), tone: .info)
             return
         }
         let hunk = s.focusedHunk
@@ -330,7 +330,7 @@ extension AppState {
             let ctx = await self.aiBookContext(book)
             guard AIInAppGate.evaluate(ctx, provider: self.inAppAI.settings.provider).access == .write else {
                 if oneHunk { s.reopen(hunk: hunk) }
-                self.showToast("A política de IA deste livro não permite alterar notas.", tone: .warning)
+                self.showToast(L("ai.inapp.policy_no_write"), tone: .warning)
                 return
             }
             switch await self.commitAIEdits(planned.edits, expected: planned.expected, near: s.range, editor: target.editor, book: book) {
@@ -338,7 +338,7 @@ extension AppState {
                 if !oneHunk || s.pendingHunks.isEmpty { self.dismissAISuggestion() }
             case .stale:
                 if oneHunk { s.reopen(hunk: hunk) }
-                self.showToast("A nota mudou desde o pedido; nada foi aplicado. Tente de novo (r).", tone: .warning)
+                self.showToast(L("ai.inapp.stale_retry"), tone: .warning)
             case let .failed(message):
                 if oneHunk { s.reopen(hunk: hunk) }
                 if let message { self.showToast(message, tone: .warning) }
@@ -428,7 +428,7 @@ extension AppState {
         }
         guard let key = book.accountKey, let client = accounts.client(for: key), let vault = book.vaultID,
               let base = URL(string: key.serverURL) else {
-            showToast("Entre na conta deste livro para usar a IA.", tone: .warning)
+            showToast(L("ai.inapp.sign_in"), tone: .warning)
             return nil
         }
         do {
@@ -440,7 +440,7 @@ extension AppState {
             exec.onUnauthorized = { AIAgentCredentials.forget(key, provider, in: secrets) }
             return exec
         } catch {
-            showToast("Não foi possível autorizar a IA neste servidor (\((error as? LumiAPIError).map { "\($0)" } ?? "erro")).", tone: .warning)
+            showToast(L("ai.inapp.authorize_failed", (error as? LumiAPIError).map { "\($0)" } ?? L("ai.inapp.error")), tone: .warning)
             return nil
         }
     }
@@ -449,7 +449,7 @@ extension AppState {
     /// the person right away (the feed's `ai.confirm` may lag).
     func aiServerApprovalWaiting(_ wait: AIApprovalWait, book: Book) {
         guard let id = wait.confirmationID, let key = book.accountKey, let vault = book.vaultID else { return }
-        aiConfirmations.ingest(AIConfirmationRequest(id: id, account: key, vaultID: vault, tokenName: "lumi no Mac", runtime: "mac",
+        aiConfirmations.ingest(AIConfirmationRequest(id: id, account: key, vaultID: vault, tokenName: L("ai.inapp.token_name"), runtime: "mac",
                                                      ops: [], notes: [], reasons: wait.reasons, addsRemoteURLs: wait.addsRemoteURLs,
                                                      expiresAt: wait.expiresAt ?? Date().addingTimeInterval(AIConfirmationRequest.ttl)))
         aiAttention()
@@ -474,7 +474,7 @@ extension AppState {
                     if r.firstError != nil, !r.isPartial { failed += 1 }
                 } catch { failed += 1 }
             }
-            self?.showToast(failed == 0 ? "Alterações da IA desfeitas" : "Algumas alterações da IA não puderam ser desfeitas",
+            self?.showToast(failed == 0 ? L("ai.inapp.undone_all") : L("ai.inapp.undone_some"),
                             tone: failed == 0 ? .info : .warning)
         }
     }
@@ -491,7 +491,7 @@ extension AppState {
             do {
                 let r = try await AIHelpers.titleTags(text, provider: provider)
                 let tags = r.tags.map { "#" + $0 }.joined(separator: " ")
-                self.showToast("Sugestão: “\(r.title)” \(tags)", tone: .info, action: ShellToast.Action(title: "Copiar") { [weak self] in
+                self.showToast(L("ai.inapp.title_suggestion", r.title, tags), tone: .info, action: ShellToast.Action(title: L("ai.agents.copy")) { [weak self] in
                     self?.aiCopy("title: \(r.title)\ntags: [\(r.tags.joined(separator: ", "))]")
                 })
             } catch {
@@ -503,8 +503,8 @@ extension AppState {
     /// `Space a s`: the conversation panel on the note, asked for a summary.
     func aiSummarizeNote() {
         guard inAppAI.isOn else { aiNotConfigured(); return }
-        guard isNoteOpen else { showToast("Abra uma nota para resumir.", tone: .info); return }
-        openAIPanel(note: true, prompt: "Resuma esta nota em poucos tópicos, citando as linhas.")
+        guard isNoteOpen else { showToast(L("ai.inapp.open_note_summarize"), tone: .info); return }
+        openAIPanel(note: true, prompt: L("ai.inapp.summarize_prompt"))
     }
 
     /// "Resumo do sprint" of the open note (a sprint board or note).
@@ -516,7 +516,7 @@ extension AppState {
             guard let self, await self.aiGate(provider) != nil else { return }
             do {
                 let s = try await AIHelpers.sprintSummary(text, provider: provider)
-                self.showToast(s, tone: .info, action: ShellToast.Action(title: "Copiar") { [weak self] in self?.aiCopy(s) })
+                self.showToast(s, tone: .info, action: ShellToast.Action(title: L("ai.agents.copy")) { [weak self] in self?.aiCopy(s) })
             } catch {
                 self.showToast(aiProviderError(error).messagePT, tone: .warning)
             }
@@ -530,12 +530,12 @@ extension AppState {
         guard inAppAI.isOn, inAppAI.settings.helperCardsFromText, let editor = paneEditor(focusedLeaf) ?? activeEditor else { return }
         var r = editor.selectionUTF16Range
         if r.length == 0 { r = Self.paragraphRange(editor.buffer.text as NSString, at: editor.cursorUTF16Offset) }
-        guard r.length > 0 else { showToast("Selecione o texto que vira cartões.", tone: .info); return }
+        guard r.length > 0 else { showToast(L("ai.inapp.select_for_cards"), tone: .info); return }
         let text = (editor.buffer.text as NSString).substring(with: r)
         guard case .success(let provider) = inAppAI.makeProvider() else { return }
         Task { @MainActor [weak self] in
             guard let self, let gate = await self.aiGate(provider) else { return }
-            guard gate.1 == .write else { self.showToast("A política de IA deste livro não permite alterar notas.", tone: .warning); return }
+            guard gate.1 == .write else { self.showToast(L("ai.inapp.policy_no_write"), tone: .warning); return }
             do {
                 let cards = try await AIHelpers.cardsFromText(text, provider: provider)
                 let insert = (text.hasSuffix("\n") ? "" : "\n") + cards.map { "- [ ] " + $0 }.joined(separator: "\n") + "\n"
@@ -543,7 +543,7 @@ extension AppState {
                 switch await self.commitAIEdits([TextEdit(location: NSMaxRange(r), length: 0, replacement: insert)], expected: text,
                                                 near: r, editor: editor, book: book) {
                 case .applied: break
-                case .stale: self.showToast("A nota mudou; nada foi aplicado.", tone: .warning)
+                case .stale: self.showToast(L("ai.inapp.stale"), tone: .warning)
                 case let .failed(message): if let message { self.showToast(message, tone: .warning) }
                 }
             } catch {
@@ -713,6 +713,6 @@ extension AppState {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
         #endif
-        showToast("copiado", tone: .info)
+        showToast(L("ai.toast.copied"), tone: .info)
     }
 }

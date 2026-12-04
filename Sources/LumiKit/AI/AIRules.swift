@@ -17,14 +17,13 @@ public enum AIRules {
     /// whose effective policy is not `off`; nil otherwise.
     public static func bannerText(_ p: AIPolicyView?) -> String? {
         guard let p, p.shared, p.effective != .off else { return nil }
-        let who = (p.setByUsername?.isEmpty == false) ? p.setByUsername! : "um administrador"
-        let what = p.effective == .read ? "leitura" : "leitura e escrita"
-        return "A IA está ativada neste livro por \(who) (\(what))."
+        let who = (p.setByUsername?.isEmpty == false) ? p.setByUsername! : L("ai.banner.an_admin")
+        return p.effective == .read ? L("ai.banner.on_read", who) : L("ai.banner.on_write", who)
     }
 
     /// What the policy picker says the default resolves to.
     public static func defaultLabel(shared: Bool) -> String {
-        shared ? "Padrão (livro compartilhado: desligada)" : "Padrão (livro pessoal: leitura e escrita)"
+        shared ? L("ai.policy.default_shared") : L("ai.policy.default_personal")
     }
 
     /// "Desfazer alteração da IA" is offered to the token owner only, for
@@ -36,9 +35,9 @@ public enum AIRules {
 
     /// "Alteração da IA em <nota>" (plus "e mais N" for several notes).
     public static func changesetToast(_ e: AIChangesetEvent, title: (String) -> String?) -> String {
-        guard let first = e.notes.first else { return "Alteração da IA neste livro" }
+        guard let first = e.notes.first else { return L("ai.changeset.in_book") }
         let name = title(first) ?? first
-        return e.notes.count == 1 ? "Alteração da IA em \(name)" : "Alteração da IA em \(name) e mais \(e.notes.count - 1)"
+        return e.notes.count == 1 ? L("ai.changeset.in_note", name) : L("ai.changeset.in_notes", name, e.notes.count - 1)
     }
 }
 
@@ -47,7 +46,7 @@ public enum AIRules {
 public struct AgentTokenDraft: Sendable, Equatable {
     public static let validityOptions = [30, 90, 180, 365]
 
-    public var name: String = "Claude Code no Mac"
+    public var name: String = L("ai.token.default_name")
     public var allBooks = true
     public var books: Set<String> = []
     public var scope: AgentScope = .write
@@ -58,10 +57,10 @@ public struct AgentTokenDraft: Sendable, Equatable {
     /// pt-BR reason the form cannot be sent yet; nil when it can.
     public var problem: String? {
         let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        if n.isEmpty { return "Dê um nome ao token." }
-        if n.count > 64 { return "O nome tem no máximo 64 caracteres." }
-        if !allBooks && books.isEmpty { return "Escolha ao menos um livro." }
-        if !(1...365).contains(expiresInDays) { return "A validade vai de 1 a 365 dias." }
+        if n.isEmpty { return L("ai.token.error.no_name") }
+        if n.count > 64 { return L("ai.token.error.name_too_long") }
+        if !allBooks && books.isEmpty { return L("ai.token.error.no_books") }
+        if !(1...365).contains(expiresInDays) { return L("ai.token.error.validity") }
         return nil
     }
 

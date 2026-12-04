@@ -54,7 +54,7 @@ public struct AnthropicProvider: AIModelProvider {
     }
 
     public func availability() async -> AIAvailability {
-        keyProvider()?.isEmpty == false ? .available : .unavailable("Cole a sua chave da Anthropic abaixo para usar este provedor.")
+        keyProvider()?.isEmpty == false ? .available : .unavailable(L("ai.anthropic.paste_key_below"))
     }
 
     /// The request body (pure; tested for byte stability).
@@ -127,7 +127,7 @@ public struct AnthropicProvider: AIModelProvider {
         return AsyncThrowingStream { cont in
             let task = Task {
                 guard let key, !key.isEmpty else {
-                    cont.finish(throwing: AIProviderError.notConfigured("Cole a sua chave da Anthropic em Ajustes → IA."))
+                    cont.finish(throwing: AIProviderError.notConfigured(L("ai.anthropic.paste_key_settings")))
                     return
                 }
                 var req = URLRequest(url: endpoint)

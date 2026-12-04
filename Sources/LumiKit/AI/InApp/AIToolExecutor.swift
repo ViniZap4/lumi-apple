@@ -135,22 +135,22 @@ public final class ServerAgentExecutor: AIToolExecutor {
         while true {
             if Task.isCancelled { return .cancelled }
             guard let req = request("POST", "/api/vaults/\(vaultID)/ops", body: Self.body(call, key: key, confirmToken: confirm)) else {
-                return .failed("Endereço do servidor inválido.", code: "internal")
+                return .failed(L("ai.exec.bad_server_url"), code: "internal")
             }
             let status: Int, data: Data
             do { (status, data) = try await transport.send(req) } catch {
                 if Task.isCancelled { return .cancelled }
-                return .failed("Sem conexão com o servidor.", code: "network")
+                return .failed(L("ai.exec.network"), code: "network")
             }
             if status == 401 {
                 onUnauthorized?()
-                return .failed("O acesso da IA a este servidor expirou. Tente de novo.", code: "unauthorized")
+                return .failed(L("ai.exec.unauthorized"), code: "unauthorized")
             }
             let resp = OpsExecutorClient.decode(RawJSONResponse(status: status, body: data, headers: [:]))
             if let e = resp.error, e.code == "needs_confirmation" {
                 guard !waited, let tok = e.details?["confirm_token"]?.s.str, !tok.isEmpty,
                       let id = e.details?["confirmation_id"]?.s.str, !id.isEmpty else {
-                    return .failed("A aprovação não valeu mais (venceu ou já foi usada); nada foi alterado.", code: "confirmation_expired")
+                    return .failed(L("ai.exec.approval_stale"), code: "confirmation_expired")
                 }
                 let wait = AIApprovalWait(confirmationID: id,
                                           reasons: (e.details?["reasons"]?.arr ?? []).map(\.s.str),
@@ -164,15 +164,15 @@ public final class ServerAgentExecutor: AIToolExecutor {
                     continue
                 case "denied": return .denied
                 case "cancelled": return .cancelled
-                default: return .failed("A aprovação expirou; nada foi alterado.", code: "confirmation_expired")
+                default: return .failed(L("ai.exec.approval_expired"), code: "confirmation_expired")
                 }
             }
             if let e = resp.error {
                 if e.code == "confirmation_denied" { return .denied }
-                return .failed(e.messagePT, code: e.code)
+                return .failed(Self.uiMessage(e), code: e.code)
             }
-            guard let r = resp.results.first else { return .failed("Resposta vazia do servidor.", code: "internal") }
-            if !r.ok { return .failed(r.error?.messagePT ?? "A operação falhou.", code: r.error?.code ?? "internal") }
+            guard let r = resp.results.first else { return .failed(L("ai.exec.empty_response"), code: "internal") }
+            if !r.ok { return .failed(r.error.map(Self.uiMessage) ?? L("ai.exec.op_failed"), code: r.error?.code ?? "internal") }
             let out = JV.emptyObj()
             out.set("ok", .bool(true))
             if let res = r.result { out.set("result", res) }
@@ -241,8 +241,8 @@ public final class LocalPlannerExecutor: AIToolExecutor {
     }
 
     public func execute(_ call: AIOpCall, tainted: Bool, awaiting: @escaping @MainActor (AIApprovalWait) -> Void) async -> AIOpStatus {
-        guard let host else { return .failed("O livro foi fechado.", code: "internal") }
-        guard supports(call.op) else { return .failed("Esta operação não está disponível em livros locais.", code: "unsupported") }
+        guard let host else { return .failed(L("ai.exec.book_closed"), code: "internal") }
+        guard supports(call.op) else { return .failed(L("ai.exec.unsupported_local"), code: "unsupported") }
         let args = (try? JV.parse(call.args)) ?? .emptyObj()
         if call.op == "search" {
             let q = args["query"]?.s.str ?? args["q"]?.s.str ?? ""
@@ -267,7 +267,7 @@ public final class LocalPlannerExecutor: AIToolExecutor {
                 let input = MultiIn(paths: host.notePaths().map { GS($0) })
                 let out = try Ops.runMulti(call.op, input, args, ctx)
                 guard out.steps.allSatisfy(\.create) else {
-                    return .failed("Esta operação não está disponível em livros locais.", code: "unsupported")
+                    return .failed(L("ai.exec.unsupported_local"), code: "unsupported")
                 }
                 var created: [String] = []
                 for s in out.steps where s.create {
@@ -280,7 +280,7 @@ public final class LocalPlannerExecutor: AIToolExecutor {
                 return .ok(result: JSONText.stringify(res, indent: "").str, changesetID: nil, notes: created)
             }
             guard let ref = call.note, let note = host.readNote(ref) else {
-                return .failed("Nota não encontrada: \(call.note ?? "")", code: "not_found")
+                return .failed(L("ai.exec.note_not_found", call.note ?? ""), code: "not_found")
             }
             let kind = note.path.lowercased().hasSuffix(".canvas") ? "canvas" : (Self.isBoard(note.text) ? "board" : "markdown")
             let ctx = OpsLive.context(kind: kind, frontmatter: "inline", meta: Ops.readFrontmatter(GS(note.text)))
@@ -291,14 +291,22 @@ public final class LocalPlannerExecutor: AIToolExecutor {
             if let first = r.outputs.first?.result { res.set("result", first) }
             return .ok(result: JSONText.stringify(res, indent: "").str, changesetID: nil, notes: call.read ? [] : [note.path])
         } catch let e as OpError {
-            return .failed(e.messagePT, code: e.code)
+            return .failed(Self.uiMessage(e), code: e.code)
         } catch {
-            return .failed("Não foi possível gravar a nota: \(error.localizedDescription)", code: "io")
+            return .failed(L("ai.exec.write_failed", error.localizedDescription), code: "io")
         }
     }
 
     /// Obsidian Kanban frontmatter (`kanban-plugin:`).
     static func isBoard(_ text: String) -> Bool {
         text.hasPrefix("---") && text.prefix(600).contains("kanban-plugin:")
+    }
+}
+
+extension AIToolExecutor {
+    /// The server's error in the UI language: its English `message` when
+    /// the app runs in English, else `message_pt` (codes stay as they are).
+    static func uiMessage(_ e: OpError) -> String {
+        L10n.current == .en && !e.message.isEmpty ? e.message : e.messagePT
     }
 }

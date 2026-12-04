@@ -45,11 +45,11 @@ struct AIAgentsSettingsView: View {
         VStack(alignment: .leading, spacing: 18) {
             intro
             if signedIn.isEmpty {
-                box { Text("Entre numa conta de servidor para criar tokens de agente.").font(.callout).foregroundStyle(theme.text.opacity(0.8)) }
+                box { Text(L("ai.agents.sign_in_first")).font(.callout).foregroundStyle(theme.text.opacity(0.8)) }
             } else {
                 if signedIn.count > 1 { accountPicker }
                 if unsupported {
-                    box { Text("Este servidor ainda não tem a camada de IA.").font(.callout).foregroundStyle(theme.text.opacity(0.8)) }
+                    box { Text(L("ai.agents.unsupported")).font(.callout).foregroundStyle(theme.text.opacity(0.8)) }
                 } else {
                     if let minted { mintedPanel(minted) }
                     tokensSection
@@ -64,26 +64,26 @@ struct AIAgentsSettingsView: View {
         .onAppear {
             if account == nil { account = appState.activeAccountKey ?? signedIn.first?.key }
         }
-        .confirmationDialog(tokenToRevoke.map { "Revogar \"\($0.name)\"?" } ?? "Revogar token?",
+        .confirmationDialog(tokenToRevoke.map { L("ai.agents.revoke_named", $0.name) } ?? L("ai.agents.revoke_token"),
                             isPresented: Binding(get: { tokenToRevoke != nil }, set: { if !$0 { tokenToRevoke = nil } }),
                             titleVisibility: .visible, presenting: tokenToRevoke) { t in
-            Button("Revogar", role: .destructive) { Task { await revoke(t) } }
-            Button("Cancelar", role: .cancel) { tokenToRevoke = nil }
+            Button(L("ai.agents.revoke"), role: .destructive) { Task { await revoke(t) } }
+            Button(L("ai.agents.cancel"), role: .cancel) { tokenToRevoke = nil }
         } message: { _ in
-            Text("O agente perde o acesso na hora. As alterações que ele já fez continuam (e podem ser desfeitas).")
+            Text(L("ai.agents.revoke_detail"))
         }
-        .confirmationDialog("Apagar todos os consentimentos?", isPresented: $confirmErase, titleVisibility: .visible) {
-            Button("Apagar tudo", role: .destructive) { Task { await eraseAll() } }
-            Button("Cancelar", role: .cancel) {}
+        .confirmationDialog(L("ai.agents.erase_all_title"), isPresented: $confirmErase, titleVisibility: .visible) {
+            Button(L("ai.agents.erase_all"), role: .destructive) { Task { await eraseAll() } }
+            Button(L("ai.agents.cancel"), role: .cancel) {}
         } message: {
-            Text("Os agentes vão pedir consentimento de novo antes de ler qualquer livro.")
+            Text(L("ai.agents.erase_all_detail"))
         }
     }
 
     // MARK: Pieces
 
     private var intro: some View {
-        Text("Agentes como o Claude Code agem como você, só com o que o token permite. Ações destrutivas sempre pedem a sua aprovação aqui no app.")
+        Text(L("ai.agents.intro"))
             .font(.callout)
             .foregroundStyle(theme.text.opacity(0.75))
             .fixedSize(horizontal: false, vertical: true)
@@ -92,7 +92,7 @@ struct AIAgentsSettingsView: View {
     private var accountPicker: some View {
         box {
             HStack {
-                label("Conta", "Tokens e consentimentos são por conta de servidor.")
+                label(L("ai.agents.account"), L("ai.agents.account.detail"))
                 Spacer(minLength: 12)
                 Picker("", selection: $account) {
                     ForEach(signedIn) { a in Text(a.key.description).tag(Optional(a.key)) }
@@ -106,10 +106,10 @@ struct AIAgentsSettingsView: View {
     private var tokensSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                heading("Tokens de agente")
+                heading(L("ai.agents.tokens"))
                 Spacer()
                 if loading { ProgressView().controlSize(.small) }
-                Button(creating ? "Cancelar" : "Novo token…") {
+                Button(creating ? L("ai.agents.cancel") : L("ai.agents.new_token")) {
                     creating.toggle()
                     if creating { draft = AgentTokenDraft() }
                 }
@@ -117,7 +117,7 @@ struct AIAgentsSettingsView: View {
             }
             if creating { createForm }
             if tokens.isEmpty, !loading {
-                Text("Nenhum token ainda.").font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                Text(L("ai.agents.no_tokens")).font(.caption).foregroundStyle(theme.text.opacity(0.6))
             }
             ForEach(tokens) { t in tokenRow(t) }
         }
@@ -136,9 +136,9 @@ struct AIAgentsSettingsView: View {
                 }
                 Spacer(minLength: 8)
                 if t.active {
-                    Button("Revogar") { tokenToRevoke = t }
+                    Button(L("ai.agents.revoke")) { tokenToRevoke = t }
                 } else {
-                    Text(t.revokedAt != nil ? "revogado" : "expirado").font(.caption).foregroundStyle(theme.text.opacity(0.55))
+                    Text(t.revokedAt != nil ? L("ai.agents.revoked") : L("ai.agents.expired")).font(.caption).foregroundStyle(theme.text.opacity(0.55))
                 }
             }
         }
@@ -149,22 +149,22 @@ struct AIAgentsSettingsView: View {
         box {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    label("Nome", "Para você reconhecer o agente.")
+                    label(L("ai.agents.name"), L("ai.agents.name.detail"))
                     Spacer(minLength: 12)
-                    TextField("Claude Code no Mac", text: $draft.name)
+                    TextField(L("ai.token.default_name"), text: $draft.name)
                         .textFieldStyle(.roundedBorder)
                         .frame(maxWidth: 240)
                 }
                 HStack(alignment: .top) {
-                    label("Uso", "lumi mcp (Claude Code no terminal).")
+                    label(L("ai.agents.use"), L("ai.agents.use.detail"))
                     Spacer(minLength: 12)
                     Text("mcp").font(.system(.body, design: .monospaced)).foregroundStyle(theme.text.opacity(0.8))
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Toggle("Todos os meus livros (inclusive os futuros)", isOn: $draft.allBooks)
+                    Toggle(L("ai.agents.all_books_toggle"), isOn: $draft.allBooks)
                     if !draft.allBooks {
                         if accountBooks.isEmpty {
-                            Text("Nenhum livro desta conta neste Mac.").font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                            Text(L("ai.agents.no_books")).font(.caption).foregroundStyle(theme.text.opacity(0.6))
                         }
                         ForEach(accountBooks) { b in
                             Toggle(b.name, isOn: Binding(
@@ -178,7 +178,7 @@ struct AIAgentsSettingsView: View {
                     }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Picker("Escopo", selection: $draft.scope) {
+                    Picker(L("ai.agents.scope"), selection: $draft.scope) {
                         ForEach(AgentScope.allCases) { s in Text(s.label).tag(s) }
                     }
                     .pickerStyle(.segmented)
@@ -186,10 +186,10 @@ struct AIAgentsSettingsView: View {
                     Text(draft.scope.explanation).font(.caption).foregroundStyle(theme.text.opacity(0.7))
                 }
                 HStack {
-                    label("Validade", "Depois disso o token para de funcionar.")
+                    label(L("ai.agents.validity"), L("ai.agents.validity.detail"))
                     Spacer(minLength: 12)
                     Picker("", selection: $draft.expiresInDays) {
-                        ForEach(AgentTokenDraft.validityOptions, id: \.self) { d in Text("\(d) dias").tag(d) }
+                        ForEach(AgentTokenDraft.validityOptions, id: \.self) { d in Text(L("ai.agents.days", d)).tag(d) }
                     }
                     .labelsHidden()
                     .frame(maxWidth: 140)
@@ -197,7 +197,7 @@ struct AIAgentsSettingsView: View {
                 HStack {
                     if let p = draft.problem { Text(p).font(.caption).foregroundStyle(theme.warning) }
                     Spacer()
-                    Button("Criar token") { Task { await mint() } }
+                    Button(L("ai.agents.create_token")) { Task { await mint() } }
                         .disabled(draft.problem != nil || loading)
                 }
             }
@@ -209,10 +209,10 @@ struct AIAgentsSettingsView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Image(systemName: "key.fill").foregroundStyle(theme.primary)
-                    Text("Token criado: \(m.agentToken.name)").font(.system(.body, design: .monospaced).weight(.semibold))
+                    Text(L("ai.agents.token_created", m.agentToken.name)).font(.system(.body, design: .monospaced).weight(.semibold))
                     Spacer()
                 }
-                Text("Copie agora: ele aparece só esta vez.")
+                Text(L("ai.agents.copy_now"))
                     .font(.caption).foregroundStyle(theme.warning)
                 HStack(spacing: 8) {
                     Text(m.token)
@@ -222,41 +222,41 @@ struct AIAgentsSettingsView: View {
                         .truncationMode(.middle)
                         .padding(6)
                         .background(RoundedRectangle(cornerRadius: 4).fill(theme.background))
-                    Button("Copiar") { copy(m.token) }
+                    Button(L("ai.agents.copy")) { copy(m.token) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("No terminal, registre o lumi no Claude Code:").font(.caption).foregroundStyle(theme.text.opacity(0.75))
+                    Text(L("ai.agents.register_mcp")).font(.caption).foregroundStyle(theme.text.opacity(0.75))
                     HStack(spacing: 8) {
                         Text(AIRules.mcpCommand)
                             .font(.system(size: 11.5, design: .monospaced))
                             .textSelection(.enabled)
                             .padding(6)
                             .background(RoundedRectangle(cornerRadius: 4).fill(theme.background))
-                        Button("Copiar") { copy(AIRules.mcpCommand) }
+                        Button(L("ai.agents.copy")) { copy(AIRules.mcpCommand) }
                     }
                     HStack(spacing: 8) {
-                        Button("Gravar para o lumi mcp") { writeFile(m) }
-                        Text("~/.config/lumi/agent-tokens.yaml (só você lê, 0600)")
+                        Button(L("ai.agents.write_file")) { writeFile(m) }
+                        Text(L("ai.agents.file_path"))
                             .font(.caption).foregroundStyle(theme.text.opacity(0.6))
                     }
                     if let fileStatus { Text(fileStatus).font(.caption).foregroundStyle(theme.text.opacity(0.75)) }
                 }
                 Hairline()
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Usar IA nos livros deste token?").font(.system(.body).weight(.semibold))
-                    Text("O conteúdo das notas que a IA ler vai para \(Self.providerName(m.agentToken.provider)). Você pode mudar isso a qualquer momento em Ajustes → IA.")
+                    Text(L("ai.agents.consent_title")).font(.system(.body).weight(.semibold))
+                    Text(L("ai.consent.body", Self.providerName(m.agentToken.provider)))
                         .font(.caption).foregroundStyle(theme.text.opacity(0.75))
                         .fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 8) {
-                        Button(m.agentToken.books == .all ? "Sempre (todos os livros)" : "Sempre nestes livros") { Task { await consent(m, .always) } }
-                        Button("Só desta vez") { Task { await consent(m, .once) } }
-                        Button("Não") { Task { await consent(m, .never) } }
+                        Button(m.agentToken.books == .all ? L("ai.agents.always_all") : L("ai.agents.always_these")) { Task { await consent(m, .always) } }
+                        Button(L("ai.consent.once")) { Task { await consent(m, .once) } }
+                        Button(L("ai.consent.never")) { Task { await consent(m, .never) } }
                     }
                     if let consentStatus { Text(consentStatus).font(.caption).foregroundStyle(theme.text.opacity(0.75)) }
                 }
                 HStack {
                     Spacer()
-                    Button("Concluído") {
+                    Button(L("ai.agents.done")) {
                         minted = nil
                         fileStatus = nil
                         consentStatus = nil
@@ -269,25 +269,25 @@ struct AIAgentsSettingsView: View {
     private var consentsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                heading("Consentimentos")
+                heading(L("ai.agents.consents"))
                 Spacer()
-                Button("Exportar…") { Task { await export() } }
-                Button("Apagar tudo", role: .destructive) { confirmErase = true }
+                Button(L("ai.agents.export")) { Task { await export() } }
+                Button(L("ai.agents.erase_all"), role: .destructive) { confirmErase = true }
                     .disabled(consents.isEmpty)
             }
             if consents.isEmpty, !loading {
-                Text("Nenhum consentimento: os agentes pedem antes de ler um livro.").font(.caption).foregroundStyle(theme.text.opacity(0.6))
+                Text(L("ai.agents.no_consents")).font(.caption).foregroundStyle(theme.text.opacity(0.6))
             }
             ForEach(consents) { c in
                 box {
                     HStack(spacing: 12) {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text("\(Self.providerName(c.provider)) · \(c.vaultID.map { appState.aiBookName($0) } ?? "todos os meus livros")")
+                            Text("\(Self.providerName(c.provider)) · \(c.vaultID.map { appState.aiBookName($0) } ?? L("ai.agents.all_my_books"))")
                                 .font(.system(.body, design: .monospaced)).foregroundStyle(theme.text)
                             Text(consentDetail(c)).font(.caption).foregroundStyle(theme.text.opacity(0.65))
                         }
                         Spacer()
-                        Button("Revogar") { Task { await deleteConsent(c) } }
+                        Button(L("ai.agents.revoke")) { Task { await deleteConsent(c) } }
                     }
                 }
             }
@@ -317,30 +317,30 @@ struct AIAgentsSettingsView: View {
     private func tokenSummary(_ t: AgentToken) -> String {
         let books: String
         switch t.books {
-        case .all: books = "todos os livros"
-        case .some(let ids): books = ids.count == 1 ? appState.aiBookName(ids[0]) : "\(ids.count) livros"
+        case .all: books = L("ai.agents.all_books")
+        case .some(let ids): books = ids.count == 1 ? appState.aiBookName(ids[0]) : L("ai.agents.n_books", ids.count)
         }
         return "\(t.runtime) · \(t.level.label) · \(books)"
     }
 
     private func tokenDates(_ t: AgentToken) -> String {
         var parts: [String] = []
-        if let e = t.expiresAt { parts.append("expira em \(e.formatted(date: .abbreviated, time: .omitted))") }
-        parts.append(t.lastUsedAt.map { "usado \($0.formatted(.relative(presentation: .named)))" } ?? "nunca usado")
+        if let e = t.expiresAt { parts.append(L("ai.agents.expires_on", L10n.date(e))) }
+        parts.append(t.lastUsedAt.map { L("ai.agents.used", L10n.relative($0)) } ?? L("ai.agents.never_used"))
         return parts.joined(separator: " · ")
     }
 
     private func consentDetail(_ c: AIConsent) -> String {
         var s = c.scopeLabel
-        if let e = c.expiresAt { s += " · até \(e.formatted(date: .omitted, time: .shortened))" }
-        if let u = c.updatedAt { s += " · \(u.formatted(date: .abbreviated, time: .omitted))" }
+        if let e = c.expiresAt { s += " · " + L("ai.agents.until", L10n.date(e, date: .omitted, time: .shortened)) }
+        if let u = c.updatedAt { s += " · " + L10n.date(u) }
         return s
     }
 
     static func providerName(_ p: String) -> String {
         switch p {
         case "anthropic": return "Anthropic"
-        case "apple": return "Apple (no aparelho)"
+        case "apple": return L("ai.agents.provider_apple")
         case "ollama": return "Ollama"
         default: return p
         }
@@ -351,7 +351,7 @@ struct AIAgentsSettingsView: View {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(s, forType: .string)
         #endif
-        appState.showToast("copiado")
+        appState.showToast(L("ai.toast.copied"))
     }
 
     // MARK: Actions
@@ -381,7 +381,7 @@ struct AIAgentsSettingsView: View {
             tokens = (try? await client.listAgentTokens()) ?? tokens
         } catch {
             if case .server(409, "too_many_tokens", _) = error {
-                self.error = "Limite de 20 tokens ativos: revogue um antes."
+                self.error = L("ai.agents.too_many_tokens")
             } else {
                 self.error = appState.describe(error)
             }
@@ -394,7 +394,7 @@ struct AIAgentsSettingsView: View {
         do {
             try await client.revokeAgentToken(id: t.id)
             tokens = (try? await client.listAgentTokens()) ?? tokens
-            appState.showToast("token revogado")
+            appState.showToast(L("ai.agents.token_revoked"))
         } catch {
             self.error = appState.describe(error)
         }
@@ -404,7 +404,7 @@ struct AIAgentsSettingsView: View {
         guard let account else { return }
         do {
             try AgentTokensFile.upsert(server: account.serverURL, token: m.token)
-            fileStatus = "Gravado. O lumi mcp usa este token para \(ServerURL.displayHost(account.serverURL))."
+            fileStatus = L("ai.agents.file_written", ServerURL.displayHost(account.serverURL))
         } catch {
             fileStatus = error.message
         }
@@ -422,7 +422,7 @@ struct AIAgentsSettingsView: View {
                     _ = try await client.setAIConsent(provider: m.agentToken.provider, vaultID: uuid, scope: scope)
                 }
             }
-            consentStatus = "Consentimento salvo: \(scope.label)."
+            consentStatus = L("ai.agents.consent_saved", scope.label)
             consents = (try? await client.listAIConsents()) ?? consents
         } catch {
             consentStatus = appState.describe(error)
@@ -444,7 +444,7 @@ struct AIAgentsSettingsView: View {
         do {
             let n = try await client.eraseAIConsents()
             consents = []
-            appState.showToast("\(n) consentimento\(n == 1 ? "" : "s") apagado\(n == 1 ? "" : "s")")
+            appState.showToast(L("ai.agents.consents_erased", n))
         } catch {
             self.error = appState.describe(error)
         }
@@ -461,7 +461,7 @@ struct AIAgentsSettingsView: View {
             panel.canCreateDirectories = true
             guard panel.runModal() == .OK, let url = panel.url else { return }
             try data.write(to: url, options: .atomic)
-            appState.showToast("exportado para \(url.lastPathComponent)")
+            appState.showToast(L("ai.agents.exported", url.lastPathComponent))
             #endif
         } catch let e as LumiAPIError {
             self.error = appState.describe(e)

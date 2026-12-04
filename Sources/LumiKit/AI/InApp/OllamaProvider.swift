@@ -24,16 +24,16 @@ public struct OllamaProvider: AIModelProvider {
     }
 
     public func availability() async -> AIAvailability {
-        guard let url = LumiAPIClient.endpoint(base, "/api/tags") else { return .unavailable("Endereço do Ollama inválido.") }
+        guard let url = LumiAPIClient.endpoint(base, "/api/tags") else { return .unavailable(L("ai.ollama.bad_url")) }
         var r = URLRequest(url: url)
         r.timeoutInterval = 3
         guard let (status, data) = try? await fetch.send(r), status == 200 else {
-            return .unavailable("O Ollama não respondeu em \(base.absoluteString). Abra o Ollama e tente de novo.")
+            return .unavailable(L("ai.ollama.no_answer", base.absoluteString))
         }
         let names = (try? JV.parse(data: data))?["models"]?.arr.compactMap { $0["name"]?.s.str } ?? []
         let want = model.contains(":") ? model : model + ":latest"
         guard names.contains(model) || names.contains(want) else {
-            return .unavailable("O modelo \(model) não está instalado. No Terminal: ollama pull \(model)")
+            return .unavailable(L("ai.ollama.model_missing", model))
         }
         return .available
     }
@@ -99,7 +99,7 @@ public struct OllamaProvider: AIModelProvider {
         let url = LumiAPIClient.endpoint(base, "/api/chat")
         return AsyncThrowingStream { cont in
             let task = Task {
-                guard let url else { cont.finish(throwing: AIProviderError.notConfigured("Endereço do Ollama inválido.")); return }
+                guard let url else { cont.finish(throwing: AIProviderError.notConfigured(L("ai.ollama.bad_url"))); return }
                 var req = URLRequest(url: url)
                 req.httpMethod = "POST"
                 req.timeoutInterval = 600
@@ -119,7 +119,7 @@ public struct OllamaProvider: AIModelProvider {
                     cont.finish()
                 } catch {
                     let e = aiProviderError(error)
-                    cont.finish(throwing: e == .network("") ? AIProviderError.network("o Ollama não respondeu") : e)
+                    cont.finish(throwing: e == .network("") ? AIProviderError.network(L("ai.ollama.no_answer_short")) : e)
                 }
             }
             cont.onTermination = { _ in task.cancel() }

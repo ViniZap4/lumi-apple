@@ -33,9 +33,9 @@ extension AppState {
             guard let self else { return }
             self.updateAIDockBadge()
             switch outcome {
-            case .approved: self.showToast("Aprovado: \(request.tokenName) pode continuar", tone: .success)
-            case .denied: self.showToast("Recusado: nada foi alterado", tone: .info)
-            case .gone: self.showToast("O pedido da IA expirou ou já foi decidido", tone: .info)
+            case .approved: self.showToast(L("ai.toast.approved", request.tokenName), tone: .success)
+            case .denied: self.showToast(L("ai.toast.denied"), tone: .info)
+            case .gone: self.showToast(L("ai.toast.gone"), tone: .info)
             }
         }
     }
@@ -92,7 +92,7 @@ extension AppState {
 
     /// Book name for a vault id (any account).
     func aiBookName(_ vaultID: String) -> String {
-        books.book(vaultID: vaultID)?.name ?? "livro"
+        books.book(vaultID: vaultID)?.name ?? L("ai.toast.book_fallback")
     }
 
     /// Note title when the book is the open one; the id otherwise (the
@@ -110,7 +110,7 @@ extension AppState {
         // An accepted `ga` proposal already offered its own undo.
         guard inAppAI.ownChangesets.remove(e.changesetID) == nil else { return }
         let text = AIRules.changesetToast(e) { [weak self] id in self?.aiNoteTitle(vaultID: e.vaultID, noteID: id) }
-        showToast(text, tone: .info, action: ShellToast.Action(title: "Desfazer alteração da IA") { [weak self] in
+        showToast(text, tone: .info, action: ShellToast.Action(title: L("ai.toast.undo_change")) { [weak self] in
             self?.revertAIChangeset(e, account: key)
         })
     }
@@ -123,7 +123,7 @@ extension AppState {
 
     func revertAIChangeset(id: String, account key: AccountKey) {
         guard let client = accounts.client(for: key) else {
-            showToast("Entre na conta para desfazer", tone: .warning)
+            showToast(L("ai.toast.sign_in_to_undo"), tone: .warning)
             return
         }
         let executor = OpsExecutorClient(client: client)
@@ -134,7 +134,7 @@ extension AppState {
                 if let err = r.firstError, !r.isPartial {
                     self.showToast(err.messagePT, tone: .warning)
                 } else {
-                    self.showToast(r.isPartial ? "Alteração da IA desfeita em parte" : "Alteração da IA desfeita", tone: .info)
+                    self.showToast(r.isPartial ? L("ai.toast.undone_partly") : L("ai.toast.undone"), tone: .info)
                 }
             } catch {
                 self?.showToast(Self.opsTransportMessage(error), tone: .warning)

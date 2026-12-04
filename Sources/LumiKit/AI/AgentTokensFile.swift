@@ -25,9 +25,9 @@ public enum AgentTokensFile {
 
         public var message: String {
             switch self {
-            case .notAgentToken: return "Só tokens de agente (lpk_) vão neste arquivo."
-            case .unrecognized(let line): return "agent-tokens.yaml tem um formato que o app não reconhece (linha \(line)); edite-o à mão."
-            case .io(let m): return "Não foi possível gravar agent-tokens.yaml: \(m)"
+            case .notAgentToken: return L("ai.tokens_file.not_agent_token")
+            case .unrecognized(let line): return L("ai.tokens_file.unrecognized", line)
+            case .io(let m): return L("ai.tokens_file.io", m)
             }
         }
     }
@@ -113,7 +113,7 @@ public enum AgentTokensFile {
             let tmp = dir.appendingPathComponent(".agent-tokens.\(UUID().uuidString).tmp")
             guard fm.createFile(atPath: tmp.path, contents: Data(render(entries).utf8),
                                 attributes: [.posixPermissions: 0o600]) else {
-                throw FileError.io("não foi possível criar o arquivo temporário")
+                throw FileError.io(L("ai.tokens_file.temp_failed"))
             }
             if rename(tmp.path, url.path) != 0 {
                 try? fm.removeItem(at: tmp)

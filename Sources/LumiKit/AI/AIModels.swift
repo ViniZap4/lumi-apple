@@ -53,17 +53,17 @@ public enum AgentScope: String, Sendable, CaseIterable, Identifiable, Codable {
 
     public var label: String {
         switch self {
-        case .read: return "leitura"
-        case .write: return "escrita"
-        case .destructive: return "destrutiva"
+        case .read: return L("ai.level.read")
+        case .write: return L("ai.level.write")
+        case .destructive: return L("ai.level.destructive")
         }
     }
 
     public var explanation: String {
         switch self {
-        case .read: return "Lê, lista e busca notas. Não escreve nada."
-        case .write: return "Também cria e edita notas (cada alteração pode ser desfeita)."
-        case .destructive: return "Também apaga e move. Apagar sempre pede a sua aprovação no app."
+        case .read: return L("ai.level.read.explanation")
+        case .write: return L("ai.level.write.explanation")
+        case .destructive: return L("ai.level.destructive.explanation")
         }
     }
 }
@@ -193,17 +193,17 @@ public enum AIPolicy: String, Sendable, CaseIterable, Identifiable, Codable {
 
     public var label: String {
         switch self {
-        case .off: return "Desligada"
-        case .read: return "Só leitura"
-        case .allowed: return "Leitura e escrita"
+        case .off: return L("ai.policy.off")
+        case .read: return L("ai.policy.read")
+        case .allowed: return L("ai.policy.allowed")
         }
     }
 
     public var explanation: String {
         switch self {
-        case .off: return "Nenhum agente de IA acessa este livro."
-        case .read: return "Agentes podem ler e buscar notas, mas não alterar nada."
-        case .allowed: return "Agentes podem ler e escrever. Apagar sempre pede aprovação de quem criou o agente, e toda alteração pode ser desfeita."
+        case .off: return L("ai.policy.off.explanation")
+        case .read: return L("ai.policy.read.explanation")
+        case .allowed: return L("ai.policy.allowed.explanation")
         }
     }
 }
@@ -262,9 +262,9 @@ public enum AIConsentScope: String, Sendable, CaseIterable, Codable {
     case always, once, never
     public var label: String {
         switch self {
-        case .always: return "Sempre"
-        case .once: return "Só desta vez"
-        case .never: return "Não"
+        case .always: return L("ai.consent.always")
+        case .once: return L("ai.consent.once")
+        case .never: return L("ai.consent.never")
         }
     }
 }

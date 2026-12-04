@@ -60,7 +60,7 @@ struct AIBookBanner: View {
                 .foregroundStyle(theme.text.opacity(0.72))
                 .lineLimit(1)
                 .truncationMode(.tail)
-            Button("Ajustes do livro") { appState.showBookSettings = true }
+            Button(L("ai.book.settings_button")) { appState.showBookSettings = true }
                 .buttonStyle(.borderless)
                 .font(ShellFont.chrome)
                 .foregroundStyle(theme.accent)
@@ -92,7 +92,7 @@ struct AIBookPolicySection: View {
     var body: some View {
         if !unsupported {
             VStack(alignment: .leading, spacing: 10) {
-                Text("IA neste livro")
+                Text(L("ai.book.title"))
                     .font(.system(.headline, design: .monospaced))
                     .foregroundStyle(theme.text)
                 if let view {
@@ -115,7 +115,7 @@ struct AIBookPolicySection: View {
             .foregroundStyle(theme.text.opacity(0.8))
             .fixedSize(horizontal: false, vertical: true)
         if let who = v.setByUsername, v.policy != nil {
-            Text("Definida por \(who)\(v.setAt.map { " em " + $0.formatted(date: .abbreviated, time: .omitted) } ?? "").")
+            Text(v.setAt.map { L("ai.book.set_by_on", who, L10n.date($0)) } ?? L("ai.book.set_by", who))
                 .font(.caption)
                 .foregroundStyle(theme.text.opacity(0.6))
         } else {
@@ -124,7 +124,7 @@ struct AIBookPolicySection: View {
                 .foregroundStyle(theme.text.opacity(0.6))
         }
         if canManage {
-            Picker("Política", selection: Binding(
+            Picker(L("ai.book.policy"), selection: Binding(
                 get: { v.policy.map(Choice.policy) ?? .standard },
                 set: { choice in Task { await save(choice) } }
             )) {
@@ -134,13 +134,13 @@ struct AIBookPolicySection: View {
             .pickerStyle(.radioGroup)
             .disabled(saving)
             if v.shared {
-                Text("Em livros compartilhados, todos os membros veem um aviso enquanto a IA estiver ativada. Cada pessoa ainda precisa dar o próprio consentimento.")
+                Text(L("ai.book.shared_notice"))
                     .font(.caption)
                     .foregroundStyle(theme.text.opacity(0.6))
                     .fixedSize(horizontal: false, vertical: true)
             }
         } else {
-            Text("Só quem administra o livro (vault.manage) muda esta opção.")
+            Text(L("ai.book.admins_only"))
                 .font(.caption)
                 .foregroundStyle(theme.text.opacity(0.6))
         }

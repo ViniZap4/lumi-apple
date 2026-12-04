@@ -32,10 +32,10 @@ public struct AIConversationPanel: View {
             header
             Hairline()
             if conversation.tainted, conversation.access == .write {
-                notice("Livro compartilhado: toda alteração da IA pede a sua aprovação.", icon: "person.2.fill", color: theme.warning)
+                notice(L("ai.chat.notice_shared"), icon: "person.2.fill", color: theme.warning)
             }
             if conversation.access == .read {
-                notice("A IA só pode ler este livro.", icon: "eye", color: theme.info)
+                notice(L("ai.chat.notice_read_only"), icon: "eye", color: theme.info)
             }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -56,7 +56,7 @@ public struct AIConversationPanel: View {
         .frame(minWidth: 340, idealWidth: 380, maxWidth: 460)
         .background(theme.overlayBackground)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Conversa com a IA")
+        .accessibilityLabel(L("ai.chat.a11y"))
     }
 
     private var header: some View {
@@ -70,15 +70,15 @@ public struct AIConversationPanel: View {
             if conversation.isRunning {
                 Text("\(conversation.toolCalls)/\(AIConversation.maxToolCalls)")
                     .font(ShellFont.small).foregroundStyle(theme.textDim)
-                    .help("Chamadas de ferramenta nesta resposta")
+                    .help(L("ai.chat.tool_calls_help"))
             }
             if let onUndoAll, !conversation.changesets.isEmpty {
-                Button("Desfazer alterações da IA", action: onUndoAll).controlSize(.small)
+                Button(L("ai.chat.undo_all"), action: onUndoAll).controlSize(.small)
             }
             Button(action: onClose) { Image(systemName: "xmark") }
                 .buttonStyle(.plain)
                 .foregroundStyle(theme.textDim)
-                .help("Fechar (a conversa para)")
+                .help(L("ai.chat.close_help"))
         }
         .padding(.horizontal, 12)
         .padding(.vertical, 9)
@@ -86,24 +86,24 @@ public struct AIConversationPanel: View {
 
     private var title: String {
         switch conversation.scope {
-        case .note(_, let t): return "IA · \(t)"
-        case .book: return "IA · livro inteiro"
+        case .note(_, let t): return L("ai.chat.title_note", t)
+        case .book: return L("ai.chat.title_book")
         }
     }
 
     private var empty: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text("Pergunte sobre \(conversationScopeNoun), peça um resumo ou uma alteração.")
+            Text(L("ai.chat.empty_ask", conversationScopeNoun))
                 .font(.system(size: 13)).foregroundStyle(theme.textDim)
-            Text("A IA lê as notas com as ferramentas do lumi e mostra cada passo aqui.")
+            Text(L("ai.chat.empty_detail"))
                 .font(.system(size: 12)).foregroundStyle(theme.textDim.opacity(0.8))
         }
         .fixedSize(horizontal: false, vertical: true)
     }
 
     private var conversationScopeNoun: String {
-        if case .note = conversation.scope { return "esta nota" }
-        return "este livro"
+        if case .note = conversation.scope { return L("ai.chat.scope_note") }
+        return L("ai.chat.scope_book")
     }
 
     private func notice(_ text: String, icon: String, color: Color) -> some View {
@@ -161,7 +161,7 @@ public struct AIConversationPanel: View {
                 Text(a.detail).font(ShellFont.small).foregroundStyle(theme.textDim).lineLimit(2)
             }
             if case let .awaitingApproval(w) = a.status, w.confirmationID != nil {
-                Text("Aprove ou recuse no pedido de confirmação do lumi.")
+                Text(L("ai.chat.approve_in_card"))
                     .font(.system(size: 11.5)).foregroundStyle(theme.warning)
             }
             if case let .failed(m) = a.status { Text(m).font(.system(size: 11.5)).foregroundStyle(theme.warning).fixedSize(horizontal: false, vertical: true) }
@@ -185,13 +185,13 @@ public struct AIConversationPanel: View {
 
     private func statusLabel(_ s: AIToolActivity.Status) -> String {
         switch s {
-        case .running: return "rodando"
-        case .awaitingApproval: return "aguardando você"
+        case .running: return L("ai.chat.status.running")
+        case .awaitingApproval: return L("ai.chat.status.awaiting")
         case .ok(let t): return t
-        case .failed: return "falhou"
-        case .refused: return "bloqueado"
-        case .denied: return "recusado"
-        case .cancelled: return "cancelado"
+        case .failed: return L("ai.chat.status.failed")
+        case .refused: return L("ai.chat.status.refused")
+        case .denied: return L("ai.chat.status.denied")
+        case .cancelled: return L("ai.chat.status.cancelled")
         }
     }
 
@@ -210,16 +210,16 @@ public struct AIConversationPanel: View {
             VStack(alignment: .leading, spacing: 8) {
                 HStack(spacing: 7) {
                     Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(theme.warning)
-                    Text("A IA quer alterar suas notas").font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
+                    Text(L("ai.confirm.title")).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
                 }
                 ForEach(AIConfirmationRequest.labels(reasons: wait.reasons, addsRemoteURLs: wait.addsRemoteURLs), id: \.self) {
                     Text("• " + $0).font(.system(size: 12)).foregroundStyle(theme.text.opacity(0.85))
                 }
                 HStack {
                     Spacer()
-                    Button("Recusar") { approval.deny() }.keyboardShortcut(.cancelAction)
+                    Button(L("ai.confirm.deny")) { approval.deny() }.keyboardShortcut(.cancelAction)
                     Button { approval.approve() } label: {
-                        Text("Aprovar")
+                        Text(L("ai.confirm.approve"))
                             .font(.system(size: 13, weight: .semibold))
                             .padding(.horizontal, 14).padding(.vertical, 5)
                             .foregroundStyle(armed ? Color.white : theme.text.opacity(0.45))
@@ -230,7 +230,7 @@ public struct AIConversationPanel: View {
                     .focusable(false)
                     .focusEffectDisabled()
                     .disabled(!armed)
-                    .help("Clique para aprovar (o teclado não aprova)")
+                    .help(L("ai.confirm.click_help"))
                 }
             }
             .padding(12)
@@ -241,16 +241,16 @@ public struct AIConversationPanel: View {
 
     private var input: some View {
         HStack(spacing: 8) {
-            TextField(conversation.isRunning ? "A IA está trabalhando…" : "Pergunte ou peça algo", text: $draft, axis: .vertical)
+            TextField(conversation.isRunning ? L("ai.chat.working") : L("ai.chat.placeholder"), text: $draft, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .lineLimit(1...5)
                 .disabled(conversation.isRunning)
                 .onSubmit(onSend)
             if conversation.isRunning {
-                Button("Parar") { conversation.cancel() }
+                Button(L("ai.chat.stop")) { conversation.cancel() }
                     .keyboardShortcut(".", modifiers: .command)
-                    .help("Cancelar (⌘.)")
+                    .help(L("ai.chat.stop_help"))
             } else {
                 Button(action: onSend) { Image(systemName: "arrow.up.circle.fill").font(.system(size: 18)) }
                     .buttonStyle(.plain)

@@ -167,23 +167,23 @@ public enum InicioMenu {
             guard let e = entry else { return [] }
             let it = e.item
             let marker = (it.kind == "task" || it.kind == "card") && it.addr != nil
-            var out = [InicioMenuEntry(.open, "Abrir", key: "⏎"), InicioMenuEntry(.split, "Abrir ao lado", key: "o")]
-            if e.linkedEntry != nil { out.append(InicioMenuEntry(.linked, "Abrir nota", key: "n")) }
-            if e.togglable { out.append(InicioMenuEntry(.toggle, it.done ? "Reabrir" : "Concluir", key: "x", disabled: readOnly)) }
-            if marker { out.append(InicioMenuEntry(.status, "Mudar status…", key: "s", disabled: readOnly)) }
+            var out = [InicioMenuEntry(.open, L("home.menu.open"), key: "⏎"), InicioMenuEntry(.split, L("home.menu.open_beside"), key: "o")]
+            if e.linkedEntry != nil { out.append(InicioMenuEntry(.linked, L("home.menu.open_note"), key: "n")) }
+            if e.togglable { out.append(InicioMenuEntry(.toggle, it.done ? L("home.menu.reopen") : L("home.menu.complete"), key: "x", disabled: readOnly)) }
+            if marker { out.append(InicioMenuEntry(.status, L("home.menu.change_status"), key: "s", disabled: readOnly)) }
             if it.kind != "daily" {
                 let overdue = it.overdue || (!today.isEmpty && (e.day.map { $0 < today } ?? false))
-                if overdue { out.append(InicioMenuEntry(.reschedule(.today), "Reagendar para hoje", key: "h", disabled: readOnly)) }
-                out.append(InicioMenuEntry(.reschedule(.tomorrow), "Reagendar para amanhã", key: "a", disabled: readOnly))
-                out.append(InicioMenuEntry(.reschedule(.nextWeek), "Reagendar para a próxima semana", key: "w", disabled: readOnly))
+                if overdue { out.append(InicioMenuEntry(.reschedule(.today), L("home.menu.reschedule_today"), key: "h", disabled: readOnly)) }
+                out.append(InicioMenuEntry(.reschedule(.tomorrow), L("home.menu.reschedule_tomorrow"), key: "a", disabled: readOnly))
+                out.append(InicioMenuEntry(.reschedule(.nextWeek), L("home.menu.reschedule_next_week"), key: "w", disabled: readOnly))
             }
-            out.append(InicioMenuEntry(.promote, "Transformar em nota", key: "t", disabled: readOnly || !marker))
+            out.append(InicioMenuEntry(.promote, L("home.menu.promote"), key: "t", disabled: readOnly || !marker))
             return out
         case .recentes:
-            return [InicioMenuEntry(.open, "Abrir", key: "⏎"), InicioMenuEntry(.split, "Abrir ao lado", key: "o"),
-                    InicioMenuEntry(.recentsBook, "Recentes só deste livro", key: "b")]
+            return [InicioMenuEntry(.open, L("home.menu.open"), key: "⏎"), InicioMenuEntry(.split, L("home.menu.open_beside"), key: "o"),
+                    InicioMenuEntry(.recentsBook, L("home.menu.recents_only_book"), key: "b")]
         case .livros:
-            return [InicioMenuEntry(.open, "Abrir o livro", key: "⏎"), InicioMenuEntry(.recentsBook, "Recentes deste livro", key: "b")]
+            return [InicioMenuEntry(.open, L("home.menu.open_book"), key: "⏎"), InicioMenuEntry(.recentsBook, L("home.menu.recents_book"), key: "b")]
         case .acoes:
             return []
         }
@@ -204,7 +204,7 @@ public enum InicioMenu {
             let on = m.symbol.str == modifier
             out.append(InicioMenuEntry(.setModifier(on ? "" : m.symbol.str), m.name.str, key: m.symbol.str, checked: on))
         }
-        if !modifier.isEmpty { out.append(InicioMenuEntry(.setModifier(""), "Sem modificador", key: "0")) }
+        if !modifier.isEmpty { out.append(InicioMenuEntry(.setModifier(""), L("home.menu.no_modifier"), key: "0")) }
         return out
     }
 }
