@@ -63,7 +63,7 @@ struct NoteTitleControl: View {
                 .layoutPriority(-1)
             }
             if appState.renamingTitle {
-                TextField("title", text: $draft)
+                TextField(L("shell.notebar.title_placeholder"), text: $draft)
                     .textFieldStyle(.plain)
                     .font(ShellFont.chromeBold)
                     .foregroundStyle(theme.text)
@@ -106,7 +106,7 @@ struct NoteTitleControl: View {
                 }
                 .buttonStyle(.plain)
                 .onHover { hoverTitle = $0 }
-                .help(canWrite ? "Rename" : "")
+                .help(canWrite ? L("shell.notebar.rename") : "")
                 .hintTarget("notebar:title") { beginRename() }
                 .padding(.horizontal, -6)
             }
@@ -163,14 +163,14 @@ struct NoteBarActions: View {
             if let id = publishNoteID {
                 let on = appState.remoteVaultsStore.publishFlags[id] == true
                 iconButton(on ? "globe.americas.fill" : "globe.americas", active: on,
-                           help: on ? "Publicada no espelho público — clique para despublicar" : "Publicar esta nota no espelho público",
+                           help: on ? L("shell.notebar.published") : L("shell.notebar.publish"),
                            id: "notebar:publish") {
                     Task {
                         do {
                             try await appState.remoteVaultsStore.setNotePublish(noteID: id, publish: !on)
-                            appState.showToast(on ? "nota despublicada" : "nota marcada para publicar", tone: .info)
+                            appState.showToast(on ? L("shell.notebar.unpublished_toast") : L("shell.notebar.publish_toast"), tone: .info)
                         } catch {
-                            appState.showToast("não foi possível alterar a publicação — \(appState.describe(error))", tone: .warning)
+                            appState.showToast(L("shell.notebar.publish_failed", appState.describe(error)), tone: .warning)
                         }
                     }
                 }
@@ -181,18 +181,18 @@ struct NoteBarActions: View {
                 selection: appState.noteViewMode,
                 canEdit: canWrite
             ) { appState.setNoteViewMode($0) }
-            .help("Reading ⇄ editing (⌘E) · ⌥⌘L Live · ⌥⌘S Source")
+            .help(L("shell.notebar.mode_help"))
             // Like the switch and ⌘E: a board / canvas goes Reading ⇄
             // Edit (never Source), a markdown note Reading ⇄ editing.
             .hintTarget("notebar:mode") { appState.toggleEditing() }
 
             iconButton(appState.splitPreviewShown ? "rectangle.split.2x1.fill" : "rectangle.split.2x1",
                        active: appState.splitPreviewShown && appState.noteViewMode == .source,
-                       help: "Preview beside source (\\p · ⌥⌘P · :preview split)", id: "notebar:split") {
+                       help: L("shell.notebar.split_help"), id: "notebar:split") {
                 appState.toggleSplitPreview()
             }
             .disabled(!canWrite)
-            iconButton("slider.horizontal.3", active: false, help: "Settings (⌘, · :settings)", id: "notebar:settings") {
+            iconButton("slider.horizontal.3", active: false, help: L("shell.notebar.settings_help"), id: "notebar:settings") {
                 appState.showSettings = true
             }
             if appState.isSplit {
@@ -203,9 +203,9 @@ struct NoteBarActions: View {
             }
             if editing {
                 Rectangle().fill(theme.border.opacity(0.6)).frame(width: 1, height: 16).padding(.horizontal, 4)
-                Button("Done") { appState.setEditing(false) }
+                Button(L("shell.notebar.done")) { appState.setEditing(false) }
                     .controlSize(.small)
-                    .help("Done (:q · ⌘E)")
+                    .help(L("shell.notebar.done_help"))
                     .hintTarget("notebar:done") { appState.setEditing(false) }
             }
         }
@@ -278,6 +278,6 @@ struct NoteModeSwitch: View {
         .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.text.opacity(0.06)))
         .animation(appState.animation(.fast), value: selection)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("View")
+        .accessibilityLabel(L("shell.notebar.view_a11y"))
     }
 }

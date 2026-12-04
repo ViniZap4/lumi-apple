@@ -29,7 +29,7 @@ extension AppState {
     /// `⌃w z`, `:zoom`, the header button, a double-click on the header.
     func toggleZoom(_ leaf: PaneLeafID? = nil) {
         guard isSplit else {
-            showToast("one pane — nothing to zoom (⌃w v splits)")
+            showToast(L("panes.toast.nothing_to_zoom"))
             return
         }
         let target = leaf ?? focusedLeaf

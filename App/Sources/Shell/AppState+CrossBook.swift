@@ -270,7 +270,7 @@ extension AppState {
             return
         }
         guard books.book(bookID) != nil else {
-            showToast("Esse livro não está mais neste aparelho.", tone: .warning)
+            showToast(L("panes.toast.book_gone"), tone: .warning)
             return
         }
         guard isNoteOpen else {
@@ -285,7 +285,7 @@ extension AppState {
     /// that book (the primary always shows the open book's note).
     func openNoteInOwnBook(_ bookID: String, path: String) {
         guard let book = books.book(bookID) else {
-            showToast("Esse livro não está mais neste aparelho.", tone: .warning)
+            showToast(L("panes.toast.book_gone"), tone: .warning)
             return
         }
         Task { @MainActor in
@@ -294,7 +294,7 @@ extension AppState {
             } else {
                 await selectBook(book, explore: false)
             }
-            if !openNote(atPath: path) { showToast("Nota não encontrada: \(NoteTree.stem(path))", tone: .warning) }
+            if !openNote(atPath: path) { showToast(L("panes.toast.note_not_found", NoteTree.stem(path)), tone: .warning) }
         }
     }
 

@@ -135,13 +135,13 @@ public enum HoverPreview {
     public static func updatedLabel(_ date: Date?, now: Date = Date()) -> String {
         guard let date else { return "" }
         let s = max(0, Int((now.timeIntervalSince(date)).rounded()))
-        if s < 45 { return "just now" }
+        if s < 45 { return L("links.updated.just_now") }
         let m = Int((Double(s) / 60).rounded())
-        if m < 60 { return "\(m) min ago" }
+        if m < 60 { return L("links.updated.minutes", m) }
         let h = Int((Double(m) / 60).rounded())
-        if h < 24 { return "\(h) h ago" }
+        if h < 24 { return L("links.updated.hours", h) }
         let d = Int((Double(h) / 24).rounded())
-        if d < 14 { return "\(d) \(d == 1 ? "day" : "days") ago" }
+        if d < 14 { return L("links.updated.days", d) }
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")

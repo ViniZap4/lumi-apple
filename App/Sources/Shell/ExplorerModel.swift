@@ -26,19 +26,19 @@ final class ExplorerModel {
 
         var label: String {
             switch kind {
-            case .create: return "new"
-            case .createBoard: return "new board"
-            case .rename: return "rename"
-            case .filter: return "filter"
+            case .create: return L("explorer.prompt.new")
+            case .createBoard: return L("explorer.prompt.new_board")
+            case .rename: return L("explorer.prompt.rename")
+            case .filter: return L("explorer.prompt.filter")
             }
         }
 
         var hint: String {
             switch kind {
-            case .create: return "name · a/b/name makes folders · trailing / makes a folder"
-            case .createBoard: return "board name · a/b/name · lanes A fazer, Fazendo, Feito"
-            case .rename: return "new name"
-            case .filter: return "type to narrow · ⏎ keep · ⎋ clear"
+            case .create: return L("explorer.prompt.new_hint")
+            case .createBoard: return L("explorer.prompt.new_board_hint")
+            case .rename: return L("explorer.prompt.rename_hint")
+            case .filter: return L("explorer.prompt.filter_hint")
             }
         }
     }

@@ -63,9 +63,9 @@ extension AppState {
 
     private func movePrompt(verb: String, from: String, to: String, links: Int, notes: Int,
                             run: @escaping @MainActor (Bool) -> Void) -> LinksPrompt {
-        LinksPrompt(title: "\(verb) “\(NoteTree.stem(from))”",
+        LinksPrompt(title: L("links.move.title", verb, NoteTree.stem(from)),
                     summary: "\(from) → \(to)",
-                    toggle: "Atualizar \(Self.linkCount(links)) em \(Self.noteCount(notes))",
+                    toggle: L("links.move.toggle", Self.linkCount(links), Self.noteCount(notes)),
                     confirm: verb, run: run)
     }
 
@@ -82,7 +82,7 @@ extension AppState {
         flushLocalDocs()
         let plan: LinkPlan
         do { plan = try localMovePlan(root: root, from: from, to: to) } catch {
-            showToast((error as? OpError)?.messagePT ?? "não deu para mover", tone: .warning)
+            showToast((error as? OpError)?.messagePT ?? L("links.move.failed"), tone: .warning)
             return
         }
         var done: [LinkPlan.NoteEdits] = []
@@ -94,8 +94,8 @@ extension AppState {
             return
         }
         let links = done.reduce(0) { $0 + $1.edits.count }
-        showToast("“\(NoteTree.stem(to))” em \(NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/") · \(Self.linkCount(links)) atualizados",
-                  tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+        showToast(L("links.move.done_local", NoteTree.stem(to), NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/", Self.linkCount(links)),
+                  tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
                       guard let self, self.moveLocalFile(root: root, from: to, to: from) else { return }
                       self.undoLocalLinkEdits(done.map { var x = $0; x.moveTo = nil; return x })
                   })
@@ -106,12 +106,12 @@ extension AppState {
     func moveLocalFile(root: URL, from: String, to: String) -> Bool {
         guard let src = try? LumiOpenURL.localNoteURL(from, in: root),
               let dst = try? LumiOpenURL.localNoteURL(to, in: root) else {
-            showToast("caminho inválido", tone: .warning)
+            showToast(L("links.move.invalid_path"), tone: .warning)
             return false
         }
         let fm = FileManager.default
         guard !fm.fileExists(atPath: dst.path) else {
-            showToast("já existe \(to)", tone: .warning)
+            showToast(L("links.move.exists", to), tone: .warning)
             return false
         }
         if selectedEntry?.relativePath == from { closePrimaryNoteForRemoval() }
@@ -148,9 +148,9 @@ extension AppState {
             await then?()
             let rw = r.results.first?.result?["rewritten"]?.arr ?? []
             let links = rw.reduce(0) { $0 + Int($1["count"]?.n ?? 0) }
-            let text = "“\(NoteTree.stem(to))” movida" + (links > 0 ? " · \(Self.linkCount(links)) atualizados" : "")
+            let text = links > 0 ? L("links.move.moved_links", NoteTree.stem(to), Self.linkCount(links)) : L("links.move.moved", NoteTree.stem(to))
             if let cs = r.changesetID {
-                self.showToast(text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+                self.showToast(text, tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
                     self?.revertChangeset(cs, vaultID: vaultID, notes: [])
                     Task { @MainActor [weak self] in
                         try? await Task.sleep(for: .milliseconds(600))

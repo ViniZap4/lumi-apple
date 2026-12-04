@@ -277,10 +277,10 @@ extension AppState {
             // Selection (or the current find match, which is selected),
             // else the whole note.
             if MarkdownReading.copySelection(in: view) {
-                showToast("copied selection")
+                showToast(L("panes.toast.copied_selection"))
             } else {
                 copyToPasteboard(openNoteText)
-                showToast("copied the note")
+                showToast(L("panes.toast.copied_note"))
             }
         case .hints: startHints()
         case .clearOrBack:
@@ -306,13 +306,13 @@ extension AppState {
     /// `⌃h⌃l panes` (or `⌃h books`) when a pane key does something here.
     var paneLegendItem: LegendItem? {
         guard preferences.ctrlHJKLPanes else { return nil }
-        if isSplit { return LegendItem("⌃h⌃j⌃k⌃l", "panes") }
+        if isSplit { return LegendItem("⌃h⌃j⌃k⌃l", L("keys.panes")) }
         let layout = paneLayout
-        if layout.preview == .tabbed { return LegendItem("⌃j ⌃k", "source/preview") }
-        if layout.preview == .beside, focusedPane == .editor { return LegendItem("⌃l", "read preview") }
-        if PaneGraph.panes(layout).count > 1 { return LegendItem("⌃h ⌃l", "panes") }
-        if layout.main != nil, layout.sidebarAvailable { return LegendItem("⌃h", "books") }
-        if isNoteOpen { return LegendItem("⌃w v", "split") }
+        if layout.preview == .tabbed { return LegendItem("⌃j ⌃k", L("keys.source_preview")) }
+        if layout.preview == .beside, focusedPane == .editor { return LegendItem("⌃l", L("keys.read_preview")) }
+        if PaneGraph.panes(layout).count > 1 { return LegendItem("⌃h ⌃l", L("keys.panes")) }
+        if layout.main != nil, layout.sidebarAvailable { return LegendItem("⌃h", L("keys.books")) }
+        if isNoteOpen { return LegendItem("⌃w v", L("keys.split")) }
         return nil
     }
 }

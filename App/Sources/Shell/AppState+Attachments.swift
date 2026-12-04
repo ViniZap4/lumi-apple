@@ -90,7 +90,7 @@ extension AppState {
                 return .file(root.appendingPathComponent(path))
             }.value
         case let .remote(_, store)?:
-            guard let a = await store.attachments() else { return .failed("sem conexão com o servidor") }
+            guard let a = await store.attachments() else { return .failed(L("shell.attach.no_connection")) }
             switch await a.load(written, notePath: notePath) {
             case let .data(d, path, _): return .data(d, ext: (path as NSString).pathExtension)
             case let .missing(n): return .missing(n)
@@ -138,7 +138,7 @@ extension AppState {
         case .remote:
             guard !book.store.selectedVaultIsMirror else { throw .forbidden("mirror_read_only") }
             guard can(NoteCapability.create, inBook: book.id) else { throw .forbidden("capability_missing") }
-            guard let a = await book.store.attachments() else { throw .network("sem conta") }
+            guard let a = await book.store.attachments() else { throw .network(L("shell.attach.no_account")) }
             let path = try await a.client.upload(name: name, data: data)
             await a.invalidateList()
             return path
@@ -157,7 +157,7 @@ extension AppState {
             do throws(AttachmentError) {
                 return try await self.uploadAttachment(name: name, data: data, book: book)
             } catch {
-                self.showToast("Não deu para enviar \(name): \(error.message)", tone: .warning)
+                self.showToast(L("shell.attach.upload_failed", name, error.message), tone: .warning)
                 return nil
             }
         }
@@ -171,7 +171,7 @@ extension AppState {
             do throws(AttachmentError) {
                 return try await self.uploadAttachment(name: name, data: data)
             } catch {
-                self.showToast("Não deu para enviar \(name): \(error.message)", tone: .warning)
+                self.showToast(L("shell.attach.upload_failed", name, error.message), tone: .warning)
                 return nil
             }
         }

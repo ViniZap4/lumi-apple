@@ -17,28 +17,28 @@ public struct SuggestSnippet: Sendable, Hashable {
 
 extension SuggestProviders {
     /// Built-in snippets, in table order (verbatim from the vectors).
-    public static let snippetList: [SuggestSnippet] = [
-        SuggestSnippet(keyword: "table", label: "Tabela", aliases: ["tabela", "grid"],
+    public static var snippetList: [SuggestSnippet] { [
+        SuggestSnippet(keyword: "table", label: L("shell.suggest.snippet.table"), aliases: ["tabela", "grid"],
                        body: "| Coluna 1 | Coluna 2 |\n| -------- | -------- |\n| $0         |          |", lineStart: true),
-        SuggestSnippet(keyword: "callout", label: "Callout", aliases: ["destaque", "admonition"], body: "> [!note] $0", lineStart: true),
-        SuggestSnippet(keyword: "code", label: "Bloco de código", aliases: ["codigo", "bloco", "fence"], body: "```$0\n\n```", lineStart: true),
-        SuggestSnippet(keyword: "task", label: "Tarefa", aliases: ["tarefa", "todo", "checkbox"], body: "- [ ] $0", lineStart: true),
-        SuggestSnippet(keyword: "heading1", label: "Título 1", aliases: ["h1"], body: "# $0", lineStart: true),
-        SuggestSnippet(keyword: "heading2", label: "Título 2", aliases: ["h2"], body: "## $0", lineStart: true),
-        SuggestSnippet(keyword: "heading3", label: "Título 3", aliases: ["h3"], body: "### $0", lineStart: true),
-        SuggestSnippet(keyword: "quote", label: "Citação", aliases: ["citacao", "blockquote"], body: "> $0", lineStart: true),
-        SuggestSnippet(keyword: "divider", label: "Divisor", aliases: ["hr", "linha", "separador"], body: "---\n$0", lineStart: true),
-        SuggestSnippet(keyword: "link", label: "Link", aliases: [], body: "[$0]()", lineStart: false),
-        SuggestSnippet(keyword: "wikilink", label: "Link para nota", aliases: ["nota", "wiki"], body: "[[$0", lineStart: false),
-        SuggestSnippet(keyword: "image", label: "Imagem / embed", aliases: ["imagem", "embed", "midia"], body: "![[$0", lineStart: false),
-        SuggestSnippet(keyword: "date", label: "Data de hoje", aliases: ["data", "hoje", "today"], body: "{{date}}", lineStart: false),
-        SuggestSnippet(keyword: "time", label: "Hora", aliases: ["hora"], body: "{{time}}", lineStart: false),
-        SuggestSnippet(keyword: "now", label: "Data e hora", aliases: ["agora", "datetime"], body: "{{date}} {{time}}", lineStart: false),
-        SuggestSnippet(keyword: "math", label: "Bloco de matemática", aliases: ["matematica", "latex", "formula"],
+        SuggestSnippet(keyword: "callout", label: L("shell.suggest.snippet.callout"), aliases: ["destaque", "admonition"], body: "> [!note] $0", lineStart: true),
+        SuggestSnippet(keyword: "code", label: L("shell.suggest.snippet.code"), aliases: ["codigo", "bloco", "fence"], body: "```$0\n\n```", lineStart: true),
+        SuggestSnippet(keyword: "task", label: L("shell.suggest.snippet.task"), aliases: ["tarefa", "todo", "checkbox"], body: "- [ ] $0", lineStart: true),
+        SuggestSnippet(keyword: "heading1", label: L("shell.suggest.snippet.heading1"), aliases: ["h1"], body: "# $0", lineStart: true),
+        SuggestSnippet(keyword: "heading2", label: L("shell.suggest.snippet.heading2"), aliases: ["h2"], body: "## $0", lineStart: true),
+        SuggestSnippet(keyword: "heading3", label: L("shell.suggest.snippet.heading3"), aliases: ["h3"], body: "### $0", lineStart: true),
+        SuggestSnippet(keyword: "quote", label: L("shell.suggest.snippet.quote"), aliases: ["citacao", "blockquote"], body: "> $0", lineStart: true),
+        SuggestSnippet(keyword: "divider", label: L("shell.suggest.snippet.divider"), aliases: ["hr", "linha", "separador"], body: "---\n$0", lineStart: true),
+        SuggestSnippet(keyword: "link", label: L("shell.suggest.snippet.link"), aliases: [], body: "[$0]()", lineStart: false),
+        SuggestSnippet(keyword: "wikilink", label: L("shell.suggest.snippet.wikilink"), aliases: ["nota", "wiki"], body: "[[$0", lineStart: false),
+        SuggestSnippet(keyword: "image", label: L("shell.suggest.snippet.image"), aliases: ["imagem", "embed", "midia"], body: "![[$0", lineStart: false),
+        SuggestSnippet(keyword: "date", label: L("shell.suggest.snippet.date"), aliases: ["data", "hoje", "today"], body: "{{date}}", lineStart: false),
+        SuggestSnippet(keyword: "time", label: L("shell.suggest.snippet.time"), aliases: ["hora"], body: "{{time}}", lineStart: false),
+        SuggestSnippet(keyword: "now", label: L("shell.suggest.snippet.now"), aliases: ["agora", "datetime"], body: "{{date}} {{time}}", lineStart: false),
+        SuggestSnippet(keyword: "math", label: L("shell.suggest.snippet.math"), aliases: ["matematica", "latex", "formula"],
                        body: "$$\n$0\n$$", lineStart: true),
-        SuggestSnippet(keyword: "mermaid", label: "Diagrama mermaid", aliases: ["diagrama"], body: "```mermaid\n$0\n```", lineStart: true),
-        SuggestSnippet(keyword: "footnote", label: "Nota de rodapé", aliases: ["rodape"], body: "[^$0]", lineStart: false),
-    ]
+        SuggestSnippet(keyword: "mermaid", label: L("shell.suggest.snippet.mermaid"), aliases: ["diagrama"], body: "```mermaid\n$0\n```", lineStart: true),
+        SuggestSnippet(keyword: "footnote", label: L("shell.suggest.snippet.footnote"), aliases: ["rodape"], body: "[^$0]", lineStart: false),
+    ] }
 
     private static let snippetRE = re(#"(?:^|(?<=\s))/(\p{L}[\p{L}\p{M}\p{N}]*)$"#)
     private static let snippetBareRE = re(#"(?:^|(?<=\s))/$"#)
@@ -178,7 +178,7 @@ extension SuggestProviders {
             for n in 1..<closer.count where inp.before.hasSuffix(String(closer[0..<n])) { return nil }
         }
         let caret = o.kind == .label ? 2 : nil
-        return SuggestItem(kind: .closer, label: "Fechar " + o.closer, detail: o.name, insert: o.closer,
+        return SuggestItem(kind: .closer, label: L("shell.suggest.close", o.closer), detail: o.name, insert: o.closer,
                            caret: caret, reopen: o.kind == .label)
     }
 }
@@ -204,16 +204,16 @@ public enum SuggestOpeners {
 
     static func name(_ kind: Kind, _ marker: String) -> String {
         switch kind {
-        case .code: return "código"
-        case .math: return "matemática"
-        case .label, .dest, .wiki: return "link"
-        case .footnote: return "nota de rodapé"
+        case .code: return L("shell.suggest.opener.code")
+        case .math: return L("shell.suggest.opener.math")
+        case .label, .dest, .wiki: return L("shell.suggest.opener.link")
+        case .footnote: return L("shell.suggest.opener.footnote")
         case .delimiter:
             switch marker {
-            case "**", "__": return "negrito"
-            case "*", "_": return "itálico"
-            case "==": return "marcado"
-            default: return "riscado"
+            case "**", "__": return L("shell.suggest.opener.bold")
+            case "*", "_": return L("shell.suggest.opener.italic")
+            case "==": return L("shell.suggest.opener.mark")
+            default: return L("shell.suggest.opener.strike")
             }
         }
     }

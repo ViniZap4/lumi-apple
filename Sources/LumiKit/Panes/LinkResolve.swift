@@ -201,6 +201,6 @@ public struct LinkBookIndex: Sendable {
 extension LinkRouting {
     /// "Ambíguo: 2 notas com este nome — converter em link explícito".
     public static func ambiguityNotice(count: Int) -> String {
-        "Ambíguo: \(count) notas com este nome — converter em link explícito"
+        L("links.ambiguous", count)
     }
 }

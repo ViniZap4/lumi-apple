@@ -50,7 +50,7 @@ public struct LinksPreviewView: View {
             if !skipped.isEmpty { skippedList }
             HStack(spacing: 8) {
                 Spacer()
-                Button("Cancelar", role: .cancel, action: onCancel)
+                Button(L("links.prompt.cancel"), role: .cancel, action: onCancel)
                     .keyboardShortcut(.cancelAction)
                 Button(confirm) { onConfirm(toggleOn) }
                     .keyboardShortcut(.defaultAction)
@@ -63,7 +63,7 @@ public struct LinksPreviewView: View {
 
     private var skippedList: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(skipped.count == 1 ? "1 link fica como está" : "\(skipped.count) links ficam como estão")
+            Text(L("links.prompt.skipped", skipped.count))
                 .font(ShellFont.small)
                 .foregroundStyle(theme.warning)
             ScrollView {

@@ -28,7 +28,7 @@ extension AppState {
         var out: [BookGroup] = []
         let local = all.filter { $0.kind == .local }
         if !local.isEmpty {
-            out.append(BookGroup(id: "local", title: "Este Mac", subtitle: "pastas neste Mac", icon: "laptopcomputer",
+            out.append(BookGroup(id: "local", title: L("explorer.group.local"), subtitle: L("explorer.group.local_sub"), icon: "laptopcomputer",
                                  books: local, signedIn: true))
         }
         var seen = Set<String>()
@@ -42,7 +42,7 @@ extension AppState {
         }
         let orphans = all.filter { $0.kind == .bound && !seen.contains($0.accountKey?.description ?? "") }
         if !orphans.isEmpty {
-            out.append(BookGroup(id: "other", title: "Outras contas", subtitle: "sem sessão neste Mac",
+            out.append(BookGroup(id: "other", title: L("explorer.group.other"), subtitle: L("explorer.group.other_sub"),
                                  icon: "person.crop.circle.badge.questionmark", books: orphans, signedIn: false))
         }
         return out
@@ -223,7 +223,7 @@ struct FloatingExplorerOverlay: View {
     var body: some View {
         GeometryReader { geo in
             let compact = geo.size.width < 720
-            FloatingPanel(title: appState.openBook?.name ?? "explorer", path: path, hints: [], compact: compact,
+            FloatingPanel(title: appState.openBook?.name ?? L("explorer.title"), path: path, hints: [], compact: compact,
                           origin: UnitPoint(x: 0.12, y: 0), icon: BooksShelf.symbol(.book),
                           onDismiss: { appState.closeFloatingExplorer() }) {
                 ExplorerColumns(floating: true)
@@ -242,7 +242,7 @@ struct FloatingExplorerOverlay: View {
     private var path: String {
         let dir = appState.explorer.nav.dir
         let filter = appState.explorer.nav.filter
-        return "/" + dir + (filter.isEmpty ? "" : "  filter: \(filter)")
+        return "/" + dir + (filter.isEmpty ? "" : L("explorer.filter_suffix", filter))
     }
 }
 
@@ -251,7 +251,7 @@ enum BookStatusStyle {
     /// The hero's account line: `user@host`, or this Mac and the folder.
     static func accountLine(_ book: Book) -> String {
         if book.kind == .local {
-            return "este Mac" + (book.path.map { " · " + ($0 as NSString).abbreviatingWithTildeInPath } ?? "")
+            return L("explorer.this_mac") + (book.path.map { " · " + ($0 as NSString).abbreviatingWithTildeInPath } ?? "")
         }
         return "\(book.account ?? "")@\(book.serverURL.map(ServerURL.displayHost) ?? "")"
     }

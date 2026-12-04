@@ -320,7 +320,7 @@ struct StructuredPane: View {
         let ctx = context, host = self.host
         return .session(acquire: {
             guard let h = ctx.acquireSession(host), let s = h.structured else {
-                return .failure(StructuredSessionError("Live editing is not available for this note."))
+                return .failure(StructuredSessionError(L("panes.live_unavailable")))
             }
             ctx.retain(host, h)
             return .success(s)

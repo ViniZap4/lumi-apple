@@ -48,11 +48,11 @@ public enum PaneDropZone: String, Sendable, Hashable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .left: return "Open left"
-        case .right: return "Open right"
-        case .top: return "Open above"
-        case .bottom: return "Open below"
-        case .center: return "Open here"
+        case .left: return L("panes.drop.left")
+        case .right: return L("panes.drop.right")
+        case .top: return L("panes.drop.top")
+        case .bottom: return L("panes.drop.bottom")
+        case .center: return L("panes.drop.center")
         }
     }
 }

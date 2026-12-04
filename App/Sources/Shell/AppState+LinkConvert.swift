@@ -115,11 +115,11 @@ extension AppState {
         }
     }
 
-    static func linkCount(_ n: Int) -> String { n == 1 ? "1 link" : "\(n) links" }
-    static func noteCount(_ n: Int) -> String { n == 1 ? "1 nota" : "\(n) notas" }
+    static func linkCount(_ n: Int) -> String { L("links.count.links", n) }
+    static func noteCount(_ n: Int) -> String { L("links.count.notes", n) }
 
     private func convertTitle(_ to: LinkFormat) -> String {
-        to == .markdown ? "Converter wikilinks em links markdown" : "Converter links markdown em wikilinks"
+        to == .markdown ? L("links.convert.to_markdown") : L("links.convert.to_wiki")
     }
 
     // MARK: One note
@@ -127,22 +127,22 @@ extension AppState {
     /// Palette "Converter wikilinks em links markdown (nota)", `:links convert`.
     func convertLinksInFocusedNote(to format: LinkFormat = .markdown) {
         guard let path = panePath(focusedLeaf) else {
-            showToast("abra uma nota primeiro", tone: .warning)
+            showToast(L("links.convert.open_note_first"), tone: .warning)
             return
         }
         guard path.lowercased().hasSuffix(".md") else {
-            showToast("só notas markdown têm links para converter", tone: .warning)
+            showToast(L("links.convert.markdown_only"), tone: .warning)
             return
         }
         guard canWritePane(path) else {
-            showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+            showToast(L("panes.read_only_role"), tone: .warning)
             return
         }
         guard let text = liveNoteText(path) else {
             if case let .remote(vault) = explorer.source {
                 remoteLinksConvert(vaultID: vault, note: path, to: format)
             } else {
-                showToast("não deu para ler a nota", tone: .warning)
+                showToast(L("links.convert.cant_read"), tone: .warning)
             }
             return
         }
@@ -151,19 +151,19 @@ extension AppState {
             plan = try LinkOps.convert(to: format, note: path, texts: linkTexts(loaded: [path: text]), paths: linkPaths,
                                        inline: linkBookInline)
         } catch {
-            showToast((error as? OpError)?.messagePT ?? "não deu para planejar a conversão", tone: .warning)
+            showToast((error as? OpError)?.messagePT ?? L("links.convert.cant_plan"), tone: .warning)
             return
         }
         guard plan.converted > 0 else {
-            showToast(plan.skipped.isEmpty ? "Nenhum link para converter nesta nota"
-                      : "Nada convertido: \(Self.linkCount(plan.skipped.count)) ignorados (ambíguos ou sem nota)", tone: .info)
+            showToast(plan.skipped.isEmpty ? L("links.convert.none_note")
+                      : L("links.convert.none_skipped", Self.linkCount(plan.skipped.count)), tone: .info)
             return
         }
         linksPrompt = LinksPrompt(
             title: convertTitle(format),
-            summary: "\(Self.linkCount(plan.converted)) nesta nota."
-                + (plan.skipped.isEmpty ? "" : " \(plan.skipped.count) ficam como estão."),
-            skipped: plan.skipped, confirm: "Converter"
+            summary: L("links.convert.summary_note", Self.linkCount(plan.converted))
+                + (plan.skipped.isEmpty ? "" : " " + L("links.convert.stay", plan.skipped.count)),
+            skipped: plan.skipped, confirm: L("links.convert.confirm")
         ) { [weak self] _ in self?.applyNoteConvert(path: path, to: format) }
     }
 
@@ -173,15 +173,15 @@ extension AppState {
               let plan = try? LinkOps.convert(to: format, note: path, texts: linkTexts(loaded: [path: text]), paths: linkPaths,
                                               inline: linkBookInline),
               let n = plan.changed.first else {
-            showToast("nada para converter", tone: .info)
+            showToast(L("links.convert.nothing"), tone: .info)
             return
         }
         if applyNoteEdits(path, n.edits, before: text) {
-            showToast("\(Self.linkCount(plan.converted)) convertidos", tone: .success)
+            showToast(L("links.convert.converted", Self.linkCount(plan.converted)), tone: .success)
         } else if case let .remote(vault) = explorer.source {
             remoteLinksConvert(vaultID: vault, note: path, to: format)
         } else {
-            showToast("a nota mudou — tente de novo", tone: .warning)
+            showToast(L("links.convert.changed"), tone: .warning)
         }
     }
 
@@ -194,27 +194,27 @@ extension AppState {
             flushLocalDocs()
             let plan: LinkPlan
             do { plan = try localBookConvertPlan(root: root, to: format) } catch {
-                showToast((error as? OpError)?.messagePT ?? "não deu para planejar a conversão", tone: .warning)
+                showToast((error as? OpError)?.messagePT ?? L("links.convert.cant_plan"), tone: .warning)
                 return
             }
             guard plan.converted > 0 else {
-                showToast("Nenhum link para converter no livro", tone: .info)
+                showToast(L("links.convert.none_book"), tone: .info)
                 return
             }
             linksPrompt = LinksPrompt(
-                title: convertTitle(format) + " (livro todo)",
-                summary: "\(Self.linkCount(plan.converted)) em \(Self.noteCount(plan.changed.count))."
-                    + (plan.skipped.isEmpty ? "" : " \(plan.skipped.count) ficam como estão."),
-                skipped: plan.skipped, confirm: "Converter tudo"
+                title: convertTitle(format) + L("links.convert.whole_book"),
+                summary: L("links.convert.summary_book", Self.linkCount(plan.converted), Self.noteCount(plan.changed.count))
+                    + (plan.skipped.isEmpty ? "" : " " + L("links.convert.stay", plan.skipped.count)),
+                skipped: plan.skipped, confirm: L("links.convert.confirm_all")
             ) { [weak self] _ in self?.applyLocalBookConvert(root: root, to: format) }
         case let .remote(vault):
             guard can(NoteCapability.edit) else {
-                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+                showToast(L("panes.read_only_role"), tone: .warning)
                 return
             }
             remoteLinksConvert(vaultID: vault, note: nil, to: format)
         case .none:
-            showToast("abra um livro primeiro", tone: .warning)
+            showToast(L("links.convert.open_book_first"), tone: .warning)
         }
     }
 
@@ -238,9 +238,9 @@ extension AppState {
         for n in plan.changed {
             if applyNoteEdits(n.path, n.edits, before: n.before) { done.append(n) } else { missed += 1 }
         }
-        let text = "\(Self.linkCount(plan.converted)) convertidos em \(Self.noteCount(done.count))"
-            + (missed > 0 ? " (\(missed) notas mudaram e ficaram de fora)" : "")
-        showToast(text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+        let text = L("links.convert.converted_in", Self.linkCount(plan.converted), Self.noteCount(done.count))
+            + (missed > 0 ? " " + L("links.convert.missed", missed) : "")
+        showToast(text, tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
             self?.undoLocalLinkEdits(done)
         })
     }
@@ -253,7 +253,7 @@ extension AppState {
             let path = n.moveTo ?? n.path
             if let cur = liveNoteText(path), cur == n.after, applyNoteEdits(path, n.inverse, before: n.after) { restored += 1 }
         }
-        showToast(restored == notes.count ? "Desfeito" : "Desfeito em parte", tone: .info)
+        showToast(restored == notes.count ? L("shell.undone") : L("shell.undone_partial"), tone: .info)
     }
 
     // MARK: Server books (executor)
@@ -268,7 +268,7 @@ extension AppState {
         if let targets { args.set("targets", .arr(targets.map { .obj(["text": .str(GS($0))]) })) }
         let call = OpCall(op: "links.convert", args: args)
         let executor = opsExecutor
-        let title = convertTitle(format) + (note == nil ? " (livro todo)" : "")
+        let title = convertTitle(format) + (note == nil ? L("links.convert.whole_book") : "")
         Task { @MainActor [weak self] in
             let dry: OpsResponse
             do { dry = try await executor.run(vaultID: vaultID, ops: [call], dryRun: true) } catch {
@@ -288,19 +288,19 @@ extension AppState {
                          reason: $0["reason"]?.s.str ?? "")
             }
             guard converted > 0 else {
-                self.showToast("Nenhum link para converter", tone: .info)
+                self.showToast(L("links.convert.none"), tone: .info)
                 return
             }
-            let done = "\(Self.linkCount(converted)) convertidos"
+            let done = L("links.convert.converted", Self.linkCount(converted))
             if targets != nil {
                 self.runHeadlessOps(vaultID: vaultID, [call], done: done)
                 return
             }
             self.linksPrompt = LinksPrompt(
                 title: title,
-                summary: "\(Self.linkCount(converted)) em \(Self.noteCount(changed))."
-                    + (skipped.isEmpty ? "" : " \(skipped.count) ficam como estão."),
-                skipped: skipped, confirm: note == nil ? "Converter tudo" : "Converter"
+                summary: L("links.convert.summary_book", Self.linkCount(converted), Self.noteCount(changed))
+                    + (skipped.isEmpty ? "" : " " + L("links.convert.stay", skipped.count)),
+                skipped: skipped, confirm: note == nil ? L("links.convert.confirm_all") : L("links.convert.confirm")
             ) { [weak self] _ in self?.runHeadlessOps(vaultID: vaultID, [call], done: done) }
         }
     }
@@ -322,7 +322,7 @@ extension AppState {
     /// note the resolver picked (ambiguous ones too: the card named it).
     func convertSingleLink(_ source: HoverLinkSource) {
         guard let picked = LinkRouting.findNoteByWiki(linkNotes, source.target, from: source.path) else {
-            showToast("nenhuma nota com este nome", tone: .warning)
+            showToast(L("links.convert.no_note_named"), tone: .warning)
             return
         }
         let to = LinkRouting.notePath(picked)
@@ -330,11 +330,11 @@ extension AppState {
         if let text = liveNoteText(source.path) {
             let edits = LinkOps.convertPicked(in: text, target: source.target, to: to, title: title, from: source.path)
             guard !edits.isEmpty else {
-                showToast("link não encontrado na nota", tone: .warning)
+                showToast(L("links.convert.link_not_found"), tone: .warning)
                 return
             }
             if applyNoteEdits(source.path, edits, before: text) {
-                showToast(edits.count == 1 ? "Link convertido" : "\(Self.linkCount(edits.count)) convertidos", tone: .success)
+                showToast(edits.count == 1 ? L("links.convert.one_converted") : L("links.convert.converted", Self.linkCount(edits.count)), tone: .success)
                 return
             }
         }
@@ -346,7 +346,7 @@ extension AppState {
             remoteLinksConvert(vaultID: vault, note: source.path, to: .markdown,
                                targets: sources.isEmpty ? ["[[" + source.target + "]]"] : sources)
         } else {
-            showToast("a nota mudou — tente de novo", tone: .warning)
+            showToast(L("links.convert.changed"), tone: .warning)
         }
     }
 

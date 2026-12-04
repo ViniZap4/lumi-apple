@@ -232,11 +232,11 @@ extension AppState {
     func splitPane(_ axis: SplitAxis, note: String? = nil, view: NoteViewMode? = nil, target: PaneLeafID? = nil,
                    before: Bool = false, book: String? = nil) {
         guard isNoteOpen else {
-            showToast("open a note first", tone: .warning)
+            showToast(L("panes.toast.open_note_first"), tone: .warning)
             return
         }
         guard noteLayout.notePanes.count < PaneTree.maxPanes else {
-            showToast("too many panes — close one first (⌃w q)", tone: .warning)
+            showToast(L("panes.toast.too_many"), tone: .warning)
             return
         }
         let t = target ?? focusedLeaf
@@ -388,7 +388,7 @@ extension AppState {
         }
         guard let path = noteLayout.notePath(id) else { return }
         if view.isEditing, !canWritePane(path, leaf: id) {
-            showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+            showToast(L("panes.read_only_role"), tone: .warning)
             return
         }
         withMotion(.fast) { noteLayout.setContent(.note(path: path, view: view), for: id) }
@@ -508,7 +508,7 @@ extension AppState {
             } else if let book {
                 openNoteInOwnBook(book, path: path)
             } else if !openNote(atPath: path) {
-                showToast("note not found: \(path)", tone: .warning)
+                showToast(L("panes.toast.not_found", path), tone: .warning)
             }
         case .vsplit, .hsplit:
             if !isNoteOpen {
@@ -555,7 +555,7 @@ extension AppState {
             } else if let path = noteMatching(arg, leaf: focusedLeaf) {
                 splitPane(axis, note: path, view: .reading, book: paneBookID(focusedLeaf))
             } else {
-                showToast("no note matches “\(arg)”", tone: .warning)
+                showToast(L("panes.toast.no_match", arg), tone: .warning)
             }
         case "only": onlyPane()
         case "zoom": toggleZoom()
@@ -592,7 +592,7 @@ extension AppState {
     /// "Copy lumi:// link to this note".
     func copyLumiLink() {
         guard let book = paneBook(focusedLeaf) ?? openBook, let note = panePath(focusedLeaf) else {
-            showToast("open a note first", tone: .warning)
+            showToast(L("panes.toast.open_note_first"), tone: .warning)
             return
         }
         let request: LumiOpenURL.Request
@@ -612,6 +612,6 @@ extension AppState {
         #else
         UIPasteboard.general.string = link
         #endif
-        showToast("copied \(link)")
+        showToast(L("panes.toast.copied_link", link))
     }
 }

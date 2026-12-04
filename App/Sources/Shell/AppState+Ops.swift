@@ -32,9 +32,9 @@ extension AppState {
                 self.showToast(e.messagePT, tone: .warning)
                 return
             }
-            let text = response.isPartial ? "\(done) (em parte)" : done
+            let text = response.isPartial ? L("shell.ops.partial", done) : done
             if let cs = response.changesetID {
-                self.showToast(text, tone: .success, action: ShellToast.Action(title: "Desfazer") { [weak self] in
+                self.showToast(text, tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
                     self?.revertChangeset(cs, vaultID: vaultID, notes: notes)
                 })
             } else {
@@ -61,7 +61,7 @@ extension AppState {
                 if let e = r.firstError, !r.isPartial {
                     self.showToast(e.messagePT, tone: .warning)
                 } else {
-                    self.showToast(r.isPartial ? "Desfeito em parte" : "Desfeito", tone: .info)
+                    self.showToast(r.isPartial ? L("shell.undone_partial") : L("shell.undone"), tone: .info)
                     await self.reloadOpenSnapshot(vaultID: vaultID, notes: notes)
                 }
             } catch {
@@ -79,12 +79,12 @@ extension AppState {
         let markers = MarkdownTasks.markers(in: text)
         guard markers.indices.contains(index) else { return }
         guard let addr = OpsLive.taskAddress(text, markerOffset: markers[index]) else {
-            showToast("not connected yet — try again in a moment", tone: .warning)
+            showToast(L("panes.not_connected"), tone: .warning)
             return
         }
         let req = change.op("task", addr, board: false)
         let call = OpCall(op: req.name, note: noteID, epoch: epoch, args: req.args)
-        runHeadlessOps(vaultID: vaultID, [call], done: "Tarefa atualizada")
+        runHeadlessOps(vaultID: vaultID, [call], done: L("shell.ops.task_updated"))
     }
 
     /// A server note's frontmatter change from a live view (a board's
@@ -114,7 +114,7 @@ extension AppState {
 
     static func opsTransportMessage(_ error: any Error) -> String {
         switch error as? LumiAPIError {
-        case .unauthorized: return "Sessão expirada — entre de novo."
+        case .unauthorized: return L("shell.ops.session_expired")
         case .network: return OpError.messagePT(for: "offline")
         default: return OpError.messagePT(for: "internal")
         }

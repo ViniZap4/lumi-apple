@@ -47,8 +47,8 @@ public struct LegendLine: View {
                 }
                 .buttonStyle(.plain)
                 .focusable(false)
-                .help("More keys (?)")
-                .accessibilityLabel("More keys")
+                .help(L("keys.more_help"))
+                .accessibilityLabel(L("keys.more"))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             if let stat {

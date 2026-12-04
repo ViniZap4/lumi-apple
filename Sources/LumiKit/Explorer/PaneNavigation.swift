@@ -9,11 +9,11 @@ public enum PaneID: String, Sendable, Hashable, CaseIterable {
     /// Short name for the status line / toasts.
     public var label: String {
         switch self {
-        case .sidebar: return "books"
-        case .explorer: return "explorer"
-        case .reader: return "reader"
-        case .editor: return "editor"
-        case .preview: return "preview"
+        case .sidebar: return L("panes.id.books")
+        case .explorer: return L("panes.id.explorer")
+        case .reader: return L("panes.id.reader")
+        case .editor: return L("panes.id.editor")
+        case .preview: return L("panes.id.preview")
         }
     }
 }

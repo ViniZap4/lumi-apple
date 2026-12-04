@@ -393,7 +393,7 @@ public enum SuggestProviders {
 
     static func tagItems(_ q: String, _ idx: SuggestIndexView) -> [SuggestItem] {
         rank(idx.tags, q) { [$0.name] }.map {
-            SuggestItem(kind: .tag, label: "#" + $0.name, detail: $0.count == 1 ? "1 nota" : "\($0.count) notas", insert: $0.name)
+            SuggestItem(kind: .tag, label: "#" + $0.name, detail: L("shell.suggest.notes", $0.count), insert: $0.name)
         }
     }
 
@@ -409,13 +409,13 @@ public enum SuggestProviders {
     // MARK: Callouts
 
     /// The 11 kinds (LFM §3.6): canonical keyword, pt-BR label, aliases.
-    public static let callouts: [(kind: String, label: String, aliases: [String])] = [
-        ("note", "Nota", []), ("abstract", "Resumo", ["summary", "tldr"]), ("info", "Informação", []),
-        ("todo", "Tarefa", []), ("tip", "Dica", ["hint", "important"]), ("success", "Sucesso", ["check", "done"]),
-        ("question", "Pergunta", ["help", "faq"]), ("warning", "Aviso", ["caution", "attention"]),
-        ("danger", "Perigo", ["fail", "failure", "missing", "error", "bug"]), ("example", "Exemplo", []),
-        ("quote", "Citação", ["cite"]),
-    ]
+    public static var callouts: [(kind: String, label: String, aliases: [String])] { [
+        ("note", L("shell.suggest.callout.note"), []), ("abstract", L("shell.suggest.callout.abstract"), ["summary", "tldr"]), ("info", L("shell.suggest.callout.info"), []),
+        ("todo", L("shell.suggest.callout.todo"), []), ("tip", L("shell.suggest.callout.tip"), ["hint", "important"]), ("success", L("shell.suggest.callout.success"), ["check", "done"]),
+        ("question", L("shell.suggest.callout.question"), ["help", "faq"]), ("warning", L("shell.suggest.callout.warning"), ["caution", "attention"]),
+        ("danger", L("shell.suggest.callout.danger"), ["fail", "failure", "missing", "error", "bug"]), ("example", L("shell.suggest.callout.example"), []),
+        ("quote", L("shell.suggest.callout.quote"), ["cite"]),
+    ] }
 
     private static let calloutRE = re(#"^\s*(?:>\s*)+\[!([A-Za-z][\w-]*)?$"#)
 
@@ -428,7 +428,7 @@ public enum SuggestProviders {
             SuggestItem(kind: .callout, label: $0.label, detail: $0.kind, insert: $0.kind + "]")
         }
         return items.isEmpty ? nil : SuggestResult(from: inp.pos - u16(raw), to: to, items: items,
-                                                   section: "Callout · ]+ aberto, ]- fechado")
+                                                   section: L("shell.suggest.callout_section"))
     }
 
     // MARK: Code fences
@@ -440,9 +440,9 @@ public enum SuggestProviders {
     }
 
     /// `mermaid` and `math` first, then what `CodeHighlighter` colours.
-    public static let languages: [Lang] = [
-        Lang(token: "mermaid", name: "Diagrama (Mermaid)", ids: ["mermaid", "diagrama"]),
-        Lang(token: "math", name: "Fórmula (LaTeX)", ids: ["math", "latex", "tex", "formula"]),
+    public static var languages: [Lang] { [
+        Lang(token: "mermaid", name: L("shell.suggest.lang.mermaid"), ids: ["mermaid", "diagrama"]),
+        Lang(token: "math", name: L("shell.suggest.lang.math"), ids: ["math", "latex", "tex", "formula"]),
         Lang(token: "bash", name: "Bash", ids: ["bash", "sh", "zsh", "shell", "console", "fish"]),
         Lang(token: "c", name: "C", ids: ["c", "h"]),
         Lang(token: "cpp", name: "C++", ids: ["cpp", "c++", "cc", "hpp"]),
@@ -470,7 +470,7 @@ public enum SuggestProviders {
         Lang(token: "typescript", name: "TypeScript", ids: ["typescript", "ts", "tsx"]),
         Lang(token: "xml", name: "XML", ids: ["xml", "svg", "plist"]),
         Lang(token: "yaml", name: "YAML", ids: ["yaml", "yml"]),
-    ]
+    ] }
 
     private static let fenceRE = re(#"^\s{0,3}(?:`{3,}|~{3,})([\w+#.-]*)$"#)
 
@@ -527,7 +527,7 @@ public enum SuggestProviders {
             .sorted { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }
         let colon = inp.after.drop { $0 == " " || $0 == "\t" }.hasPrefix(":") ? "" : ": "
         let items = rank(keys, q) { [$0.key] }.map {
-            SuggestItem(kind: .key, label: $0.key, detail: $0.value == 0 ? nil : ($0.value == 1 ? "1 nota" : "\($0.value) notas"),
+            SuggestItem(kind: .key, label: $0.key, detail: $0.value == 0 ? nil : L("shell.suggest.notes", $0.value),
                         insert: $0.key + colon)
         }
         return items.isEmpty ? nil : SuggestResult(from: inp.pos - u16(q), to: inp.pos, items: items)

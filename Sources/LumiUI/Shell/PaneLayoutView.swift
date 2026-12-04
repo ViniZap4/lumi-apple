@@ -247,7 +247,7 @@ struct PaneDivider: View {
             }
             .zIndex(1)
             .accessibilityElement()
-            .accessibilityLabel(axis == .vertical ? "Vertical pane divider" : "Horizontal pane divider")
-            .accessibilityHint("⌃w < > + - resize the focused pane")
+            .accessibilityLabel(axis == .vertical ? L("panes.divider.vertical") : L("panes.divider.horizontal"))
+            .accessibilityHint(L("panes.divider.hint"))
     }
 }

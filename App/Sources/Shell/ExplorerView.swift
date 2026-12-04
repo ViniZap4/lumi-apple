@@ -101,7 +101,7 @@ struct ExplorerColumns: View {
                             .lineLimit(1)
                             .truncationMode(.middle)
                     }
-                    Text("\(explorer.tree.noteCount) notes")
+                    Text(L("explorer.notes_count", explorer.tree.noteCount))
                         .font(ShellFont.small)
                         .foregroundStyle(theme.textDim)
                 }
@@ -132,7 +132,7 @@ struct ExplorerColumns: View {
             if explorer.isLoading {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)
-                    Text("loading…")
+                    Text(L("explorer.loading"))
                         .font(ShellFont.chrome)
                         .foregroundStyle(theme.textDim)
                 }
@@ -149,15 +149,15 @@ struct ExplorerColumns: View {
 
     private var emptyText: String {
         if explorer.isLoading { return "" }
-        if !explorer.nav.filter.isEmpty { return "no match for “\(explorer.nav.filter)”" }
+        if !explorer.nav.filter.isEmpty { return L("explorer.no_match", explorer.nav.filter) }
         if explorer.tree.noteCount == 0, explorer.nav.dir.isEmpty {
-            return appState.can("note.create") ? "empty book · a to create a note" : "empty book"
+            return appState.can("note.create") ? L("explorer.empty_book_create") : L("explorer.empty_book")
         }
-        return "empty folder"
+        return L("explorer.empty_folder")
     }
 
     private func bookSubtitle(_ book: Book) -> String {
-        if book.kind == .local { return book.path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? "this device" }
+        if book.kind == .local { return book.path.map { ($0 as NSString).abbreviatingWithTildeInPath } ?? L("explorer.this_device") }
         let host = book.serverURL.map(ServerURL.displayHost) ?? ""
         return [book.account, host].compactMap { $0 }.joined(separator: "@")
     }
@@ -172,7 +172,7 @@ struct ExplorerColumn: View {
     let cursor: Int
     let active: Bool
     var openKey: String?
-    var emptyText: String = "empty"
+    var emptyText: String = L("explorer.empty")
     var hintPrefix: String = "col"
     let onPick: (Int, ExplorerEntry) -> Void
     let onOpen: (Int, ExplorerEntry) -> Void
@@ -334,18 +334,18 @@ struct ExplorerPromptBar: View {
         let ex = appState.explorer
         if let entry = ex.pendingDelete {
             HStack(spacing: 8) {
-                Text("delete")
+                Text(L("explorer.delete.title"))
                     .font(ShellFont.chromeBold)
                     .foregroundStyle(theme.error)
-                Text(entry.kind == .folder ? "\(entry.name)/ and everything inside?" : "\(entry.name)?")
+                Text(entry.kind == .folder ? L("explorer.delete.folder", entry.name) : L("explorer.delete.note", entry.name))
                     .font(ShellFont.chrome)
                     .foregroundStyle(theme.text)
                     .lineLimit(1)
-                Text(ex.isLocal ? "(moves to the Trash)" : "(permanent on the server)")
+                Text(ex.isLocal ? L("explorer.delete.trash") : L("explorer.delete.permanent"))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.textDim)
                 Spacer()
-                Text("y / ⏎ confirm · any key cancels")
+                Text(L("explorer.delete.keys"))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.textDim)
             }
@@ -441,7 +441,7 @@ struct PreviewColumn: View {
             entries: children,
             cursor: appState.explorer.nav.previewCursor,
             active: false,
-            emptyText: "empty folder",
+            emptyText: L("explorer.empty_folder"),
             hintPrefix: "preview"
         ) { _, child in
             appState.explorer.nav.goTo(entry.path, select: child.key)
@@ -533,7 +533,7 @@ final class PreviewLoader {
                 return String(decoding: data, as: UTF8.self)
             }.value
             if Task.isCancelled { return }
-            apply(entry, raw: raw, error: raw == nil ? "can't read this file" : nil)
+            apply(entry, raw: raw, error: raw == nil ? L("explorer.cant_read") : nil)
         case .remote:
             guard let note = entry.note else { return }
             do {

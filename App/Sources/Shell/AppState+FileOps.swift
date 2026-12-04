@@ -6,9 +6,9 @@ import LumiKit
 /// calls only — bodies stay in the CRDT and are never seeded locally.
 extension AppState {
     func beginCreate() {
-        guard requireOnline("creating notes") else { return }
+        guard requireOnline(L("explorer.action.creating_notes")) else { return }
         guard can("note.create") else {
-            showToast("you can't create notes in this book (note.create)", tone: .warning)
+            showToast(L("explorer.toast.cant_create"), tone: .warning)
             return
         }
         // The folder rules may have changed on the server (§6.1).
@@ -19,9 +19,9 @@ extension AppState {
     /// Palette "Novo quadro (kanban)…", `Space n k`, the explorer menu:
     /// the explorer opens with its create prompt in board mode.
     func beginCreateBoard() {
-        guard requireOnline("creating notes") else { return }
+        guard requireOnline(L("explorer.action.creating_notes")) else { return }
         guard can("note.create") else {
-            showToast("you can't create notes in this book (note.create)", tone: .warning)
+            showToast(L("explorer.toast.cant_create"), tone: .warning)
             return
         }
         if !showFloatingExplorer { openFloatingExplorer() }
@@ -83,13 +83,13 @@ extension AppState {
     func beginRename() {
         guard let cur = explorer.nav.current else { return }
         if !explorer.isLocal {
-            guard requireOnline("renaming notes") else { return }
+            guard requireOnline(L("explorer.action.renaming_notes")) else { return }
             guard cur.kind == .note else {
-                showToast("folders on a server book are renamed through their notes", tone: .warning)
+                showToast(L("explorer.toast.rename_server_folder"), tone: .warning)
                 return
             }
             guard can(NoteCapability.move) else {
-                showToast("Seu papel neste livro não permite renomear notas.", tone: .warning)
+                showToast(L("explorer.toast.cant_rename"), tone: .warning)
                 return
             }
         }
@@ -100,13 +100,13 @@ extension AppState {
     func beginDelete() {
         guard let cur = explorer.nav.current else { return }
         if !explorer.isLocal {
-            guard requireOnline("deleting notes") else { return }
+            guard requireOnline(L("explorer.action.deleting_notes")) else { return }
             guard cur.kind == .note else {
-                showToast("delete the notes inside to remove a folder", tone: .warning)
+                showToast(L("explorer.toast.delete_folder"), tone: .warning)
                 return
             }
             guard can("note.delete") else {
-                showToast("you can't delete notes in this book (note.delete)", tone: .warning)
+                showToast(L("explorer.toast.cant_delete"), tone: .warning)
                 return
             }
         }
@@ -129,7 +129,7 @@ extension AppState {
             explorer.prompt = nil
             guard !text.isEmpty else { return }
             guard !text.hasSuffix("/"), !text.lowercased().hasSuffix(".canvas") else {
-                showToast("a board is a markdown note: type a name (no / or .canvas)", tone: .warning)
+                showToast(L("explorer.toast.board_name"), tone: .warning)
                 return
             }
             Task { await create(text, board: true) }
@@ -181,7 +181,7 @@ extension AppState {
             }
         case .remote:
             if isFolder {
-                showToast("server books have no empty folders — create a note inside: \(rel)/name", tone: .warning)
+                showToast(L("explorer.toast.no_empty_folders", rel), tone: .warning)
                 return
             }
             do {
@@ -258,7 +258,7 @@ extension AppState {
             await plainRename(entry, to: input)
             return
         }
-        let verb = NoteTree.dirOf(target) == dir ? "Renomear" : "Mover"
+        let verb = NoteTree.dirOf(target) == dir ? L("links.move.rename") : L("links.move.move")
         moveNoteRewritingLinks(from: entry.path, to: target, verb: verb, then: then) { [weak self] in
             await self?.plainRename(entry, to: input)
         }
@@ -326,7 +326,7 @@ extension AppState {
                 explorer.rescanLocal()
                 pruneDeletedPanes()
                 if let book = openBook { bookMemory.forget(entry.path, inBook: book.id); inicioRecents.forget(path: entry.path, book: book.id) }
-                showToast("moved \(entry.name) to the Trash")
+                showToast(L("explorer.toast.trashed", entry.name))
             } catch {
                 showToast(describe(error), tone: .error)
             }
@@ -339,7 +339,7 @@ extension AppState {
                     explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
                     pruneDeletedPanes()
                     if let book = openBook { bookMemory.forget(entry.path, inBook: book.id); inicioRecents.forget(path: entry.path, book: book.id) }
-                    showToast("deleted \(entry.name)")
+                    showToast(L("explorer.toast.deleted", entry.name))
                 } catch {
                     showToast(describe(error), tone: .error)
                 }
@@ -352,9 +352,9 @@ extension AppState {
     // MARK: Paste
 
     func paste() {
-        guard requireOnline("duplicating notes") else { return }
+        guard requireOnline(L("explorer.action.duplicating_notes")) else { return }
         guard let yanked = explorer.yanked, let note = yanked.note else {
-            showToast("nothing yanked — y on a note first")
+            showToast(L("explorer.toast.nothing_yanked"))
             return
         }
         let dir = explorer.nav.dir
@@ -373,7 +373,7 @@ extension AppState {
             }
         case .remote:
             guard can("note.create") else {
-                showToast("you can't create notes in this book (note.create)", tone: .warning)
+                showToast(L("explorer.toast.cant_create"), tone: .warning)
                 return
             }
             Task {
@@ -406,12 +406,12 @@ extension AppState {
         if let e = error as? FileOperations.Error { return e.errorDescription ?? "\(e)" }
         if let e = error as? LumiAPIError {
             switch e {
-            case .unauthorized: return "session expired — sign in again"
-            case .network(let m): return "network: \(m)"
+            case .unauthorized: return L("shell.error.session_expired")
+            case .network(let m): return L("shell.error.network", m)
             case .server(_, let code, let detail): return detail ?? code
-            case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
+            case .invalidResponse(let s): return L("shell.error.unexpected", s)
             case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-            case .decoding(let m): return "decode failed: \(m)"
+            case .decoding(let m): return L("shell.error.decoding", m)
             }
         }
         return error.localizedDescription

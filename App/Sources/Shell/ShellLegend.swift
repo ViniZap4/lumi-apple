@@ -74,15 +74,15 @@ extension AppState {
             var items = CommandLegend.items(ctx, pending: editor ? s.pending : VimPendingInfo(), extras: extras)
             if ctx == .normal, editor, isSplit { items.insert(zoomLegendItem, at: min(items.count, 9)) }
             if ctx == .insert, !preferences.vimEnabled {
-                items = [LegendItem("⌘E", "reading", .app("reading")), LegendItem("⌘Z", "undo")]
+                items = [LegendItem("⌘E", L("keys.reading"), .app("reading")), LegendItem("⌘Z", L("keys.undo"))]
             }
             return items
         }
     }
 
     private var zoomLegendItem: LegendItem {
-        LegendItem("⌃w z", isZoomed ? "unzoom" : "zoom", .app("zoom"),
-                   tip: "Zoom the pane to the whole note area and back (tmux prefix z) — also :zoom, double-click the header")
+        LegendItem("⌃w z", isZoomed ? L("keys.unzoom") : L("keys.zoom"), .app("zoom"),
+                   tip: L("keys.tip.zoom_note"))
     }
 
     /// Pending keys to echo at the start of the legend (`"a2d`, `g`, `5`).
@@ -112,7 +112,7 @@ extension AppState {
     /// `3/12` in the floating explorer's footer.
     var floatingStat: String? {
         let n = explorer.nav.entries.count
-        return n == 0 ? "0 items" : "\(explorer.nav.cursor + 1)/\(n)"
+        return n == 0 ? L("explorer.no_items") : "\(explorer.nav.cursor + 1)/\(n)"
     }
 
     /// A click on a legend item: the same as typing its keys.
@@ -176,6 +176,6 @@ struct FloatingExplorerLegend: View {
         .clipped()
         .overlay(alignment: .top) { Hairline() }
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Explorer keys")
+        .accessibilityLabel(L("explorer.keys_a11y"))
     }
 }

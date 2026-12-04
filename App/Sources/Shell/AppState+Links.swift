@@ -192,7 +192,7 @@ extension AppState {
             openNoteIn(path, where: target, from: leaf, sameBook: true)
             if let anchor { revealAnchor(anchor, path: path, leaf: target == .current ? leaf : nil) }
         case let .missing(p):
-            showToast("no note at \(p)", tone: .warning)
+            showToast(L("links.toast.no_note_at", p), tone: .warning)
         case let .external(url):
             openExternal(url)
         case let .anchor(name):
@@ -206,14 +206,14 @@ extension AppState {
             }
             revealAnchor(sub, path: path, leaf: leaf)
         case .unsafe:
-            showToast("link not followed (unsupported or unsafe)", tone: .warning)
+            showToast(L("links.toast.not_followed"), tone: .warning)
         }
         return true
     }
 
     func openExternal(_ href: String) {
         guard let safe = LivePreview.safeHref(href), let url = URL(string: safe) else {
-            showToast("link not followed (unsupported or unsafe)", tone: .warning)
+            showToast(L("links.toast.not_followed"), tone: .warning)
             return
         }
         #if canImport(AppKit)
@@ -345,14 +345,14 @@ extension AppState {
         }
         if focusedPane != .preview, let editor = paneEditor(leaf) {
             guard let l = editor.linkUnderCursor else {
-                showToast("no link under the cursor", tone: .warning)
+                showToast(L("links.toast.no_link_cursor"), tone: .warning)
                 return
             }
             openLink(l.href, where: target, from: leaf, wiki: l.wiki)
             return
         }
         guard let (url, _) = MarkdownReading.selectedLink(in: paneScrollView(leaf)) else {
-            showToast("no link here — click one or F labels the links", tone: .warning)
+            showToast(L("links.toast.no_link_here"), tone: .warning)
             return
         }
         if !routeReaderURL(url, where: target, from: leaf) { openExternal(url.absoluteString) }
@@ -421,7 +421,7 @@ extension AppState {
         var rect = CGRect.zero
         if focusedPane != .preview, let editor = paneEditor(leaf) {
             guard let l = editor.linkUnderCursor else {
-                showToast("no link under the cursor", tone: .warning)
+                showToast(L("links.toast.no_link_cursor"), tone: .warning)
                 return
             }
             target = hoverTarget(href: l.href, from: leaf, wiki: l.wiki)
@@ -433,7 +433,7 @@ extension AppState {
             extras = hoverExtras(href, from: leaf)
             rect = r
         } else {
-            showToast("no link here — click one or F labels the links", tone: .warning)
+            showToast(L("links.toast.no_link_here"), tone: .warning)
             return
         }
         guard let target else { return }
@@ -491,7 +491,7 @@ extension AppState {
             openNoteIn(path, where: target, from: card.fromLeaf, sameBook: true)
             if let anchor { revealAnchor(anchor, path: path, leaf: nil) }
         case let .external(u): openExternal(u)
-        case let .missing(p): showToast("no note at \(p)", tone: .warning)
+        case let .missing(p): showToast(L("links.toast.no_note_at", p), tone: .warning)
         }
     }
 
@@ -513,7 +513,7 @@ extension AppState {
         switch paneSource(leaf) {
         case let .local(root)?:
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else {
-                applyHoverBody(id, nil, error: "can't read this note", path: path)
+                applyHoverBody(id, nil, error: L("links.hover.cant_read"), path: path)
                 return
             }
             Task { @MainActor [weak self] in
@@ -522,7 +522,7 @@ extension AppState {
                     defer { try? h.close() }
                     return (try? h.read(upToCount: 256 * 1024)).map { String(decoding: $0, as: UTF8.self) }
                 }.value
-                self?.applyHoverBody(id, raw, error: raw == nil ? "can't read this note" : nil, path: path)
+                self?.applyHoverBody(id, raw, error: raw == nil ? L("links.hover.cant_read") : nil, path: path)
             }
         case let .remote(vault, store)?:
             if let s = store.pooledSession(vaultID: vault, noteID: note.id), s.hasSynced {
@@ -534,7 +534,7 @@ extension AppState {
                     let body = try await store.noteBody(noteID: note.id)
                     self?.applyHoverBody(id, body, error: nil, path: path)
                 } catch {
-                    self?.applyHoverBody(id, nil, error: self?.describe(error) ?? "can't load this note", path: path)
+                    self?.applyHoverBody(id, nil, error: self?.describe(error) ?? L("links.hover.cant_load"), path: path)
                 }
             }
         case nil:

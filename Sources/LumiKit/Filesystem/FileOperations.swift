@@ -15,11 +15,11 @@ public enum FileOperations {
         public var errorDescription: String? {
             switch self {
             case .alreadyExists(let url):
-                return "An item named \(url.lastPathComponent) already exists."
+                return L("explorer.error.exists", url.lastPathComponent)
             case .emptyName:
-                return "Name cannot be empty."
+                return L("explorer.error.empty_name")
             case .parentMissing(let url):
-                return "Folder \(url.lastPathComponent) doesn't exist."
+                return L("explorer.error.no_folder", url.lastPathComponent)
             case .rejected(let reason):
                 return reason
             case .underlying(let err):
@@ -101,7 +101,7 @@ public enum FileOperations {
     public static func createBoard(in folderURL: URL, title: String) throws -> URL {
         let trimmed = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { throw Error.emptyName }
-        guard !trimmed.lowercased().hasSuffix(".canvas") else { throw Error.rejected("a board is a markdown note: drop .canvas") }
+        guard !trimmed.lowercased().hasSuffix(".canvas") else { throw Error.rejected(L("explorer.error.board_canvas")) }
         try ensureDirectory(folderURL)
         let slug = slugify(trimmed)
         let url = uniqueURL(folderURL.appendingPathComponent(slug + ".md"))
@@ -192,7 +192,7 @@ public enum FileOperations {
         let resolvedDst = destinationFolderURL.standardizedFileURL
         guard !resolvedDst.path.hasPrefix(resolvedSrc.path + "/"),
               resolvedDst.path != resolvedSrc.path
-        else { throw Error.rejected("Cannot move a folder into itself.") }
+        else { throw Error.rejected(L("explorer.error.into_itself")) }
         try ensureDirectory(destinationFolderURL)
         let target = uniqueURL(destinationFolderURL.appendingPathComponent(sourceURL.lastPathComponent))
         do {

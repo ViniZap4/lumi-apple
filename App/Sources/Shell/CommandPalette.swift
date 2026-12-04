@@ -46,7 +46,7 @@ struct CommandPalette: View {
                 Text(appState.paletteCommandMode ? ":" : "›")
                     .font(ShellFont.palette)
                     .foregroundStyle(theme.accent)
-                TextField("", text: $query, prompt: Text(appState.paletteCommandMode ? "command" : "open a note, book or command")
+                TextField("", text: $query, prompt: Text(appState.paletteCommandMode ? L("palette.prompt.command") : L("palette.prompt.open"))
                     .foregroundStyle(theme.textDim.opacity(0.8)))
                     .textFieldStyle(.plain)
                     .font(ShellFont.palette)
@@ -83,7 +83,7 @@ struct CommandPalette: View {
             .frame(height: 52)
             Hairline()
             if items.isEmpty {
-                Text("no match")
+                Text(L("palette.no_match"))
                     .font(ShellFont.chrome)
                     .foregroundStyle(theme.textDim)
                     .padding(16)
@@ -211,7 +211,7 @@ struct CommandPalette: View {
     private var bookItems: [PaletteItem] {
         let flat = BookSwitcherOrder.flattened(appState.books.books)
         return flat.enumerated().map { i, book in
-            let host = book.serverURL.map(ServerURL.displayHost) ?? "this device"
+            let host = book.serverURL.map(ServerURL.displayHost) ?? L("palette.this_device")
             return PaletteItem(id: "b:" + book.id, kind: .book, title: book.name,
                                subtitle: host, shortcut: i < 9 ? "⌃\(i + 1)" : "", aliases: "book switch") {
                 Task { await appState.selectBook(book) }
@@ -221,8 +221,8 @@ struct CommandPalette: View {
 
     private var themeItems: [PaletteItem] {
         LumiTheme.allCases.map { t in
-            PaletteItem(id: "t:" + t.rawValue, kind: .theme, title: "Theme: " + t.tokens.name,
-                        subtitle: t == appState.theme ? "current" : "", aliases: "colorscheme") {
+            PaletteItem(id: "t:" + t.rawValue, kind: .theme, title: L("palette.theme_named", t.tokens.name),
+                        subtitle: t == appState.theme ? L("palette.current") : "", aliases: "colorscheme") {
                 appState.theme = t
             }
         }
@@ -235,226 +235,226 @@ struct CommandPalette: View {
         }
         let open = appState.openBook != nil
         // Início (HOME.md): `Space g h`, `:inicio`.
-        cmd("inicio", "Início", LeaderCommand.goHome.hint,
+        cmd("inicio", L("palette.cmd.home"), LeaderCommand.goHome.hint,
             aliases: "inicio home início começo hoje recentes livros greeting tela inicial") { appState.showInicio() }
         if open {
             if appState.can("note.create") {
-                cmd("new-note", "New note", "a " + LeaderCommand.newNote.hint, aliases: "create add nova nota") {
+                cmd("new-note", L("palette.cmd.new_note"), "a " + LeaderCommand.newNote.hint, aliases: "create add nova nota") {
                     appState.runLeader(.newNote)
                 }
-                cmd("new-board", "Novo quadro (kanban)…", LeaderCommand.newBoard.hint,
+                cmd("new-board", L("palette.cmd.new_board"), LeaderCommand.newBoard.hint,
                     aliases: "create new board kanban obsidian lanes cards novo") { appState.runLeader(.newBoard) }
-                cmd("new-from-template", "Nova nota a partir de modelo…", LeaderCommand.newFromTemplate.hint,
+                cmd("new-from-template", L("palette.cmd.new_from_template"), LeaderCommand.newFromTemplate.hint,
                     aliases: "modelo template criar create nova nota new obsidian templates") { appState.runLeader(.newFromTemplate) }
             }
             if appState.focusedTemplateEditor != nil {
-                cmd("insert-template", "Inserir modelo…", LeaderCommand.insertTemplate.hint,
+                cmd("insert-template", L("palette.cmd.insert_template"), LeaderCommand.insertTemplate.hint,
                     aliases: "modelo template inserir insert cursor obsidian templates") { appState.runLeader(.insertTemplate) }
-                cmd("task-promote", "Transformar tarefa em nota", LeaderCommand.promoteTask.hint,
+                cmd("task-promote", L("palette.cmd.promote_task"), LeaderCommand.promoteTask.hint,
                     aliases: "tarefa task nota note promover promote lembrete reminder transformar") { appState.runLeader(.promoteTask) }
-                cmd("task-toggle", "Marcar / desmarcar tarefa", LeaderCommand.toggleTask.hint,
+                cmd("task-toggle", L("palette.cmd.toggle_task"), LeaderCommand.toggleTask.hint,
                     aliases: "tarefa task toggle concluir check done marcar") { appState.runLeader(.toggleTask) }
             }
             // The Mac's AI: no entry at all while it is off (SPEC-KEYMAP §3.1).
             if appState.inAppAI.isOn {
-                cmd("ai-ask", "IA: conversar sobre a nota", LeaderCommand.aiAsk.hint,
+                cmd("ai-ask", L("palette.cmd.ai_ask"), LeaderCommand.aiAsk.hint,
                     aliases: "ia ai perguntar ask chat conversa assistente claude apple intelligence") { appState.openAIPanel(note: true) }
-                cmd("ai-book", "IA: conversar sobre o livro", aliases: "ia ai livro book chat conversa") { appState.openAIPanel(note: false) }
+                cmd("ai-book", L("palette.cmd.ai_book"), aliases: "ia ai livro book chat conversa") { appState.openAIPanel(note: false) }
                 if appState.isNoteOpen {
-                    cmd("ai-summarize", "IA: resumir a nota", LeaderCommand.aiSummarize.hint,
+                    cmd("ai-summarize", L("palette.cmd.ai_summarize"), LeaderCommand.aiSummarize.hint,
                         aliases: "ia ai resumo summary resumir") { appState.aiSummarizeNote() }
                 }
                 if appState.isNoteOpen {
-                    cmd("ai-document", "IA: documentar (organizar a nota)", LeaderCommand.aiDocument.hint,
+                    cmd("ai-document", L("palette.cmd.ai_document"), LeaderCommand.aiDocument.hint,
                         aliases: "ia ai documentar documento document organizar estruturar") { appState.aiDocumentNote() }
-                    cmd("ai-canvas", "IA: canvas a partir do texto", LeaderCommand.aiCanvas.hint,
+                    cmd("ai-canvas", L("palette.cmd.ai_canvas"), LeaderCommand.aiCanvas.hint,
                         aliases: "ia ai canvas mapa mental mind map conceitos") { appState.aiCanvasFromSelection() }
-                    cmd("ai-review", "IA: revisar a nota", LeaderCommand.aiReview.hint,
+                    cmd("ai-review", L("palette.cmd.ai_review"), LeaderCommand.aiReview.hint,
                         aliases: "ia ai revisar review revisão critica feedback") { appState.aiReviewNote() }
                 }
                 if appState.inAppAI.settings.helperTitleTags, appState.isNoteOpen {
-                    cmd("ai-title-tags", "IA: sugerir título e tags", aliases: "ia ai titulo title tags sugerir") { appState.aiSuggestTitleTags() }
+                    cmd("ai-title-tags", L("palette.cmd.ai_title_tags"), aliases: "ia ai titulo title tags sugerir") { appState.aiSuggestTitleTags() }
                 }
                 if appState.inAppAI.settings.helperCardsFromText, appState.focusedTemplateEditor != nil {
-                    cmd("ai-cards", "IA: gerar cartões a partir do texto", LeaderCommand.aiCards.hint,
+                    cmd("ai-cards", L("palette.cmd.ai_cards"), LeaderCommand.aiCards.hint,
                         aliases: "ia ai cartoes cards kanban gerar") { appState.aiCardsFromSelection() }
                 }
                 if appState.inAppAI.settings.helperSprintSummary, appState.isNoteOpen {
-                    cmd("ai-sprint", "IA: resumo do sprint", aliases: "ia ai sprint resumo status") { appState.aiSprintSummary() }
+                    cmd("ai-sprint", L("palette.cmd.ai_sprint"), aliases: "ia ai sprint resumo status") { appState.aiSprintSummary() }
                 }
             }
-            cmd("folder-settings", "Pastas e modelos (regras de pasta)",
+            cmd("folder-settings", L("palette.cmd.folder_settings"),
                 aliases: "pastas folders regras rules modelos templates configurações livro book settings") {
                 appState.openBookSettings(.folders)
             }
-            cmd("agenda", "Agenda", LeaderCommand.agenda.hint,
+            cmd("agenda", L("palette.cmd.agenda"), LeaderCommand.agenda.hint,
                 aliases: "agenda tarefas prazos datas due tasks atrasadas hoje próximos lembretes reminders") { appState.openDates(.agenda) }
-            cmd("calendar", "Calendário", LeaderCommand.calendar.hint,
+            cmd("calendar", L("palette.cmd.calendar"), LeaderCommand.calendar.hint,
                 aliases: "calendário calendar mês semana month week datas") { appState.openDates(.calendar) }
-            cmd("calendar-split", "Calendário ao lado", aliases: "calendário calendar ao lado split :vcalendario") { appState.openDates(.calendar, split: true) }
-            cmd("agenda-split", "Agenda ao lado", aliases: "agenda ao lado split :vagenda") { appState.openDates(.agenda, split: true) }
-            cmd("calendar-books", appState.calendarBooks.on ? "Calendário: só este livro" : "Calendário: todos os livros",
+            cmd("calendar-split", L("palette.cmd.calendar_split"), aliases: "calendário calendar ao lado split :vcalendario") { appState.openDates(.calendar, split: true) }
+            cmd("agenda-split", L("palette.cmd.agenda_split"), aliases: "agenda ao lado split :vagenda") { appState.openDates(.agenda, split: true) }
+            cmd("calendar-books", appState.calendarBooks.on ? L("palette.cmd.calendar_this_book") : L("palette.cmd.calendar_all_books"),
                 aliases: "calendário calendar todos os livros all books agenda") {
                 if !appState.dates.isOpen { appState.openDates(.calendar) }
                 appState.toggleCalendarBooks()
             }
             if appState.isNoteOpen, let p = appState.panePath(appState.focusedLeaf), appState.projectOfBoard(p, leaf: appState.focusedLeaf) != nil {
-                cmd("convert-issues", "Converter cartões em issues", aliases: "converter cartões issues promover card promote projeto board") {
+                cmd("convert-issues", L("palette.cmd.convert_issues"), aliases: "converter cartões issues promover card promote projeto board") {
                     _ = appState.structuredKeySinks[appState.focusedLeaf]?(StructuredKey(KanbanBoardModel.convertKey))
                 }
             }
-            cmd("today", "Hoje (nota diária)", LeaderCommand.today.hint,
+            cmd("today", L("palette.cmd.today"), LeaderCommand.today.hint,
                 aliases: "hoje today daily diário nota diária journal") { appState.openDaily() }
             // The project sheet (SPEC-PROJECTS §4; SPEC-KEYMAP §6).
-            cmd("project", "Projeto", LeaderCommand.project.hint, aliases: "projeto project scrum gestão painel :projeto") { appState.runLeader(.project) }
-            cmd("project-backlog", "Projeto: Backlog", LeaderCommand.projectBacklog.hint, aliases: "backlog projeto :backlog") { appState.runLeader(.projectBacklog) }
-            cmd("project-plan", "Projeto: Planejar sprint", LeaderCommand.projectPlan.hint, aliases: "planejar sprint planning capacidade") { appState.runLeader(.projectPlan) }
-            cmd("project-sprint", "Projeto: Sprint atual", LeaderCommand.projectSprint.hint, aliases: "sprint burndown fechar :sprint") { appState.runLeader(.projectSprint) }
-            cmd("project-roadmap", "Projeto: Roadmap", LeaderCommand.projectRoadmap.hint, aliases: "roadmap linha do tempo marcos épicos timeline :roadmap") { appState.runLeader(.projectRoadmap) }
-            cmd("project-issues", "Projeto: Issues", LeaderCommand.projectIssues.hint, aliases: "issues tabela tarefas :issues") { appState.runLeader(.projectIssues) }
-            cmd("project-reports", "Projeto: Relatórios", LeaderCommand.projectReports.hint, aliases: "relatórios relatorios velocidade burndown burn-up reports :relatorios") { appState.runLeader(.projectReports) }
+            cmd("project", L("palette.cmd.project"), LeaderCommand.project.hint, aliases: "projeto project scrum gestão painel :projeto") { appState.runLeader(.project) }
+            cmd("project-backlog", L("palette.cmd.project_backlog"), LeaderCommand.projectBacklog.hint, aliases: "backlog projeto :backlog") { appState.runLeader(.projectBacklog) }
+            cmd("project-plan", L("palette.cmd.project_plan"), LeaderCommand.projectPlan.hint, aliases: "planejar sprint planning capacidade") { appState.runLeader(.projectPlan) }
+            cmd("project-sprint", L("palette.cmd.project_sprint"), LeaderCommand.projectSprint.hint, aliases: "sprint burndown fechar :sprint") { appState.runLeader(.projectSprint) }
+            cmd("project-roadmap", L("palette.cmd.project_roadmap"), LeaderCommand.projectRoadmap.hint, aliases: "roadmap linha do tempo marcos épicos timeline :roadmap") { appState.runLeader(.projectRoadmap) }
+            cmd("project-issues", L("palette.cmd.project_issues"), LeaderCommand.projectIssues.hint, aliases: "issues tabela tarefas :issues") { appState.runLeader(.projectIssues) }
+            cmd("project-reports", L("palette.cmd.project_reports"), LeaderCommand.projectReports.hint, aliases: "relatórios relatorios velocidade burndown burn-up reports :relatorios") { appState.runLeader(.projectReports) }
             if appState.can("note.create") {
-                cmd("project-new", "Novo projeto…", LeaderCommand.newProject.hint, aliases: "novo projeto new project criar") { appState.runLeader(.newProject) }
-                cmd("sprint-new", "Novo sprint…", LeaderCommand.newSprint.hint, aliases: "novo sprint new sprint criar") { appState.runLeader(.newSprint) }
-                cmd("milestone-new", "Novo marco…", LeaderCommand.newMilestone.hint, aliases: "novo marco milestone criar") { appState.runLeader(.newMilestone) }
-                cmd("epic-new", "Novo épico…", LeaderCommand.newEpic.hint, aliases: "novo épico epico epic criar") { appState.runLeader(.newEpic) }
-                cmd("issue-new", "Nova issue…", LeaderCommand.newIssue.hint, aliases: "nova issue new issue tarefa criar") { appState.runLeader(.newIssue) }
+                cmd("project-new", L("palette.cmd.new_project"), LeaderCommand.newProject.hint, aliases: "novo projeto new project criar") { appState.runLeader(.newProject) }
+                cmd("sprint-new", L("palette.cmd.new_sprint"), LeaderCommand.newSprint.hint, aliases: "novo sprint new sprint criar") { appState.runLeader(.newSprint) }
+                cmd("milestone-new", L("palette.cmd.new_milestone"), LeaderCommand.newMilestone.hint, aliases: "novo marco milestone criar") { appState.runLeader(.newMilestone) }
+                cmd("epic-new", L("palette.cmd.new_epic"), LeaderCommand.newEpic.hint, aliases: "novo épico epico epic criar") { appState.runLeader(.newEpic) }
+                cmd("issue-new", L("palette.cmd.new_issue"), LeaderCommand.newIssue.hint, aliases: "nova issue new issue tarefa criar") { appState.runLeader(.newIssue) }
             }
             if appState.openNoteKind == .canvas {
-                cmd("canvas-timeline", "Canvas: linha do tempo", aliases: "timeline layout datas organizar por data") {
+                cmd("canvas-timeline", L("palette.cmd.canvas_timeline"), aliases: "timeline layout datas organizar por data") {
                     appState.canvasTimeline()
                 }
             }
-            cmd("book-settings", "Book settings", "⌥⌘,", aliases: "book members roles invites audit rename delete") {
+            cmd("book-settings", L("palette.cmd.book_settings"), "⌥⌘,", aliases: "book members roles invites audit rename delete") {
                 appState.showBookSettings = true
             }
-            cmd("sync", "Sync now", "R", aliases: "refresh reload") { appState.refreshBook() }
+            cmd("sync", L("palette.cmd.sync_now"), "R", aliases: "refresh reload") { appState.refreshBook() }
             if appState.panePath(appState.focusedLeaf) != nil {
-                cmd("copy-heading-link", "Copiar link para este título", LeaderCommand.copyHeadingLink.hint,
+                cmd("copy-heading-link", L("palette.cmd.copy_heading_link"), LeaderCommand.copyHeadingLink.hint,
                     aliases: "copy link heading title section anchor wikilink título seção") {
                     appState.runLeader(.copyHeadingLink)
                 }
-                cmd("copy-block-link", "Copiar link para este bloco", LeaderCommand.copyBlockLink.hint,
+                cmd("copy-block-link", L("palette.cmd.copy_block_link"), LeaderCommand.copyBlockLink.hint,
                     aliases: "copy link block reference ^id bloco referência") {
                     appState.runLeader(.copyBlockLink)
                 }
-                cmd("links-convert-note", "Converter wikilinks em links markdown (nota)", ":links convert",
+                cmd("links-convert-note", L("palette.cmd.links_convert_note"), ":links convert",
                     aliases: "convert wikilinks markdown links explicit path converter nota") {
                     appState.convertLinksInFocusedNote()
                 }
             }
-            cmd("links-convert-book", "Converter wikilinks em links markdown (livro todo)", ":links convert book",
+            cmd("links-convert-book", L("palette.cmd.links_convert_book"), ":links convert book",
                 aliases: "convert wikilinks markdown links explicit path converter livro book all") {
                 appState.convertLinksInBook()
             }
-            cmd("hidden", appState.preferences.explorerShowHidden ? "Hide hidden files" : "Show hidden files", ".", aliases: "dotfiles") {
+            cmd("hidden", appState.preferences.explorerShowHidden ? L("palette.cmd.hide_hidden") : L("palette.cmd.show_hidden"), ".", aliases: "dotfiles") {
                 appState.preferences.explorerShowHidden.toggle()
                 appState.explorer.setShowHidden(appState.preferences.explorerShowHidden)
             }
-            cmd("preview", appState.preferences.explorerShowPreview ? "Hide preview column" : "Show preview column", "zp") {
+            cmd("preview", appState.preferences.explorerShowPreview ? L("palette.cmd.hide_preview_column") : L("palette.cmd.show_preview_column"), "zp") {
                 appState.preferences.explorerShowPreview.toggle()
             }
         }
         if open {
-            cmd("explorer", "Explorer", "-", aliases: "files browse navigate floating yazi :explore") {
+            cmd("explorer", L("palette.cmd.explorer"), "-", aliases: "files browse navigate floating yazi :explore") {
                 appState.openFloatingExplorer()
             }
         }
         if appState.isNoteOpen {
-            cmd("vsplit", "Split vertically (:vsplit)", "⌃w v", aliases: "pane window side by side") { appState.splitPane(.vertical) }
-            cmd("hsplit", "Split horizontally (:split)", "⌃w s", aliases: "pane window stacked below") { appState.splitPane(.horizontal) }
+            cmd("vsplit", L("palette.cmd.vsplit"), "⌃w v", aliases: "pane window side by side") { appState.splitPane(.vertical) }
+            cmd("hsplit", L("palette.cmd.hsplit"), "⌃w s", aliases: "pane window stacked below") { appState.splitPane(.horizontal) }
             if appState.isSplit {
-                cmd("close-pane", "Close pane", "⌃w q", aliases: "pane window :close") { appState.closeFocusedPane() }
-                cmd("only-pane", "Keep only this pane", "⌃w o", aliases: "pane window :only") { appState.onlyPane() }
-                cmd("equal-panes", "Equalize panes", "⌃w =", aliases: "pane window resize") { appState.performLayout(.equalize) }
-                cmd("zoom-pane", appState.isZoomed ? "Unzoom pane" : "Zoom pane", "⌃w z",
+                cmd("close-pane", L("palette.cmd.close_pane"), "⌃w q", aliases: "pane window :close") { appState.closeFocusedPane() }
+                cmd("only-pane", L("palette.cmd.only_pane"), "⌃w o", aliases: "pane window :only") { appState.onlyPane() }
+                cmd("equal-panes", L("palette.cmd.equal_panes"), "⌃w =", aliases: "pane window resize") { appState.performLayout(.equalize) }
+                cmd("zoom-pane", appState.isZoomed ? L("palette.cmd.unzoom_pane") : L("palette.cmd.zoom_pane"), "⌃w z",
                     aliases: "pane window maximize focus tmux fullscreen :zoom") { appState.toggleZoom() }
             }
-            cmd("lumi-link", "Copy lumi:// link to this note", aliases: "deep link url share open copy") { appState.copyLumiLink() }
-            cmd("edit", appState.noteViewMode == .reading ? "Edit mode" : "Read mode", "⌘E", aliases: "toggle reading") { appState.toggleEditing() }
+            cmd("lumi-link", L("palette.cmd.lumi_link"), aliases: "deep link url share open copy") { appState.copyLumiLink() }
+            cmd("edit", appState.noteViewMode == .reading ? L("palette.cmd.edit_mode") : L("palette.cmd.read_mode"), "⌘E", aliases: "toggle reading") { appState.toggleEditing() }
             if appState.openNoteKind == .canvas {
-                cmd("canvas-zoom-in", "Canvas: zoom in", "+ = zi ⌘+", aliases: "magnify bigger") {
+                cmd("canvas-zoom-in", L("palette.cmd.canvas_zoom_in"), "+ = zi ⌘+", aliases: "magnify bigger") {
                     _ = appState.structuredKeySinks[appState.focusedLeaf]?(StructuredKey("+"))
                 }
-                cmd("canvas-zoom-out", "Canvas: zoom out", "_ zo ⌘-", aliases: "smaller") {
+                cmd("canvas-zoom-out", L("palette.cmd.canvas_zoom_out"), "_ zo ⌘-", aliases: "smaller") {
                     _ = appState.structuredKeySinks[appState.focusedLeaf]?(StructuredKey("_"))
                 }
-                cmd("canvas-fit", "Canvas: fit", "0 zf", aliases: "zoom fit all reset") {
+                cmd("canvas-fit", L("palette.cmd.canvas_fit"), "0 zf", aliases: "zoom fit all reset") {
                     _ = appState.structuredKeySinks[appState.focusedLeaf]?(StructuredKey("0"))
                 }
             }
             if appState.openNoteKind != .markdown {
-                cmd("structured-reading", "Reading (read-only \(appState.openNoteKind == .canvas ? "canvas" : "board"))", "q",
+                cmd("structured-reading", appState.openNoteKind == .canvas ? L("palette.cmd.reading_canvas") : L("palette.cmd.reading_board"), "q",
                     aliases: "view mode read only navigate") { appState.setNoteViewMode(.reading) }
-                cmd("structured-edit", "Edit \(appState.openNoteKind == .canvas ? "canvas" : "board")", "e",
+                cmd("structured-edit", appState.openNoteKind == .canvas ? L("palette.cmd.edit_canvas") : L("palette.cmd.edit_board"), "e",
                     aliases: "view mode interactive move drag") {
                     appState.setNoteViewMode(NoteViewMode.editView(for: appState.openNoteKind, markdown: .live))
                 }
             }
-            cmd("close", "Back to explorer", "q", aliases: "close quit") { appState.closeNote() }
-            cmd("live", "Live Preview", ":live", aliases: "wysiwyg render inline edit mode") { appState.setNoteViewMode(.live) }
-            cmd("source", "Source mode", ":source", aliases: "raw markdown edit mode") { appState.setNoteViewMode(.source) }
-            cmd("split-preview", appState.splitPreviewShown ? "Hide split preview" : "Show split preview",
+            cmd("close", L("palette.cmd.close"), "q", aliases: "close quit") { appState.closeNote() }
+            cmd("live", L("palette.cmd.live"), ":live", aliases: "wysiwyg render inline edit mode") { appState.setNoteViewMode(.live) }
+            cmd("source", L("palette.cmd.source"), ":source", aliases: "raw markdown edit mode") { appState.setNoteViewMode(.source) }
+            cmd("split-preview", appState.splitPreviewShown ? L("palette.cmd.hide_split_preview") : L("palette.cmd.show_split_preview"),
                 "\\p", aliases: "preview split side by side render :preview") { appState.toggleSplitPreview() }
         }
         if appState.surface == .reader {
-            cmd("hints", "Click by label (hints)", "F", aliases: "hint mode vimium mouse") {
+            cmd("hints", L("palette.cmd.hints"), "F", aliases: "hint mode vimium mouse") {
                 // After the palette closes, so its rows aren't labelled.
                 Task { @MainActor in appState.startHints() }
             }
         }
-        cmd("switch-book", "Trocar de livro…", "gb", aliases: "livros books switch book open accounts contas") {
+        cmd("switch-book", L("palette.cmd.switch_book"), "gb", aliases: "livros books switch book open accounts contas") {
             appState.openBookSwitcher()
         }
-        cmd("hover", appState.preferences.hoverPreviews ? "Turn off hover link previews" : "Turn on hover link previews", "K",
+        cmd("hover", appState.preferences.hoverPreviews ? L("palette.cmd.hover_off") : L("palette.cmd.hover_on"), "K",
             aliases: "preview link card popover") {
             appState.preferences.hoverPreviews.toggle()
         }
-        cmd("new-book", "New book…", aliases: "create book vault") { appState.showNewBook = true }
-        cmd("link-folder", "Link folder…", aliases: "local folder open add") { appState.showLinkFolder = true }
-        cmd("manage-books", "Manage books…", aliases: "books remove reorder") { appState.showManageBooks = true }
-        cmd("add-server", "Add server / account…", aliases: "sign in login account") {
+        cmd("new-book", L("palette.cmd.new_book"), aliases: "create book vault") { appState.showNewBook = true }
+        cmd("link-folder", L("palette.cmd.link_folder"), aliases: "local folder open add") { appState.showLinkFolder = true }
+        cmd("manage-books", L("palette.cmd.manage_books"), aliases: "books remove reorder") { appState.showManageBooks = true }
+        cmd("add-server", L("palette.cmd.add_server"), aliases: "sign in login account") {
             appState.signInPrefill = nil
             appState.showAddServer = true
         }
-        cmd("theme", "Theme…", aliases: "colorscheme appearance") { appState.query(paletteFor: .themes) }
-        cmd("settings", "Settings", "⌘,", aliases: "preferences vim escape vimrc :settings") { appState.showSettings = true }
-        cmd("legend", appState.preferences.showKeybindsBar ? "Hide command legend" : "Show command legend", aliases: "view keys hints which-key") {
+        cmd("theme", L("palette.cmd.theme"), aliases: "colorscheme appearance") { appState.query(paletteFor: .themes) }
+        cmd("settings", L("palette.cmd.settings"), "⌘,", aliases: "preferences vim escape vimrc :settings") { appState.showSettings = true }
+        cmd("legend", appState.preferences.showKeybindsBar ? L("palette.cmd.legend_hide") : L("palette.cmd.legend_show"), aliases: "view keys hints which-key") {
             appState.preferences.showKeybindsBar.toggle()
         }
-        cmd("zen", appState.zen.isOn ? "Sair do modo zen" : "Modo zen", "\\z ⌃⌘Z",
+        cmd("zen", appState.zen.isOn ? L("palette.cmd.zen_off") : L("palette.cmd.zen_on"), "\\z ⌃⌘Z",
             aliases: "zen focus minimal distraction free chrome hide bars traffic lights :zen") { appState.zen.toggle() }
-        cmd("keys", "Keyboard shortcuts", "?", aliases: "help keymap") { appState.showHelp = true }
-        cmd("offline-copies", "Offline copies…", aliases: "recover conflict pending export offline") {
+        cmd("keys", L("palette.cmd.keys"), "?", aliases: "help keymap") { appState.showHelp = true }
+        cmd("offline-copies", L("palette.cmd.offline_copies"), aliases: "recover conflict pending export offline") {
             appState.showRecoveredNotes()
         }
         for acc in appState.accounts.accounts where appState.accounts.state(acc.key).isSignedIn {
-            cmd("signout-" + acc.key.description, "Sign out \(acc.key.description)", aliases: "logout account") {
+            cmd("signout-" + acc.key.description, L("palette.cmd.sign_out", acc.key.description), aliases: "logout account") {
                 appState.requestSignOut(acc.key)
             }
         }
         for acc in appState.accounts.accounts where appState.accounts.state(acc.key).isSignedIn {
-            cmd("signout-mac-" + acc.key.description, "Sign out \(acc.key.description) on this Mac (app + Terminal)",
+            cmd("signout-mac-" + acc.key.description, L("palette.cmd.sign_out_mac", acc.key.description),
                 aliases: "logout account everywhere terminal tui sair neste mac") {
                 appState.requestSignOutEverywhere(acc.key)
             }
         }
         #if os(macOS)
         for acc in appState.accounts.accounts where !appState.accounts.state(acc.key).isSignedIn {
-            cmd("link-terminal-" + acc.key.description, "Link \(acc.key.description) from the Terminal (lumi)",
+            cmd("link-terminal-" + acc.key.description, L("palette.cmd.link_terminal", acc.key.description),
                 aliases: "sign in login account tui terminal ligar") {
                 appState.linkFromTerminal(acc.key)
             }
         }
         #endif
         for acc in appState.accounts.accounts where !appState.accounts.state(acc.key).isSignedIn {
-            cmd("signin-" + acc.key.description, "Sign in \(acc.key.description)", aliases: "login account") {
+            cmd("signin-" + acc.key.description, L("palette.cmd.sign_in", acc.key.description), aliases: "login account") {
                 appState.signInPrefill = acc.key
                 appState.showAddServer = true
             }
         }
         for acc in appState.accounts.accounts {
-            cmd("remove-" + acc.key.description, "Remove account \(acc.key.description) from this device", aliases: "account forget delete") {
+            cmd("remove-" + acc.key.description, L("palette.cmd.remove_account", acc.key.description), aliases: "account forget delete") {
                 appState.requestRemoveAccount(acc.key)
             }
         }
@@ -465,7 +465,7 @@ struct CommandPalette: View {
 extension AppState {
     enum PaletteSeed { case books, themes }
 
-    /// Re-open the palette pre-filtered (used by "Switch book…", "Theme…").
+    /// Re-open the palette pre-filtered (used by "Switch book…", L("palette.cmd.theme")).
     func query(paletteFor seed: PaletteSeed) {
         paletteSeed = seed == .books ? "book " : "theme "
         paletteCommandMode = true

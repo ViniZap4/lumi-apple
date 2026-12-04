@@ -131,7 +131,7 @@ struct ZenCornerDock: View {
                 divider
                 NoteModeSwitch(views: appState.openNoteViews, selection: appState.noteViewMode,
                                canEdit: canWrite) { appState.setNoteViewMode($0) }
-                    .help("Reading ⇄ editing (⌘E) · ⌥⌘L Live · ⌥⌘S Source")
+                    .help(L("shell.notebar.mode_help"))
                 let split = appState.splitPreviewShown && appState.noteViewMode == .source
                 Button { appState.toggleSplitPreview() } label: {
                     Image(systemName: split ? "rectangle.split.2x1.fill" : "rectangle.split.2x1")
@@ -143,13 +143,13 @@ struct ZenCornerDock: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(!canWrite)
-                .help("Preview beside source (\\p · ⌥⌘P)")
-                .accessibilityLabel("Preview beside source")
+                .help(L("shell.zen.split_help"))
+                .accessibilityLabel(L("shell.zen.split_a11y"))
             }
             divider
-            Button("Sair do zen") { zen.set(false) }
+            Button(L("shell.zen.leave")) { zen.set(false) }
                 .controlSize(.small)
-                .help("Sair do modo zen (:zen)")
+                .help(L("shell.zen.leave_help"))
         }
         .padding(.horizontal, 6)
         .frame(height: 28)

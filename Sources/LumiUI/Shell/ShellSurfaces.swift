@@ -62,7 +62,7 @@ public struct ViewSwitchControl: View {
         .background(RoundedRectangle(cornerRadius: compact ? 7 : 8, style: .continuous).fill(theme.text.opacity(0.06)))
         .animation(motion ? .smooth(duration: 0.12) : nil, value: selection)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("View")
+        .accessibilityLabel(L("shell.notebar.view_a11y"))
     }
 }
 
@@ -164,8 +164,8 @@ public struct PaneHeaderBar: View {
             }
             .buttonStyle(.plain)
             .onHover { hoverClose = $0 }
-            .help("Close pane (⌃w q · :q)")
-            .accessibilityLabel("Close pane")
+            .help(L("panes.close_help"))
+            .accessibilityLabel(L("panes.close_a11y"))
         }
         .padding(.leading, 12)
         .padding(.trailing, 6)
@@ -204,8 +204,8 @@ public struct PaneBookChip: View {
         .fixedSize()
         .background(Capsule().fill(theme.primary.opacity(0.08)))
         .overlay(Capsule().strokeBorder(theme.primary.opacity(0.55), lineWidth: 0.75))
-        .help("Nota do livro “\(name)” (painel de outro livro)")
-        .accessibilityLabel("Livro \(name)")
+        .help(L("panes.cross_book_help", name))
+        .accessibilityLabel(L("panes.cross_book_a11y", name))
     }
 }
 
@@ -217,7 +217,7 @@ public struct ZoomBadge: View {
         HStack(spacing: 3) {
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.system(size: 8, weight: .bold))
-            Text("zoomed")
+            Text(L("panes.zoomed"))
                 .font(.system(size: 10, weight: .semibold))
         }
         .foregroundStyle(theme.primary)
@@ -225,7 +225,7 @@ public struct ZoomBadge: View {
         .frame(height: 16)
         .background(Capsule().fill(theme.primary.opacity(0.14)))
         .fixedSize()
-        .accessibilityLabel("Pane zoomed")
+        .accessibilityLabel(L("panes.zoomed_a11y"))
     }
 }
 
@@ -252,8 +252,8 @@ public struct PaneZoomButton: View {
         }
         .buttonStyle(.plain)
         .onHover { hover = $0 }
-        .help(zoomed ? "Unzoom (⌃w z · :zoom · double-click the header)" : "Zoom this pane (⌃w z · :zoom · double-click the header)")
-        .accessibilityLabel(zoomed ? "Unzoom pane" : "Zoom pane")
+        .help(zoomed ? L("panes.unzoom_help") : L("panes.zoom_help"))
+        .accessibilityLabel(zoomed ? L("panes.unzoom_a11y") : L("panes.zoom_a11y"))
     }
 }
 
@@ -314,11 +314,11 @@ public struct ExplorerRowActions: View {
         self.onBelow = onBelow
     }
 
-    public static let items: [(symbol: String, help: String)] = [
-        ("arrow.up.right.square", "Open (⏎)"),
-        ("rectangle.righthalf.inset.filled", "Open right (⌃v)"),
-        ("rectangle.bottomhalf.inset.filled", "Open below (⌃s)"),
-    ]
+    public static var items: [(symbol: String, help: String)] { [
+        ("arrow.up.right.square", L("explorer.row.open")),
+        ("rectangle.righthalf.inset.filled", L("explorer.row.right")),
+        ("rectangle.bottomhalf.inset.filled", L("explorer.row.below")),
+    ] }
 
     public var body: some View {
         HStack(spacing: 2) {
@@ -540,7 +540,7 @@ public struct FloatingPanel<Content: View, Footer: View>: View {
         .contentShape(Rectangle())
         .onTapGesture {} // clicks inside never reach the scrim
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Floating explorer")
+        .accessibilityLabel(L("explorer.floating_a11y"))
         .accessibilityAddTraits(.isModal)
     }
 }
@@ -614,7 +614,7 @@ public struct HoverCardView: View {
         .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(theme.text.opacity(0.10), lineWidth: 0.5))
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Prévia do link")
+        .accessibilityLabel(L("links.hover.a11y"))
     }
 
     private var isNote: Bool {
@@ -625,7 +625,7 @@ public struct HoverCardView: View {
     /// `a/b/c` → `a › b › c`; the root reads "livro".
     static func breadcrumb(_ folder: String) -> String {
         let parts = folder.split(separator: "/").map(String.init)
-        return parts.isEmpty ? "livro" : parts.joined(separator: " › ")
+        return parts.isEmpty ? L("links.hover.root") : parts.joined(separator: " › ")
     }
 
     @ViewBuilder

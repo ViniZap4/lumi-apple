@@ -319,7 +319,7 @@ extension AppState {
             let signedIn = Set(known.filter { accounts.state($0).isSignedIn })
             target = try LumiOpenURL.resolve(request, books: books.books, knownAccounts: known, signedIn: signedIn)
         } catch {
-            showToast("lumi:// — \((error as? LumiOpenURL.Failure)?.description ?? "invalid link")", tone: .error)
+            showToast(L("links.lumi.error", (error as? LumiOpenURL.Failure)?.description ?? L("links.lumi.invalid")), tone: .error)
             return
         }
         #if canImport(AppKit)
@@ -340,23 +340,23 @@ extension AppState {
             switch target.book.kind {
             case .local:
                 guard let root = session?.rootURL else {
-                    showToast("lumi:// — the book's folder is unavailable", tone: .error)
+                    showToast(L("links.lumi.folder_unavailable"), tone: .error)
                     return
                 }
                 do {
                     _ = try LumiOpenURL.localNoteURL(note, in: root)
                 } catch {
-                    showToast("lumi:// — \((error as? LumiOpenURL.Failure)?.description ?? "invalid link")", tone: .error)
+                    showToast(L("links.lumi.error", (error as? LumiOpenURL.Failure)?.description ?? L("links.lumi.invalid")), tone: .error)
                     return
                 }
-                if !openNote(atPath: note, edit: false) { showToast("lumi:// — note not found", tone: .error) }
+                if !openNote(atPath: note, edit: false) { showToast(L("links.lumi.note_not_found"), tone: .error) }
             case .bound:
                 guard let vault = target.book.vaultUUID else { return }
                 if remoteVaultsStore.notes.contains(where: { $0.id == note }) {
                     openRemoteNote(id: note, vaultID: vault, edit: false)
                     syncLayoutContent()
                 } else if !openNote(atPath: note, edit: false) {
-                    showToast("lumi:// — note not found in “\(target.book.name)”", tone: .error)
+                    showToast(L("links.lumi.note_not_found_in", target.book.name), tone: .error)
                 }
             }
         }

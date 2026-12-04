@@ -87,7 +87,7 @@ struct ShellBreadcrumb: View {
                     Circle().fill(Color(hex: peer.color)).frame(width: 6, height: 6)
                         .help(peer.name)
                 }
-                Text(peers.count == 1 ? peers[0].name : "\(peers.count) here")
+                Text(peers.count == 1 ? peers[0].name : L("shell.peers_here", peers.count))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.textDim)
                     .lineLimit(1)
@@ -137,7 +137,7 @@ struct ShellStatusLine: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .clipped()
                     .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Command legend")
+                    .accessibilityLabel(L("shell.legend_a11y"))
                     .transition(appState.transition(.opacity))
             } else {
                 Text(context)
@@ -189,23 +189,23 @@ struct ShellStatusLine: View {
     }
 
     private var modeLabel: String {
-        if appState.bookSwitcher != nil { return "BOOKS" }
-        if appState.showFloatingExplorer { return "BROWSE" }
+        if appState.bookSwitcher != nil { return L("shell.mode.books") }
+        if appState.showFloatingExplorer { return L("shell.mode.browse") }
         if let leaf = appState.focusedSecondary {
-            guard appState.paneView(leaf).isEditing else { return "READ" }
-            guard appState.preferences.vimEnabled else { return "EDIT" }
+            guard appState.paneView(leaf).isEditing else { return L("shell.mode.read") }
+            guard appState.preferences.vimEnabled else { return L("shell.mode.edit") }
             let s = appState.paneVim[leaf] ?? VimStatus()
             if s.mode == .normal, s.pending.op != nil { return "O-PENDING" }
             return s.mode.shortLabel
         }
-        if appState.focusedPane == .preview { return "PREVIEW" }
-        if appState.focusedPane == .sidebar { return "BOOKS" }
+        if appState.focusedPane == .preview { return L("shell.mode.preview") }
+        if appState.focusedPane == .sidebar { return L("shell.mode.books") }
         switch appState.surface {
-        case .empty: return "INÍCIO"
+        case .empty: return L("shell.mode.home")
         case .explorer: return appState.explorer.prompt != nil ? "PROMPT" : "BROWSE"
-        case .reader: return "READ"
+        case .reader: return L("shell.mode.read")
         case .editor:
-            guard appState.preferences.vimEnabled else { return "EDIT" }
+            guard appState.preferences.vimEnabled else { return L("shell.mode.edit") }
             let s = appState.liveVimStatus
             if s.insertOneShot, s.mode == .normal { return "(INSERT)" }
             if s.mode == .normal, s.pending.op != nil { return "O-PENDING" }
@@ -234,15 +234,15 @@ struct ShellStatusLine: View {
         if appState.showFloatingExplorer {
             let nav = appState.explorer.nav
             let dir = nav.dir.isEmpty ? "/" : "/" + nav.dir
-            return nav.filter.isEmpty ? dir : "\(dir)  filter: \(nav.filter)"
+            return nav.filter.isEmpty ? dir : L("shell.context.filter", dir, nav.filter)
         }
         switch appState.surface {
-        case .empty: return "Início — j k · Tab · ⏎ · gb livros"
+        case .empty: return L("shell.context.home")
         case .explorer:
-            return appState.openBook.map { "\($0.name) — - explorer · gb books" } ?? ""
+            return appState.openBook.map { L("shell.context.book", $0.name) } ?? ""
         case .reader, .editor:
             let path = appState.panePath(appState.focusedLeaf) ?? ""
-            return appState.isSplit ? "\(path)  · pane \(paneIndex)/\(appState.visibleLayout.notePanes.count)" : path
+            return appState.isSplit ? L("shell.context.pane", path, paneIndex, appState.visibleLayout.notePanes.count) : path
         }
     }
 
@@ -257,33 +257,33 @@ struct ShellStatusLine: View {
             let nav = appState.explorer.nav
             var out: [String] = []
             guard appState.showFloatingExplorer else {
-                if appState.openBookPendingCount > 0 { out.append("\(appState.openBookPendingCount) pending") }
+                if appState.openBookPendingCount > 0 { out.append(L("shell.status.pending", appState.openBookPendingCount)) }
                 return out
             }
             if let cached = appState.remoteVaultsStore.staleListingDate, appState.remoteVaultsStore.isOffline,
                !appState.explorer.isLocal {
-                out.append("offline · list from \(cached.formatted(.relative(presentation: .named)))")
+                out.append(L("shell.status.offline_list", L10n.relative(cached)))
             }
-            if appState.openBookPendingCount > 0 { out.append("\(appState.openBookPendingCount) pending") }
-            if appState.explorer.yanked != nil { out.append("yanked") }
-            if nav.showHidden { out.append("hidden") }
+            if appState.openBookPendingCount > 0 { out.append(L("shell.status.pending", appState.openBookPendingCount)) }
+            if appState.explorer.yanked != nil { out.append(L("shell.status.yanked")) }
+            if nav.showHidden { out.append(L("shell.status.hidden")) }
             let n = nav.entries.count
             out.append(n == 0 ? "0/0" : "\(nav.cursor + 1)/\(n)")
             return out
         case .reader, .editor:
             var out: [String] = []
             if appState.surface == .editor, let r = appState.liveVimStatus.recording {
-                out.append("recording @\(r)")
+                out.append(L("shell.status.recording", String(r)))
             }
             if appState.selectedRemoteNoteID != nil {
                 out.append(livePhase)
-                if !appState.can(NoteCapability.edit) { out.append("read-only") }
+                if !appState.can(NoteCapability.edit) { out.append(L("shell.status.read_only")) }
             } else if appState.editor.isDirty {
-                out.append("modified")
+                out.append(L("shell.status.modified"))
             }
             let words = MarkdownText.wordCount(appState.openNoteText)
             let minutes = MarkdownText.readingMinutes(words: words)
-            out.append(minutes > 0 ? "\(words) words · \(minutes) min read" : "\(words) words")
+            out.append(minutes > 0 ? L("shell.status.words_read", L("shell.status.words", words), minutes) : L("shell.status.words", words))
             return out.filter { !$0.isEmpty }
         }
     }
@@ -291,11 +291,11 @@ struct ShellStatusLine: View {
     private var livePhase: String {
         guard let s = appState.remoteVaultsStore.openSession, !s.isDestroyed else { return "" }
         switch s.phase {
-        case .live: return s.peers.isEmpty ? "live" : "live · \(s.peers.count + 1)"
-        case .syncing: return "syncing"
-        case .connecting: return "connecting"
-        case .offline: return s.hasPendingLocalChanges ? "offline · pending" : "offline"
-        case .closed: return "closed"
+        case .live: return s.peers.isEmpty ? L("shell.phase.live") : L("shell.phase.live_peers", s.peers.count + 1)
+        case .syncing: return L("shell.phase.syncing")
+        case .connecting: return L("shell.phase.connecting")
+        case .offline: return s.hasPendingLocalChanges ? L("shell.phase.offline_pending") : L("shell.phase.offline")
+        case .closed: return L("shell.phase.closed")
         }
     }
 
@@ -413,14 +413,14 @@ struct ShellToastOverlay: View {
         let also = notice.alsoOn.map { ServerURL.displayHost($0.serverURL) }.joined(separator: ", ")
         let via = ServerURL.displayHost(notice.syncsVia.serverURL)
         return VStack(alignment: .leading, spacing: 8) {
-            Text("This book is also on \(also). It syncs through \(via).")
+            Text(L("shell.federation.notice", also, via))
                 .font(ShellFont.chrome)
                 .foregroundStyle(theme.text)
                 .lineLimit(3)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
-                Button("Keep") { appState.sync.pendingNotices.removeFirst() }
-                Menu("Switch server…") {
+                Button(L("shell.federation.keep")) { appState.sync.pendingNotices.removeFirst() }
+                Menu(L("shell.federation.switch")) {
                     ForEach(notice.alsoOn, id: \.self) { alt in
                         Button(alt.description) {
                             appState.sync.pendingNotices.removeFirst()

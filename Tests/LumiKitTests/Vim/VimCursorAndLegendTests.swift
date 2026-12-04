@@ -116,7 +116,7 @@ struct CommandLegendTests {
         let r = VimEngine.handle(.character(","), state: st, buffer: TextBuffer(text: "a"))
         let extras = CommandLegend.Extras(leader: ",", leaderMaps: [.init("w", ":w<CR>"), .init("n", ":noh<CR>")])
         let items = CommandLegend.items(.normal, pending: r.state.pending, extras: extras)
-        #expect(items == [.init(",w", "save"), .init(",n", "clear search")])
+        #expect(items == [.init(",w", "salvar"), .init(",n", "limpar busca")])
         #expect(CommandLegend.displayLeader("<Space>") == "␣")
     }
 
@@ -125,13 +125,13 @@ struct CommandLegendTests {
         let ins = CommandLegend.items(.insert, extras: .init(escapeSequences: ["jj", "jk"]))
         #expect(ins.first?.keys == "Esc jj jk" && ins.first?.label == "normal")
         let normal = CommandLegend.items(.normal, extras: .init(recording: "a"))
-        #expect(normal.first?.keys == "q" && normal.first?.label == "stop recording @a")
+        #expect(normal.first?.keys == "q" && normal.first?.label == "parar gravação @a")
     }
 
     @Test("describeRhs names common ex commands")
     func describe() {
-        #expect(CommandLegend.describeRhs(":w<CR>") == "save")
-        #expect(CommandLegend.describeRhs(":noh<CR>") == "clear search")
+        #expect(CommandLegend.describeRhs(":w<CR>") == "salvar")
+        #expect(CommandLegend.describeRhs(":noh<CR>") == "limpar busca")
         #expect(CommandLegend.describeRhs(":set wrap<CR>") == ":set wrap")
         #expect(CommandLegend.describeRhs("dddddddddddddddddd") == "ddddddddddddd…")
     }

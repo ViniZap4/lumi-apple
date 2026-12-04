@@ -53,12 +53,12 @@ public enum NoteViewMode: String, Codable, Sendable, CaseIterable {
 
     public var label: String {
         switch self {
-        case .reading: return "Reading"
-        case .live: return "Live"
-        case .source: return "Source"
+        case .reading: return L("panes.view.reading")
+        case .live: return L("panes.view.live")
+        case .source: return L("panes.view.source")
         // The interactive Board / Canvas is the structured "Edit" mode.
-        case .board: return "Edit"
-        case .canvas: return "Edit"
+        case .board: return L("panes.view.edit")
+        case .canvas: return L("panes.view.edit")
         }
     }
 

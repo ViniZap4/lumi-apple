@@ -84,90 +84,90 @@ public enum CommandLegend {
 
     // MARK: Shell (explorer / reader) — web `legend.ts` parity, priority order
 
-    static let shellG: [LegendItem] = [
-        .init("gg", "top", .keys("gg")), .init("ge", "bottom", .keys("ge")), .init("gf", "follow link", .keys("gf")),
-        .init("gb", "books", .app("books")), .init("gh", "book root", .keys("gh")), .init("g1–9", "book n"),
-    ]
-    static let shellZ: [LegendItem] = [.init("zp", "preview", .keys("zp")), .init("zh", "book root", .keys("zh"))]
+    static var shellG: [LegendItem] { [
+        .init("gg", L("keys.top"), .keys("gg")), .init("ge", L("keys.bottom"), .keys("ge")), .init("gf", L("keys.follow_link"), .keys("gf")),
+        .init("gb", L("keys.books"), .app("books")), .init("gh", L("keys.book_root"), .keys("gh")), .init("g1–9", L("keys.book_n")),
+    ] }
+    static var shellZ: [LegendItem] { [.init("zp", L("keys.preview"), .keys("zp")), .init("zh", L("keys.book_root"), .keys("zh"))] }
 
     /// After `⌃w` (shell or editor) — web `PANE_W` plus zoom.
-    public static let windowCommands: [LegendItem] = [
-        .init("v", "split right", .app("vsplit")), .init("s", "split below", .app("hsplit")),
-        .init("h j k l", "move to pane"), .init("z", "zoom", .app("zoom"), tip: "Zoom the pane to the whole area and back (tmux prefix z) — also :zoom, double-click the header"),
-        .init("q", "close pane", .app("closePane")), .init("o", "only this", .app("onlyPane")),
-        .init("=", "equalize", .app("equalPanes")), .init("f ⏎", "link → split"), .init("F", "link → below"),
-        .init("w", "next pane", .app("panes")), .init("p", "previous pane"), .init("< > + -", "resize"),
-        .init("Esc", "cancel"),
-    ]
+    public static var windowCommands: [LegendItem] { [
+        .init("v", L("keys.split_right"), .app("vsplit")), .init("s", L("keys.split_below"), .app("hsplit")),
+        .init("h j k l", L("keys.move_to_pane")), .init("z", L("keys.zoom"), .app("zoom"), tip: L("keys.tip.zoom")),
+        .init("q", L("keys.close_pane"), .app("closePane")), .init("o", L("keys.only_this"), .app("onlyPane")),
+        .init("=", L("keys.equalize"), .app("equalPanes")), .init("f ⏎", L("keys.link_split")), .init("F", L("keys.link_below")),
+        .init("w", L("keys.next_pane"), .app("panes")), .init("p", L("keys.previous_pane")), .init("< > + -", L("keys.resize")),
+        .init("Esc", L("keys.cancel")),
+    ] }
 
     /// The floating explorer, files level (web `FLOAT_ITEMS`).
-    public static let floatItems: [LegendItem] = [
-        .init("j k", "move", .keys("j")), .init("h l", "folders", .keys("l"), tip: "h at the book root opens the book switcher"),
-        .init("⏎", "open here", .keys("⏎")), .init("⌃v", "split right", .keys("⌃v")), .init("⌃s", "split below", .keys("⌃s")),
-        .init("/", "filter", .keys("/")), .init("a r d", "new/rename/delete", .keys("a")), .init("y p", "copy", .keys("y")),
-        .init("Esc q", "close", .keys("Esc")), .init("f", "hints", .keys("f")), .init("gb", "books", .keys("gb")),
-        .init("e", "edit", .keys("e")), .init("⇧F10", "menu"), .init("gg G", "top/end", .keys("gg")),
-        .init("H L", "history", .keys("H")), .init(".", "hidden", .keys(".")), .init("zp", "preview", .keys("zp")),
-        .init("?", "keys", .keys("?")),
-    ]
+    public static var floatItems: [LegendItem] { [
+        .init("j k", L("keys.move"), .keys("j")), .init("h l", L("keys.folders"), .keys("l"), tip: L("keys.tip.h_root")),
+        .init("⏎", L("keys.open_here"), .keys("⏎")), .init("⌃v", L("keys.split_right"), .keys("⌃v")), .init("⌃s", L("keys.split_below"), .keys("⌃s")),
+        .init("/", L("keys.filter"), .keys("/")), .init("a r d", L("keys.new_rename_delete"), .keys("a")), .init("y p", L("keys.copy"), .keys("y")),
+        .init("Esc q", L("keys.close"), .keys("Esc")), .init("f", L("keys.hints"), .keys("f")), .init("gb", L("keys.books"), .keys("gb")),
+        .init("e", L("keys.edit"), .keys("e")), .init("⇧F10", L("keys.menu")), .init("gg G", L("keys.top_end"), .keys("gg")),
+        .init("H L", L("keys.history"), .keys("H")), .init(".", L("keys.hidden"), .keys(".")), .init("zp", L("keys.preview"), .keys("zp")),
+        .init("?", L("keys.keys"), .keys("?")),
+    ] }
 
     /// The book switcher under the chip (web `BOOKS_ITEMS`).
-    public static let booksItems: [LegendItem] = [
-        .init("j k", "mover", .keys("j")), .init("⏎ l", "abrir livro", .keys("⏎")), .init("o", "ao lado", .keys("o")),
-        .init("/", "filtrar", .keys("/")), .init("Tab", "lista"), .init("Esc q", "fechar", .keys("Esc")), .init("a", "novo livro"),
-        .init("g1–9", "livro"), .init("[ ]", "livro ant./próx.", .keys("]")), .init("n N", "resultados", .keys("n")),
-        .init("f", "dicas"),
-    ]
+    public static var booksItems: [LegendItem] { [
+        .init("j k", L("keys.move"), .keys("j")), .init("⏎ l", L("keys.open_book"), .keys("⏎")), .init("o", L("keys.beside"), .keys("o")),
+        .init("/", L("keys.filter"), .keys("/")), .init("Tab", L("keys.list")), .init("Esc q", L("keys.close"), .keys("Esc")), .init("a", L("keys.new_book")),
+        .init("g1–9", L("keys.book")), .init("[ ]", L("keys.prev_next_book"), .keys("]")), .init("n N", L("keys.results"), .keys("n")),
+        .init("f", L("keys.hints")),
+    ] }
 
     /// A keyboard hover card (web `HOVER_ITEMS`).
-    public static let hoverItems: [LegendItem] = [
-        .init("j k", "scroll", .keys("j")), .init("d u", "half page", .keys("d")), .init("⏎", "open", .keys("⏎")),
-        .init("⌃w f", "open in split", .keys("v")), .init("⌃w F", "split below", .keys("s")), .init("Esc q", "close", .keys("Esc")),
-    ]
+    public static var hoverItems: [LegendItem] { [
+        .init("j k", L("keys.scroll"), .keys("j")), .init("d u", L("keys.half_page"), .keys("d")), .init("⏎", L("keys.open"), .keys("⏎")),
+        .init("⌃w f", L("keys.open_in_split"), .keys("v")), .init("⌃w F", L("keys.split_below"), .keys("s")), .init("Esc q", L("keys.close"), .keys("Esc")),
+    ] }
 
     /// The book's empty home (web `home`).
     /// The empty book (HOME2, owner 2026-12-03): a quiet backdrop behind
     /// the explorer; Esc goes back to Início. pt-BR, web order.
-    public static let homeItems: [LegendItem] = [
-        .init("-", "explorador", .app("explorer"), tip: "O explorador flutuante: a única navegação (também l, ⏎, <leader>e, :explore)"),
-        .init("Esc", "início", .keys("Esc"), tip: "Volta ao Início (também q, Space g h, :inicio)"),
-        .init("a", "nova nota", .keys("a")),
-        .init("gb", "livros", .app("books"), tip: "Trocar de livro: a estante Livros no explorador"),
-        .init("[ ]", "livro anterior/próximo", .keys("]")), .init("space", "comandos", .keys(" ")), .init("?", "atalhos", .keys("?")),
-        .init("F", "dicas", .app("hints"), tip: "Rotula tudo que é clicável; digite o rótulo para clicar"),
-        .init("H L", "histórico", .keys("H")), .init("space ;", "linha de comando", .keys(";")), .init("R", "atualizar", .keys("R")),
-        .init("⌘,", "ajustes", .app("settings")),
-    ]
+    public static var homeItems: [LegendItem] { [
+        .init("-", L("keys.explorer"), .app("explorer"), tip: L("keys.tip.home_explorer")),
+        .init("Esc", L("keys.home"), .keys("Esc"), tip: L("keys.tip.home_back")),
+        .init("a", L("keys.new_note"), .keys("a")),
+        .init("gb", L("keys.books"), .app("books"), tip: L("keys.tip.home_books")),
+        .init("[ ]", L("keys.previous_next_book_long"), .keys("]")), .init("space", L("keys.commands"), .keys(" ")), .init("?", L("keys.keys"), .keys("?")),
+        .init("F", L("keys.hints"), .app("hints"), tip: L("keys.tip.home_hints")),
+        .init("H L", L("keys.history"), .keys("H")), .init("space ;", L("keys.command_line"), .keys(";")), .init("R", L("keys.refresh"), .keys("R")),
+        .init("⌘,", L("keys.settings"), .app("settings")),
+    ] }
 
-    static let readerItems: [LegendItem] = [
-        .init("j k", "scroll", .keys("j")), .init("d u", "half page", .keys("d")),
-        .init("-", "explorer", .keys("-"), tip: "The floating explorer at this note (yazi) — also <leader>e, :explore"),
-        .init("e i", "edit", .keys("e")), .init("gg G", "top/end", .keys("gg")),
-        .init("q", "close", .keys("q"), tip: "Close the note (back to the book home); in a split, close the pane"),
-        .init("⌃w v", "split", .app("vsplit"), tip: "⌃w v / s split · q close · o only · z zoom · = equalize"),
-        .init("K", "preview link", .keys("K"), tip: "Preview the focused (or first visible) link"),
-        .init("gf", "follow link", .keys("gf"), tip: "gf / Enter: this pane · ⌃w f: split · ⌘-click: split"),
-        .init("H L", "back/forward", .keys("H"), tip: "Previous / next note opened here"),
-        .init("y", "copy", .keys("y")), .init("F", "hints", .app("hints"), tip: "Label links, tasks and buttons; type a label to click it"),
+    static var readerItems: [LegendItem] { [
+        .init("j k", L("keys.scroll"), .keys("j")), .init("d u", L("keys.half_page"), .keys("d")),
+        .init("-", L("keys.explorer"), .keys("-"), tip: L("keys.tip.reader_explorer")),
+        .init("e i", L("keys.edit"), .keys("e")), .init("gg G", L("keys.top_end"), .keys("gg")),
+        .init("q", L("keys.close"), .keys("q"), tip: L("keys.tip.reader_close")),
+        .init("⌃w v", L("keys.split"), .app("vsplit"), tip: L("keys.tip.reader_split")),
+        .init("K", L("keys.preview_link"), .keys("K"), tip: L("keys.tip.reader_preview")),
+        .init("gf", L("keys.follow_link"), .keys("gf"), tip: L("keys.tip.reader_follow")),
+        .init("H L", L("keys.back_forward"), .keys("H"), tip: L("keys.tip.reader_history")),
+        .init("y", L("keys.copy"), .keys("y")), .init("F", L("keys.hints"), .app("hints"), tip: L("keys.tip.reader_hints")),
         // (pane item lands here)
-        .init("space", "commands", .keys(" ")), .init("?", "keys", .keys("?")),
-        .init("/ n", "find", .keys("/")), .init("{ }", "heading", .keys("}")), .init("gb", "books", .app("books")),
-        .init("⌘E", "edit", .keys("e")), .init("space ;", "command", .keys(";")), .init("[ ]", "prev/next book", .keys("]")),
-        .init("⌘,", "settings", .app("settings")),
-    ]
+        .init("space", L("keys.commands"), .keys(" ")), .init("?", L("keys.keys"), .keys("?")),
+        .init("/ n", L("keys.find"), .keys("/")), .init("{ }", L("keys.heading"), .keys("}")), .init("gb", L("keys.books"), .app("books")),
+        .init("⌘E", L("keys.edit"), .keys("e")), .init("space ;", L("keys.command"), .keys(";")), .init("[ ]", L("keys.prev_next_book"), .keys("]")),
+        .init("⌘,", L("keys.settings"), .app("settings")),
+    ] }
 
-    static let previewItems: [LegendItem] = [
-        .init("j k", "scroll", .keys("j")), .init("d u", "half page", .keys("d")),
-        .init("{ }", "heading", .keys("}"), tip: "} next heading · { previous (also ]] [[)"),
-        .init("/", "find", .keys("/"), tip: "/ find in the preview · n N next/previous match"),
-        .init("f", "hints", .keys("f"), tip: "Label links, tasks and copy buttons; type a label to click it"),
-        .init("q ⌃h", "editor", .keys("q"), tip: "q, Esc, e, i or ⌃h: back to the editor"),
-        .init("y", "copy", .keys("y")), .init("gg G", "top/end", .keys("gg")), .init("n N", "next match", .keys("n")),
-        .init("⏎ gf", "open link"), .init("K", "preview link", .keys("K")), .init("-", "explorer", .keys("-")),
-        .init("space", "page", .keys(" ")), .init("⌃w w", "next pane", .app("panes")), .init("?", "keys", .keys("?")),
-    ]
+    static var previewItems: [LegendItem] { [
+        .init("j k", L("keys.scroll"), .keys("j")), .init("d u", L("keys.half_page"), .keys("d")),
+        .init("{ }", L("keys.heading"), .keys("}"), tip: L("keys.tip.preview_heading")),
+        .init("/", L("keys.find"), .keys("/"), tip: L("keys.tip.preview_find")),
+        .init("f", L("keys.hints"), .keys("f"), tip: L("keys.tip.preview_hints")),
+        .init("q ⌃h", L("keys.editor"), .keys("q"), tip: L("keys.tip.preview_back")),
+        .init("y", L("keys.copy"), .keys("y")), .init("gg G", L("keys.top_end"), .keys("gg")), .init("n N", L("keys.next_match"), .keys("n")),
+        .init("⏎ gf", L("keys.open_link")), .init("K", L("keys.preview_link"), .keys("K")), .init("-", L("keys.explorer"), .keys("-")),
+        .init("space", L("keys.page"), .keys(" ")), .init("⌃w w", L("keys.next_pane"), .app("panes")), .init("?", L("keys.keys"), .keys("?")),
+    ] }
 
-    static let headingChord: [LegendItem] = [.init("[[", "prev heading", .keys("[[")), .init("]]", "next heading", .keys("]]"))]
+    static var headingChord: [LegendItem] { [.init("[[", L("keys.prev_heading"), .keys("[[")), .init("]]", L("keys.next_heading"), .keys("]]"))] }
 
     /// Explorer / reader / preview / sidebar / home / hover legend;
     /// `pending` is the shell keymap's pending keys (`g`, `z`, `^W`, a
@@ -178,17 +178,17 @@ public enum CommandLegend {
         if ctx == .hover { return hoverItems }
         if ctx == .books { return booksItems }
         if chord == "^W" { return windowCommands }
-        if chord == "g" { return ctx == .preview ? [.init("gg", "top", .keys("gg"))] : shellG }
+        if chord == "g" { return ctx == .preview ? [.init("gg", L("keys.top"), .keys("gg"))] : shellG }
         if chord == "z" { return shellZ }
         if chord == "[" || chord == "]" { return headingChord }
         if !digits.isEmpty {
             switch ctx {
             case .explorer, .home:
-                return [.init("\(digits)j", "down \(digits)"), .init("\(digits)k", "up \(digits)"), .init("Esc", "cancel")]
+                return [.init("\(digits)j", L("keys.count.down", String(digits))), .init("\(digits)k", L("keys.count.up", String(digits))), .init("Esc", L("keys.cancel"))]
             case .preview:
-                return [.init("\(digits)j", "scroll \(digits)"), .init("\(digits)}", "\(digits) headings"), .init("Esc", "cancel")]
+                return [.init("\(digits)j", L("keys.count.scroll", String(digits))), .init("\(digits)}", L("keys.count.headings", Int(digits) ?? 0)), .init("Esc", L("keys.cancel"))]
             default:
-                return [.init("\(digits)j", "scroll \(digits)"), .init("\(digits)k", "scroll \(digits) up")]
+                return [.init("\(digits)j", L("keys.count.scroll", String(digits))), .init("\(digits)k", L("keys.count.scroll_up", String(digits)))]
             }
         }
         var out: [LegendItem]
@@ -198,8 +198,8 @@ public enum CommandLegend {
         case .preview: out = previewItems
         case .sidebar:
             return [
-                .init("j k", "move"), .init("⏎ l", "open book"), .init("gg G", "top/end"), .init("g1–9", "book n"),
-                .init("Esc ⌃l", "back"), .init("?", "keys"),
+                .init("j k", L("keys.move")), .init("⏎ l", L("keys.open_book")), .init("gg G", L("keys.top_end")), .init("g1–9", L("keys.book_n")),
+                .init("Esc ⌃l", L("keys.back")), .init("?", L("keys.keys")),
             ]
         default: out = readerItems
         }
@@ -235,28 +235,28 @@ public enum CommandLegend {
 
     // MARK: Editor (vim)
 
-    static let vimG: [LegendItem] = [
-        .init("gg", "top"), .init("gj gk", "display line"), .init("ge", "word end back"), .init("g_", "last char"),
-        .init("gu gU g~", "case"), .init("gv", "reselect"), .init("gJ", "join"), .init("gp gP", "put, after"),
-        .init("gi", "insert again"), .init("g* g#", "search part"), .init("g&", ":s all lines"), .init("gf", "follow link"),
-    ]
-    static let vimZ: [LegendItem] = [
-        .init("zz", "center"), .init("zt", "to top"), .init("zb", "to bottom"), .init("z. z⏎ z-", "…+ first char"),
-    ]
-    static let vimBigZ: [LegendItem] = [.init("ZZ", "save & close"), .init("ZQ", "close, discard")]
-    static let registers: [LegendItem] = [
-        .init("a–z", "named"), .init("A–Z", "append"), .init("0", "last yank"), .init("1–9", "deletes"),
-        .init("+ *", "clipboard"), .init("_", "black hole"), .init(". : / %", "read-only"),
-    ]
-    static let textObjects: [LegendItem] = [
-        .init("w W", "word"), .init("s", "sentence"), .init("p", "paragraph"), .init("\" ' `", "quotes"),
-        .init("( [ { <", "brackets"), .init("b B", "() {}"), .init("t", "tag"),
-    ]
-    static let operatorMotions: [LegendItem] = [
-        .init("w e b", "word"), .init("iw aw", "inner/a word"), .init("ip ap", "paragraph"),
-        .init("i\" i( i[", "inside"), .init("$ 0 ^", "to end/start"), .init("j k", "lines"),
-        .init("f t", "to char"), .init("/ n", "to match"), .init("gg G", "to top/end"),
-    ]
+    static var vimG: [LegendItem] { [
+        .init("gg", L("keys.top")), .init("gj gk", L("keys.display_line")), .init("ge", L("keys.word_end_back")), .init("g_", L("keys.last_char")),
+        .init("gu gU g~", L("keys.case")), .init("gv", L("keys.reselect")), .init("gJ", L("keys.join")), .init("gp gP", L("keys.put_after")),
+        .init("gi", L("keys.insert_again")), .init("g* g#", L("keys.search_part")), .init("g&", L("keys.s_all_lines")), .init("gf", L("keys.follow_link")),
+    ] }
+    static var vimZ: [LegendItem] { [
+        .init("zz", L("keys.center")), .init("zt", L("keys.to_top")), .init("zb", L("keys.to_bottom")), .init("z. z⏎ z-", L("keys.plus_first_char")),
+    ] }
+    static var vimBigZ: [LegendItem] { [.init("ZZ", L("keys.save_close")), .init("ZQ", L("keys.close_discard"))] }
+    static var registers: [LegendItem] { [
+        .init("a–z", L("keys.named")), .init("A–Z", L("keys.append")), .init("0", L("keys.last_yank")), .init("1–9", L("keys.deletes")),
+        .init("+ *", L("keys.clipboard")), .init("_", L("keys.black_hole")), .init(". : / %", L("keys.read_only")),
+    ] }
+    static var textObjects: [LegendItem] { [
+        .init("w W", L("keys.word")), .init("s", L("keys.sentence")), .init("p", L("keys.paragraph")), .init("\" ' `", L("keys.quotes")),
+        .init("( [ { <", L("keys.brackets")), .init("b B", L("keys.parens_braces")), .init("t", L("keys.tag")),
+    ] }
+    static var operatorMotions: [LegendItem] { [
+        .init("w e b", L("keys.word")), .init("iw aw", L("keys.inner_a_word")), .init("ip ap", L("keys.paragraph")),
+        .init("i\" i( i[", L("keys.inside")), .init("$ 0 ^", L("keys.to_end_start")), .init("j k", L("keys.lines")),
+        .init("f t", L("keys.to_char")), .init("/ n", L("keys.to_match")), .init("gg G", L("keys.to_top_end")),
+    ] }
 
     /// Legend for the editor (and the generic overlays: palette, prompt …).
     public static func items(_ ctx: LegendContext, pending: VimPendingInfo = VimPendingInfo(), extras: Extras = Extras()) -> [LegendItem] {
@@ -275,81 +275,81 @@ public enum CommandLegend {
         case .normal:
             let leader = displayLeader(extras.leader)
             var out: [LegendItem] = [
-                .init("i a o", "insert", .vim("i")), .init("v V", "visual", .vim("v")), .init("dd yy p", "cut/copy/paste"),
-                .init("u ⌃r", "undo/redo", .vim("u"), tip: "u undo · ⌃r redo"), .init("/ n", "search", .vim("/")),
-                .init("-", "explorer", .ex("explore"), tip: "Floating explorer at this note"),
+                .init("i a o", L("keys.insert"), .vim("i")), .init("v V", L("keys.visual"), .vim("v")), .init("dd yy p", L("keys.cut_copy_paste")),
+                .init("u ⌃r", L("keys.undo_redo"), .vim("u"), tip: L("keys.tip.undo")), .init("/ n", L("keys.search"), .vim("/")),
+                .init("-", L("keys.explorer"), .ex("explore"), tip: L("keys.tip.normal_explorer")),
             ]
             if extras.source {
-                out.append(.init("\(leader)p", extras.split ? "hide preview" : "preview", .ex("preview split"),
-                                 tip: "Rendered preview beside the source (⌥⌘P, :preview split)"))
+                out.append(.init("\(leader)p", extras.split ? L("keys.hide_preview") : L("keys.preview"), .ex("preview split"),
+                                 tip: L("keys.tip.normal_preview")))
             }
             if extras.split, extras.pane != nil {
-                out.append(.init("⌃l", "read preview", .app("readPreview"), tip: "⌃l focuses the preview: j/k, { }, /, f; q or ⌃h comes back"))
+                out.append(.init("⌃l", L("keys.read_preview"), .app("readPreview"), tip: L("keys.tip.normal_read_preview")))
             } else if let pane = extras.pane {
                 out.append(pane)
             }
             out += [
-                .init(":q", "close", .ex("q")),
-                .init("gf K", "follow/preview link", .ex("hover"), tip: "gf or Enter on a link follows it · K previews it · ⌃w f opens it in a split"),
-                .init("⌃w v", "split", .ex("vsplit"), tip: ":vsplit / :split [note] · ⌃w q close · o only · z zoom · = equalize"),
-                .init("⌘E", "reading", .app("reading")), .init("ciw", "change word", .vim("ciw")), .init(".", "repeat", .vim(".")),
-                .init(">> <<", "indent", .vim(">>")), .init("* #", "word search", .vim("*")), .init("gg G", "top/end", .vim("gg")),
-                .init("ma 'a", "marks", tip: "m{a-z} sets a mark, '{a-z} jumps to it"),
-                .init("\"a", "registers", tip: "\"{a-z} before y/d/p picks a register"), .init("zz", "center", .vim("zz")),
-                .init("⌥⌘L ⌥⌘S", extras.source ? "live preview" : "source", .app("toggleMode")), .init(":", "ex", .vim(":")),
+                .init(":q", L("keys.close"), .ex("q")),
+                .init("gf K", L("keys.follow_preview_link"), .ex("hover"), tip: L("keys.tip.normal_follow")),
+                .init("⌃w v", L("keys.split"), .ex("vsplit"), tip: L("keys.tip.normal_split")),
+                .init("⌘E", L("keys.reading"), .app("reading")), .init("ciw", L("keys.change_word"), .vim("ciw")), .init(".", L("keys.repeat"), .vim(".")),
+                .init(">> <<", L("keys.indent"), .vim(">>")), .init("* #", L("keys.word_search"), .vim("*")), .init("gg G", L("keys.top_end"), .vim("gg")),
+                .init("ma 'a", L("keys.marks"), tip: L("keys.tip.marks")),
+                .init("\"a", L("keys.registers"), tip: L("keys.tip.registers")), .init("zz", L("keys.center"), .vim("zz")),
+                .init("⌥⌘L ⌥⌘S", extras.source ? L("keys.live_preview") : L("keys.source"), .app("toggleMode")), .init(":", L("keys.ex"), .vim(":")),
             ]
-            if extras.split { out.append(.init("⌥⌘P", "split", .ex("preview split"))) }
-            if let r = extras.recording { out.insert(.init("q", "stop recording @\(r)", .vim("q")), at: 0) }
-            if !extras.leaderMaps.isEmpty { out.insert(.init(leader, "leader"), at: min(6, out.count)) }
+            if extras.split { out.append(.init("⌥⌘P", L("keys.split"), .ex("preview split"))) }
+            if let r = extras.recording { out.insert(.init("q", L("keys.stop_recording", String(r)), .vim("q")), at: 0) }
+            if !extras.leaderMaps.isEmpty { out.insert(.init(leader, L("keys.leader")), at: min(6, out.count)) }
             return out
         case .insert:
             let esc = extras.escapeSequences.isEmpty ? "Esc" : "Esc " + extras.escapeSequences.joined(separator: " ")
             return [
-                .init(esc, "normal", .vim("<Esc>")), .init("[[", "link a note"), .init("⌃w", "delete word"),
-                .init("⌃u", "delete line start"), .init("⌃o", "one normal cmd"), .init("⌘E", "reading", .app("reading")),
-                .init("⌃r{r}", "paste register"), .init("⌃t ⌃d", "indent"),
+                .init(esc, "normal", .vim("<Esc>")), .init("[[", L("keys.link_a_note")), .init("⌃w", L("keys.delete_word")),
+                .init("⌃u", L("keys.delete_line_start")), .init("⌃o", L("keys.one_normal_cmd")), .init("⌘E", L("keys.reading"), .app("reading")),
+                .init("⌃r{r}", L("keys.paste_register")), .init("⌃t ⌃d", L("keys.indent")),
             ]
         case .replace:
-            return [.init("Esc", "normal"), .init("⌫", "restore"), .init("^R{r}", "paste register")]
+            return [.init("Esc", L("keys.normal")), .init("⌫", L("keys.restore")), .init("^R{r}", L("keys.paste_register"))]
         case .visual, .visualLine:
             var out: [LegendItem] = [
-                .init("y d c", "copy/cut/change", .vim("y")), .init("> <", "indent", .vim(">")), .init("~ u U", "case", .vim("~")),
-                .init("Esc", "normal", .vim("<Esc>")), .init("o", "other end", .vim("o")), .init("iw ip", "select word/para"),
-                .init("J", "join", .vim("J")), .init(":", "ex on range", .vim(":")),
+                .init("y d c", L("keys.copy_cut_change"), .vim("y")), .init("> <", L("keys.indent"), .vim(">")), .init("~ u U", L("keys.case"), .vim("~")),
+                .init("Esc", L("keys.normal"), .vim("<Esc>")), .init("o", L("keys.other_end"), .vim("o")), .init("iw ip", L("keys.select_word_para")),
+                .init("J", L("keys.join"), .vim("J")), .init(":", L("keys.ex_on_range"), .vim(":")),
             ]
             if ctx == .visualLine { out.removeAll { $0.keys == "iw ip" } }
             return out
         case .visualBlock:
             return [
-                .init("I A", "insert on lines"), .init("c", "change"), .init("d y", "cut/copy"),
-                .init("$", "to line end"), .init("o O", "corners"), .init("r", "replace"), .init("Esc", "normal"),
+                .init("I A", L("keys.insert_on_lines")), .init("c", L("keys.change")), .init("d y", L("keys.cut_copy")),
+                .init("$", L("keys.to_line_end")), .init("o O", L("keys.corners")), .init("r", L("keys.replace")), .init("Esc", L("keys.normal")),
             ]
         case .operatorPending:
             return operatorMotions
         case .commandLine:
             return [
-                .init("⏎", "run"), .init("Esc", "cancel"), .init("↑ ↓", "history"), .init("^R{r}", "register"),
-                .init(":s/a/b/g", "replace"), .init(":g/x/d", "global"), .init(":norm", "keys on lines"),
+                .init("⏎", L("keys.run")), .init("Esc", L("keys.cancel")), .init("↑ ↓", L("keys.history")), .init("^R{r}", L("keys.register")),
+                .init(":s/a/b/g", L("keys.replace")), .init(":g/x/d", L("keys.global")), .init(":norm", L("keys.keys_on_lines")),
             ]
         case .search:
             return [
-                .init("⏎", "search"), .init("Esc", "cancel"), .init("↑ ↓", "history"), .init("^R{r}", "register"),
-                .init("\\c \\C", "case"), .init("\\< \\>", "word"),
+                .init("⏎", L("keys.search")), .init("Esc", L("keys.cancel")), .init("↑ ↓", L("keys.history")), .init("^R{r}", L("keys.register")),
+                .init("\\c \\C", L("keys.case")), .init("\\< \\>", L("keys.word")),
             ]
         case .substituteConfirm:
             return [
-                .init("y", "replace"), .init("n", "skip"), .init("a", "all"), .init("l", "this, stop"), .init("q Esc", "stop"),
+                .init("y", L("keys.replace")), .init("n", L("keys.skip")), .init("a", L("keys.all")), .init("l", L("keys.this_stop")), .init("q Esc", L("keys.stop")),
             ]
         case .palette:
-            return [.init("↑ ↓ ⌃n ⌃p", "select"), .init("⏎", "run"), .init("Esc", "close"), .init(":", "commands only")]
+            return [.init("↑ ↓ ⌃n ⌃p", L("keys.select")), .init("⏎", L("keys.run")), .init("Esc", L("keys.close")), .init(":", L("keys.commands_only"))]
         case .prompt:
-            return [.init("⏎", "confirm"), .init("Esc", "cancel"), .init("a/b/name", "in folders"), .init("dir/", "folder")]
+            return [.init("⏎", L("keys.confirm")), .init("Esc", L("keys.cancel")), .init("a/b/name", L("keys.in_folders")), .init("dir/", L("keys.folder"))]
         case .filter:
-            return [.init("⏎", "keep filter"), .init("↑ ↓", "move"), .init("Esc", "clear"), .init("n N", "next/prev (after ⏎)")]
+            return [.init("⏎", L("keys.keep_filter")), .init("↑ ↓", L("keys.move")), .init("Esc", L("keys.clear")), .init("n N", L("keys.next_prev_after"))]
         case .confirm:
-            return [.init("y ⏎", "confirm"), .init("n Esc", "cancel")]
+            return [.init("y ⏎", L("keys.confirm")), .init("n Esc", L("keys.cancel"))]
         case .help:
-            return [.init("any key", "close")]
+            return [.init("any key", L("keys.close"))]
         case .explorer, .reader, .preview, .sidebar, .home, .hover, .books:
             return []
         }
@@ -362,39 +362,39 @@ public enum CommandLegend {
         if p.awaiting == .mapping || p.display == leader || p.display == extras.leader {
             let maps = extras.leaderMaps.map { LegendItem(leader + $0.keys, describeRhs($0.label)) }
             if p.display == leader || p.display == extras.leader {
-                return maps.isEmpty ? [.init("\(leader)…", "no leader mappings")] : maps
+                return maps.isEmpty ? [.init("\(leader)…", L("keys.no_leader_mappings"))] : maps
             }
-            return [.init(p.display + "…", "mapping"), .init("Esc", "cancel")]
+            return [.init(p.display + "…", L("keys.mapping")), .init("Esc", L("keys.cancel"))]
         }
         switch p.awaiting {
         case .gPrefix: return vimG
         case .zPrefix: return vimZ
         case .bigZPrefix: return vimBigZ
         case .register: return registers
-        case .markSet: return [.init("a–z", "set mark"), .init("A–Z", "file mark")]
+        case .markSet: return [.init("a–z", L("keys.set_mark")), .init("A–Z", L("keys.file_mark"))]
         case .markJump:
             return [
-                .init("a–z", "to mark"), .init("' `", "previous spot"), .init("< >", "last selection"),
-                .init(".", "last change"), .init("^", "last insert"), .init("[ ]", "last change/yank"),
+                .init("a–z", L("keys.to_mark")), .init("' `", L("keys.previous_spot")), .init("< >", L("keys.last_selection")),
+                .init(".", L("keys.last_change")), .init("^", L("keys.last_insert")), .init("[ ]", L("keys.last_change_yank")),
             ]
-        case .findChar: return [.init("{char}", "target"), .init("; ,", "repeat after")]
-        case .replaceChar: return [.init("{char}", "replace with"), .init("Esc", "cancel")]
+        case .findChar: return [.init("{char}", L("keys.target")), .init("; ,", L("keys.repeat_after"))]
+        case .replaceChar: return [.init("{char}", L("keys.replace_with")), .init("Esc", L("keys.cancel"))]
         case .textObject: return textObjects
-        case .macroRecord: return [.init("a–z", "record into"), .init("A–Z", "append to")]
-        case .macroPlay: return [.init("a–z", "play"), .init("@", "repeat last"), .init(":", "repeat ex command")]
-        case .bracket: return [.init("[( [{", "unmatched open"), .init("]) ]}", "unmatched close"), .init("]p [p", "put")]
+        case .macroRecord: return [.init("a–z", L("keys.record_into")), .init("A–Z", L("keys.append_to"))]
+        case .macroPlay: return [.init("a–z", L("keys.play")), .init("@", L("keys.repeat_last")), .init(":", L("keys.repeat_ex_command"))]
+        case .bracket: return [.init("[( [{", L("keys.unmatched_open")), .init("]) ]}", L("keys.unmatched_close")), .init("]p [p", L("keys.put"))]
         case .motion:
             var out = operatorMotions
             if let op = p.op {
                 let k = op.keys
-                out.insert(.init(k.count == 1 ? k + k : k + String(k.last!), "whole line"), at: 0)
+                out.insert(.init(k.count == 1 ? k + k : k + String(k.last!), L("keys.whole_line")), at: 0)
             }
             return out
         case .mapping, .none:
             if let n = p.count, p.op == nil {
                 return [
-                    .init("\(n)j \(n)k", "\(n) lines"), .init("\(n)w", "\(n) words"), .init("\(n)dd", "delete \(n)"),
-                    .init("\(n)G", "line \(n)"), .init("\(n)x", "\(n) chars"), .init("\(n).", "repeat ×\(n)"),
+                    .init("\(n)j \(n)k", L("keys.count.lines", n)), .init("\(n)w", L("keys.count.words", n)), .init("\(n)dd", L("keys.count.delete", n)),
+                    .init("\(n)G", L("keys.count.line", n)), .init("\(n)x", L("keys.count.chars", n)), .init("\(n).", L("keys.count.repeat", n)),
                 ]
             }
             return nil
@@ -413,9 +413,10 @@ public enum CommandLegend {
             if body.hasSuffix("<CR>") { body = String(body.dropLast(4)) }
             let name = String(body.prefix(while: { $0.isLetter }))
             let known: [String: String] = [
-                "w": "save", "write": "save", "q": "close", "quit": "close", "wq": "close", "x": "close",
-                "noh": "clear search", "nohlsearch": "clear search", "reg": "registers", "marks": "marks",
-                "zen": "modo zen",
+                "w": L("keys.rhs.save"), "write": L("keys.rhs.save"), "q": L("keys.close"), "quit": L("keys.close"),
+                "wq": L("keys.close"), "x": L("keys.close"),
+                "noh": L("keys.rhs.clear_search"), "nohlsearch": L("keys.rhs.clear_search"), "reg": L("keys.registers"),
+                "marks": L("keys.marks"), "zen": L("keys.rhs.zen"),
             ]
             if let k = known[name], body == name { return k }
             return ":" + body
@@ -428,32 +429,32 @@ public extension CommandLegend {
     /// Canvas keys in Reading (SPEC-PARTE2 §5a–6): `e` edit first — the
     /// way in is what a reader looks for; `-` is the explorer everywhere;
     /// zoom lives on `+ = zi ⌘+`, `_ zo ⌘-`, fit on `0 zf`.
-    static let canvasItems: [LegendItem] = [
-        LegendItem("e i", "edit", .keys("e"), tip: "Edit mode (also ⌘E, the switch, a double-click on empty space)"),
-        LegendItem("-", "explorer", .keys("-"), tip: "The floating explorer — `-` opens it everywhere, a canvas or board too"),
-        LegendItem("hjkl", "pan"),
-        LegendItem("+ = zi", "zoom in", .keys("+"), tip: "Zoom in: + = zi ⌘+ (pinch, ⌘-scroll)"),
-        LegendItem("_ zo", "zoom out", .keys("_"), tip: "Zoom out: _ zo ⌘- (pinch, ⌘-scroll)"),
-        LegendItem("0 zf", "fit", .keys("0"), tip: "Fit every node"),
-        LegendItem("Tab", "next node", .keys("Tab")),
-    ]
+    static var canvasItems: [LegendItem] { [
+        LegendItem("e i", L("keys.edit"), .keys("e"), tip: L("keys.tip.canvas_edit")),
+        LegendItem("-", L("keys.explorer"), .keys("-"), tip: L("keys.tip.canvas_explorer")),
+        LegendItem("hjkl", L("keys.pan")),
+        LegendItem("+ = zi", L("keys.zoom_in"), .keys("+"), tip: L("keys.tip.zoom_in")),
+        LegendItem("_ zo", L("keys.zoom_out"), .keys("_"), tip: L("keys.tip.zoom_out")),
+        LegendItem("0 zf", L("keys.fit"), .keys("0"), tip: L("keys.tip.fit")),
+        LegendItem("Tab", L("keys.next_node"), .keys("Tab")),
+    ] }
 
     /// Canvas keys in Edit (SPEC-PARTE2 §6): creating comes first.
-    static let canvasEditItems: [LegendItem] = [
-        LegendItem("a", "new card", .keys("a"), tip: "New text card (a double-click on empty space too)"),
-        LegendItem("f", "add note", .keys("f")),
-        LegendItem("HJKL", "move"),
-        LegendItem("d", "delete"),
-        LegendItem("-", "explorer", .keys("-"), tip: "The floating explorer — `-` opens it everywhere, a canvas or board too"),
-        LegendItem("Esc", "reading", tip: "Esc / q with nothing selected: back to Reading (also ⌘E)"),
-        LegendItem("+ _ 0", "zoom/fit", tip: "Zoom in: + = zi ⌘+ · out: _ zo ⌘- · fit: 0 zf"),
-        LegendItem("hjkl", "pan"),
-    ]
+    static var canvasEditItems: [LegendItem] { [
+        LegendItem("a", L("keys.new_card"), .keys("a"), tip: L("keys.tip.new_card")),
+        LegendItem("f", L("keys.add_note"), .keys("f")),
+        LegendItem("HJKL", L("keys.move")),
+        LegendItem("d", L("keys.delete")),
+        LegendItem("-", L("keys.explorer"), .keys("-"), tip: L("keys.tip.canvas_explorer")),
+        LegendItem("Esc", L("keys.reading"), tip: L("keys.tip.canvas_reading")),
+        LegendItem("+ _ 0", L("keys.zoom_fit"), tip: L("keys.tip.zoom_fit")),
+        LegendItem("hjkl", L("keys.pan")),
+    ] }
 
     /// Board keys in Reading / Edit: `-` is the explorer here too.
-    static let boardItems: [LegendItem] = [
-        LegendItem("-", "explorer", .keys("-"), tip: "The floating explorer — `-` opens it everywhere, a board too"),
-        LegendItem("hjkl", "card / column"),
-        LegendItem("HJKL", "move card"),
-    ]
+    static var boardItems: [LegendItem] { [
+        LegendItem("-", L("keys.explorer"), .keys("-"), tip: L("keys.tip.board_explorer")),
+        LegendItem("hjkl", L("keys.card_lane")),
+        LegendItem("HJKL", L("keys.move_card")),
+    ] }
 }

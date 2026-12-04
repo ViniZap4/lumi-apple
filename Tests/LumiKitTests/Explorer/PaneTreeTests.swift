@@ -138,7 +138,7 @@ struct PaneTreeTests {
         #expect(NoteKind.kanban.defaultView == .reading)
         #expect(NoteKind.kanban.views == [.reading, .board, .source])
         #expect(NoteKind.canvas.views == [.reading, .canvas, .source])
-        #expect(NoteViewMode.board.label == "Edit" && NoteViewMode.canvas.label == "Edit")
+        #expect(NoteViewMode.board.label == "Edição" && NoteViewMode.canvas.label == "Edição")
         #expect(NoteViewMode.live.isEditing && !NoteViewMode.reading.isEditing)
     }
 }

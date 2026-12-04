@@ -163,7 +163,7 @@ struct NoteSkeleton: View {
         }
         .padding(40)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .accessibilityLabel("Loading note")
+        .accessibilityLabel(L("panes.loading_a11y"))
     }
 }
 
@@ -218,9 +218,9 @@ struct SecondaryNotePane: View {
     /// gone, account signed out, list failed): said, not a skeleton.
     private var crossBookError: String? {
         guard let book = crossBook, local == nil, session == nil else { return nil }
-        if source == nil { return "O livro “\(book.name)” não está disponível neste aparelho agora." }
+        if source == nil { return L("panes.book_unavailable", book.name) }
         if row == nil, source?.remoteStore != nil, appState.foreignNotes.get(book.id).error != nil {
-            return "Não foi possível carregar o livro “\(book.name)”."
+            return L("panes.book_failed", book.name)
         }
         return nil
     }
@@ -249,7 +249,7 @@ struct SecondaryNotePane: View {
         VStack(spacing: 0) {
             PaneHeaderBar(title: title, folder: NoteTree.dirOf(path), views: AppState.noteViews.views(for: kind),
                           selection: resolution?.view ?? view, canEdit: canEdit, focused: focused,
-                          badge: local?.isDirty == true ? "modified" : nil,
+                          badge: local?.isDirty == true ? L("shell.status.modified") : nil,
                           icon: kind == .markdown ? nil : kind.symbol,
                           zoomed: appState.zoomedLeaf == leaf,
                           onZoom: { appState.toggleZoom(leaf) },
@@ -424,7 +424,7 @@ struct SecondaryNotePane: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 6) {
                     if session?.termination == nil, canEdit { ProgressView().controlSize(.small) }
-                    Text(canEdit ? "conectando à edição ao vivo…" : "Somente leitura: seu papel neste livro não permite editar notas.")
+                    Text(canEdit ? L("panes.connecting_live") : L("panes.read_only_role"))
                         .font(ShellFont.chrome)
                         .foregroundStyle(theme.textDim)
                 }
@@ -527,7 +527,7 @@ extension AppState {
             // `:q` closes the pane (SPEC-PARTE2 §3); a dirty local buffer
             // another pane does not show refuses unless `:q!`.
             if !force, let local, local.isDirty, localDocs.refCount(key) <= 1 {
-                showToast("unsaved changes — :w first, or :q! to discard", tone: .warning)
+                showToast(L("panes.unsaved"), tone: .warning)
                 return
             }
             if force, let local, localDocs.refCount(key) <= 1 { local.discard() }
@@ -557,7 +557,7 @@ extension AppState {
               let row = store.notes.first(where: { $0.path == path || $0.id == path }),
               let s = store.pooledSession(vaultID: vault, noteID: row.id), s.isEditable,
               let plan = TableOps.plan(request, in: s.text) else {
-            showToast("not connected yet — try again in a moment", tone: .warning)
+            showToast(L("panes.not_connected"), tone: .warning)
             return false
         }
         fanout(for: s).applyExternal(plan.edits)
@@ -589,9 +589,9 @@ extension AppState {
             // (the open book's only: a cross-book pane edits live).
             let text = paneText(leaf)
             if isCrossBook(leaf) {
-                showToast("not connected yet — try again in a moment", tone: .warning)
+                showToast(L("panes.not_connected"), tone: .warning)
             } else if text.isEmpty {
-                showToast("not connected yet — try again in a moment", tone: .warning)
+                showToast(L("panes.not_connected"), tone: .warning)
             } else {
                 headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, index: index, change: change)
             }
@@ -627,7 +627,7 @@ extension AppState {
         case .hover: hoverFromKeyboard()
         case .follow, .open: followLinkInFocusedPane(.current)
         case .yank:
-            if !MarkdownReading.copySelection(in: view) { showToast("select text to copy") }
+            if !MarkdownReading.copySelection(in: view) { showToast(L("panes.select_to_copy")) }
         default: return false
         }
         return true

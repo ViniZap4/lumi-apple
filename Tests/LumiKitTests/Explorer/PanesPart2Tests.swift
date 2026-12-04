@@ -217,9 +217,9 @@ struct PanesPart2Tests {
     @Test("updated label")
     func updated() {
         let now = Date(timeIntervalSince1970: 1_000_000)
-        #expect(HoverPreview.updatedLabel(now.addingTimeInterval(-10), now: now) == "just now")
-        #expect(HoverPreview.updatedLabel(now.addingTimeInterval(-300), now: now) == "5 min ago")
-        #expect(HoverPreview.updatedLabel(now.addingTimeInterval(-86_400 * 3), now: now) == "3 days ago")
+        #expect(HoverPreview.updatedLabel(now.addingTimeInterval(-10), now: now) == "agora mesmo")
+        #expect(HoverPreview.updatedLabel(now.addingTimeInterval(-300), now: now) == "há 5 min")
+        #expect(HoverPreview.updatedLabel(now.addingTimeInterval(-86_400 * 3), now: now) == "há 3 dias")
         #expect(HoverPreview.updatedLabel(nil) == "")
     }
 

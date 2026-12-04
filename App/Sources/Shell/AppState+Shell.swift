@@ -188,7 +188,7 @@ extension AppState {
             editorMode = on ? .edit : .view
         } else if selectedRemoteNoteID != nil {
             if on && !can(NoteCapability.edit) {
-                showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
+                showToast(L("panes.read_only_role"), tone: .warning)
                 return
             }
             remoteEditorMode = on ? .edit : .view
@@ -222,7 +222,7 @@ extension AppState {
         switch explorer.source {
         case .local:
             explorer.rescanLocal()
-            showToast("rescanned")
+            showToast(L("explorer.toast.rescanned"))
         case let .remote(vaultID):
             let store = remoteVaultsStore
             Task {
@@ -401,13 +401,13 @@ extension AppState {
         case .yank:
             if let cur = ex.nav.current, cur.kind == .note {
                 ex.yanked = cur
-                showToast("yanked \(cur.name) · p to paste")
+                showToast(L("explorer.toast.yanked", cur.name))
             }
         case .paste: paste()
         case .toggleHidden:
             preferences.explorerShowHidden.toggle()
             ex.setShowHidden(preferences.explorerShowHidden)
-            showToast(preferences.explorerShowHidden ? "showing hidden" : "hiding hidden")
+            showToast(preferences.explorerShowHidden ? L("explorer.toast.showing_hidden") : L("explorer.toast.hiding_hidden"))
         case .togglePreview: preferences.explorerShowPreview.toggle()
         case .refresh: refreshBook()
         case .edit:

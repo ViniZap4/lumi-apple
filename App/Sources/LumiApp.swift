@@ -55,63 +55,74 @@ struct LumiApp: App {
         .windowBackgroundDragBehavior(.enabled)
         .defaultSize(width: 1200, height: 760)
         .commands {
+            // About lumi: the standard panel, with the license as credits.
+            CommandGroup(replacing: .appInfo) {
+                Button(L("menu.about")) {
+                    let credits = NSAttributedString(
+                        string: L("menu.license"),
+                        attributes: [.font: NSFont.systemFont(ofSize: NSFont.smallSystemFontSize),
+                                     .foregroundColor: NSColor.secondaryLabelColor]
+                    )
+                    NSApplication.shared.orderFrontStandardAboutPanel(options: [.credits: credits])
+                }
+            }
             CommandGroup(replacing: .appSettings) {
-                Button("Settings…") { appState.showSettings = true }
+                Button(L("menu.settings")) { appState.showSettings = true }
                     .keyboardShortcut(",", modifiers: [.command])
             }
             CommandGroup(replacing: .sidebar) {
-                Button("Explorer") { appState.toggleFloatingExplorer() }
+                Button(L("menu.explorer")) { appState.toggleFloatingExplorer() }
                     .keyboardShortcut("\\", modifiers: [.command])
-                Button("Switch Book…") { appState.openBookSwitcher() }
+                Button(L("menu.switch_book")) { appState.openBookSwitcher() }
                     .keyboardShortcut("b", modifiers: [.command, .shift])
                 Divider()
-                Toggle("Modo zen", isOn: Binding(get: { appState.zen.isOn }, set: { appState.zen.set($0) }))
+                Toggle(L("menu.zen"), isOn: Binding(get: { appState.zen.isOn }, set: { appState.zen.set($0) }))
                     .keyboardShortcut("z", modifiers: [.control, .command])
             }
-            CommandMenu("Go") {
-                Button("Command Palette…") { appState.openPalette() }
+            CommandMenu(L("menu.go")) {
+                Button(L("menu.palette")) { appState.openPalette() }
                     .keyboardShortcut("k", modifiers: [.command])
-                Button("Open Note…") { appState.openPalette() }
+                Button(L("menu.open_note")) { appState.openPalette() }
                     .keyboardShortcut("o", modifiers: [.command])
                 Divider()
-                Button(appState.isEditing ? "Read Mode" : "Edit Mode") { appState.toggleEditing() }
+                Button(appState.isEditing ? L("menu.read_mode") : L("menu.edit_mode")) { appState.toggleEditing() }
                     .keyboardShortcut("e", modifiers: [.command])
                     .disabled(appState.openBook == nil)
-                Button("Live Preview") { appState.setNoteViewMode(.live) }
+                Button(L("menu.live")) { appState.setNoteViewMode(.live) }
                     .keyboardShortcut("l", modifiers: [.command, .option])
                     .disabled(!appState.isNoteOpen)
-                Button("Source") { appState.setNoteViewMode(.source) }
+                Button(L("menu.source")) { appState.setNoteViewMode(.source) }
                     .keyboardShortcut("s", modifiers: [.command, .option])
                     .disabled(!appState.isNoteOpen)
-                Button(appState.splitPreviewShown ? "Hide Split Preview" : "Show Split Preview") { appState.toggleSplitPreview() }
+                Button(appState.splitPreviewShown ? L("menu.hide_split_preview") : L("menu.show_split_preview")) { appState.toggleSplitPreview() }
                     .keyboardShortcut("p", modifiers: [.command, .option])
                     .disabled(!appState.isNoteOpen)
-                Button("Back to Explorer") { appState.closeNote() }
+                Button(L("menu.back_to_explorer")) { appState.closeNote() }
                     .disabled(!appState.isNoteOpen)
                 Divider()
-                Button("Keyboard Shortcuts") { appState.showHelp.toggle() }
+                Button(L("menu.shortcuts")) { appState.showHelp.toggle() }
                     .keyboardShortcut("/", modifiers: [.command])
             }
             // SPEC-LIVROS §5: ⌃⌘1–9 switch books in switcher order (⌃1–9
             // and g1–g9 also work in the explorer).
-            CommandMenu("Book") {
+            CommandMenu(L("menu.book")) {
                 let shortcutBooks = appState.books.shortcutBooks
                 ForEach(Array(shortcutBooks.enumerated()), id: \.element.id) { index, book in
                     Button(book.name) { appState.selectBook(number: index + 1) }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: [.control, .command])
                 }
                 if !shortcutBooks.isEmpty { Divider() }
-                Button("Switch Book…") { appState.query(paletteFor: .books) }
+                Button(L("menu.switch_book")) { appState.query(paletteFor: .books) }
                     .keyboardShortcut("0", modifiers: [.control, .command])
-                Button("Book Settings…") { appState.showBookSettings = true }
+                Button(L("menu.book_settings")) { appState.showBookSettings = true }
                     .keyboardShortcut(",", modifiers: [.command, .option])
                     .disabled(appState.openBook == nil)
                 Divider()
-                Button("New Book…") { appState.showNewBook = true }
-                Button("Link Folder…") { appState.showLinkFolder = true }
-                Button("Manage Books…") { appState.showManageBooks = true }
+                Button(L("menu.new_book")) { appState.showNewBook = true }
+                Button(L("menu.link_folder")) { appState.showLinkFolder = true }
+                Button(L("menu.manage_books")) { appState.showManageBooks = true }
                 Divider()
-                Button("Add Server…") { appState.showAddServer = true }
+                Button(L("menu.add_server")) { appState.showAddServer = true }
             }
         }
         #endif
