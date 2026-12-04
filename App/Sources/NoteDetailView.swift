@@ -116,6 +116,8 @@ struct NoteDetailView: View {
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+                // An outside edit flashes where it landed.
+                .environment(\.markdownChangeFlash, appState.readerFlashes[entry.relativePath])
             }
             // Note content resolves in by bands, top first, 70 ms after
             // the old page left (sequential, never a cross-fade of text).

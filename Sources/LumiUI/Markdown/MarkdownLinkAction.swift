@@ -88,4 +88,23 @@ public extension EnvironmentValues {
     /// book (a cross-book pane, SPEC-PARTE2 §3.1): the reader parses,
     /// draws and offers statuses with it. nil = the open book's.
     @Entry var markdownStatuses: [TaskStatus]? = nil
+    /// A change that arrived from outside (a local note edited by the TUI,
+    /// `$EDITOR`, a sync) for the reader to flash once its text renders
+    /// (DESIGN-LANGUAGE remote-edit flash). nil = none.
+    @Entry var markdownChangeFlash: MarkdownChangeFlash? = nil
+}
+
+/// What the reader flashes after an outside change: `text` is the note
+/// text the change produced (the flash waits until the reader renders
+/// exactly it), `lines` the 0-based source lines it touched, `id` makes
+/// each change flash once.
+public struct MarkdownChangeFlash: Equatable, Sendable {
+    public var id: Int
+    public var text: String
+    public var lines: ClosedRange<Int>
+    public init(id: Int, text: String, lines: ClosedRange<Int>) {
+        self.id = id
+        self.text = text
+        self.lines = lines
+    }
 }

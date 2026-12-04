@@ -355,6 +355,8 @@ struct SecondaryNotePane: View {
                 // A cross-book pane draws and cycles statuses with its own
                 // book's registry (SPEC-PARTE2 §3.1).
                 .environment(\.markdownStatuses, appState.paneStatuses(leaf))
+                // An outside edit (local book) flashes where it landed.
+                .environment(\.markdownChangeFlash, appState.readerFlashes[docKey])
             }
         }
     }

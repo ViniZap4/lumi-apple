@@ -375,4 +375,24 @@ struct CrossBookPaneTests {
         // Issue indexes never collide across books.
         #expect(CrossBookKey.make(book: "other", path: "project.md") != "project.md")
     }
+
+    @Test("an outside change maps to the lines it touched and to the reader blocks holding them")
+    func changedLinesAndBlocks() {
+        let old = "# Título\n\nprimeiro parágrafo\n\nsegundo parágrafo\n"
+        let added = "# Título\n\nprimeiro parágrafo\n\nlinha nova\n\nsegundo parágrafo\n"
+        #expect(TextDiff.changedLines(from: old, to: added) == 4...5)
+        let edited = "# Título\n\nprimeiro parágrafo editado\n\nsegundo parágrafo\n"
+        #expect(TextDiff.changedLines(from: old, to: edited) == 2...2)
+        #expect(TextDiff.changedLines(from: old, to: old) == nil)
+        // A deletion closes up on one line.
+        let removed = "# Título\n\nsegundo parágrafo\n"
+        #expect(TextDiff.changedLines(from: old, to: removed)?.count == 1)
+
+        let doc = MarkdownParser.parse(added)
+        #expect(doc.sourceLines == [0, 2, 4, 6])
+        #expect(doc.blockIndices(touching: 4...5) == [2])
+        #expect(doc.blockIndices(touching: 2...2) == [1])
+        #expect(doc.blockIndices(touching: 0...7) == [0, 1, 2, 3])
+        #expect(MarkdownDocument(blocks: []).blockIndices(touching: 0...1).isEmpty)
+    }
 }

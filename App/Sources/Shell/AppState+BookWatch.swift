@@ -103,6 +103,9 @@ extension AppState {
             case .same:
                 doc.adoptDisk(vaultRoot: root)
             case .reload:
+                // Readers flash the blocks the change touched once they
+                // render the new text (editors flash their own ranges).
+                if let lines = TextDiff.changedLines(from: doc.currentText, to: disk) { flashReaders(key, text: disk, lines: lines) }
                 // Every editor showing the buffer moves through the diff
                 // first (its binding then already matches the document).
                 for e in editors(forDocKey: key) { e.applyExternalReload(disk) }
@@ -110,6 +113,16 @@ extension AppState {
             case .keepConflict:
                 break
             }
+        }
+    }
+
+    /// Ask readers of buffer `key` to flash `lines` once they show `text`.
+    func flashReaders(_ key: String, text: String, lines: ClosedRange<Int>) {
+        readerFlashSeq += 1
+        let id = readerFlashSeq
+        readerFlashes[key] = MarkdownChangeFlash(id: id, text: text, lines: lines)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2) { [weak self] in
+            if self?.readerFlashes[key]?.id == id { self?.readerFlashes[key] = nil }
         }
     }
 

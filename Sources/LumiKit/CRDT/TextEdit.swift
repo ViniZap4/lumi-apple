@@ -161,6 +161,31 @@ public enum PositionMapper {
 /// contiguous replacement turning `old` into `new`, in UTF-16 code
 /// units, never splitting a surrogate pair (vector V12).
 public enum TextDiff {
+    /// The 0-based lines of `new` that the change from `old` touches (the
+    /// inserted / replaced text; for a pure deletion, the line it closed
+    /// up on). Nil when nothing changed.
+    public static func changedLines(from old: String, to new: String) -> ClosedRange<Int>? {
+        guard let e = edit(from: old, to: new) else { return nil }
+        let ns = new as NSString
+        func line(at offset: Int) -> Int {
+            let o = min(max(0, offset), ns.length)
+            var n = 0, i = 0
+            while i < o {
+                let r = ns.range(of: "\n", options: .literal, range: NSRange(location: i, length: o - i))
+                if r.location == NSNotFound { break }
+                n += 1
+                i = r.location + 1
+            }
+            return n
+        }
+        let first = line(at: e.location)
+        let insertedEnd = e.location + (e.replacement as NSString).length
+        // An insert ending in a newline ends on the line before.
+        var last = line(at: insertedEnd)
+        if insertedEnd > e.location, insertedEnd <= ns.length, ns.character(at: insertedEnd - 1) == 10 { last -= 1 }
+        return first...max(first, last)
+    }
+
     public static func edit(from old: String, to new: String) -> TextEdit? {
         let a = old.utf16
         let b = new.utf16

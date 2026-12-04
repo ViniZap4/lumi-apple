@@ -214,4 +214,20 @@ public struct MarkdownDocument: Sendable, Hashable {
         self.sourceLines = sourceLines
         self.lineCount = lineCount
     }
+
+    /// Top-level blocks whose source lines intersect `lines` (0-based):
+    /// block i spans from its start line to the line before the next
+    /// block's. Empty when the line map is unknown.
+    public func blockIndices(touching lines: ClosedRange<Int>) -> [Int] {
+        guard !blocks.isEmpty, sourceLines.count == blocks.count else { return [] }
+        var out: [Int] = []
+        for i in blocks.indices {
+            let start = sourceLines[i]
+            let end = i + 1 < sourceLines.count ? max(start, sourceLines[i + 1] - 1) : max(start, lineCount - 1)
+            if start <= lines.upperBound, end >= lines.lowerBound { out.append(i) }
+        }
+        // A change past the last block (trailing blank lines): its block.
+        if out.isEmpty, let last = sourceLines.last, lines.lowerBound >= last { out = [blocks.count - 1] }
+        return out
+    }
 }

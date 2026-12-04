@@ -235,6 +235,10 @@ final class AppState {
     @ObservationIgnored var foreignStores: [String: RemoteVaultsStore] = [:]
     /// Folder watchers of cross-book panes' local books (outside edits).
     @ObservationIgnored var foreignWatchers: [String: BookFolderWatcher] = [:]
+    /// Outside edits for readers to flash, by pooled buffer key (cleared
+    /// a moment after they land).
+    var readerFlashes: [String: MarkdownChangeFlash] = [:]
+    @ObservationIgnored var readerFlashSeq = 0
     /// A project create dialog over the shell (no project pane in focus).
     var projectSheet: ProjectSheetModel?
     /// The Projeto note view per pane (Space P … switches its tab).

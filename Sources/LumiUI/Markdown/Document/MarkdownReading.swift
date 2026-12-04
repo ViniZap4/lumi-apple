@@ -186,6 +186,33 @@ extension MarkdownDocumentController {
         return true
     }
 
+    /// Flash the blocks an outside change touched (once per change), in
+    /// place: the viewport does not move.
+    func requestChangeFlash(_ f: MarkdownChangeFlash?) {
+        guard let f, f.id != lastChangeFlash else { return }
+        lastChangeFlash = f.id
+        DispatchQueue.main.async { [weak self] in
+            MainActor.assumeIsolated { _ = self?.flashSourceLines(f.lines) }
+        }
+    }
+
+    /// Highlight the blocks holding source `lines` without scrolling.
+    @discardableResult
+    func flashSourceLines(_ lines: ClosedRange<Int>) -> Bool {
+        guard let doc = renderedDocument, let tlm = textView.textLayoutManager,
+              let tops = MarkdownDocumentInteraction.blockTops(layoutManager: tlm, renderer: renderer, blockCount: doc.blocks.count),
+              !tops.isEmpty else { return false }
+        let hit = doc.blockIndices(touching: lines).filter { $0 < tops.count }
+        guard let first = hit.first, let last = hit.last else { return false }
+        let originY = textView.textContainerOrigin.y
+        let top = tops[first] + originY
+        let bottom = last + 1 < tops.count ? tops[last + 1] + originY : top + 32
+        let x = textView.textContainerOrigin.x
+        let width = textView.textContainer?.size.width ?? textView.bounds.width
+        flash(CGRect(x: x - 6, y: top - originY - 2, width: width + 12, height: max(20, bottom - top - 4)))
+        return true
+    }
+
     /// See `MarkdownReading.topSourceLine`.
     func topSourceLine() -> Int? {
         guard let doc = renderedDocument, !doc.blocks.isEmpty, doc.sourceLines.count == doc.blocks.count,

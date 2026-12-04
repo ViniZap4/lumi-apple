@@ -72,6 +72,9 @@ public struct MarkdownReader: View {
     @Environment(\.markdownHrStyle) private var hrStyle
     /// A cross-book pane's status registry (nil: the open book's).
     @Environment(\.markdownStatuses) private var statuses
+    @Environment(\.markdownChangeFlash) private var changeFlash
+    /// The text `parsed` was built from (the flash waits for it).
+    @State private var parsedText: String?
     @State private var zoom = MarkdownZoom.shared
     @State private var parsed: MarkdownDocument?
     @State private var parsedFor: String = ""
@@ -141,7 +144,8 @@ public struct MarkdownReader: View {
             readingWidth: readingWidth,
             onToggleTask: onToggleTask,
             source: text,
-            onTableEdit: onTableEdit
+            onTableEdit: onTableEdit,
+            changeFlash: changeFlash.flatMap { $0.text == parsedText && $0.text == text ? $0 : nil }
         )
         .environment(\.markdownVaultRoot, vaultRoot)
         .environment(\.markdownTransclusionBudget, transclusionBudget)
@@ -209,6 +213,7 @@ public struct MarkdownReader: View {
            let mtime = Self.mtime(for: url),
            let cached = MarkdownDocumentCache.shared.document(for: url, mtime: mtime) {
             parsed = cached
+            parsedText = text
             return
         }
 
@@ -227,6 +232,7 @@ public struct MarkdownReader: View {
                 // Only apply if no newer text has landed since we started.
                 if parsedFor == snapshot {
                     parsed = document
+                    parsedText = snapshot
                     if canCache,
                        let url = cacheURL,
                        url.isFileURL,

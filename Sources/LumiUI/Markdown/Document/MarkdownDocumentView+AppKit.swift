@@ -242,6 +242,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     private(set) weak var sync: SplitScrollSync?
     private var lastHeader: MarkdownHeader?
     private(set) var renderedDocument: MarkdownDocument?
+    /// The last outside change flashed (`requestChangeFlash`).
+    var lastChangeFlash: Int?
     private var syncScheduled = false
     /// Editable table grids (writable notes): the reader's source text
     /// and the app's edit sink.
@@ -721,6 +723,8 @@ struct MarkdownDocumentView: NSViewRepresentable {
     var source: String = ""
     /// Apply a table grid request to the note; nil → tables read-only.
     var onTableEdit: ((TableRequest) -> Bool)?
+    /// An outside change to flash once this text has rendered.
+    var changeFlash: MarkdownChangeFlash? = nil
     @Environment(\.splitScrollSync) private var sync
     @Environment(\.markdownLinkAction) private var linkAction
     @Environment(\.markdownVaultRoot) private var vaultRoot
@@ -763,6 +767,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
         controller.interaction.onTaskStatus = onToggleTask == nil ? nil : taskStatus?.apply
         controller.textView.headingAffordance.action = headingLink
         controller.attachSink(scrollSink)
+        controller.requestChangeFlash(changeFlash)
     }
 }
 #endif

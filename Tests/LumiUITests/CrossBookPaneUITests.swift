@@ -159,6 +159,33 @@ struct CrossBookPaneUITests {
         #endif
     }
 
+    #if canImport(AppKit)
+    @Test("a reader flashes the blocks an outside change touched, once per change, without scrolling")
+    func readerChangeFlash() throws {
+        let text = "# Título\n\nprimeiro parágrafo\n\nlinha nova\n\nsegundo parágrafo\n"
+        let c = MarkdownDocumentController()
+        c.scrollView.frame = NSRect(x: 0, y: 0, width: 600, height: 400)
+        c.update(header: nil, document: MarkdownParser.parse(text), style: MarkdownRenderStyle(theme: LumiTheme.tokyoNight.tokens),
+                 readingWidth: 560, linkAction: .systemDefault, vaultRoot: nil, embedDepth: 0, source: text)
+        c.textView.sizeToFit()
+        let before = c.textView.subviews.count
+        let origin = c.scrollView.contentView.bounds.origin
+        #expect(c.flashSourceLines(4...5))
+        #expect(c.textView.subviews.count == before + 1)
+        let flash = try #require(c.textView.subviews.last)
+        // The flash sits on the third block, below the first two.
+        #expect(flash.frame.minY > 0 && flash.frame.height >= 20)
+        #expect(c.scrollView.contentView.bounds.origin == origin)
+        // One flash per change id.
+        c.requestChangeFlash(MarkdownChangeFlash(id: 7, text: text, lines: 4...5))
+        #expect(c.lastChangeFlash == 7)
+        c.requestChangeFlash(MarkdownChangeFlash(id: 7, text: text, lines: 4...5))
+        #expect(c.lastChangeFlash == 7)
+        c.requestChangeFlash(nil)
+        #expect(c.lastChangeFlash == 7)
+    }
+    #endif
+
     @Test("a live (CRDT) editor never takes a file reload — its changes come from the document")
     func externalReloadSkipsDocuments() {
         let doc = ReloadDocument("abc")
