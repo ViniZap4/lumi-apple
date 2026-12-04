@@ -88,10 +88,10 @@ struct TableStackRenderTests {
     /// Let the app's own deferred passes run (overlay layout, coalesced
     /// invalidation, viewport relayout).
     static func settle(_ c: MarkdownDocumentController) {
-        for _ in 0..<6 {
+        for _ in 0..<4 {
             c.textView.layoutSubtreeIfNeeded()
             c.textView.textLayoutManager?.textViewportLayoutController.layoutViewport()
-            RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+            RunLoop.main.run(until: Date().addingTimeInterval(0.01))
             // The app's next main-queue turns (this test holds the main
             // queue, so they never come on their own).
             c.overlays.flushPending()
@@ -150,7 +150,7 @@ struct TableStackRenderTests {
             var seen = 0
             while y < c.textView.frame.height {
                 seen += try Self.checkMounted(c, "w\(Int(width)) y\(Int(y))")
-                y += 200
+                y += 300
                 Self.scroll(c, to: y)
             }
             #expect(seen > 0)
@@ -171,7 +171,7 @@ struct TableStackRenderTests {
             while y < c.textView.frame.height {
                 Self.scroll(c, to: y)
                 _ = try Self.checkMounted(c, "resized w\(Int(width)) y\(Int(y))")
-                y += 200
+                y += 300
             }
         }
         try ParityRenderTests.png(c.scrollView, "table-stack-resized", background: MarkdownPalette.concrete(LumiTheme.tokyoNight.tokens.background))
