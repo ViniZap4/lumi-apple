@@ -154,22 +154,25 @@ enum NoteViewHooks {
 extension AppState {
     /// Build the context a registered view gets in pane `leaf`.
     func noteViewContext(view: NoteViewMode, kind: NoteKind, path: String, leaf: PaneLeafID, text: String) -> NoteViewContext {
-        let remoteRow = remoteVaultsStore.notes.first { $0.path == path || $0.id == path }
-        let noteID = explorer.isLocal ? path : (remoteRow?.id ?? path)
+        // A cross-book pane: everything in its own book (SPEC-PARTE2 §3.1).
+        let src = paneSource(leaf)
+        let remoteRow = src?.row(path)
+        let isLocal = src?.localRoot != nil
+        let noteID = isLocal ? path : (remoteRow?.id ?? path)
         let title = remoteRow?.title.isEmpty == false ? remoteRow!.title : NoteTree.stem(path)
         // One owner per mounted host: two hosts of one pane overlap
         // during a swap and must not share a fan-out view or a handle.
         let owner = { (host: String) in "view\(leaf.raw)~\(host)" }
         return NoteViewContext(
             view: view, kind: kind, notePath: path, leaf: leaf, noteID: noteID, title: title, text: text,
-            isFocused: focusedLeaf == leaf, isReadOnly: !canWritePane(path), isRemote: !explorer.isLocal,
+            isFocused: focusedLeaf == leaf, isReadOnly: !canWritePane(path, leaf: leaf), isRemote: !isLocal,
             openLink: { [weak self] href, target in self?.openLink(href, where: target, from: leaf) },
             routeURL: { [weak self] url in
                 guard let self else { return }
                 if !self.routeReaderURL(url, from: leaf) { self.openExternal(url.absoluteString) }
             },
             linkHover: linkHover(from: leaf),
-            acquireSession: { [weak self] host in self?.acquireNoteViewSession(path: path, owner: owner(host)) },
+            acquireSession: { [weak self] host in self?.acquireNoteViewSession(path: path, owner: owner(host), leaf: leaf) },
             releaseSession: { $0.release() },
             switchView: { [weak self] v in self?.setPaneView(leaf, v) },
             openSourceAt: { [weak self] offset in
@@ -189,30 +192,33 @@ extension AppState {
         )
     }
 
-    func acquireNoteViewSession(path: String, owner: String) -> NoteViewSession? {
-        switch explorer.source {
-        case let .local(root):
-            guard let s = session, let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
-            let doc = localDocs.acquire(path) {
+    /// `leaf`: the pane it mounts in — a cross-book pane's note is in
+    /// its own book (SPEC-PARTE2 §3.1).
+    func acquireNoteViewSession(path: String, owner: String, leaf: PaneLeafID? = nil) -> NoteViewSession? {
+        switch paneSource(leaf) {
+        case let .local(root)?:
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
+            let key = paneDocKey(path, leaf: leaf)
+            let doc = localDocs.acquire(key) {
                 let e = EditorState()
-                e.load(noteID: path, at: url, vaultRoot: s.rootURL)
+                e.load(noteID: path, at: url, vaultRoot: root)
                 return e
             }
             return NoteViewSession(key: path, local: doc, document: nil) { [weak self] in
-                self?.localDocs.release(path, session: doc, defer: true)
+                self?.localDocs.release(key, session: doc, defer: true)
             }
-        case let .remote(vault):
+        case let .remote(vault, store)?:
             // Writers edit live; Viewers and mirror books read live (M2).
-            let mode: SyncMode = can(NoteCapability.edit) ? .edit : .read
-            guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-                  let live = remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: awarenessUser, mode: mode) else { return nil }
+            let mode: SyncMode = canWritePane(path, leaf: leaf) ? .edit : .read
+            guard let row = store.notes.first(where: { $0.path == path || $0.id == path }),
+                  let live = store.acquireSession(vaultID: vault, noteID: row.id, user: paneAwarenessUser(leaf), mode: mode) else { return nil }
             let view = docView(for: live, owner: owner)
             return NoteViewSession(key: row.id, local: nil, document: view,
                                    structured: FanoutStructuredSession(session: live, view: view)) { [weak self] in
                 self?.fanoutViews = self?.fanoutViews.filter { !$0.key.hasPrefix(owner + "#") } ?? [:]
-                self?.remoteVaultsStore.releaseSession(live, defer: true)
+                store.releaseSession(live, defer: true)
             }
-        case .none:
+        case nil:
             return nil
         }
     }

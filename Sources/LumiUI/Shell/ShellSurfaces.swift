@@ -84,6 +84,9 @@ public struct PaneHeaderBar: View {
     var zoomed: Bool
     /// Zoom / unzoom (button, double-click); nil hides the button.
     var onZoom: (() -> Void)?
+    /// A cross-book pane (SPEC-PARTE2 §3.1): the other book's name, shown
+    /// as a chip so the note is never mistaken for one of the open book.
+    var book: String?
     let onSelect: (NoteViewMode) -> Void
     let onClose: () -> Void
     @Environment(\.theme) private var theme
@@ -92,7 +95,9 @@ public struct PaneHeaderBar: View {
 
     public init(title: String, folder: String, views: [NoteViewMode], selection: NoteViewMode, canEdit: Bool,
                 focused: Bool, badge: String? = nil, icon: String? = nil, zoomed: Bool = false, onZoom: (() -> Void)? = nil,
+                book: String? = nil,
                 onSelect: @escaping (NoteViewMode) -> Void, onClose: @escaping () -> Void) {
+        self.book = book
         self.title = title
         self.folder = folder
         self.views = views
@@ -112,6 +117,10 @@ public struct PaneHeaderBar: View {
             Circle()
                 .fill(focused ? theme.primary : theme.textDim.opacity(0.35))
                 .frame(width: 5, height: 5)
+            if let book {
+                PaneBookChip(name: book)
+                    .transition(.scale(scale: 0.85, anchor: .leading).combined(with: .opacity))
+            }
             if !folder.isEmpty {
                 Text(folder.split(separator: "/").joined(separator: " / ") + " /")
                     .font(ShellFont.small)
@@ -166,6 +175,37 @@ public struct PaneHeaderBar: View {
         // Double-click the header: zoom (buttons inside keep their clicks).
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { onZoom?() }
+    }
+}
+
+/// The other book's chip on a cross-book pane (SPEC-PARTE2 §3.1): book
+/// glyph + name in an accent hairline capsule.
+public struct PaneBookChip: View {
+    let name: String
+    @Environment(\.theme) private var theme
+    public init(name: String) { self.name = name }
+
+    /// The name, cut at 22 characters (the full one is in the tooltip).
+    static func short(_ name: String) -> String {
+        name.count > 22 ? String(name.prefix(21)).trimmingCharacters(in: .whitespaces) + "…" : name
+    }
+
+    public var body: some View {
+        HStack(spacing: 4) {
+            Image(systemName: "book.closed")
+                .font(.system(size: 8.5, weight: .semibold))
+            Text(Self.short(name))
+                .font(.system(size: 10, weight: .semibold))
+                .lineLimit(1)
+        }
+        .foregroundStyle(theme.primary)
+        .padding(.horizontal, 6)
+        .frame(height: 16)
+        .fixedSize()
+        .background(Capsule().fill(theme.primary.opacity(0.08)))
+        .overlay(Capsule().strokeBorder(theme.primary.opacity(0.55), lineWidth: 0.75))
+        .help("Nota do livro “\(name)” (painel de outro livro)")
+        .accessibilityLabel("Livro \(name)")
     }
 }
 

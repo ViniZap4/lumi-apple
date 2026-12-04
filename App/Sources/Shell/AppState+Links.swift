@@ -79,10 +79,9 @@ extension AppState {
     /// Text of the note a pane shows (wiki-link detection, hover bodies).
     func paneText(_ leaf: PaneLeafID?) -> String {
         guard let leaf, leaf != primaryLeaf, let path = noteLayout.notePath(leaf) else { return openNoteText }
-        if let doc = localDocs.peek(path) { return doc.currentText }
-        if case let .remote(vault) = explorer.source,
-           let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-           let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced {
+        if let doc = localDocs.peek(paneDocKey(path, leaf: leaf)) { return doc.currentText }
+        if case let .remote(vault, store)? = paneSource(leaf), let row = store.notes.first(where: { $0.path == path || $0.id == path }),
+           let s = store.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced {
             return s.text
         }
         return ""
@@ -124,7 +123,12 @@ extension AppState {
 
     /// "Ambíguo: N notas com este nome…" for a wikilink written in
     /// `fromPath`; nil when the bare name names one note.
-    func wikiNotice(_ target: String, from fromPath: String) -> String? {
+    func wikiNotice(_ target: String, from fromPath: String, leaf: PaneLeafID? = nil) -> String? {
+        // A cross-book pane: ambiguity within its own book (not cached).
+        if isCrossBook(leaf) {
+            var index = LinkBookIndex(paths: linkNotes(for: leaf).map(LinkRouting.notePath))
+            return index.notice(target, from: fromPath)
+        }
         let paths = linkNotes.map(LinkRouting.notePath)
         if linkBookIndex?.paths != paths { linkBookIndex = LinkBookIndex(paths: paths) }
         return linkBookIndex?.notice(target, from: fromPath)
@@ -132,14 +136,14 @@ extension AppState {
 
     func linkNoticeText(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> String? {
         guard let target = wikiTargetOf(href, from: leaf, wiki: wiki, context: context) else { return nil }
-        return wikiNotice(target, from: context?.path ?? panePath(leaf) ?? "")
+        return wikiNotice(target, from: context?.path ?? panePath(leaf) ?? "", leaf: leaf)
     }
 
     /// The reader / Live Preview notice hook for pane `leaf`.
     func linkNotice(from leaf: PaneLeafID?) -> MarkdownLinkNotice {
         MarkdownLinkNotice(
             url: { [weak self] url in
-                guard let self, let href = self.readerHref(url) else { return nil }
+                guard let self, let href = self.readerHref(url, leaf: leaf) else { return nil }
                 return self.linkNoticeText(href, from: leaf)
             },
             href: { [weak self] href in self?.linkNoticeText(href, from: leaf) }
@@ -149,22 +153,25 @@ extension AppState {
     /// The hover card's notice and convert source for a link.
     func hoverExtras(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> (String?, HoverLinkSource?) {
         guard let target = wikiTargetOf(href, from: leaf, wiki: wiki), let path = panePath(leaf) else { return (nil, nil) }
-        return (wikiNotice(target, from: path), HoverLinkSource(path: path, target: target))
+        return (wikiNotice(target, from: path, leaf: leaf), HoverLinkSource(path: path, target: target))
     }
 
     func classifyLink(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> LinkTarget {
         let fromPath = context?.path ?? panePath(leaf) ?? ""
+        // A cross-book pane resolves its links in its own book (§3.1).
+        let scope = paneScope
+        let tree = noteLayout
         // `[[#Título]]` / `[[#^id]]`: this note.
         if wiki == true, href.trimmingCharacters(in: .whitespaces).hasPrefix("#") {
             let anchor = String(href.trimmingCharacters(in: .whitespaces).dropFirst())
             return .anchor(String(anchor.split(separator: "|", maxSplits: 1, omittingEmptySubsequences: false).first ?? ""))
         }
-        if wiki == true { return LinkRouting.classify(linkNotes, from: fromPath, href: href, wiki: true) }
+        if wiki == true { return scope.classify(href, from: leaf, fromPath: fromPath, in: tree, wiki: true) }
         if wiki == nil, let target = wikiTarget(for: href, in: context?.text ?? paneText(leaf)) {
-            let w = LinkRouting.classify(linkNotes, from: fromPath, href: target, wiki: true)
+            let w = scope.classify(target, from: leaf, fromPath: fromPath, in: tree, wiki: true)
             if case .note = w { return w }
         }
-        return LinkRouting.classify(linkNotes, from: fromPath, href: href)
+        return scope.classify(href, from: leaf, fromPath: fromPath, in: tree)
     }
 
     /// Follow `href` written in pane `leaf`'s note. External links open in
@@ -182,7 +189,7 @@ extension AppState {
                 revealAnchor(anchor, path: path, leaf: leaf)
                 return true
             }
-            openNoteIn(path, where: target, from: leaf)
+            openNoteIn(path, where: target, from: leaf, sameBook: true)
             if let anchor { revealAnchor(anchor, path: path, leaf: target == .current ? leaf : nil) }
         case let .missing(p):
             showToast("no note at \(p)", tone: .warning)
@@ -193,7 +200,7 @@ extension AppState {
             let sub = name.removingPercentEncoding ?? name
             guard let path = context?.path ?? panePath(leaf), !sub.isEmpty else { return false }
             if context != nil, path != panePath(leaf) {
-                openNoteIn(path, where: target, from: leaf)
+                openNoteIn(path, where: target, from: leaf, sameBook: true)
                 revealAnchor(sub, path: path, leaf: target == .current ? leaf : nil)
                 return true
             }
@@ -230,9 +237,11 @@ extension AppState {
     /// A rendered link as an href relative to the book: file URLs inside
     /// the book become `/path`; anything else keeps its text. nil = not a
     /// note link the app routes (attachments the system opens).
-    func readerHref(_ url: URL) -> String? {
+    func readerHref(_ url: URL, leaf: PaneLeafID? = nil) -> String? {
         if url.isFileURL {
-            guard let root = session?.rootURL.standardizedFileURL.path else { return nil }
+            // A cross-book pane's file links are inside its own book.
+            let base = isCrossBook(leaf) ? paneSource(leaf)?.localRoot : session?.rootURL
+            guard let root = base?.standardizedFileURL.path else { return nil }
             let p = url.standardizedFileURL.path
             // A rooted markdown link (`[x](/a/b.md)`) resolved to the
             // filesystem root: `/` is the book root (CONTRACT links §1).
@@ -249,7 +258,7 @@ extension AppState {
     /// rendered note of pane `leaf`. True = handled (no system fallback).
     func routeReaderURL(_ url: URL, where target: LinkOpenWhere? = nil, from leaf: PaneLeafID?,
                         context: LinkContext? = nil) -> Bool {
-        guard let href = readerHref(url) else { return false }
+        guard let href = readerHref(url, leaf: leaf) else { return false }
         if url.scheme == nil || url.isFileURL {
             return openLink(href, where: target ?? clickWhere, from: leaf, context: context)
         }
@@ -270,7 +279,7 @@ extension AppState {
         guard let card = hoverCard else { return false }
         var context: LinkContext?
         if let path = card.notePath { context = LinkContext(path: path, text: hoverRawText ?? card.body ?? "") }
-        if url.scheme == nil || url.isFileURL, readerHref(url) == nil { return false }
+        if url.scheme == nil || url.isFileURL, readerHref(url, leaf: card.fromLeaf) == nil { return false }
         let w = clickWhere
         closeHoverCard(restoreFocus: false)
         return routeReaderURL(url, where: w, from: card.fromLeaf, context: context)
@@ -373,7 +382,7 @@ extension AppState {
         MarkdownLinkHover { [weak self] url, rect in
             guard let self else { return false }
             guard let url, self.preferences.hoverPreviews, self.hoverCard?.keyboard != true,
-                  let href = self.readerHref(url), let target = self.hoverTarget(href: href, from: leaf) else {
+                  let href = self.readerHref(url, leaf: leaf), let target = self.hoverTarget(href: href, from: leaf) else {
                 self.hoverLinkLeft()
                 return false
             }
@@ -419,7 +428,7 @@ extension AppState {
             extras = hoverExtras(l.href, from: leaf, wiki: l.wiki)
             let frame = paneGlobalFrames[leaf] ?? CGRect(origin: hintRegistry.globalOrigin, size: hintRegistry.bounds.size)
             rect = CGRect(x: frame.minX + 48, y: frame.minY + 56, width: 1, height: 1)
-        } else if let (url, r) = MarkdownReading.selectedLink(in: paneScrollView(leaf)), let href = readerHref(url) {
+        } else if let (url, r) = MarkdownReading.selectedLink(in: paneScrollView(leaf)), let href = readerHref(url, leaf: leaf) {
             target = hoverTarget(href: href, from: leaf)
             extras = hoverExtras(href, from: leaf)
             rect = r
@@ -458,7 +467,7 @@ extension AppState {
         card.source = req.source
         withMotion(.fast) { hoverCard = card }
         hoverPendingCtrlW = false
-        if case let .note(n, anchor) = req.target { loadHoverBody(card.id, note: n, anchor: anchor) }
+        if case let .note(n, anchor) = req.target { loadHoverBody(card.id, note: n, anchor: anchor, leaf: req.fromLeaf) }
     }
 
     private func dismissHoverCard() {
@@ -479,27 +488,30 @@ extension AppState {
         switch card.target {
         case let .note(n, anchor):
             let path = n.path.isEmpty ? n.id : n.path
-            openNoteIn(path, where: target, from: card.fromLeaf)
+            openNoteIn(path, where: target, from: card.fromLeaf, sameBook: true)
             if let anchor { revealAnchor(anchor, path: path, leaf: nil) }
         case let .external(u): openExternal(u)
         case let .missing(p): showToast("no note at \(p)", tone: .warning)
         }
     }
 
-    private func loadHoverBody(_ id: UUID, note: ExplorerNote, anchor: String? = nil) {
+    /// `leaf`: the pane the link is in — a cross-book pane's links point
+    /// into its own book (SPEC-PARTE2 §3.1).
+    private func loadHoverBody(_ id: UUID, note: ExplorerNote, anchor: String? = nil, leaf: PaneLeafID? = nil) {
         hoverAnchor = anchor
         let path = note.path.isEmpty ? note.id : note.path
+        let crossBook = isCrossBook(leaf)
         // Unsaved text of an open note wins.
-        if let doc = localDocs.peek(path) {
+        if let doc = localDocs.peek(paneDocKey(path, leaf: leaf)) {
             applyHoverBody(id, doc.currentText, error: nil, path: path)
             return
         }
-        if openNotePath == path, !openNoteText.isEmpty {
+        if !crossBook, openNotePath == path, !openNoteText.isEmpty {
             applyHoverBody(id, openNoteText, error: nil, path: path)
             return
         }
-        switch explorer.source {
-        case let .local(root):
+        switch paneSource(leaf) {
+        case let .local(root)?:
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else {
                 applyHoverBody(id, nil, error: "can't read this note", path: path)
                 return
@@ -512,12 +524,11 @@ extension AppState {
                 }.value
                 self?.applyHoverBody(id, raw, error: raw == nil ? "can't read this note" : nil, path: path)
             }
-        case let .remote(vault):
-            if let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: note.id), s.hasSynced {
+        case let .remote(vault, store)?:
+            if let s = store.pooledSession(vaultID: vault, noteID: note.id), s.hasSynced {
                 applyHoverBody(id, s.text, error: nil, path: path)
                 return
             }
-            let store = remoteVaultsStore
             Task { @MainActor [weak self] in
                 do {
                     let body = try await store.noteBody(noteID: note.id)
@@ -526,7 +537,7 @@ extension AppState {
                     self?.applyHoverBody(id, nil, error: self?.describe(error) ?? "can't load this note", path: path)
                 }
             }
-        case .none:
+        case nil:
             break
         }
     }

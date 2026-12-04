@@ -226,9 +226,11 @@ extension AppState {
 
     /// `⌃w v` / `⌃w s`, `:vsplit [note]`, `:split [note]`, link → split.
     /// The new pane shows `note` (default: the target's note, in the
-    /// target's view — vim's `⌃w v`) and takes the keyboard.
+    /// target's view — vim's `⌃w v`, in the target's book) and takes the
+    /// keyboard. `book`: `note` belongs to another book (a cross-book
+    /// pane, SPEC-PARTE2 §3.1).
     func splitPane(_ axis: SplitAxis, note: String? = nil, view: NoteViewMode? = nil, target: PaneLeafID? = nil,
-                   before: Bool = false) {
+                   before: Bool = false, book: String? = nil) {
         guard isNoteOpen else {
             showToast("open a note first", tone: .warning)
             return
@@ -239,12 +241,14 @@ extension AppState {
         }
         let t = target ?? focusedLeaf
         guard let path = note ?? panePath(t) else { return }
+        let inBook = note == nil ? paneBookID(t) : (book == openBook?.id ? nil : book)
         var v = view ?? (note == nil ? paneView(t) : .reading)
-        if v.isEditing, !canWritePane(path) { v = .reading }
+        if v.isEditing, !can(NoteCapability.edit, inBook: inBook) { v = .reading }
         var id = t
         // Splitting unzooms first (PaneTree.split does).
-        withMotion(.standard) {
-            id = noteLayout.split(axis, content: .note(path: path, view: v), target: t, focusNew: false, before: before)
+        withMotion(inBook == nil ? .standard : .settle) {
+            id = noteLayout.split(axis, content: .note(path: path, view: v), target: t, focusNew: false, before: before,
+                                  book: inBook)
         }
         persistLayout()
         focusLeaf(id)
@@ -254,8 +258,11 @@ extension AppState {
         }
     }
 
-    func canWritePane(_ path: String) -> Bool {
-        explorer.isLocal || can(NoteCapability.edit)
+    /// Pane `leaf` (its book: the open one, or a cross-book pane's own)
+    /// may edit its note.
+    func canWritePane(_ path: String, leaf: PaneLeafID? = nil) -> Bool {
+        if let b = paneBookID(leaf) { return can(NoteCapability.edit, inBook: b) }
+        return explorer.isLocal || can(NoteCapability.edit)
     }
 
     /// Close a pane (`⌃w q`, `:q`, `:close`, the × in its header). The
@@ -263,6 +270,14 @@ extension AppState {
     func closeLeaf(_ id: PaneLeafID) {
         guard noteLayout.notePanes.count > 1 else {
             if id == primaryLeaf { closeNote() }
+            return
+        }
+        // The primary goes and only cross-book panes are left: the
+        // focused one's book opens with its note (SPEC-PARTE2 §3.1).
+        if CrossBookRules.opensOwnBook(.close, pane: id, in: noteLayout) {
+            let heir = focusedSecondary.flatMap { noteLayout.isForeign($0) ? $0 : nil }
+                ?? noteLayout.notePanes.first { $0 != id && noteLayout.isForeign($0) }
+            if let heir { openCrossBookPaneInOwnBook(heir) }
             return
         }
         let wasPrimary = id == primaryLeaf
@@ -291,7 +306,8 @@ extension AppState {
     /// Make pane `id` the primary: the app's open-note state follows its
     /// note (the pool hands over the same document / live session).
     func adoptPrimary(_ id: PaneLeafID) {
-        guard case let .note(path, view)? = noteLayout.content(id) else { return }
+        // A cross-book pane is never the primary (SPEC-PARTE2 §3.1).
+        guard case let .note(path, view)? = noteLayout.content(id), !noteLayout.isForeign(id) else { return }
         noteLayout.setPrimary(id)
         noteLayout.focus(id)
         secondaryFocus = nil
@@ -328,6 +344,11 @@ extension AppState {
     func onlyPane() {
         if isSplit {
             let keep = focusedLeaf
+            // `⌃w o` on a cross-book pane: that note alone means its book.
+            if CrossBookRules.opensOwnBook(.only, pane: keep, in: noteLayout) {
+                openCrossBookPaneInOwnBook(keep)
+                return
+            }
             let wasPrimary = keep == primaryLeaf
             withMotion(.standard) {
                 noteLayout.focus(keep)
@@ -366,7 +387,7 @@ extension AppState {
             return
         }
         guard let path = noteLayout.notePath(id) else { return }
-        if view.isEditing, !canWritePane(path) {
+        if view.isEditing, !canWritePane(path, leaf: id) {
             showToast("Somente leitura: seu papel neste livro não permite editar notas.", tone: .warning)
             return
         }
@@ -380,11 +401,18 @@ extension AppState {
         }
     }
 
-    /// Show another note in a secondary pane (link followed "here").
-    func setPaneNote(_ id: PaneLeafID, path: String) {
+    /// Show another note in a secondary pane (link followed "here"). A
+    /// cross-book pane keeps its book unless `openBook` (a note of the
+    /// open book opened into it turns it back into an ordinary pane).
+    func setPaneNote(_ id: PaneLeafID, path: String, openBook toOpenBook: Bool = false) {
         if paneSurfaces[id] != nil { closeDates(id) }
         let view = paneView(id)
-        withMotion(.fast) { noteLayout.setContent(.note(path: path, view: view.isEditing ? view : .reading), for: id) }
+        let wasForeign = noteLayout.isForeign(id)
+        withMotion(.fast) {
+            noteLayout.setContent(.note(path: path, view: view.isEditing ? view : .reading), for: id)
+            if toOpenBook { noteLayout.setBook(nil, for: id) }
+        }
+        if wasForeign, toOpenBook { forgetPane(id) }
         persistLayout()
     }
 
@@ -468,27 +496,42 @@ extension AppState {
     // MARK: Opening a note somewhere
 
     /// Open `path` in pane `from` (current), or a new split beside it.
-    func openNoteIn(_ path: String, where target: LinkOpenWhere, from leaf: PaneLeafID?) {
+    /// `sameBook`: `path` was found in `from`'s own book (a link followed
+    /// inside a cross-book pane stays in that book, SPEC-PARTE2 §3.1);
+    /// otherwise it is a note of the open book (the explorer, palette).
+    func openNoteIn(_ path: String, where target: LinkOpenWhere, from leaf: PaneLeafID?, sameBook: Bool = false) {
+        let book = sameBook ? paneBookID(leaf) : nil
         switch target {
         case .current:
             if let leaf, isSplit, leaf != primaryLeaf {
-                setPaneNote(leaf, path: path)
+                setPaneNote(leaf, path: path, openBook: book == nil)
+            } else if let book {
+                openNoteInOwnBook(book, path: path)
             } else if !openNote(atPath: path) {
                 showToast("note not found: \(path)", tone: .warning)
             }
         case .vsplit, .hsplit:
             if !isNoteOpen {
-                _ = openNote(atPath: path)
+                if let book { openNoteInOwnBook(book, path: path) } else { _ = openNote(atPath: path) }
                 return
             }
-            splitPane(target.axis ?? .vertical, note: path, view: .reading, target: leaf ?? focusedLeaf)
+            splitPane(target.axis ?? .vertical, note: path, view: .reading, target: leaf ?? focusedLeaf, book: book)
         }
     }
 
-    /// `:vsplit plan` — the best fuzzy match among the book's notes.
-    func noteMatching(_ query: String) -> String? {
+    /// `:vsplit plan` — the best fuzzy match among the book's notes (a
+    /// cross-book pane's own book from inside it).
+    func noteMatching(_ query: String, leaf: PaneLeafID? = nil) -> String? {
         let q = query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty else { return nil }
+        if isCrossBook(leaf) {
+            let notes = linkNotes(for: leaf)
+            let paths = notes.map { $0.path.isEmpty ? $0.id : $0.path }
+            if let exact = paths.first(where: { $0.lowercased() == q.lowercased() || NoteTree.stem($0).lowercased() == q.lowercased() }) {
+                return exact
+            }
+            return FuzzyMatch.rank(paths, query: q) { NoteTree.stem($0) + " " + $0 }.first
+        }
         let entries = explorer.tree.allNotes
         if let exact = entries.first(where: { $0.path.lowercased() == q.lowercased() || $0.name.lowercased() == q.lowercased() }) {
             return exact.path
@@ -509,8 +552,8 @@ extension AppState {
             let axis: SplitAxis = name == "vsplit" ? .vertical : .horizontal
             if arg.isEmpty {
                 splitPane(axis)
-            } else if let path = noteMatching(arg) {
-                splitPane(axis, note: path, view: .reading)
+            } else if let path = noteMatching(arg, leaf: focusedLeaf) {
+                splitPane(axis, note: path, view: .reading, book: paneBookID(focusedLeaf))
             } else {
                 showToast("no note matches “\(arg)”", tone: .warning)
             }
@@ -548,18 +591,18 @@ extension AppState {
 
     /// "Copy lumi:// link to this note".
     func copyLumiLink() {
-        guard let book = openBook, let note = panePath(focusedLeaf) else {
+        guard let book = paneBook(focusedLeaf) ?? openBook, let note = panePath(focusedLeaf) else {
             showToast("open a note first", tone: .warning)
             return
         }
         let request: LumiOpenURL.Request
         switch book.kind {
         case .local:
-            guard let path = book.path ?? session?.rootURL.path else { return }
+            guard let path = book.path ?? paneSource(focusedLeaf)?.localRoot?.path else { return }
             request = .local(path: path, note: note)
         case .bound:
             guard let server = book.serverURL, let account = book.account, let vault = book.vaultUUID else { return }
-            let id = remoteVaultsStore.notes.first { $0.path == note || $0.id == note }?.id ?? note
+            let id = paneSource(focusedLeaf)?.row(note)?.id ?? note
             request = .server(serverURL: server, account: account, vaultID: vault, note: id)
         }
         guard let link = LumiOpenURL.link(request) else { return }

@@ -32,8 +32,26 @@ extension AppState {
         )
     }
 
-    private func transclusionNote(named name: String, host: String?) -> TransclusionSource.Note? {
-        let notes = linkNotes
+    /// The book a transclusion host / note key is in: a cross-book
+    /// pane's notes carry it (`CrossBookKey`, SPEC-PARTE2 §3.1); a plain
+    /// path is the open book's.
+    private func transclusionScope(_ key: String?) -> (book: String?, path: String?) {
+        guard let key, let k = CrossBookKey.parse(key), k.book != openBook?.id else { return (nil, key) }
+        return (k.book, k.path)
+    }
+
+    private func transclusionSource(_ book: String?) -> PaneNoteSource? {
+        if let book { return foreignSource(book) }
+        switch explorer.source {
+        case let .local(root): return .local(root: root)
+        case let .remote(vault): return .remote(vault: vault, store: remoteVaultsStore)
+        case .none: return nil
+        }
+    }
+
+    private func transclusionNote(named name: String, host rawHost: String?) -> TransclusionSource.Note? {
+        let (book, host) = transclusionScope(rawHost)
+        let notes = book.map { foreignNotes.notes($0) } ?? linkNotes
         let found: ExplorerNote?
         let trimmed = name.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty {
@@ -44,69 +62,82 @@ extension AppState {
                 ?? LinkRouting.findNoteByHref(notes, from: host ?? "", trimmed)
         }
         guard let n = found else { return nil }
-        let key = transclusionKey(n)
-        let title = n.title.isEmpty ? NoteTree.stem(key) : n.title
-        switch explorer.source {
-        case let .local(root):
-            guard let url = try? LumiOpenURL.localNoteURL(key, in: root) else { return nil }
+        let path = transclusionKey(n)
+        let key = book.map { CrossBookKey.make(book: $0, path: path) } ?? path
+        let title = n.title.isEmpty ? NoteTree.stem(path) : n.title
+        switch transclusionSource(book) {
+        case let .local(root)?:
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
             let mtime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
             return .init(key: key, title: title, version: mtime.map { "\($0.timeIntervalSince1970)" } ?? "",
                          baseURL: url.deletingLastPathComponent())
-        case .remote:
-            let row = remoteVaultsStore.notes.first { $0.id == n.id || $0.path == key }
+        case let .remote(_, store)?:
+            let row = store.notes.first { $0.id == n.id || $0.path == path }
             let updated = row?.updatedAt ?? n.updatedAt
             return .init(key: key, title: title, version: updated.map { "\($0.timeIntervalSince1970)" } ?? "")
-        case .none:
+        case nil:
             return nil
         }
     }
 
     private func transclusionLiveText(_ note: TransclusionSource.Note) -> String? {
+        // Pooled buffers use the same key (the path, or book + path).
         if let doc = localDocs.peek(note.key) { return doc.currentText }
-        if openNotePath == note.key {
+        let (book, path) = transclusionScope(note.key)
+        guard let path else { return nil }
+        if book == nil, openNotePath == path {
             let t = openNoteText
             if !t.isEmpty { return t }
         }
-        if case let .remote(vault) = explorer.source,
-           let row = remoteVaultsStore.notes.first(where: { $0.path == note.key || $0.id == note.key }),
-           let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced {
+        if case let .remote(vault, store)? = transclusionSource(book),
+           let row = store.notes.first(where: { $0.path == path || $0.id == path }),
+           let s = store.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced {
             return s.text
         }
         return nil
     }
 
     private func transclusionLoad(_ note: TransclusionSource.Note) async -> String? {
-        switch explorer.source {
-        case let .local(root):
-            guard let url = try? LumiOpenURL.localNoteURL(note.key, in: root) else { return nil }
+        let (book, path) = transclusionScope(note.key)
+        guard let path else { return nil }
+        switch transclusionSource(book) {
+        case let .local(root)?:
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
             return await Task.detached(priority: .userInitiated) {
                 guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
                 defer { try? h.close() }
                 return (try? h.read(upToCount: 1024 * 1024)).map { String(decoding: $0, as: UTF8.self) }
             }.value
-        case .remote:
-            guard let row = remoteVaultsStore.notes.first(where: { $0.path == note.key || $0.id == note.key }) else { return nil }
-            return try? await remoteVaultsStore.noteBody(noteID: row.id)
-        case .none:
+        case let .remote(_, store)?:
+            guard let row = store.notes.first(where: { $0.path == path || $0.id == path }) else { return nil }
+            return try? await store.noteBody(noteID: row.id)
+        case nil:
             return nil
         }
     }
 
     /// A transclusion header / chip was clicked: open the source at the
-    /// heading or block (⌘ → split).
+    /// heading or block (⌘ → split). A cross-book pane's embed opens in
+    /// that book (beside, or in the pane itself).
     private func openTransclusion(_ note: TransclusionSource.Note?, target: NoteEmbedTarget) {
         guard let note else {
             showToast("não encontrado: \(target.note)\(target.subpath.map { "#" + $0 } ?? "")", tone: .warning)
             return
         }
+        let (book, scoped) = transclusionScope(note.key)
+        let path = scoped ?? note.key
         let from = focusedLeaf
         let w = clickWhere
-        if note.key == panePath(from), w == .current {
-            if let sub = target.subpath { revealAnchor(sub, path: note.key, leaf: from) }
+        if path == panePath(from), book == paneBookID(from), w == .current {
+            if let sub = target.subpath { revealAnchor(sub, path: path, leaf: from) }
             return
         }
-        openNoteIn(note.key, where: w, from: from)
-        if let sub = target.subpath { revealAnchor(sub, path: note.key, leaf: nil) }
+        if let book, book != paneBookID(from) {
+            openCrossBookBeside(book: book, path: path, axis: w == .hsplit ? .horizontal : .vertical, target: from)
+        } else {
+            openNoteIn(path, where: w, from: from, sameBook: book != nil)
+        }
+        if let sub = target.subpath { revealAnchor(sub, path: path, leaf: nil) }
     }
 
     /// Embedded notes may have changed (feed catch-up, a save, an edit
@@ -224,7 +255,7 @@ extension AppState {
             return
         }
         let id: String
-        if let editor = paneEditor(leaf), editor.isEditable, canWritePane(path) {
+        if let editor = paneEditor(leaf), editor.isEditable, canWritePane(path, leaf: leaf) {
             guard let r = Transclusion.blockLink(in: at.text, at: at.line) else {
                 showToast("nenhum bloco aqui", tone: .warning)
                 return
@@ -237,7 +268,7 @@ extension AppState {
                 return
             }
             guard let existing = b.id else {
-                showToast(paneEditor(leaf) == nil && canWritePane(path)
+                showToast(paneEditor(leaf) == nil && canWritePane(path, leaf: leaf)
                     ? "Este bloco não tem ^id: no editor, Space y b cria um."
                     : "Este livro é somente leitura: não dá para criar o ^id do bloco.", tone: .warning)
                 return

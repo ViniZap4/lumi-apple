@@ -184,7 +184,10 @@ extension AppState {
         // "Ao abrir um livro" (HOME.md): only "Última nota, no mesmo
         // estado" brings the saved splits back; the navigation modes start
         // from a calm single pane.
-        if (bookOpenOverride ?? preferences.onBookOpen).restoresLayout, let saved = layoutStore.layout(forBook: book.id) {
+        // Cross-book panes (SPEC-PARTE2 §3.1) stay while their book is on
+        // this device; the primary is always this book's own pane.
+        if (bookOpenOverride ?? preferences.onBookOpen).restoresLayout,
+           let saved = layoutStore.layout(forBook: book.id)?.restored(home: book.id, canOpen: { [books] in books.book($0) != nil }) {
             noteLayout = saved
             // Its calendar / agenda panes and their cursors come back too.
             restoreCalendarPanes(leaves: saved.leaves, book: book.id)
@@ -215,6 +218,8 @@ extension AppState {
     func persistLayout() {
         guard let id = openBook?.id else { return }
         layoutStore.save(noteLayout, forBook: id)
+        // Cross-book panes' books follow the layout (lists load / drop).
+        syncCrossBookPanes()
     }
 
     /// Layout pane commands: `⌃w q/c o = v s f F Enter < > + - z`.
@@ -398,11 +403,14 @@ extension AppState {
 
     /// Kind of the note a pane shows: local frontmatter (pooled buffer),
     /// the server's `kind` and `/content` frontmatter, else the text.
-    func noteKind(path: String, text: String) -> NoteKind {
-        if let doc = localDocs.peek(path), doc.isKanban { return .kanban }
-        let row = explorer.isLocal ? nil : remoteVaultsStore.notes.first { $0.path == path || $0.id == path }
+    func noteKind(path: String, text: String, leaf: PaneLeafID? = nil) -> NoteKind {
+        if let doc = localDocs.peek(paneDocKey(path, leaf: leaf)), doc.isKanban { return .kanban }
+        // A cross-book pane reads its own book's row (SPEC-PARTE2 §3.1).
+        let src = paneSource(leaf)
+        let store = src?.remoteStore
+        let row = src?.row(path)
         return NoteKind.resolve(path: path, kind: row?.kind,
-                                frontmatterText: row.flatMap { remoteVaultsStore.frontmatterHint(noteID: $0.id) },
+                                frontmatterText: row.flatMap { store?.frontmatterHint(noteID: $0.id) },
                                 text: text)
     }
 

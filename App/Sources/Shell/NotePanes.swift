@@ -40,6 +40,8 @@ struct NoteArea: View {
                 .registerPaneFrame(id)
                 .paneDropTarget(id)
             }
+            // A book that leaves the device closes its cross-book panes (§3.1).
+            .onChange(of: appState.books.books.map(\.id)) { _, _ in appState.syncCrossBookPanes() }
         }
     }
 }
@@ -181,17 +183,26 @@ struct SecondaryNotePane: View {
     @State private var rest = PaneRestPreview()
     @State private var reader = ReadModeCoordinator()
     @State private var generation = 0
+    /// The pool key the bound local buffer was taken under.
+    @State private var boundKey: String?
+    /// The cross-book chip's arrival glow (§3.1), once per pane.
+    @State private var arrived = false
 
-    private var row: RemoteNote? {
-        appState.remoteVaultsStore.notes.first { $0.path == path || $0.id == path }
-    }
+    /// Where this pane's note lives: the open book, or (a cross-book
+    /// pane, SPEC-PARTE2 §3.1) its own book.
+    private var source: PaneNoteSource? { appState.paneSource(leaf) }
+    /// The other book's row, for a cross-book pane.
+    private var crossBook: Book? { appState.paneBook(leaf) }
+    private var docKey: String { appState.paneDocKey(path, leaf: leaf) }
+
+    private var row: RemoteNote? { source?.row(path) }
 
     // The documents bound to THIS path only. Between a note switch and
     // the `.task` that rebinds, the old note's document is still in the
     // @State: rendering it under the new path showed the previous note
     // (and mounted an editor on its document — typing there edited it).
     private var local: EditorState? {
-        guard let l = boundLocal, l.noteID == path else { return nil }
+        guard let l = boundLocal, l.noteID == path, boundKey == docKey else { return nil }
         return l
     }
 
@@ -201,7 +212,18 @@ struct SecondaryNotePane: View {
     }
 
     private var restText: String? { rest.text(for: path) }
-    private var restError: String? { rest.error(for: path) }
+    private var restError: String? { rest.error(for: path) ?? crossBookError }
+
+    /// A cross-book pane whose book cannot be read right now (folder
+    /// gone, account signed out, list failed): said, not a skeleton.
+    private var crossBookError: String? {
+        guard let book = crossBook, local == nil, session == nil else { return nil }
+        if source == nil { return "O livro “\(book.name)” não está disponível neste aparelho agora." }
+        if row == nil, source?.remoteStore != nil, appState.foreignNotes.get(book.id).error != nil {
+            return "Não foi possível carregar o livro “\(book.name)”."
+        }
+        return nil
+    }
 
     private var text: String {
         if let local { return local.currentText }
@@ -217,10 +239,10 @@ struct SecondaryNotePane: View {
 
     private var kind: NoteKind {
         if local?.isKanban == true { return .kanban }
-        return appState.noteKind(path: path, text: text)
+        return appState.noteKind(path: path, text: text, leaf: leaf)
     }
     private var focused: Bool { appState.focusedLeaf == leaf }
-    private var canEdit: Bool { appState.canWritePane(path) }
+    private var canEdit: Bool { appState.canWritePane(path, leaf: leaf) }
 
     var body: some View {
         let resolution = AppState.noteViews.resolve(kind, view)
@@ -231,11 +253,32 @@ struct SecondaryNotePane: View {
                           icon: kind == .markdown ? nil : kind.symbol,
                           zoomed: appState.zoomedLeaf == leaf,
                           onZoom: { appState.toggleZoom(leaf) },
+                          book: crossBook?.name,
                           onSelect: { appState.setPaneView(leaf, $0) },
                           onClose: { appState.closeLeaf(leaf) })
+                .overlay(alignment: .top) {
+                    // A cross-book pane wears an accent hairline on top
+                    // (§3.1); it glows in on arrival (springs, Reduce Motion
+                    // off: it is simply there).
+                    if crossBook != nil {
+                        Rectangle()
+                            .fill(theme.primary.opacity(arrived ? 0.55 : 1))
+                            .frame(height: arrived ? 1 : 2)
+                            .allowsHitTesting(false)
+                    }
+                }
+                .animation(appState.animation(.settle), value: crossBook?.id)
+                .animation(appState.animation(.slow), value: arrived)
+                .onAppear { if crossBook != nil, !arrived { DispatchQueue.main.async { arrived = true } } }
                 .zenHidden()
             content(resolution?.route ?? .reader, resolved: resolution?.view ?? view)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
+                // A cross-book pane is unmistakable: a faint accent edge.
+                .overlay {
+                    if crossBook != nil {
+                        Rectangle().strokeBorder(theme.primary.opacity(0.18), lineWidth: 1).allowsHitTesting(false)
+                    }
+                }
                 .overlay(alignment: .leading) {
                     // Vim mode colour on the editing pane's edge (§6.7).
                     if focused, appState.paneView(leaf).isEditing, appState.preferences.vimEnabled {
@@ -247,10 +290,12 @@ struct SecondaryNotePane: View {
                 .transition(appState.transition(.opacity))
         }
         .background(theme.background)
-        .environment(\.markdownEmbedHost, path)
+        .environment(\.markdownEmbedHost, appState.paneEmbedHost(path, leaf: leaf))
         .environment(\.markdownHeadingLink, appState.headingLink(for: leaf))
         .onChange(of: text) { _, _ in appState.transclusionsMayHaveChanged() }
-        .task(id: "\(path)#\(generation)") { bind() }
+        .task(id: "\(docKey)#\(generation)#\(source == nil)") { bind() }
+        // A cross-book server pane binds once that book's list is in.
+        .onChange(of: row?.id) { old, new in if old == nil, new != nil { generation += 1 } }
         .onDisappear { unbind() }
         .onChange(of: session.map { $0.isDestroyed || $0.termination == .lineageChanged } ?? false) { _, dead in
             if dead { generation += 1 }
@@ -282,14 +327,14 @@ struct SecondaryNotePane: View {
                     .padding(24)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
-                TableViewGate(leaf: leaf, path: path, revision: text.count) {
+                TableViewGate(leaf: leaf, path: path, revision: text.count, enabled: crossBook == nil) {
                 MarkdownReader(
                     title: title,
                     tags: local?.frontmatter.tags ?? [],
                     text: text,
                     noteURL: localURL,
                     baseURL: localURL?.deletingLastPathComponent(),
-                    vaultRoot: appState.session?.rootURL,
+                    vaultRoot: source?.localRoot,
                     isDirty: local?.isDirty ?? false,
                     scale: appState.preferences.readingScale,
                     fontFamily: appState.preferences.readingFontFamily.markdownFamily,
@@ -329,8 +374,8 @@ struct SecondaryNotePane: View {
                     onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
                 )
                 .presentation(live ? appState.livePresentation(baseURL: localURL?.deletingLastPathComponent(),
-                                                               vaultRoot: appState.session?.rootURL, live: true,
-                                                               noteKey: path) : .source,
+                                                               vaultRoot: source?.localRoot, live: true,
+                                                               noteKey: docKey) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: leaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
@@ -376,7 +421,7 @@ struct SecondaryNotePane: View {
     }
 
     private var localURL: URL? {
-        guard case let .local(root) = appState.explorer.source else { return nil }
+        guard let root = source?.localRoot else { return nil }
         return try? LumiOpenURL.localNoteURL(path, in: root)
     }
 
@@ -384,24 +429,26 @@ struct SecondaryNotePane: View {
 
     private func bind() {
         unbind()
-        switch appState.explorer.source {
-        case let .local(root):
-            guard let s = appState.session, let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return }
+        switch source {
+        case let .local(root)?:
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return }
             let p = path
-            boundLocal = appState.localDocs.acquire(p) {
+            let key = docKey
+            boundKey = key
+            boundLocal = appState.localDocs.acquire(key) {
                 let e = EditorState()
-                e.load(noteID: p, at: url, vaultRoot: s.rootURL)
+                e.load(noteID: p, at: url, vaultRoot: root)
                 return e
             }
-        case let .remote(vault):
+        case let .remote(vault, store)?:
             guard let row else { return }
             if LumiCRDT.isSupported {
                 // Writers edit live; Viewers and mirror books read live (M2).
-                let mode: SyncMode = appState.can(NoteCapability.edit) ? .edit : .read
-                boundSession = appState.remoteVaultsStore.acquireSession(vaultID: vault, noteID: row.id, user: appState.awarenessUser, mode: mode)
+                // A cross-book pane: that book's role, through its account.
+                let mode: SyncMode = canEdit ? .edit : .read
+                boundSession = store.acquireSession(vaultID: vault, noteID: row.id, user: appState.paneAwarenessUser(leaf), mode: mode)
             }
             if boundSession?.hasSynced != true {
-                let store = appState.remoteVaultsStore
                 let id = row.id
                 let token = rest.begin(path)
                 Task { @MainActor in
@@ -413,19 +460,22 @@ struct SecondaryNotePane: View {
                     }
                 }
             }
-        case .none:
+        case nil:
             break
         }
     }
 
     private func unbind() {
-        if let l = boundLocal, let id = l.noteID {
-            appState.localDocs.release(id, session: l, defer: true)
+        if let l = boundLocal, let key = boundKey ?? l.noteID {
+            appState.localDocs.release(key, session: l, defer: true)
         }
         boundLocal = nil
+        boundKey = nil
         if let s = boundSession {
             appState.fanoutViews = appState.fanoutViews.filter { !$0.key.hasPrefix("leaf\(leaf.raw)#") }
-            appState.remoteVaultsStore.releaseSession(s, defer: true)
+            // Released through whichever store pooled it (the open book's,
+            // or a cross-book pane's own account store).
+            if let store = appState.storeHolding(s) { store.releaseSession(s, defer: true) } else { s.destroy() }
         }
         boundSession = nil
         rest.reset()
@@ -451,7 +501,8 @@ extension AppState {
 
     /// `:w`, `:q`, `:wq`, ex host commands from a secondary pane's editor.
     func handlePaneEffect(_ effect: VimEffect, leaf: PaneLeafID, path: String) {
-        let local = localDocs.peek(path)
+        let key = paneDocKey(path, leaf: leaf)
+        let local = localDocs.peek(key)
         switch effect {
         case .save:
             local?.save()
@@ -461,11 +512,11 @@ extension AppState {
         case let .close(force):
             // `:q` closes the pane (SPEC-PARTE2 §3); a dirty local buffer
             // another pane does not show refuses unless `:q!`.
-            if !force, let local, local.isDirty, localDocs.refCount(path) <= 1 {
+            if !force, let local, local.isDirty, localDocs.refCount(key) <= 1 {
                 showToast("unsaved changes — :w first, or :q! to discard", tone: .warning)
                 return
             }
-            if force, let local, localDocs.refCount(path) <= 1 { local.discard() }
+            if force, let local, localDocs.refCount(key) <= 1 { local.discard() }
             closeLeaf(leaf)
         case .scrollCursor, .scrollLines, .displayLines:
             break
@@ -482,15 +533,15 @@ extension AppState {
         if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable {
             return editor.performTableRequest(request, undoGroup: nil) != nil
         }
-        if let local = localDocs.peek(path) {
+        if let local = localDocs.peek(paneDocKey(path, leaf: leaf)) {
             guard let plan = TableOps.plan(request, in: local.currentText) else { return false }
             local.currentText = TextEdit.apply(plan.edits, to: local.currentText)
             if !paneView(leaf).isEditing { local.save() }
             return true
         }
-        guard case let .remote(vault) = explorer.source,
-              let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-              let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable,
+        guard case let .remote(vault, store)? = paneSource(leaf),
+              let row = store.notes.first(where: { $0.path == path || $0.id == path }),
+              let s = store.pooledSession(vaultID: vault, noteID: row.id), s.isEditable,
               let plan = TableOps.plan(request, in: s.text) else {
             showToast("not connected yet — try again in a moment", tone: .warning)
             return false
@@ -509,18 +560,21 @@ extension AppState {
             editor.applyOpEdits(edits)
             return
         }
-        if let local = localDocs.peek(path) {
+        if let local = localDocs.peek(paneDocKey(path, leaf: leaf)) {
             guard let edits = MarkdownTasks.statusEdits(in: local.currentText, index: index, change: change) else { return }
             local.currentText = TextEdit.apply(edits, to: local.currentText)
             if !paneView(leaf).isEditing { local.save() }
             return
         }
-        guard case let .remote(vault) = explorer.source,
-              let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }) else { return }
-        guard let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable else {
-            // No live session: the executor, on the text the pane shows.
+        guard case let .remote(vault, store)? = paneSource(leaf),
+              let row = store.notes.first(where: { $0.path == path || $0.id == path }) else { return }
+        guard let s = store.pooledSession(vaultID: vault, noteID: row.id), s.isEditable else {
+            // No live session: the executor, on the text the pane shows
+            // (the open book's only: a cross-book pane edits live).
             let text = paneText(leaf)
-            if text.isEmpty {
+            if isCrossBook(leaf) {
+                showToast("not connected yet — try again in a moment", tone: .warning)
+            } else if text.isEmpty {
                 showToast("not connected yet — try again in a moment", tone: .warning)
             } else {
                 headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, index: index, change: change)

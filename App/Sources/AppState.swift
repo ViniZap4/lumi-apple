@@ -220,6 +220,16 @@ final class AppState {
     let dates = DatesState()
     /// Panes showing Agenda / Calendário instead of their note.
     var paneSurfaces: [PaneLeafID: DatesSurfaceView.Tab] = [:]
+    /// Cross-book panes (SPEC-PARTE2 §3.1): the note lists of the other
+    /// books panes show (in memory only), their folder sessions (local
+    /// books) and their account's stores (server books), kept while a
+    /// pane needs them.
+    @ObservationIgnored lazy var foreignNotes = ForeignNoteLists { [weak self] book in
+        guard let self else { return [] }
+        return try await self.fetchForeignNotes(book)
+    }
+    @ObservationIgnored var foreignSessions: [String: VaultSession] = [:]
+    @ObservationIgnored var foreignStores: [String: RemoteVaultsStore] = [:]
     /// A project create dialog over the shell (no project pane in focus).
     var projectSheet: ProjectSheetModel?
     /// The Projeto note view per pane (Space P … switches its tab).
@@ -467,6 +477,8 @@ final class AppState {
         installAttachmentSource()
         sync.onNotesChanged = { [weak self] bookID, outcome in
             guard let self, let book = self.books.book(bookID), let vault = book.vaultUUID else { return }
+            // A cross-book pane of that book refreshes its list (§3.1).
+            self.crossBookNotesChanged(bookID)
             if bookID == self.openBook?.id {
                 self.remotePulse &+= 1
                 self.transclusionsMayHaveChanged()
@@ -503,6 +515,8 @@ final class AppState {
     /// Accounts changed (sign in/out/remove): restart feeds and reconcile.
     func accountsChanged() async {
         await sync.syncAccounts()
+        // Cross-book panes of a signed-out account close (§3.1).
+        syncCrossBookPanes()
         // Início on screen (HOME.md): no book opens behind it on its own.
         if !inicio.shown, let active = books.activeBook, active.kind == .bound, selectedRemoteVaultID == nil {
             await selectBook(active, markOpened: false)
@@ -545,6 +559,7 @@ final class AppState {
             }
             setSession(session)
             selectedVaultID = book.id
+            syncCrossBookPanes()
             explorer.openLocal(root: session.rootURL, showHidden: preferences.explorerShowHidden)
             attachmentBookChanged()
             refreshBookSettings()
@@ -554,6 +569,7 @@ final class AppState {
             selectedVaultID = nil
             selectedRemoteVaultID = book.vaultUUID
             sync.openEditor = nil
+            syncCrossBookPanes()
             guard let key = book.accountKey, accounts.state(key).isSignedIn,
                   let client = accounts.client(for: key), let vault = book.vaultUUID else {
                 explorer.reset()

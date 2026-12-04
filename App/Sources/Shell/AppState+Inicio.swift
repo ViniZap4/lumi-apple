@@ -325,6 +325,8 @@ extension AppState {
     }
 
     func openInicioToday(_ e: AgendaEntry) {
+        // ⌘-click: beside, like `o` (SPEC-PARTE2 §2.1, §3.1).
+        if clickWhere != .current { return inicioOpenBeside(book: e.bookID, path: e.item.note.str) }
         guard let book = books.book(e.bookID) else { return }
         Task { @MainActor in
             await inicioEnter(book, explore: false)
@@ -336,6 +338,7 @@ extension AppState {
         let list = inicioRecentsVisible
         guard list.indices.contains(i) else { return }
         let r = list[i]
+        if clickWhere != .current { return inicioOpenBeside(book: r.bookID, path: r.path) }
         guard let book = books.book(r.bookID) else { return }
         Task { @MainActor in
             await inicioEnter(book, explore: false)
@@ -587,8 +590,9 @@ extension AppState {
     }
 
     /// `o`: the note under the cursor (Hoje / Recentes) in a vertical
-    /// split beside what is open; with nothing open, or a note of
-    /// another book, it just opens.
+    /// split (SPEC-PARTE2 §2.1): beside the current book's note; a note
+    /// of another book joins the current book in a cross-book pane
+    /// (§3.1) — the app does not move to the other book.
     func openInicioInSplit() {
         let n = inicio.nav
         var target: (book: String, path: String)?
@@ -604,9 +608,63 @@ extension AppState {
             return
         }
         guard let target else { return }
-        guard openBook?.id == target.book, isNoteOpen else { activateInicio(); return }
+        inicioOpenBeside(book: target.book, path: target.path)
+    }
+
+    /// `o` / ⌘-click on a Hoje / Recentes note (SPEC-PARTE2 §2.1, §3.1).
+    /// The current book is the open one, else the last one open.
+    func inicioOpenBeside(book noteBook: String, path: String) {
+        guard books.book(noteBook) != nil else {
+            showToast("Esse livro não está mais neste aparelho.", tone: .warning)
+            return
+        }
+        let current = openBook?.id ?? books.activeBookID
+        let usable = current.flatMap { books.book($0) }.map { b in
+            b.kind == .local || (b.accountKey.map { accounts.state($0).isSignedIn } ?? false)
+        } ?? false
+        switch CrossBookRules.inicioSplit(noteBook: noteBook, current: current, open: openBook?.id,
+                                          noteOpen: isNoteOpen, currentUsable: usable) {
+        case .splitHere:
+            hideInicio()
+            if openNotePath != path { openNoteIn(path, where: .vsplit, from: focusedLeaf) }
+        case let .openBookThenSplit(book):
+            Task { @MainActor in
+                // The book's own opening, then the note beside it (or just
+                // the note when the book opens on nothing).
+                await inicioOpenWithOpening(book)
+                if !isNoteOpen {
+                    if !openNote(atPath: path) { showToast("Nota não encontrada: \(NoteTree.stem(path))", tone: .warning) }
+                } else if openNotePath != path {
+                    openNoteIn(path, where: .vsplit, from: primaryLeaf)
+                }
+            }
+        case let .besideCurrent(current, openFirst):
+            Task { @MainActor in
+                if openFirst { await inicioOpenWithOpening(current) } else { hideInicio() }
+                // Nothing to sit beside: the note's own book opens instead.
+                openCrossBookBeside(book: noteBook, path: path, target: primaryLeaf)
+            }
+        case .openOwnBook:
+            openNoteInOwnBook(noteBook, path: path)
+        }
+    }
+
+    /// Open book `id` with its opening (the saved layout's primary note,
+    /// else its last note; nothing when it has none) without the
+    /// explorer coming up.
+    private func inicioOpenWithOpening(_ id: String) async {
+        guard let book = books.book(id) else { return }
+        if openBook?.id != book.id {
+            bookOpenOverride = .lastNote
+            await selectBook(book, explore: false)
+            bookOpenOverride = nil
+        }
         hideInicio()
-        openNoteIn(target.path, where: .vsplit, from: focusedLeaf)
+        guard !isNoteOpen else { return }
+        let candidates = [noteLayout.notePath(noteLayout.mainLeaf), bookMemory.lastNote(forBook: book.id)].compactMap { $0 }
+        for path in candidates where noteExists(path) {
+            if openNote(atPath: path, edit: false) { return }
+        }
     }
 
     /// Rows a half page moves (about half of what a window shows).

@@ -306,6 +306,49 @@ public final class RemoteVaultsStore {
         isLoading = false
     }
 
+    /// A cross-book pane's book (SPEC-PARTE2 §3.1): select `id` and load
+    /// only what a pane needs — the vault row (mirror rule), the members
+    /// (the read-only rule) and every page of notes. Offline, the cached
+    /// listing. No roles, invites or audit. Returns the notes.
+    @discardableResult
+    public func loadForPane(vaultID id: UUID) async throws(LumiAPIError) -> [RemoteNote] {
+        if selectedVaultID != id {
+            destroyAllSessions()
+            selectedVaultID = id
+            members = []
+            notes = []
+            notesHasMore = false
+        }
+        do {
+            if !vaults.contains(where: { $0.id == id }) { vaults = try await client.listVaults() }
+            do {
+                members = try await client.listMembers(vaultID: id)
+            } catch let error where isForbidden(error) {
+                _ = error
+            }
+            var all: [RemoteNote] = []
+            for _ in 0..<200 {
+                let resp = try await client.listNotes(vaultID: id, limit: notesPageSize, offset: all.count)
+                all.append(contentsOf: resp.notes)
+                if resp.notes.count < notesPageSize { break }
+            }
+            guard selectedVaultID == id else { return all }
+            notes = all
+            notesHasMore = false
+            isOffline = false
+            staleListingDate = nil
+            cachedCapabilities = nil
+            saveListingCache()
+            return all
+        } catch {
+            if case .network = error, selectedVaultID == id, loadListingCache(vaultID: id) {
+                isOffline = true
+                return notes
+            }
+            throw error
+        }
+    }
+
     // MARK: - Offline listing cache
 
     /// Persist the visible listing + our capabilities for offline use.

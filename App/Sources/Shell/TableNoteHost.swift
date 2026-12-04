@@ -79,6 +79,9 @@ struct TableViewGate<Content: View>: View {
     let path: String
     /// Changes when the note changes (re-reads the definition).
     let revision: Int
+    /// False: just the note (a cross-book pane, SPEC-PARTE2 §3.1 — the
+    /// table / project views read the open book's index).
+    var enabled: Bool = true
     @ViewBuilder var content: Content
 
     @Environment(AppState.self) private var appState
@@ -87,6 +90,10 @@ struct TableViewGate<Content: View>: View {
     @State private var showNote = false
 
     var body: some View {
+        if enabled { gated } else { content }
+    }
+
+    private var gated: some View {
         Group {
             if let model, !showNote {
                 TableNoteView(model: model, title: NoteTree.stem(path))

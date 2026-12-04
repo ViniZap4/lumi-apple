@@ -183,16 +183,27 @@ extension AppState {
         }
     }
 
-    /// Open an item: this book's in the pane (or beside it); another
-    /// book's opens there (like Início's Hoje).
+    /// Open an item: this book's in the pane (or beside it). Another
+    /// book's (*Todos os livros*, `b`): `o` / `⌃v` / ⌘-click put it in a
+    /// cross-book pane beside the open book's note without leaving it
+    /// (SPEC-PARTE2 §3.1); `Enter`, or nothing to sit beside, opens it in
+    /// its own book (like Início's Hoje).
     func calendarOpen(_ e: AgendaEntry, split: Bool) {
         guard isOtherBook(e) else { return openAgendaItem(e, split: split) }
         guard books.book(e.bookID) != nil else {
             showToast("Esse livro não está mais neste aparelho.", tone: .warning)
             return
         }
-        closeDates()
-        openInicioToday(e)
+        let path = e.item.note.str
+        // The calendar's own pane is what sits beside: the note goes next
+        // to it (the open book's note stays the primary).
+        switch CrossBookRules.calendarOpen(noteBook: e.bookID, open: openBook?.id, split: split, noteOpen: isNoteOpen) {
+        case .besideCurrent:
+            openCrossBookBeside(book: e.bookID, path: path, target: focusedLeaf)
+        default:
+            closeDates()
+            openNoteInOwnBook(e.bookID, path: path)
+        }
     }
 
     // MARK: Per-pane cursor and persistence
