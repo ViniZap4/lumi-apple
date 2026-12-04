@@ -291,6 +291,12 @@
                   "state" : "translated",
                   "value" : "%lld linhas a menos"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld linhas a menos"
+                }
               }
             }
           }
@@ -328,6 +334,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@ %lld linhas"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%@ %lld linhas"
@@ -407,6 +419,12 @@
                   "state" : "translated",
                   "value" : "%lld linhas com %@ 1 vez"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld linhas com %@ 1 vez"
+                }
               }
             }
           }
@@ -448,6 +466,12 @@
                   "state" : "translated",
                   "value" : "%lld linhas copiadas"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld linhas copiadas"
+                }
               }
             }
           }
@@ -485,6 +509,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld ocorrências"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld ocorrências"
@@ -611,6 +641,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : " em %lld linhas"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : " em %lld linhas"
@@ -1213,6 +1249,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld substituições"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld substituições"

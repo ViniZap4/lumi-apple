@@ -183,7 +183,7 @@ struct KanbanCardDetail: View {
             GridRow {
                 label(L("board.card.estimate"), "gauge.with.dots.needle.33percent")
                 HStack(spacing: 6) {
-                    TextField("pts", text: $estimate)
+                    TextField(L("board.card.points_placeholder"), text: $estimate)
                         .textFieldStyle(.roundedBorder)
                         .frame(width: 70)
                         .focused($field, equals: .estimate)
@@ -383,7 +383,7 @@ struct KanbanCardDetail: View {
             Image(systemName: "xmark.circle.fill").foregroundStyle(theme.textDim.opacity(0.7))
         }
         .buttonStyle(.plain)
-        .help("Remover")
+        .help(L("board.card.remove"))
     }
 
     private func quiet(_ s: String, _ action: @escaping () -> Void) -> some View {
@@ -403,7 +403,7 @@ struct KanbanCardDetail: View {
                     Text(prefix + t)
                     Button { remove(t) } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
                         .buttonStyle(.plain)
-                        .help("Remover")
+                        .help(L("board.card.remove"))
                 }
                 .font(.caption.weight(.medium))
                 .foregroundStyle(theme.accent)

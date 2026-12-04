@@ -82,7 +82,7 @@ extension AppState {
         flushLocalDocs()
         let plan: LinkPlan
         do { plan = try localMovePlan(root: root, from: from, to: to) } catch {
-            showToast((error as? OpError)?.messagePT ?? L("links.move.failed"), tone: .warning)
+            showToast((error as? OpError)?.localizedMessage ?? L("links.move.failed"), tone: .warning)
             return
         }
         var done: [LinkPlan.NoteEdits] = []
@@ -140,7 +140,7 @@ extension AppState {
             }
             guard let self else { return }
             if let e = r.firstError, !r.isPartial {
-                self.showToast(e.messagePT, tone: .warning)
+                self.showToast(e.localizedMessage, tone: .warning)
                 return
             }
             await store.applyCatchUp(nil, vaultID: vaultID)

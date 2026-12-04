@@ -29,7 +29,7 @@ extension AppState {
             }
             guard let self else { return }
             if let e = response.firstError, !response.isPartial {
-                self.showToast(e.messagePT, tone: .warning)
+                self.showToast(e.localizedMessage, tone: .warning)
                 return
             }
             let text = response.isPartial ? L("shell.ops.partial", done) : done
@@ -59,7 +59,7 @@ extension AppState {
                 let r = try await executor.revert(changesetID: id)
                 guard let self else { return }
                 if let e = r.firstError, !r.isPartial {
-                    self.showToast(e.messagePT, tone: .warning)
+                    self.showToast(e.localizedMessage, tone: .warning)
                 } else {
                     self.showToast(r.isPartial ? L("shell.undone_partial") : L("shell.undone"), tone: .info)
                     await self.reloadOpenSnapshot(vaultID: vaultID, notes: notes)
@@ -104,7 +104,7 @@ extension AppState {
         Task { @MainActor [weak self] in
             do {
                 let r = try await executor.run(vaultID: vaultID, ops: [call], idempotencyKey: key)
-                if let e = r.firstError { self?.showToast(e.messagePT, tone: .warning) }
+                if let e = r.firstError { self?.showToast(e.localizedMessage, tone: .warning) }
             } catch {
                 self?.showToast(Self.opsTransportMessage(error), tone: .warning)
             }
@@ -115,8 +115,8 @@ extension AppState {
     static func opsTransportMessage(_ error: any Error) -> String {
         switch error as? LumiAPIError {
         case .unauthorized: return L("shell.ops.session_expired")
-        case .network: return OpError.messagePT(for: "offline")
-        default: return OpError.messagePT(for: "internal")
+        case .network: return OpError(code: "offline").localizedMessage
+        default: return OpError(code: "internal").localizedMessage
         }
     }
 }

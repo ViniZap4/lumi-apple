@@ -41,6 +41,15 @@ public struct OpError: Error, CustomStringConvertible, @unchecked Sendable {
 
     public var description: String { "\(code): \(message)" }
 
+    /// The message for people in the UI language: pt-BR is `messagePT`
+    /// (the server's or the executor table's); English is the catalog's
+    /// copy for the code (`errors.op.<code>`, else the generic one).
+    public var localizedMessage: String {
+        if L10n.current == .ptBR { return messagePT }
+        let key = "errors.op.\(code)"
+        return L10n.has(key, in: .en) ? L10n.tr(key) : L10n.tr("errors.op.internal")
+    }
+
     /// `details.fresh`, when the error carries a fresh read.
     public var fresh: JV? { details?.get("fresh") }
 

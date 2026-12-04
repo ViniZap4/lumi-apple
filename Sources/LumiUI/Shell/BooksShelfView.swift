@@ -297,7 +297,7 @@ public struct BooksShelfView: View {
             if cursor.level == .books, acc.books.indices.contains(cursor.book) {
                 let book = acc.books[cursor.book]
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("LIVRO").font(ShellFont.small).tracking(1).foregroundStyle(ramp.ink3)
+                    Text(L("books.shelf.book_header")).font(ShellFont.small).tracking(1).foregroundStyle(ramp.ink3)
                     Text(book.name)
                         .font(.system(size: LumiType.xl + 2, weight: .bold))
                         .tracking(LumiType.trackingTight * 22)
@@ -332,7 +332,7 @@ public struct BooksShelfView: View {
                 .padding(20)
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("CONTA").font(ShellFont.small).tracking(1).foregroundStyle(ramp.ink3)
+                    Text(L("books.shelf.account_header")).font(ShellFont.small).tracking(1).foregroundStyle(ramp.ink3)
                     HStack(spacing: 10) {
                         avatar(acc, size: 34)
                         VStack(alignment: .leading, spacing: 2) {

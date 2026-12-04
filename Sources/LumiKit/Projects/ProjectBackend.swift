@@ -18,13 +18,13 @@ public struct ProjectError: Error, Equatable, Sendable {
 
     public init(_ e: OpError) {
         code = e.code
-        message = e.messagePT
+        message = e.localizedMessage
     }
 
     /// Any error as a pt-BR message.
     public static func message(_ e: any Error, fallback: String) -> String {
         if let p = e as? ProjectError { return p.message }
-        if let o = e as? OpError { return o.messagePT }
+        if let o = e as? OpError { return o.localizedMessage }
         return fallback
     }
 }

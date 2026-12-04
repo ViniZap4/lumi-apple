@@ -264,7 +264,7 @@ extension AppState {
             Task { @MainActor [weak self] in
                 do {
                     let r = try await OpsExecutorClient(client: client).run(vaultID: vault, ops: [call], idempotencyKey: ULID.make())
-                    if let err = r.firstError { self?.showToast(err.messagePT, tone: .warning) } else { self?.showToast(done, tone: .success) }
+                    if let err = r.firstError { self?.showToast(err.localizedMessage, tone: .warning) } else { self?.showToast(done, tone: .success) }
                 } catch {
                     self?.showToast(Self.opsTransportMessage(error), tone: .warning)
                 }
@@ -278,7 +278,7 @@ extension AppState {
                 try Data(TextEdit.apply(out.edits.reversed().map(\.textEdit), to: text).utf8).write(to: url, options: .atomic)
                 showToast(done, tone: .success)
             } catch let err as OpError {
-                showToast(err.messagePT, tone: .warning)
+                showToast(err.localizedMessage, tone: .warning)
                 return false
             } catch {
                 showToast(L("home.toast.change_failed"), tone: .warning)
@@ -835,7 +835,7 @@ struct InicioHost: View {
                 let open = book.id == appState.openBook?.id
                 let count = open ? appState.explorer.tree.noteCount : appState.bookNoteCounts[book.id]
                 var parts: [String] = []
-                if let count, count > 0 { parts.append(L("home.books.notes", count)) }
+                if let count, count > 0 { parts.append(BooksShelf.notes(count)) }
                 if let last = appState.bookMemory.lastNote(forBook: book.id) { parts.append(L("home.books.last_note", NoteTree.stem(last))) }
                 if parts.isEmpty {
                     parts.append(book.kind == .local
@@ -845,7 +845,7 @@ struct InicioHost: View {
                 return InicioBookCard(id: book.id, name: book.name, isLocal: book.kind == .local, statusLabel: Self.statusPT(status),
                                       statusColor: BookStatusStyle.color(status, theme), detail: parts.joined(separator: " · "),
                                       isOpen: open, account: BookStatusStyle.accountLine(book),
-                                      notes: count.flatMap { $0 > 0 ? L("home.books.notes", $0) : nil },
+                                      notes: count.flatMap { $0 > 0 ? BooksShelf.notes($0) : nil },
                                       when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "",
                                       syncing: status == .syncing)
             })

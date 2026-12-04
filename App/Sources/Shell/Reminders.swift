@@ -168,7 +168,7 @@ final class ReminderScheduler: NSObject {
         if let vault = book.vaultUUID, let key = book.accountKey, let client = app.accounts.client(for: key) {
             let call = OpCall(op: op.name, note: info["note"], args: op.args)
             if let r = try? await OpsExecutorClient(client: client).run(vaultID: vault, ops: [call]), let e = r.firstError {
-                app.showToast(e.messagePT, tone: .warning)
+                app.showToast(e.localizedMessage, tone: .warning)
             }
         } else if let root = localRoot(book), let path = info["path"] {
             applyLocal(op, root: root, path: path, openBook: app.openBook?.id == book.id)

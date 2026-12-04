@@ -204,7 +204,7 @@ extension AppState {
 
     nonisolated static func templateOpMessage(_ e: OpError) -> String {
         if e.code == "unknown_op" { return L("templates.unknown_op") }
-        return e.messagePT
+        return e.localizedMessage
     }
 
     /// The picker's choice. Nil = done (the picker closes); a message
@@ -358,7 +358,7 @@ extension AppState {
             let r = try OpsLive.plan([OpRequest("task.toggle", .obj(["task": addr]))], text: text, ctx: ctx)
             if r.changed { editor.applyOpEdits(r.sequential) }
         } catch let e as OpError {
-            showToast(e.messagePT, tone: .warning)
+            showToast(e.localizedMessage, tone: .warning)
         } catch {}
     }
 

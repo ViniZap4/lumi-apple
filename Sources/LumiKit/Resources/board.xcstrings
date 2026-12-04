@@ -87,6 +87,12 @@
                   "state" : "translated",
                   "value" : "%lld cartões com data"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cartões com data"
+                }
               }
             }
           }
@@ -484,6 +490,23 @@
         }
       }
     },
+    "board.card.points_placeholder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pts"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "pts"
+          }
+        }
+      }
+    },
     "board.card.priority" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -565,6 +588,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Lembrete"
+          }
+        }
+      }
+    },
+    "board.card.remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover"
           }
         }
       }
@@ -1182,6 +1222,12 @@
                   "state" : "translated",
                   "value" : "Excluir a coluna e %lld cartões?"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Excluir a coluna e %lld cartões?"
+                }
               }
             }
           }
@@ -1359,6 +1405,12 @@
                   "state" : "translated",
                   "value" : "Prévia do quadro, %lld colunas"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Prévia do quadro, %lld colunas"
+                }
               }
             }
           }
@@ -1396,6 +1448,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Prévia do canvas, %lld nós"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Prévia do canvas, %lld nós"
@@ -1505,6 +1563,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Convertendo %lld cartões…"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "Convertendo %lld cartões…"

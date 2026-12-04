@@ -132,7 +132,7 @@ extension AppState {
                 let r = try await executor.revert(changesetID: id)
                 guard let self else { return }
                 if let err = r.firstError, !r.isPartial {
-                    self.showToast(err.messagePT, tone: .warning)
+                    self.showToast(err.localizedMessage, tone: .warning)
                 } else {
                     self.showToast(r.isPartial ? L("ai.toast.undone_partly") : L("ai.toast.undone"), tone: .info)
                 }

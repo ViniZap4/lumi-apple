@@ -666,7 +666,7 @@ public struct HoverCardView: View {
                 Text(NoteTree.stem(path))
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.textDim)
-                Text("Nenhuma nota em \(path) ainda")
+                Text(L("explorer.empty.in_folder", path))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.warning)
             }
@@ -734,13 +734,13 @@ public struct HoverCardView: View {
             } else {
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small)
-                    Text("carregando…").font(ShellFont.chrome).foregroundStyle(theme.textDim)
+                    Text(L("explorer.loading")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
                 }
                 .padding(14)
                 .frame(maxWidth: .infinity, minHeight: 120, alignment: .topLeading)
             }
         case .missing:
-            Text("Siga o link na nota para criá-la.")
+            Text(L("explorer.unresolved.follow"))
                 .font(ShellFont.small)
                 .foregroundStyle(theme.textDim)
                 .padding(.horizontal, 14)

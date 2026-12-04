@@ -554,13 +554,13 @@ public struct DatesSurfaceView: View {
                 .pickerStyle(.segmented)
                 .labelsHidden()
                 .frame(width: 120)
-                Button { step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help("Anterior ([)")
+                Button { step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(.plain).help(L("dates.nav.prev_help"))
                 Text(mode == .month ? AgendaCalendar.monthTitle(anchor)
                      : "\(AgendaCalendar.shortLabel(AgendaCalendar.weekStart(anchor))) – \(AgendaCalendar.shortLabel(AgendaCalendar.add(AgendaCalendar.weekStart(anchor), 6)))")
                     .font(.system(size: 13, weight: .semibold))
                     .foregroundStyle(theme.text)
                     .frame(minWidth: 150)
-                Button { step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help("Próximo (])")
+                Button { step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(.plain).help(L("dates.nav.next_help"))
             } else {
                 Text(title).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text).lineLimit(1)
             }

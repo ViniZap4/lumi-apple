@@ -285,7 +285,7 @@ extension AppState {
         let provider: any AIModelProvider
         switch inAppAI.makeProvider() {
         case .success(let p): provider = p
-        case .failure(let e): showToast(e.messagePT, tone: .warning); return
+        case .failure(let e): showToast(e.localizedMessage, tone: .warning); return
         }
         Task { @MainActor [weak self] in
             guard let self, await self.aiGate(provider) != nil else { return }
@@ -385,7 +385,7 @@ extension AppState {
         let provider: any AIModelProvider
         switch inAppAI.makeProvider() {
         case .success(let p): provider = p
-        case .failure(let e): showToast(e.messagePT, tone: .warning); return
+        case .failure(let e): showToast(e.localizedMessage, tone: .warning); return
         }
         Task { @MainActor [weak self] in
             guard let self, let book = self.openBook, let gate = await self.aiGate(provider) else { return }
@@ -495,7 +495,7 @@ extension AppState {
                     self?.aiCopy("title: \(r.title)\ntags: [\(r.tags.joined(separator: ", "))]")
                 })
             } catch {
-                self.showToast(aiProviderError(error).messagePT, tone: .warning)
+                self.showToast(aiProviderError(error).localizedMessage, tone: .warning)
             }
         }
     }
@@ -518,7 +518,7 @@ extension AppState {
                 let s = try await AIHelpers.sprintSummary(text, provider: provider)
                 self.showToast(s, tone: .info, action: ShellToast.Action(title: L("ai.agents.copy")) { [weak self] in self?.aiCopy(s) })
             } catch {
-                self.showToast(aiProviderError(error).messagePT, tone: .warning)
+                self.showToast(aiProviderError(error).localizedMessage, tone: .warning)
             }
         }
     }
@@ -547,7 +547,7 @@ extension AppState {
                 case let .failed(message): if let message { self.showToast(message, tone: .warning) }
                 }
             } catch {
-                self.showToast(aiProviderError(error).messagePT, tone: .warning)
+                self.showToast(aiProviderError(error).localizedMessage, tone: .warning)
             }
         }
     }

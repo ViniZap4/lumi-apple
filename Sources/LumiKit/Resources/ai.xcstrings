@@ -529,6 +529,12 @@
                   "state" : "translated",
                   "value" : "%lld consentimentos apagados"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld consentimentos apagados"
+                }
               }
             }
           }
@@ -617,6 +623,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dias"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld dias"
@@ -845,6 +857,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld livros"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld livros"
@@ -2131,6 +2149,12 @@
                   "state" : "translated",
                   "value" : "A IA chegou ao limite de %lld chamadas de ferramenta nesta resposta."
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A IA chegou ao limite de %lld chamadas de ferramenta nesta resposta."
+                }
               }
             }
           }
@@ -2389,6 +2413,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "expira em %lld segundos"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "expira em %lld segundos"
@@ -4783,6 +4813,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld caracteres"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld caracteres"

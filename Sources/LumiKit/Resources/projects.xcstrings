@@ -410,6 +410,12 @@
                   "state" : "translated",
                   "value" : "%lld semanas"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld semanas"
+                }
               }
             }
           }
@@ -842,6 +848,12 @@
                   "state" : "translated",
                   "value" : "%lld cartões não terminados (%@ pontos) vão para:"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cartões não terminados (%@ pontos) vão para:"
+                }
               }
             }
           }
@@ -1087,6 +1099,12 @@
                   "state" : "translated",
                   "value" : "%lld cartões"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cartões"
+                }
               }
             }
           }
@@ -1124,6 +1142,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld fechadas"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld fechadas"
@@ -1169,6 +1193,12 @@
                   "state" : "translated",
                   "value" : "%lld dias"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dias"
+                }
               }
             }
           }
@@ -1210,6 +1240,12 @@
                   "state" : "translated",
                   "value" : "%lld notas"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas"
+                }
               }
             }
           }
@@ -1247,6 +1283,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld selecionados"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld selecionados"
@@ -1339,6 +1381,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld dias restantes"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld dias restantes"
@@ -2891,7 +2939,7 @@
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "j/k linhas · ↩ abre · v abre ao lado · clique no cabeçalho ordena · a definição fica no Source (lumi-view, columns, folder)"
+            "value" : "j/k linhas · ↩ abre · v abre ao lado · clique no cabeçalho ordena · a definição fica na Fonte (lumi-view, columns, folder)"
           }
         }
       }
@@ -3764,6 +3812,12 @@
                   "state" : "translated",
                   "value" : "%lld cartões planejados para %@."
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cartões planejados para %@."
+                }
               }
             }
           }
@@ -3822,6 +3876,12 @@
                   "state" : "translated",
                   "value" : "Sprint fechado · %lld cartões levados para %@."
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Sprint fechado · %lld cartões levados para %@."
+                }
               }
             }
           }
@@ -3876,6 +3936,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld modelos criados em %@."
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld modelos criados em %@."
@@ -4324,6 +4390,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Sem sprints, marcos ou épicos com datas. Crie um marco (␣nm) ou um épico (␣ne)."
+          }
+        }
+      }
+    },
+    "projects.roadmap.no_date" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "no date"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sem data"
+          }
+        }
+      }
+    },
+    "projects.roadmap.today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Today"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hoje"
+          }
+        }
+      }
+    },
+    "projects.roadmap.today_tick" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "today"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hoje"
           }
         }
       }
@@ -4818,6 +4935,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cartões viraram issues."
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld cartões viraram issues."

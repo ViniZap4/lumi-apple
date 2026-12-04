@@ -597,40 +597,6 @@
         }
       }
     },
-    "links.format.markdown" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Markdown — explicit path (recommended)"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Markdown — caminho explícito (recomendado)"
-          }
-        }
-      }
-    },
-    "links.format.wiki" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wikilink — Obsidian style"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Wikilink — estilo Obsidian"
-          }
-        }
-      }
-    },
     "links.hover.a11y" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1014,6 +980,57 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "links.skip.ambiguous" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ambiguous"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ambíguo"
+          }
+        }
+      }
+    },
+    "links.skip.missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "missing note"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nota inexistente"
+          }
+        }
+      }
+    },
+    "links.skip.unsupported" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not supported"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "não suportado"
           }
         }
       }

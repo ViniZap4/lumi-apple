@@ -151,7 +151,7 @@ extension AppState {
             plan = try LinkOps.convert(to: format, note: path, texts: linkTexts(loaded: [path: text]), paths: linkPaths,
                                        inline: linkBookInline)
         } catch {
-            showToast((error as? OpError)?.messagePT ?? L("links.convert.cant_plan"), tone: .warning)
+            showToast((error as? OpError)?.localizedMessage ?? L("links.convert.cant_plan"), tone: .warning)
             return
         }
         guard plan.converted > 0 else {
@@ -194,7 +194,7 @@ extension AppState {
             flushLocalDocs()
             let plan: LinkPlan
             do { plan = try localBookConvertPlan(root: root, to: format) } catch {
-                showToast((error as? OpError)?.messagePT ?? L("links.convert.cant_plan"), tone: .warning)
+                showToast((error as? OpError)?.localizedMessage ?? L("links.convert.cant_plan"), tone: .warning)
                 return
             }
             guard plan.converted > 0 else {
@@ -277,7 +277,7 @@ extension AppState {
             }
             guard let self else { return }
             if let e = dry.firstError {
-                self.showToast(e.messagePT, tone: .warning)
+                self.showToast(e.localizedMessage, tone: .warning)
                 return
             }
             let r = dry.results.first?.result

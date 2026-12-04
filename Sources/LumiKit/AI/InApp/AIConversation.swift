@@ -205,7 +205,7 @@ public final class AIConversation {
             } catch {
                 let e = aiProviderError(error)
                 if let id = entryID { finishAssistant(id, text) }
-                if e != .cancelled, !Task.isCancelled { append(.notice(e.messagePT, warning: true)) }
+                if e != .cancelled, !Task.isCancelled { append(.notice(e.localizedMessage, warning: true)) }
                 return
             }
             if let id = entryID { finishAssistant(id, text) }

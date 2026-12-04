@@ -217,7 +217,7 @@ public final class AISuggestion {
             } catch {
                 guard let self, !Task.isCancelled else { return }
                 let e = aiProviderError(error)
-                if e != .cancelled { self.phase = .failed(e.messagePT) }
+                if e != .cancelled { self.phase = .failed(e.localizedMessage) }
             }
         }
     }
@@ -232,7 +232,7 @@ public final class AISuggestion {
     public func cancel() {
         task?.cancel()
         task = nil
-        if phase == .streaming { phase = .failed(AIProviderError.cancelled.messagePT) }
+        if phase == .streaming { phase = .failed(AIProviderError.cancelled.localizedMessage) }
     }
 
     /// Waits for the generation (tests).

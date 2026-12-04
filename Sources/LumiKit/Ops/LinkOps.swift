@@ -23,9 +23,9 @@ public struct LinkSkip: Sendable, Hashable {
 
     public var reasonPT: String {
         switch reason {
-        case "missing": return "nota inexistente"
-        case "ambiguous": return "ambíguo"
-        default: return "não suportado"
+        case "missing": return L("links.skip.missing")
+        case "ambiguous": return L("links.skip.ambiguous")
+        default: return L("links.skip.unsupported")
         }
     }
 }

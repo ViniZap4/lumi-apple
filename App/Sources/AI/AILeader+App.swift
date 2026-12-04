@@ -85,7 +85,7 @@ extension AppState {
         let provider: any AIModelProvider
         switch inAppAI.makeProvider() {
         case .success(let p): provider = p
-        case .failure(let e): showToast(e.messagePT, tone: .warning); return
+        case .failure(let e): showToast(e.localizedMessage, tone: .warning); return
         }
         let leaf = focusedLeaf
         Task { @MainActor [weak self] in
@@ -99,7 +99,7 @@ extension AppState {
             do {
                 sketch = try await AIHelpers.canvasFromText(text, provider: provider)
             } catch {
-                self.showToast(aiProviderError(error).messagePT, tone: .warning)
+                self.showToast(aiProviderError(error).localizedMessage, tone: .warning)
                 return
             }
             let existing = Set(self.explorer.tree.allNotes.map(\.path))

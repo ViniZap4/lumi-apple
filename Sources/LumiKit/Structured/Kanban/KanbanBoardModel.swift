@@ -434,7 +434,7 @@ public final class KanbanBoardModel {
             let r = try applyOps([req])
             return r.changed
         } catch let e as OpError {
-            flash(e.messagePT)
+            flash(e.localizedMessage)
             return false
         } catch {
             return false
@@ -660,7 +660,7 @@ public final class KanbanBoardModel {
             let r = try applyOps([req])
             guard r.changed else { return false }
         } catch let e as OpError {
-            flash(e.messagePT)
+            flash(e.localizedMessage)
             return false
         } catch {
             return false
@@ -795,7 +795,7 @@ public final class KanbanBoardModel {
             return false
         }
         do { return try applyOps([req]).changed } catch let e as OpError {
-            flash(e.messagePT)
+            flash(e.localizedMessage)
             return false
         } catch { return false }
     }
@@ -874,7 +874,7 @@ public final class KanbanBoardModel {
         do {
             try applyOps([OpRequest("board.settings.set", .obj(["key": .str("show-checkboxes"), "value": .bool(on)]))])
         } catch let e as OpError {
-            flash(e.messagePT)
+            flash(e.localizedMessage)
         } catch {}
     }
 
@@ -890,7 +890,7 @@ public final class KanbanBoardModel {
         do {
             try applyOps([OpRequest("lane.setWip", .obj(["lane": ref, "limit": limit.map { JV.int($0) } ?? .null]))])
         } catch let e as OpError {
-            flash(e.messagePT)
+            flash(e.localizedMessage)
         } catch {}
     }
 

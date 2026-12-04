@@ -162,7 +162,7 @@ extension AppState {
                     self.loadCalendarNoteEnds()
                 } catch {
                     guard let self, !Task.isCancelled else { return }
-                    self.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
+                    self.showToast((error as? OpError)?.localizedMessage ?? Self.opsTransportMessage(error), tone: .warning)
                 }
                 self?.dates.loading = false
             }
@@ -253,7 +253,7 @@ extension AppState {
         do {
             return try Ops.run(op.name, GS(text), op.args, ctx)
         } catch let e as OpError {
-            showToast(e.messagePT, tone: .warning)
+            showToast(e.localizedMessage, tone: .warning)
         } catch {}
         return nil
     }
@@ -295,7 +295,7 @@ extension AppState {
                     if !self.openNote(atPath: r.path) { self.showToast(L("dates.toast.note_not_found", r.path), tone: .warning) }
                 }
             } catch let e as OpError {
-                showToast(e.messagePT, tone: .warning)
+                showToast(e.localizedMessage, tone: .warning)
             } catch {
                 showToast(L("dates.toast.daily_failed"), tone: .warning)
             }
@@ -314,7 +314,7 @@ extension AppState {
                     self.closeDates()
                     if !self.openNote(atPath: r.path) { self.showToast(L("dates.toast.note_not_found", r.path), tone: .warning) }
                 } catch {
-                    self?.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
+                    self?.showToast((error as? OpError)?.localizedMessage ?? Self.opsTransportMessage(error), tone: .warning)
                 }
             }
         case .none:
@@ -376,7 +376,7 @@ extension AppState {
                     showToast(L("dates.toast.note_changed"), tone: .warning)
                 }
             } catch let err as OpError {
-                showToast(err.messagePT, tone: .warning)
+                showToast(err.localizedMessage, tone: .warning)
             } catch {}
             reloadAgenda()
             return
@@ -410,7 +410,7 @@ extension AppState {
                     showToast(L("dates.toast.task_created_in", NoteTree.stem(r.path)), tone: .success)
                 }
             } catch let e as OpError {
-                showToast(e.messagePT, tone: .warning)
+                showToast(e.localizedMessage, tone: .warning)
             } catch {
                 showToast(L("dates.toast.task_failed"), tone: .warning)
             }
@@ -426,7 +426,7 @@ extension AppState {
                     self.runHeadlessOps(vaultID: vaultID, [OpCall(op: op.name, note: r.noteID ?? r.path, args: op.args)], done: L("dates.toast.task_created"))
                     self.reloadAgenda(soon: true)
                 } catch {
-                    self?.showToast((error as? OpError)?.messagePT ?? Self.opsTransportMessage(error), tone: .warning)
+                    self?.showToast((error as? OpError)?.localizedMessage ?? Self.opsTransportMessage(error), tone: .warning)
                 }
             }
         case .none:

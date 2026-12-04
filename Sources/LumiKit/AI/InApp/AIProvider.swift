@@ -207,6 +207,9 @@ public enum AIProviderError: Error, Equatable, Sendable {
     case invalidResponse
     case cancelled
 
+    /// Already in the UI language (L10n); the name is historical.
+    public var localizedMessage: String { messagePT }
+
     public var messagePT: String {
         switch self {
         case .unavailable(let why): return why

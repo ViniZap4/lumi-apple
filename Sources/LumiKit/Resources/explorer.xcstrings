@@ -205,6 +205,23 @@
         }
       }
     },
+    "explorer.empty.in_folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No notes in %@ yet"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma nota em %@ ainda"
+          }
+        }
+      }
+    },
     "explorer.empty_book" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1030,6 +1047,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%@ copiada · p para colar"
+          }
+        }
+      }
+    },
+    "explorer.unresolved.follow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Follow the link in the note to create it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Siga o link na nota para criá-la."
           }
         }
       }

@@ -49,7 +49,7 @@ struct ProjectRoadmapView: View {
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 170)
-            Button("Hoje") { model.scrollToTodayTick += 1 }.buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .medium))
+            Button(L("projects.roadmap.today")) { model.scrollToTodayTick += 1 }.buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .medium))
             HStack(spacing: LumiSpace.sp3) {
                 legend(AnyView(RoundedRectangle(cornerRadius: 2).fill(ramp.surface3).frame(width: 14, height: 8)), L("projects.field.sprint"))
                 legend(AnyView(Image(systemName: "diamond.fill").font(.system(size: 9)).foregroundStyle(theme.info)), "Marco")
@@ -141,7 +141,7 @@ struct ProjectRoadmapView: View {
                     // Today.
                     Rectangle().fill(theme.error).frame(width: 2, height: height - 14)
                         .offset(x: scale.x(today) + scale.pxPerDay / 2 - 1, y: 14)
-                    Text("hoje").font(.system(size: 9)).foregroundStyle(theme.error)
+                    Text(L("projects.roadmap.today_tick")).font(.system(size: 9)).foregroundStyle(theme.error)
                         .offset(x: scale.x(today) + scale.pxPerDay / 2 + 3, y: height - 18)
                     Color.clear.frame(width: 1, height: 1).id("today").offset(x: scale.x(today))
                 }
@@ -198,7 +198,7 @@ struct ProjectRoadmapView: View {
                 .help("\(live.title) · \(PMDate.short(PMDate.iso(s))) – \(PMDate.short(PMDate.iso(e)))")
             }
         } else {
-            Text("sem data").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink4).offset(x: 8, y: y + 10)
+            Text(L("projects.roadmap.no_date")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink4).offset(x: 8, y: y + 10)
         }
     }
 

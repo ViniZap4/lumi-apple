@@ -70,6 +70,12 @@
                   "state" : "translated",
                   "value" : "%@, Mermaid, %lld linhas"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%@, Mermaid, %lld linhas"
+                }
               }
             }
           }

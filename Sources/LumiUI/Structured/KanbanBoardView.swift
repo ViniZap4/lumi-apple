@@ -832,7 +832,7 @@ struct KanbanChips: View {
             }
             if let e = meta.estimate {
                 chip(tint: theme.textDim) { Text(KanbanCardMeta.estimateLabel(e)) }
-                    .help("Estimativa")
+                    .help(L("board.card.estimate"))
             }
             if let r = meta.remind {
                 chip(tint: theme.textDim) { DateIcon.remind.image(); Text(r.count > 11 ? String(r.dropFirst(11)) : KanbanCardMeta.dueLabel(r, today: today)) }

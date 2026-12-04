@@ -512,6 +512,12 @@
                   "state" : "translated",
                   "value" : "%lld livros"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld livros"
+                }
               }
             }
           }
@@ -566,6 +572,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld notas"
@@ -866,6 +878,12 @@
                   "state" : "translated",
                   "value" : "%lld resultados"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld resultados"
+                }
               }
             }
           }
@@ -970,6 +988,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "carregando notas…"
+          }
+        }
+      }
+    },
+    "books.hero.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "open"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "aberto"
           }
         }
       }
@@ -1209,6 +1244,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld usos"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld usos"
@@ -2478,6 +2519,12 @@
                   "state" : "translated",
                   "value" : "usos ilimitados · %lld usados"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "usos ilimitados · %lld usados"
+                }
               }
             }
           }
@@ -2841,6 +2888,23 @@
         }
       }
     },
+    "books.shelf.account_header" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ACCOUNT"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "CONTA"
+          }
+        }
+      }
+    },
     "books.shelf.accounts" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2905,6 +2969,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "servidor"
+          }
+        }
+      }
+    },
+    "books.shelf.book_header" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "BOOK"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "LIVRO"
           }
         }
       }

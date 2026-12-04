@@ -597,6 +597,12 @@
                   "state" : "translated",
                   "value" : "%lld notas têm edições offline ainda não enviadas. Remover a conta apaga deste aparelho todas as cópias offline dos livros dela."
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas têm edições offline ainda não enviadas. Remover a conta apaga deste aparelho todas as cópias offline dos livros dela."
+                }
               }
             }
           }
@@ -719,6 +725,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas têm edições offline ainda não enviadas. Elas ficam neste aparelho e sincronizam quando você entrar de novo como %@."
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld notas têm edições offline ainda não enviadas. Elas ficam neste aparelho e sincronizam quando você entrar de novo como %@."

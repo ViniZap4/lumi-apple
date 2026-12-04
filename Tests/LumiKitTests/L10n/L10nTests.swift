@@ -53,6 +53,27 @@ import Testing
         #expect(L10n.tr("settings.language.auto", language: .en) == "Automatic")
     }
 
+    @Test func portugueseZeroReadsPlural() {
+        #expect(BooksShelf.notes(0) == "0 notas")
+        #expect(L("books.count.notes", 0) == "0 notas")
+        #expect(L("books.count.notes", 1) == "1 nota")
+        #expect(L("books.count.notes", 2) == "2 notas")
+        L10n.$override.withValue(.en) {
+            #expect(L("books.count.notes", 0) == "0 notes")
+            #expect(L("books.count.notes", 1) == "1 note")
+        }
+    }
+
+    @Test func opErrorsFollowLanguage() {
+        let e = OpError(code: "not_found")
+        #expect(e.localizedMessage == "Nota não encontrada.")
+        L10n.$override.withValue(.en) {
+            #expect(e.localizedMessage == "Note not found.")
+            #expect(OpError(code: "weird_new_code").localizedMessage == "Internal error.")
+            #expect(LinkSkip(note: "a", line: 1, text: "[[x]]", reason: "missing").reasonPT == "missing note")
+        }
+    }
+
     @Test func missingKeyFallsBackToKey() {
         #expect(L("settings.no.such.key") == "settings.no.such.key")
     }

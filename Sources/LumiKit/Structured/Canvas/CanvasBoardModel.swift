@@ -235,7 +235,7 @@ public final class CanvasBoardModel {
         do {
             r = try OpsLive.plan(ops, text: cur, ctx: OpsLive.context(kind: "canvas", frontmatter: doc.opsFrontmatter))
         } catch let e as OpError {
-            flash(e.messagePT)
+            flash(e.localizedMessage)
             return false
         } catch {
             return false

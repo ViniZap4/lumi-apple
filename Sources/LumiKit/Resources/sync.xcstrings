@@ -308,6 +308,12 @@
                   "state" : "translated",
                   "value" : "%lld notas com edições offline ainda não enviadas"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas com edições offline ainda não enviadas"
+                }
               }
             }
           }
@@ -1104,6 +1110,12 @@
                   "state" : "translated",
                   "value" : "%lld notas tinham edições offline que nunca foram enviadas."
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas tinham edições offline que nunca foram enviadas."
+                }
               }
             }
           }
@@ -1383,6 +1395,12 @@
                   "state" : "translated",
                   "value" : "%lld cópias offline não puderam ser sincronizadas."
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld cópias offline não puderam ser sincronizadas."
+                }
               }
             }
           }
@@ -1471,6 +1489,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas exportadas para %@"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld notas exportadas para %@"

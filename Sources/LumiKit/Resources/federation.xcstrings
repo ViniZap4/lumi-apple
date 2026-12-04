@@ -478,6 +478,12 @@
                   "state" : "translated",
                   "value" : "%lld alterações atrás"
                 }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld alterações atrás"
+                }
               }
             }
           }
@@ -549,6 +555,12 @@
                 }
               },
               "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld exclusões pendentes"
+                }
+              },
+              "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld exclusões pendentes"

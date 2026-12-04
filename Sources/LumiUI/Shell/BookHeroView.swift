@@ -116,7 +116,7 @@ public struct DenseBookRow: View {
                 .foregroundStyle(ramp.ink1)
                 .lineLimit(1)
             if isOpen {
-                Text("aberto").font(ShellFont.small).foregroundStyle(theme.primary)
+                Text(L("books.hero.open")).font(ShellFont.small).foregroundStyle(theme.primary)
             }
             Spacer(minLength: 12)
             Text(badge).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1)
