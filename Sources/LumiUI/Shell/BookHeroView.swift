@@ -166,35 +166,142 @@ public struct FilterLine: View {
     }
 }
 
-/// A book with no note open (HOME2): quiet — the book's light behind the
-/// floating explorer and one faint line. No list: recents are on Início.
+/// What the quiet backdrop says about the book (SPEC-PARTE2 §2 HOME2:
+/// its name, sync dot and note count, and the ways out).
+public struct BookBackdropInfo: Equatable {
+    public let name: String
+    /// pt-BR 7-state label ("atualizado", "neste Mac", …).
+    public let statusLabel: String
+    public let statusColor: Color?
+    public let syncing: Bool
+    /// Notes in the book (nil: not known yet).
+    public let notes: Int?
+    /// A server book's note list is still loading.
+    public let loading: Bool
+    /// The remote-change ripple of the sync dot.
+    public let pulse: Int
+
+    public init(name: String, statusLabel: String = "", statusColor: Color? = nil, syncing: Bool = false,
+                notes: Int? = nil, loading: Bool = false, pulse: Int = 0) {
+        self.name = name
+        self.statusLabel = statusLabel
+        self.statusColor = statusColor
+        self.syncing = syncing
+        self.notes = notes
+        self.loading = loading
+        self.pulse = pulse
+    }
+
+    /// The book is known to have no notes (and is not loading).
+    public var isEmptyBook: Bool { !loading && notes == 0 }
+}
+
+/// A book with no note open (HOME2): never blank. The book's light, its
+/// name, sync dot · note count, and one line of ways out (each a button);
+/// an empty book says so. The floating explorer normally floats over it
+/// (the book's list); this is what stays when it is closed on purpose.
 public struct BookBackdropView: View {
-    let name: String
+    /// What a way out does (the host wires it).
+    public enum Way: String, CaseIterable, Sendable {
+        case explorer, inicio, books, create, palette, help
+    }
+
+    let info: BookBackdropInfo
+    let onWay: ((Way) -> Void)?
     @Environment(\.theme) private var theme
 
-    public init(name: String) { self.name = name }
+    public init(_ info: BookBackdropInfo, onWay: ((Way) -> Void)? = nil) {
+        self.info = info
+        self.onWay = onWay
+    }
+
+    public init(name: String) { self.init(BookBackdropInfo(name: name)) }
+
+    /// Keys and labels of the ways out, in order (spec order). An empty
+    /// book's `a` has its own line above.
+    public static let ways: [(Way, String, String)] = [
+        (.explorer, "-", "explorador"), (.inicio, "Esc", "início"), (.books, "gb", "livros"),
+        (.palette, "␣", "comandos"), (.help, "?", "atalhos"),
+    ]
 
     public var body: some View {
-        ZStack(alignment: .bottomLeading) {
+        let ramp = theme.ramp
+        ZStack(alignment: .leading) {
             LivingGradient()
-            HStack(spacing: 8) {
-                Text(name).font(ShellFont.chromeBold).foregroundStyle(theme.ramp.ink3)
-                Text("·").foregroundStyle(theme.ramp.ink4)
-                KeyCap("-")
-                Text("explorador")
-                KeyCap("Esc")
-                Text("início")
-                KeyCap("␣")
-                Text("comandos")
+            VStack(alignment: .leading, spacing: 12) {
+                Text(info.name)
+                    .font(.system(size: LumiType.xxxl, weight: .bold))
+                    .tracking(LumiType.trackingTight * LumiType.xxxl)
+                    .foregroundStyle(LinearGradient(colors: [ramp.ink1, ramp.accentInk], startPoint: .leading, endPoint: .trailing))
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.6)
+                    .lumiEnter(.rise, spring: .gentle, trigger: info.name)
+                statusLine
+                    .lumiEnter(.rise, spring: .gentle, delay: 0.04, trigger: info.name)
+                if info.isEmptyBook {
+                    Button { onWay?(.create) } label: {
+                        HStack(spacing: 6) {
+                            Text("Livro vazio —").foregroundStyle(ramp.ink3)
+                            KeyCap("a")
+                            Text("cria uma nota").foregroundStyle(ramp.ink2)
+                        }
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(onWay == nil)
+                    .font(ShellFont.chrome)
+                    .lumiEnter(.rise, spring: .gentle, delay: 0.06, trigger: info.name)
+                }
+                waysLine
+                    .padding(.top, 10)
+                    .lumiEnter(.rise, spring: .gentle, delay: 0.08, trigger: info.name)
             }
-            .font(ShellFont.small)
-            .foregroundStyle(theme.ramp.ink4)
-            .padding(.horizontal, 28)
-            .padding(.bottom, 22)
+            .padding(.horizontal, 56)
+            .padding(.bottom, 40)
+            .frame(maxWidth: 720, alignment: .leading)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(theme.background)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(name): sem nota aberta")
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("\(info.name): sem nota aberta")
+    }
+
+    @ViewBuilder
+    private var statusLine: some View {
+        let ramp = theme.ramp
+        HStack(spacing: 7) {
+            if let color = info.statusColor {
+                SyncPulseDot(color: color, size: 7, syncing: info.syncing || info.loading, pulse: info.pulse)
+            }
+            if !info.statusLabel.isEmpty { Text(info.statusLabel) }
+            if info.loading {
+                if !info.statusLabel.isEmpty { Text("·").opacity(0.5) }
+                Text("carregando notas…").lumiBreathing(low: 0.45, period: 1.6, active: true)
+            } else if let n = info.notes, n > 0 {
+                if !info.statusLabel.isEmpty { Text("·").opacity(0.5) }
+                Text(n == 1 ? "1 nota" : "\(n) notas")
+            }
+        }
+        .font(ShellFont.chrome)
+        .foregroundStyle(ramp.ink3)
+    }
+
+    private var waysLine: some View {
+        HStack(spacing: 14) {
+            ForEach(Self.ways, id: \.0) { way, key, label in
+                Button { onWay?(way) } label: {
+                    HStack(spacing: 5) {
+                        KeyCap(key)
+                        Text(label)
+                    }
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .disabled(onWay == nil)
+                .accessibilityLabel("\(label) (\(key))")
+            }
+        }
+        .font(ShellFont.small)
+        .foregroundStyle(theme.ramp.ink3)
     }
 }

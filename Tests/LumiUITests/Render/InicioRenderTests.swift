@@ -106,6 +106,25 @@ struct InicioRenderTests {
                                     size: CGSize(width: 1000, height: 620), theme: .tokyoNight, name: "home2-mac-backdrop-dark")
     }
 
+    @Test("the empty book is never blank: name, sync dot · notes, ways out; loading; an empty book")
+    func emptyBookBackdrop() throws {
+        for (theme, tag) in [(LumiTheme.tokyoNight, "dark"), (LumiTheme.defaultLight, "light")] {
+            let t = theme.tokens
+            let info = BookBackdropInfo(name: "Exemplos", statusLabel: "neste Mac", statusColor: t.ramp.ink3, notes: 8)
+            try PanesRenderTests.render(BookBackdropView(info, onWay: { _ in }).environment(\.lumiMotionPolicy, .reduced),
+                                        size: CGSize(width: 1000, height: 620), theme: theme, name: "empty-book-mac-\(tag)")
+        }
+        let t = LumiTheme.tokyoNight.tokens
+        let loading = BookBackdropInfo(name: "Trabalho", statusLabel: "sincronizando", statusColor: t.info, syncing: true, loading: true)
+        try PanesRenderTests.render(BookBackdropView(loading).environment(\.lumiMotionPolicy, .reduced),
+                                    size: CGSize(width: 1000, height: 620), theme: .tokyoNight, name: "empty-book-mac-loading-dark")
+        let empty = BookBackdropInfo(name: "Rascunhos", statusLabel: "atualizado", statusColor: .green, notes: 0)
+        #expect(empty.isEmptyBook && !loading.isEmptyBook)
+        #expect(BookBackdropView.ways.map(\.1) == ["-", "Esc", "gb", "␣", "?"])
+        try PanesRenderTests.render(BookBackdropView(empty, onWay: { _ in }).environment(\.lumiMotionPolicy, .reduced),
+                                    size: CGSize(width: 1000, height: 620), theme: .tokyoNight, name: "empty-book-mac-empty-dark")
+    }
+
     @Test("keyboard pass: the row menu and the status picker under the cursor row, the cursor bar")
     func keyboardPass() throws {
         let h = try Self.hoje()
