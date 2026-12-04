@@ -12,12 +12,14 @@ import Foundation
 /// - three footer actions after the books, reachable with the cursor;
 /// - the cursor starts on the open book.
 ///
-/// Keys while the input has focus: printable keys type, except `j`/`k`
-/// (move), `q` (close) and `g1`–`g9` while the filter is empty, and
-/// `[`/`]` always. `⏎`/`Tab` leave the input (`⏎` with an empty filter
-/// opens the cursor row). Out of the input the list keys work: `j`/`k`,
-/// counts, `gg`/`G`, `n`/`N`, `l`/`⏎` open, `o` beside, `q` close, `/`
-/// or `Tab` back to the input; any other printable key types again.
+/// Keys while the input has focus (aligned with web, 2026-12-04):
+/// printable keys type, except `j`/`k`, `gg`, `g1`–`g9` and `[`/`]`
+/// while the filter is empty (`g` + a letter types both); `q` always
+/// types. `⏎` opens the cursor row, `Tab` leaves the input for the list.
+/// Out of the input the list keys work: `j`/`k`, counts, `gg`/`G`,
+/// `n`/`N`, `l`/`⏎` open, `o` beside, `a` Novo livro, `q` close,
+/// `f`/`F` hint mode, `/` or `⇧Tab` back to the input, `h` nothing; any
+/// other letter goes back to the input and types itself.
 /// Arrows, `⌃n`/`⌃p`, `⌃d`/`⌃u` always move; `Esc` clears the filter,
 /// then closes.
 public struct BookSwitcher: Sendable, Equatable {
@@ -82,7 +84,7 @@ public struct BookSwitcher: Sendable, Equatable {
     public enum Key: Sendable, Equatable {
         /// A printable key (one character, shift applied).
         case char(String)
-        case up, down, enter, tab, escape, backspace
+        case up, down, enter, tab, backTab, escape, backspace
         /// `⌃n` / `⌃p`.
         case next, previous
         /// `⌃d` / `⌃u`.
@@ -100,6 +102,8 @@ public struct BookSwitcher: Sendable, Equatable {
         case cycle(Int)
         /// `g1`–`g9`.
         case goto(Int)
+        /// `f` / `F` out of the input: hint mode over the rows.
+        case hints
     }
 
     public static let localTitle = "Este aparelho"
@@ -166,6 +170,12 @@ public struct BookSwitcher: Sendable, Equatable {
         if let keep, let i = items.firstIndex(of: keep) { cursor = i } else { clampCursor() }
     }
 
+    /// The filter takes the keyboard (a click or hint on it).
+    public mutating func focusInput() {
+        pending = ""
+        inputFocused = true
+    }
+
     /// Pointer hover / click.
     public mutating func select(_ item: Item) {
         if let i = items.firstIndex(of: item) { cursor = i }
@@ -230,17 +240,17 @@ public struct BookSwitcher: Sendable, Equatable {
         case let .char(c):
             if pending == "g" {
                 pending = ""
+                if c == "g" { cursor = 0; return .none }
                 if let n = Int(c), (1...9).contains(n) { return .goto(n) }
                 type("g" + c)
                 return .none
             }
-            if c == "[" { return .cycle(-1) }
-            if c == "]" { return .cycle(1) }
             if filter.isEmpty {
                 switch c {
                 case "j": move(1); return .none
                 case "k": move(-1); return .none
-                case "q": return .close
+                case "[": return .cycle(-1)
+                case "]": return .cycle(1)
                 case "g": pending = "g"; return .none
                 case " ": return .none
                 default: break
@@ -253,9 +263,9 @@ public struct BookSwitcher: Sendable, Equatable {
             if !filter.isEmpty { setFilter(String(filter.dropLast())) }
             return .none
         case .enter:
-            if pending == "g" { pending = ""; type("g") }
-            if filter.isEmpty { return activate() }
-            inputFocused = false
+            pending = ""
+            return activate()
+        case .backTab:
             return .none
         case .tab:
             if pending == "g" { pending = ""; type("g") }
@@ -269,7 +279,8 @@ public struct BookSwitcher: Sendable, Equatable {
     private mutating func pressInList(_ key: Key) -> Outcome {
         switch key {
         case .enter: pending = ""; return activate()
-        case .tab: pending = ""; inputFocused = true; return .none
+        case .tab: pending = ""; return .none
+        case .backTab: pending = ""; inputFocused = true; return .none
         case .backspace:
             pending = ""
             inputFocused = true
@@ -301,6 +312,8 @@ public struct BookSwitcher: Sendable, Equatable {
             case "/": inputFocused = true
             case "[": return .cycle(-1)
             case "]": return .cycle(1)
+            case "f", "F": return .hints
+            case "a": return .run(.newBook)
             case "h", " ": break
             default:
                 inputFocused = true

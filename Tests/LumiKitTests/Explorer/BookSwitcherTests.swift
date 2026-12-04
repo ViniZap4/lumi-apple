@@ -91,17 +91,21 @@ struct BookSwitcherTests {
         #expect(s.filter == "e")
     }
 
-    @Test("⏎: empty filter opens the cursor row; with a filter it leaves the input, then opens")
+    @Test("⏎ opens the cursor row from the filter; Tab leaves it, ⇧Tab and / come back")
     func enter() {
         var s = make()
         #expect(s.press(.enter) == .open("time"))
         _ = s.press(.char("c"))
         _ = s.press(.char("a"))
         #expect(s.cursorItem == .book("casa"))
-        #expect(s.press(.enter) == .none)
-        #expect(!s.inputFocused)
         #expect(s.press(.enter) == .open("casa"))
+        #expect(s.inputFocused)
+        _ = s.press(.tab)
+        #expect(!s.inputFocused)
         #expect(s.press(.char("l")) == .open("casa"))
+        _ = s.press(.backTab)
+        #expect(s.inputFocused)
+        #expect(s.filter == "ca")
     }
 
     @Test("out of the input: list keys — counts, gg/G, n/N, o, /, Tab and typing again")
@@ -125,18 +129,27 @@ struct BookSwitcherTests {
         _ = s.press(.char("2"))
         _ = s.press(.char("G"))
         #expect(s.cursor == 1)
+        #expect(s.press(.char("f")) == .hints)
+        #expect(s.press(.char("a")) == .run(.newBook))
+        #expect(s.press(.char("h")) == .none)
+        #expect(!s.inputFocused)
         _ = s.press(.char("/"))
         #expect(s.inputFocused)
+        _ = s.press(.char("f"))
+        #expect(s.filter == "f")
+        _ = s.press(.backspace)
         _ = s.press(.tab)
         _ = s.press(.char("x"))
         #expect(s.inputFocused)
         #expect(s.filter == "x")
     }
 
-    @Test("q closes while not typing; Esc clears the filter, then closes")
+    @Test("q types in the filter and closes from the list; Esc clears the filter, then closes")
     func closing() {
         var s = make()
-        #expect(s.press(.char("q")) == .close)
+        #expect(s.press(.char("q")) == .none)
+        #expect(s.filter == "q")
+        _ = s.press(.backspace)
         _ = s.press(.char("c"))
         #expect(s.press(.char("q")) == .none)
         #expect(s.filter == "cq")
@@ -149,7 +162,7 @@ struct BookSwitcherTests {
         #expect(s.press(.escape) == .close)
     }
 
-    @Test("g1–g9 and [ ] still work; g + a letter types both")
+    @Test("empty filter: g1–g9, gg and [ ] work; g + a letter types both")
     func gotoAndCycle() {
         var s = make()
         #expect(s.press(.char("g")) == .none)
@@ -157,8 +170,15 @@ struct BookSwitcherTests {
         #expect(s.press(.char("]")) == .cycle(1))
         #expect(s.press(.char("[")) == .cycle(-1))
         _ = s.press(.char("g"))
+        _ = s.press(.char("g"))
+        #expect(s.cursor == 0)
+        #expect(s.filter.isEmpty)
+        _ = s.press(.char("g"))
         _ = s.press(.char("u"))
         #expect(s.filter == "gu")
+        _ = s.press(.char("]"))
+        #expect(s.filter == "gu]")
+        _ = s.press(.backspace)
         _ = s.press(.tab)
         _ = s.press(.char("g"))
         #expect(s.press(.char("9")) == .goto(9))
@@ -177,6 +197,9 @@ struct BookSwitcherTests {
         #expect(s.filter.isEmpty)
         _ = s.press(.backspace)
         #expect(s.filter.isEmpty)
+        _ = s.press(.tab)
+        s.focusInput()
+        #expect(s.inputFocused)
     }
 
     @Test("footer actions are rows the cursor reaches")
