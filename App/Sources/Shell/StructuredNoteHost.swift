@@ -212,8 +212,8 @@ struct StructuredPane: View {
                     onMetaPatch: { [noteID = context.noteID] in appState.writeServerNoteMeta(noteID: noteID, $0) },
                     onLinkURL: { context.routeURL($0) },
                     linkHover: context.linkHover,
-                    uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
-                    listAttachments: { await appState.attachmentPaths() },
+                    uploadAttachment: canUpload ? appState.attachmentUploader(for: context.leaf).map { u in { name, data in await u.upload(name, data) } } : nil,
+                    listAttachments: { await appState.attachmentPaths(for: context.leaf) },
                     project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil,
                     projectRevision: appState.projectIssueRevision
                 )
@@ -241,8 +241,8 @@ struct StructuredPane: View {
                     canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
                     onLinkURL: { context.routeURL($0) },
                     linkHover: context.linkHover,
-                    uploadAttachment: canUpload ? { name, data in await appState.editorAttachmentUploader.upload(name, data) } : nil,
-                    listAttachments: { await appState.attachmentPaths() },
+                    uploadAttachment: canUpload ? appState.attachmentUploader(for: context.leaf).map { u in { name, data in await u.upload(name, data) } } : nil,
+                    listAttachments: { await appState.attachmentPaths(for: context.leaf) },
                     project: context.kind == .kanban ? appState.kanbanProjectHooks(boardPath: context.notePath, leaf: context.leaf) : nil,
                     projectRevision: appState.projectIssueRevision
                 )

@@ -412,6 +412,27 @@ public enum LocalAttachments {
         return out
     }
 
+    /// Write `data` as `name` into `root`'s `attachments/` (sanitised,
+    /// deduped " 2", " 3"…, never overwriting): the book path. `root` is
+    /// the folder of the book the note lives in — a cross-book pane's own,
+    /// never the open book's (SPEC-PARTE2 §3.1).
+    public static func write(name: String, data: Data, root: URL, maxBytes: Int = 25 * 1_048_576) throws(AttachmentError) -> String {
+        let clean = AttachmentNaming.sanitize(name)
+        guard AttachmentKind.isAllowed(clean) else { throw .unsupportedType }
+        guard data.count <= maxBytes else { throw .tooLarge(maxBytes: Int64(maxBytes)) }
+        let dir = root.appendingPathComponent(AttachmentNaming.folder, isDirectory: true)
+        let fm = FileManager.default
+        do { try fm.createDirectory(at: dir, withIntermediateDirectories: true) } catch { throw .network(error.localizedDescription) }
+        for n in 1...50 {
+            let file = AttachmentNaming.deduped(clean, n)
+            let url = dir.appendingPathComponent(file)
+            if fm.fileExists(atPath: url.path) { continue }
+            do { try data.write(to: url, options: .withoutOverwriting) } catch { continue }
+            return AttachmentNaming.folder + "/" + file
+        }
+        throw .exists
+    }
+
     /// Book path of `written`, or nil.
     public static func resolve(_ written: String, notePath: String?, root: URL) -> String? {
         AttachmentRef.resolve(written, notePath: notePath, files: files(in: root))

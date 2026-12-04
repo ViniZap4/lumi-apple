@@ -384,6 +384,8 @@ struct SecondaryNotePane: View {
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .readableEditorWidth(!live)
                 .environment(\.vimControllerSink) { appState.adoptPaneEditor($0, leaf: leaf) }
+                // Paste / drop uploads into the pane's own book (§3.1).
+                .environment(\.lumiAttachmentUploader, appState.attachmentUploader(for: leaf))
             } else {
                 PlainTextEditor(text: Binding(get: { local.currentText }, set: { local.currentText = $0 }))
             }
@@ -408,6 +410,7 @@ struct SecondaryNotePane: View {
             .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
             .readableEditorWidth(!live)
             .environment(\.vimControllerSink) { appState.adoptPaneEditor($0, leaf: leaf) }
+            .environment(\.lumiAttachmentUploader, appState.attachmentUploader(for: leaf))
             .id(ObjectIdentifier(s))
         } else {
             VStack(alignment: .leading, spacing: 10) {

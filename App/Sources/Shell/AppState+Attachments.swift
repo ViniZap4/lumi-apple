@@ -101,14 +101,16 @@ extension AppState {
         }
     }
 
-    /// Book paths of the open book's attachments (the canvas "Imagem"
-    /// picker): files on disk, or the files API listing.
-    func attachmentPaths() async -> [String] {
-        switch explorer.source {
+    /// Book paths of the attachments of pane `leaf`'s book (the canvas
+    /// "Imagem" picker; nil = the open book): files on disk, or the files
+    /// API listing.
+    func attachmentPaths(for leaf: PaneLeafID? = nil) async -> [String] {
+        guard let book = projectBook(for: leaf) else { return [] }
+        switch book.source {
         case let .local(root):
             return await Task.detached(priority: .userInitiated) { LocalFileList.shared.files(root, fresh: true) }.value
         case .remote:
-            guard let a = await remoteVaultsStore.attachments(),
+            guard let a = await book.store.attachments(),
                   let list = try? await a.client.list() else { return [] }
             return list.map(\.path)
         case .none:
@@ -118,36 +120,46 @@ extension AppState {
 
     // MARK: Upload
 
-    /// Upload `data` named `name` into the open book's `attachments/`
-    /// (deduped " 2", " 3"…). Returns the book path, or throws with the
-    /// pt-BR reason.
+    /// Upload `data` named `name` into the open book's `attachments/`.
     func uploadAttachment(name: String, data: Data) async throws(AttachmentError) -> String {
-        switch explorer.source {
+        try await uploadAttachment(name: name, data: data, book: openProjectBook)
+    }
+
+    /// Upload `data` named `name` into `book`'s `attachments/` (deduped
+    /// " 2", " 3"…): a cross-book pane uploads into its own book — its
+    /// folder, or its account's files API under that book's role.
+    /// Returns the book path, or throws with the pt-BR reason.
+    func uploadAttachment(name: String, data: Data, book: ProjectBook) async throws(AttachmentError) -> String {
+        switch book.source {
         case let .local(root):
-            let clean = AttachmentNaming.sanitize(name)
-            guard AttachmentKind.isAllowed(clean) else { throw .unsupportedType }
-            guard data.count <= 25 * 1_048_576 else { throw .tooLarge(maxBytes: 25 * 1_048_576) }
-            let dir = root.appendingPathComponent(AttachmentNaming.folder, isDirectory: true)
-            let fm = FileManager.default
-            do { try fm.createDirectory(at: dir, withIntermediateDirectories: true) } catch { throw .network(error.localizedDescription) }
-            for n in 1...50 {
-                let file = AttachmentNaming.deduped(clean, n)
-                let url = dir.appendingPathComponent(file)
-                if fm.fileExists(atPath: url.path) { continue }
-                do { try data.write(to: url, options: .withoutOverwriting) } catch { continue }
-                LocalFileList.shared.reset()
-                return AttachmentNaming.folder + "/" + file
-            }
-            throw .exists
+            let path = try LocalAttachments.write(name: name, data: data, root: root)
+            LocalFileList.shared.reset()
+            return path
         case .remote:
-            guard !remoteVaultsStore.selectedVaultIsMirror else { throw .forbidden("mirror_read_only") }
-            guard can(NoteCapability.create) else { throw .forbidden("capability_missing") }
-            guard let a = await remoteVaultsStore.attachments() else { throw .network("sem conta") }
+            guard !book.store.selectedVaultIsMirror else { throw .forbidden("mirror_read_only") }
+            guard can(NoteCapability.create, inBook: book.id) else { throw .forbidden("capability_missing") }
+            guard let a = await book.store.attachments() else { throw .network("sem conta") }
             let path = try await a.client.upload(name: name, data: data)
             await a.invalidateList()
             return path
         case .none:
             throw .invalidPath
+        }
+    }
+
+    /// The upload hook of pane `leaf`'s editor (its own book; nil when
+    /// that book cannot be reached now — paste / drop then stay native).
+    func attachmentUploader(for leaf: PaneLeafID?) -> EditorAttachmentUploader? {
+        guard isCrossBook(leaf) else { return editorAttachmentUploader }
+        guard let book = projectBook(for: leaf) else { return nil }
+        return EditorAttachmentUploader { [weak self] name, data in
+            guard let self else { return nil }
+            do throws(AttachmentError) {
+                return try await self.uploadAttachment(name: name, data: data, book: book)
+            } catch {
+                self.showToast("Não deu para enviar \(name): \(error.message)", tone: .warning)
+                return nil
+            }
         }
     }
 
