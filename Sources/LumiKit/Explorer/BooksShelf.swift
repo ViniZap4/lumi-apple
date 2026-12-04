@@ -104,9 +104,20 @@ public enum BooksShelf {
         }
     }
 
-    /// pt-BR count: "1 livro", "2 livros", "0 livros".
+    /// Count with caller-supplied words: "1 livro", "2 livros", "0 livros".
+    /// Prefer `notes(_:)` / `books(_:)`, which follow the UI language.
     public static func plural(_ n: Int, _ one: String, _ many: String) -> String {
         "\(n) \(n == 1 ? one : many)"
+    }
+
+    /// "3 notas" / "3 notes" (catalog plurals; 0 reads as the plural).
+    public static func notes(_ n: Int) -> String {
+        n == 0 ? L("books.count.notes_zero") : L("books.count.notes", n)
+    }
+
+    /// "2 livros" / "2 books".
+    public static func books(_ n: Int) -> String {
+        n == 0 ? L("books.count.books_zero") : L("books.count.books", n)
     }
 
     /// The breadcrumb for the level: each crumb has its own icon kind.
@@ -114,14 +125,14 @@ public enum BooksShelf {
 
     public static func crumbs(level: Level, account: String?, hasLayer: Bool) -> [(CrumbKind, String)] {
         switch level {
-        case .accounts: return [(.server, "Contas e servidores")]
+        case .accounts: return [(.server, L("books.shelf.accounts_servers"))]
         case .books:
             var out: [(CrumbKind, String)] = []
             if hasLayer {
-                out.append((.server, "Contas"))
+                out.append((.server, L("books.shelf.accounts")))
                 if let account { out.append((.account, account)) }
             }
-            out.append((.shelf, "Livros"))
+            out.append((.shelf, L("books.shelf.books")))
             return out
         }
     }

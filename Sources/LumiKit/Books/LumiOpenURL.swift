@@ -28,13 +28,13 @@ public enum LumiOpenURL {
 
         public var description: String {
             switch self {
-            case .notLumiURL: return "not a lumi:// link"
-            case let .unknownAction(a): return "unknown lumi:// action “\(a)”"
-            case let .malformed(why): return "invalid lumi:// link: \(why)"
-            case .unknownBook: return "that book is not on this device — add it first"
-            case .accountNotSignedIn: return "sign in to that server first"
-            case .unsafeNotePath: return "invalid note path in the link"
-            case .noteNotFound: return "note not found in that book"
+            case .notLumiURL: return L("errors.open_url.not_lumi")
+            case let .unknownAction(a): return L("errors.open_url.unknown_action", a)
+            case let .malformed(why): return L("errors.open_url.malformed", why)
+            case .unknownBook: return L("errors.open_url.unknown_book")
+            case .accountNotSignedIn: return L("errors.open_url.not_signed_in")
+            case .unsafeNotePath: return L("errors.open_url.unsafe_path")
+            case .noteNotFound: return L("errors.open_url.note_not_found")
             }
         }
     }

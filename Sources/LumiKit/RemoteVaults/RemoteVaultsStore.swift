@@ -531,8 +531,8 @@ public final class RemoteVaultsStore {
         try? store.saveRecovered(rec)
         reloadRecovered()
         offlineNotice = conflict.reason == .noteDeleted
-            ? "note was deleted on the server — offline edits kept as “\(rec.conflictTitle)”"
-            : "note changed history on the server — offline edits kept as “\(rec.conflictTitle)”"
+            ? L("sync.conflict.deleted_kept", rec.conflictTitle)
+            : L("sync.conflict.lineage_kept", rec.conflictTitle)
         Task { await uploadRecoveredNotes() }
     }
     #endif
@@ -559,7 +559,7 @@ public final class RemoteVaultsStore {
                 if selectedVaultID == vault, !notes.contains(where: { $0.id == created.id }) {
                     notes.insert(created, at: 0)
                 }
-                offlineNotice = "offline edits saved as “\(rec.conflictTitle)”"
+                offlineNotice = L("sync.conflict.saved_as", rec.conflictTitle)
             } catch {
                 if case .network = error { break }
             }
@@ -680,7 +680,7 @@ public final class RemoteVaultsStore {
     @discardableResult
     public func updateNoteMeta(noteID: String, title: String? = nil, path: String? = nil) async throws(LumiAPIError) -> RemoteNote {
         guard let vaultID = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         let updated = try await client.updateNote(vaultID: vaultID, noteID: noteID, title: title, path: path)
         if let idx = notes.firstIndex(where: { $0.id == noteID }) {
@@ -695,7 +695,7 @@ public final class RemoteVaultsStore {
     /// Body of a note (REST `/content`), e.g. to duplicate it.
     public func noteBody(noteID: String) async throws(LumiAPIError) -> String {
         guard let vaultID = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         let content = try await client.getNoteContent(vaultID: vaultID, noteID: noteID)
         recordFrontmatter(content)
@@ -760,7 +760,7 @@ public final class RemoteVaultsStore {
 
     /// Flip the note's `publish` frontmatter flag (`PATCH {"publish"}`).
     public func setNotePublish(noteID: String, publish: Bool) async throws(LumiAPIError) {
-        guard let vaultID = selectedVaultID else { throw LumiAPIError.network(message: "no vault selected") }
+        guard let vaultID = selectedVaultID else { throw LumiAPIError.network(message: L("errors.no_book_selected")) }
         try await client.setNotePublish(vaultID: vaultID, noteID: noteID, publish: publish)
         publishFlags[noteID] = publish
     }
@@ -789,7 +789,7 @@ public final class RemoteVaultsStore {
 
     /// A mirror invite for the selected vault (optionally publishing).
     public func createMirrorInvite(_ request: FederationInviteRequest) async throws(LumiAPIError) -> FederationInvite {
-        guard let vaultID = selectedVaultID else { throw LumiAPIError.network(message: "no vault selected") }
+        guard let vaultID = selectedVaultID else { throw LumiAPIError.network(message: L("errors.no_book_selected")) }
         return try await client.createFederationInvite(vaultID: vaultID, request)
     }
 
@@ -806,7 +806,7 @@ public final class RemoteVaultsStore {
     public func createNote(title: String, body: String = "", tags: [String] = [], kind: String? = nil,
                            frontmatter: [String: String]? = nil) async throws(LumiAPIError) -> RemoteNote {
         guard let id = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         let created = try await client.createNote(
             vaultID: id,
@@ -829,7 +829,7 @@ public final class RemoteVaultsStore {
     /// open-note state too so the caller's UI doesn't get stranded.
     public func deleteNote(noteID: String) async throws(LumiAPIError) {
         guard let vaultID = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         try await client.deleteNote(vaultID: vaultID, noteID: noteID)
         notes.removeAll { $0.id == noteID }
@@ -903,7 +903,7 @@ public final class RemoteVaultsStore {
         emailHint: String?
     ) async throws(LumiAPIError) -> CreatedInvite {
         guard let id = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         let created = try await client.createInvite(
             vaultID: id,
@@ -922,7 +922,7 @@ public final class RemoteVaultsStore {
     /// on success so the UI updates without waiting for a list refresh.
     public func revokeInvite(token: String) async throws(LumiAPIError) {
         guard let id = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         try await client.revokeInvite(vaultID: id, token: token)
         await refreshInvites()
@@ -962,7 +962,7 @@ public final class RemoteVaultsStore {
     @discardableResult
     public func transferOwnership(newOwnerUserID: UUID) async throws(LumiAPIError) -> RemoteVault {
         guard let id = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         let updated = try await client.transferOwnership(vaultID: id, newOwnerUserID: newOwnerUserID)
         if let idx = vaults.firstIndex(where: { $0.id == id }) {
@@ -979,7 +979,7 @@ public final class RemoteVaultsStore {
     @discardableResult
     public func sendCopy(recipientUsername: String) async throws(LumiAPIError) -> RemoteVault {
         guard let id = selectedVaultID else {
-            throw LumiAPIError.network(message: "no vault selected")
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         return try await client.copyVault(vaultID: id, recipientUsername: recipientUsername)
     }

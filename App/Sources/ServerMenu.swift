@@ -10,10 +10,15 @@ struct SignInSheet: View {
     @Environment(\.dismiss) private var dismiss
 
     enum Mode: String, CaseIterable, Identifiable {
-        case signIn = "Sign In"
-        case register = "Create Account"
-        case invite = "Accept Invite"
+        case signIn, register, invite
         var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .signIn: return L("account.mode.sign_in")
+            case .register: return L("account.mode.register")
+            case .invite: return L("account.mode.invite")
+            }
+        }
     }
 
     @State private var mode: Mode = .signIn
@@ -41,13 +46,13 @@ struct SignInSheet: View {
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(L("books.common.cancel")) { dismiss() }
                     .buttonStyle(.borderless)
             }
 
-            Picker("Mode", selection: $mode) {
+            Picker(L("account.mode.picker"), selection: $mode) {
                 ForEach(Mode.allCases) { m in
-                    Text(m.rawValue).tag(m)
+                    Text(m.label).tag(m)
                 }
             }
             .pickerStyle(.segmented)
@@ -57,7 +62,7 @@ struct SignInSheet: View {
             }
 
             VStack(alignment: .leading, spacing: 8) {
-                fieldLabel("Server URL")
+                fieldLabel(L("account.field.server_url"))
                 HStack {
                     TextField("https://lumi.example.com", text: $serverURL)
                         .textFieldStyle(.roundedBorder)
@@ -72,12 +77,12 @@ struct SignInSheet: View {
                     Button {
                         Task { await checkServer() }
                     } label: {
-                        if isCheckingServer { ProgressView().controlSize(.small) } else { Text("Check") }
+                        if isCheckingServer { ProgressView().controlSize(.small) } else { Text(L("account.check")) }
                     }
                     .disabled(serverURL.isEmpty || isCheckingServer)
                 }
                 if let info = serverInfo {
-                    Text("\(info.name ?? "lumi server")\(info.version.map { " · v\($0)" } ?? "")")
+                    Text("\(info.name ?? L("account.server_default_name"))\(info.version.map { " · v\($0)" } ?? "")")
                         .font(.system(.caption, design: .monospaced))
                         .foregroundStyle(theme.text)
                 }
@@ -87,14 +92,14 @@ struct SignInSheet: View {
                         .foregroundStyle(theme.textDim)
                 }
                 if let normalized = try? ServerURL.normalize(serverURL), ServerURL.isInsecure(normalized) {
-                    Text("⚠︎ plain http: only use this on a private network — traffic and your password are not encrypted.")
+                    Text(L("account.plain_http_warning"))
                         .font(.caption)
                         .foregroundStyle(theme.warning)
                 }
 
                 if mode == .invite {
-                    fieldLabel("Invite link or token")
-                    TextField("https://lumi.example.com/invite/abc… or just the token", text: $inviteToken)
+                    fieldLabel(L("account.field.invite"))
+                    TextField(L("account.field.invite_placeholder"), text: $inviteToken)
                         .textFieldStyle(.roundedBorder)
                         .autocorrectionDisabled()
                         #if os(iOS) || os(visionOS)
@@ -114,7 +119,7 @@ struct SignInSheet: View {
                             if isFetchingPreview {
                                 ProgressView().controlSize(.small)
                             } else {
-                                Text("Preview invite")
+                                Text(L("account.preview_invite"))
                             }
                         }
                         .buttonStyle(.bordered)
@@ -126,7 +131,7 @@ struct SignInSheet: View {
                         invitePreviewPanel(preview)
                     }
                 } else {
-                    fieldLabel("Username")
+                    fieldLabel(L("account.field.username"))
                     TextField("alice", text: $username)
                         .textFieldStyle(.roundedBorder)
                         .textContentType(.username)
@@ -135,7 +140,7 @@ struct SignInSheet: View {
                         .textInputAutocapitalization(.never)
                         #endif
 
-                    fieldLabel("Password")
+                    fieldLabel(L("account.field.password"))
                     SecureField("•••••••••", text: $password)
                         .textFieldStyle(.roundedBorder)
                         .textContentType(mode == .signIn ? .password : .newPassword)
@@ -143,7 +148,7 @@ struct SignInSheet: View {
 
                 if mode == .register || (mode == .invite && (invitePreview?.requiresSignup ?? false)) {
                     if mode == .invite {
-                        fieldLabel("Username (new account)")
+                        fieldLabel(L("account.field.username_new"))
                         TextField("alice", text: $username)
                             .textFieldStyle(.roundedBorder)
                             .autocorrectionDisabled()
@@ -151,29 +156,29 @@ struct SignInSheet: View {
                             .textInputAutocapitalization(.never)
                             #endif
 
-                        fieldLabel("Password")
+                        fieldLabel(L("account.field.password"))
                         SecureField("•••••••••", text: $password)
                             .textFieldStyle(.roundedBorder)
                             .textContentType(.newPassword)
                     }
 
-                    fieldLabel("Display name")
+                    fieldLabel(L("account.field.display_name"))
                     TextField("Alice", text: $displayName)
                         .textFieldStyle(.roundedBorder)
 
-                    DisclosureGroup("Consent (advanced)") {
+                    DisclosureGroup(L("account.consent.title")) {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("Required only when the server enforces TOS/Privacy versions. Paste the strings from your server operator.")
+                            Text(L("account.consent.detail"))
                                 .font(.caption)
                                 .foregroundStyle(theme.textDim)
-                            fieldLabel("ToS version")
+                            fieldLabel(L("account.consent.tos_version"))
                             TextField("v1", text: $tosVersion)
                                 .textFieldStyle(.roundedBorder)
                                 .autocorrectionDisabled()
                                 #if os(iOS) || os(visionOS)
                                 .textInputAutocapitalization(.never)
                                 #endif
-                            fieldLabel("Privacy version")
+                            fieldLabel(L("account.consent.privacy_version"))
                             TextField("v1", text: $privacyVersion)
                                 .textFieldStyle(.roundedBorder)
                                 .autocorrectionDisabled()
@@ -187,7 +192,7 @@ struct SignInSheet: View {
                     .foregroundStyle(theme.text)
 
                     Toggle(isOn: $agreedToTerms) {
-                        Text("I agree to the server's Terms of Service and Privacy Policy")
+                        Text(L("account.consent.agree"))
                             .font(.caption)
                             .foregroundStyle(theme.text)
                     }
@@ -233,7 +238,7 @@ struct SignInSheet: View {
     private func checkServer() async {
         errorMessage = nil
         guard let normalized = try? ServerURL.normalize(serverURL) else {
-            errorMessage = "invalid server URL (http:// is only allowed for localhost, private IPs and *.local)"
+            errorMessage = L("account.error.invalid_url")
             return
         }
         isCheckingServer = true
@@ -246,7 +251,7 @@ struct SignInSheet: View {
                 let known = Set(appState.accounts.accounts.map(\.serverURL)).subtracting([normalized])
                 for other in known {
                     if let otherInfo = try? await appState.accounts.serverInfo(serverURL: other), otherInfo.publicKey == key {
-                        serverInfoNote = "this is the same server as \(other) — using that address"
+                        serverInfoNote = L("account.same_server", other)
                         serverURL = other
                         break
                     }
@@ -254,7 +259,7 @@ struct SignInSheet: View {
             }
         } catch let error as LumiAPIError where error.isEndpointMissing {
             serverInfo = nil
-            serverInfoNote = "server reachable (older version without /api/info)"
+            serverInfoNote = L("account.server_old")
         } catch let error as LumiAPIError {
             serverInfo = nil
             errorMessage = describe(error)
@@ -265,18 +270,18 @@ struct SignInSheet: View {
 
     private var title: String {
         switch mode {
-        case .signIn: return appState.signInPrefill == nil ? "Add server" : "Sign in"
-        case .register: return "Create lumi account"
-        case .invite: return "Accept lumi invitation"
+        case .signIn: return appState.signInPrefill == nil ? L("account.title.add_server") : L("account.title.sign_in")
+        case .register: return L("account.title.register")
+        case .invite: return L("account.title.invite")
         }
     }
 
     private var submitButtonLabel: String {
         switch mode {
-        case .signIn: return "Sign In"
-        case .register: return "Create Account"
+        case .signIn: return L("account.mode.sign_in")
+        case .register: return L("account.mode.register")
         case .invite:
-            return (invitePreview?.requiresSignup ?? !alreadySignedInToThisServer) ? "Accept & Create Account" : "Accept Invitation"
+            return (invitePreview?.requiresSignup ?? !alreadySignedInToThisServer) ? L("account.submit.accept_register") : L("account.submit.accept")
         }
     }
 
@@ -304,17 +309,17 @@ struct SignInSheet: View {
                     .foregroundStyle(theme.accent)
             }
             if let email = preview.emailHint, !email.isEmpty {
-                Text("for \(email)")
+                Text(L("account.invite.for", email))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
             }
             if let expiry = preview.expiresAt {
-                Text("expires \(expiry.formatted(date: .abbreviated, time: .shortened))")
+                Text(L("books.invite.expires", L10n.date(expiry, date: .abbreviated, time: .shortened)))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
             }
             if let max = preview.maxUses {
-                Text("uses: \(preview.useCount) / \(max)")
+                Text(L("books.remote.invites.uses", preview.useCount, max))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
             }
@@ -377,7 +382,7 @@ struct SignInSheet: View {
                 )
             case .invite:
                 guard let preview = invitePreview else {
-                    errorMessage = "preview the invite first"
+                    errorMessage = L("account.error.preview_first")
                     return
                 }
                 if preview.requiresSignup {
@@ -392,7 +397,7 @@ struct SignInSheet: View {
                     )
                 } else {
                     guard let key = existingAccountOnThisServer else {
-                        errorMessage = "sign in to this server first"
+                        errorMessage = L("account.error.sign_in_first")
                         return
                     }
                     _ = try await appState.accounts.acceptInviteAsExistingUser(key, token: inviteToken)
@@ -434,43 +439,7 @@ struct SignInSheet: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized:
-            return "incorrect username or password"
-        case .network(let message):
-            return "network error — \(message)"
-        case .server(_, let code, let detail):
-            // Friendly translations for the common register-failure codes.
-            switch code {
-            case "registration_closed":
-                return "this server doesn't allow new accounts here — you may need an invite link"
-            case "consent_required":
-                return "the server requires you to agree to its current Terms of Service and Privacy Policy (set the version strings under Consent (advanced))"
-            case "validation_failed":
-                return detail ?? "the server rejected the form — check your inputs"
-            case "username_taken":
-                return "that username is taken"
-            case "invalid_credentials":
-                return "incorrect username or password"
-            case "invite_not_found":
-                return "no such invite — the link may be wrong or has been revoked"
-            case "invite_expired":
-                return "this invite has expired — ask the inviter for a fresh one"
-            case "invite_exhausted":
-                return "this invite has already been used up"
-            case "already_member":
-                return "you're already a member of this vault"
-            case "missing_token":
-                return "missing invite token"
-            default:
-                return detail ?? code
-            }
-        case .accountLocked(let retryAfter):
-            return LumiAPIError.accountLockedMessage(retryAfter: retryAfter)
-        case .invalidResponse(let status):
-            return "unexpected server response (HTTP \(status))"
-        case .decoding(let message):
-            return "couldn't decode server response — \(message)"
-        }
+        if case .unauthorized = error { return L("errors.code.invalid_credentials") }
+        return error.localizedMessage()
     }
 }

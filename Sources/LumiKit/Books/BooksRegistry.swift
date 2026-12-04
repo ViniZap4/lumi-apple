@@ -61,12 +61,12 @@ public final class BooksRegistry {
             readOnlyReason = nil
             lastWrittenText = text
         } catch .unsupportedVersion(let v) {
-            readOnlyReason = "books.yaml uses format version \(v); update lumi to edit books"
+            readOnlyReason = L("books.registry.newer", v)
             if let lenient = try? BooksFile.decode(text.replacingOccurrences(of: "version: \(v)", with: "version: 1")) {
                 books = lenient.books
             }
         } catch {
-            readOnlyReason = "books.yaml could not be read (\(error)); fix or remove it"
+            readOnlyReason = L("books.registry.unreadable", "\(error)")
         }
     }
 

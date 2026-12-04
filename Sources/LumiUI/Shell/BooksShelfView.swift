@@ -119,7 +119,7 @@ public struct BooksShelfView: View {
                                     FilterLine(query: filter, typing: filterTyping, matches: accounts.reduce(0) { $0 + $1.books.count })
                                         .padding(.bottom, 6)
                                 }
-                                Text("LIVROS")
+                                Text(L("books.shelf.books").uppercased())
                                     .font(ShellFont.small)
                                     .tracking(LumiType.trackingCaps * 10.5)
                                     .foregroundStyle(theme.ramp.ink3)
@@ -148,13 +148,13 @@ public struct BooksShelfView: View {
             let book = acc.books[cursor.book]
             BookHeroView(
                 BookHeroInfo(name: book.name, statusLabel: book.statusLabel, statusColor: book.statusColor, syncing: book.syncing,
-                             notes: book.noteCount.map { BooksShelf.plural($0, "nota", "notas") },
-                             account: acc.isLocal ? "este Mac" : "\(acc.user)@\(acc.host)"),
-                hints: [("⏎", book.isOpen ? "voltar às notas" : "abrir"), ("/", "filtrar"), ("Tab", "conta"),
-                        ("␣", "comandos"), ("?", "atalhos")],
+                             notes: book.noteCount.map { BooksShelf.notes($0) },
+                             account: acc.isLocal ? L("books.shelf.this_mac") : "\(acc.user)@\(acc.host)"),
+                hints: [("⏎", book.isOpen ? L("books.keys.back_to_notes") : L("books.keys.open")), ("/", L("books.keys.filter")), ("Tab", L("books.keys.account")),
+                        ("␣", L("books.keys.commands")), ("?", L("books.keys.shortcuts"))],
                 titleSize: LumiType.xxl + 6)
         } else {
-            Text(filter.isEmpty ? "Nenhum livro ainda — paleta: Novo livro…" : "Nenhum livro com “\(filter)”")
+            Text(filter.isEmpty ? L("books.shelf.empty") : L("books.shelf.no_match", filter))
                 .font(ShellFont.chrome)
                 .foregroundStyle(theme.ramp.ink3)
         }
@@ -168,7 +168,7 @@ public struct BooksShelfView: View {
                 .padding(.top, a == 0 ? 2 : 14)
                 .staggerIn(a * 3, active: true)
             if acc.books.isEmpty {
-                Text(acc.signedIn ? "nenhum livro nesta conta ainda" : "sessão encerrada · entre pela paleta (Entrar…)")
+                Text(acc.signedIn ? L("books.shelf.account_empty") : L("books.shelf.signed_out"))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.ramp.ink3)
                     .padding(.leading, 40)
@@ -202,7 +202,7 @@ public struct BooksShelfView: View {
                 .fill(acc.isLocal ? theme.ramp.ink4 : acc.signedIn ? Color.green.opacity(0.8) : theme.warning)
                 .frame(width: 6, height: 6)
             Spacer(minLength: 8)
-            Text(BooksShelf.plural(acc.books.count, "livro", "livros"))
+            Text(BooksShelf.books(acc.books.count))
                 .font(ShellFont.small)
                 .foregroundStyle(theme.ramp.ink3)
         }
@@ -237,7 +237,7 @@ public struct BooksShelfView: View {
     }
 
     private func bookRow(_ book: ShelfBook, selected: Bool) -> some View {
-        DenseBookRow(name: book.name, badge: book.isLocal ? "local" : "servidor", when: book.when,
+        DenseBookRow(name: book.name, badge: book.isLocal ? L("books.shelf.badge_local") : L("books.shelf.badge_server"), when: book.when,
                      symbol: book.isOpen ? "book" : "book.closed", selected: selected, isOpen: book.isOpen,
                      key: book.number.map { "g\($0)" })
             .background {
@@ -266,7 +266,7 @@ public struct BooksShelfView: View {
                     .foregroundStyle(theme.ramp.ink3)
                 }
                 Spacer()
-                Text(BooksShelf.plural(acc.books.count, "livro", "livros"))
+                Text(BooksShelf.books(acc.books.count))
                     .font(ShellFont.small)
                     .foregroundStyle(theme.ramp.ink3)
             }
@@ -308,23 +308,23 @@ public struct BooksShelfView: View {
                     }
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                         GridRow {
-                            Text("Conta").foregroundStyle(ramp.ink3)
-                            Text(acc.isLocal ? "Este Mac" : "\(acc.user)@\(acc.host)").foregroundStyle(ramp.ink2)
+                            Text(L("books.shelf.row.account")).foregroundStyle(ramp.ink3)
+                            Text(acc.isLocal ? L("books.shelf.this_mac_title") : "\(acc.user)@\(acc.host)").foregroundStyle(ramp.ink2)
                         }
                         GridRow {
-                            Text("Notas").foregroundStyle(ramp.ink3)
-                            Text(book.noteCount.map { BooksShelf.plural($0, "nota", "notas") } ?? "—").foregroundStyle(ramp.ink2)
+                            Text(L("books.shelf.row.notes")).foregroundStyle(ramp.ink3)
+                            Text(book.noteCount.map { BooksShelf.notes($0) } ?? "—").foregroundStyle(ramp.ink2)
                         }
                         if let last = book.lastNote {
                             GridRow {
-                                Text("Última").foregroundStyle(ramp.ink3)
+                                Text(L("books.shelf.row.last")).foregroundStyle(ramp.ink3)
                                 Text(last).foregroundStyle(ramp.ink2).lineLimit(1)
                             }
                         }
                     }
                     .font(ShellFont.small)
                     .padding(.top, 4)
-                    Text(book.isOpen ? "Aberto agora — ⏎ ou l volta às notas" : "⏎ ou l abre este livro")
+                    Text(book.isOpen ? L("books.shelf.open_now") : L("books.shelf.open_hint"))
                         .font(ShellFont.small)
                         .foregroundStyle(ramp.ink3)
                         .padding(.top, 8)
@@ -340,14 +340,14 @@ public struct BooksShelfView: View {
                             Text(acc.host).font(ShellFont.small).foregroundStyle(ramp.ink3)
                         }
                     }
-                    Text(BooksShelf.plural(acc.books.count, "livro", "livros"))
+                    Text(BooksShelf.books(acc.books.count))
                         .font(ShellFont.chrome).foregroundStyle(ramp.ink2)
                     Text("⏎ ou l mostra os livros desta conta").font(ShellFont.small).foregroundStyle(ramp.ink3).padding(.top, 8)
                 }
                 .padding(20)
             }
         } else {
-            Text("Nenhum livro ainda — paleta: Novo livro…")
+            Text(L("books.shelf.empty"))
                 .font(ShellFont.chrome)
                 .foregroundStyle(ramp.ink3)
                 .padding(20)

@@ -24,21 +24,21 @@ struct CreateRemoteNoteSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("new note")
+                Text(L("books.note.new.title"))
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(L("books.common.cancel")) { dismiss() }
                     .buttonStyle(.borderless)
                     .keyboardShortcut(.escape, modifiers: [])
             }
 
-            fieldLabel("Title")
-            TextField("My new note", text: $title)
+            fieldLabel(L("books.note.new.field"))
+            TextField(L("books.note.new.placeholder"), text: $title)
                 .textFieldStyle(.roundedBorder)
                 .onSubmit { Task { await submit() } }
 
-            Text("the server derives a slug id from the title (lowercase, non-alphanumerics → '-'). on collision the server bumps with a numeric suffix.")
+            Text(L("books.note.new.hint"))
                 .font(.caption)
                 .foregroundStyle(theme.textDim)
 
@@ -57,7 +57,7 @@ struct CreateRemoteNoteSheet: View {
                     if isSubmitting {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("Create Note")
+                        Text(L("books.note.new.submit"))
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -100,23 +100,13 @@ struct CreateRemoteNoteSheet: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
+        error.localizedMessage { code, detail in
             switch code {
-            case "forbidden":
-                return "you don't have permission to create notes here (note.create)"
-            case "validation", "validation_failed":
-                return detail ?? "the server rejected the title — try a different one"
-            case "slug_taken", "conflict":
-                return "a note with that slug already exists in this vault"
-            default:
-                return detail ?? code
+            case "forbidden": return L("books.note.new.forbidden")
+            case "validation", "validation_failed": return detail ?? L("books.note.new.invalid_title")
+            case "slug_taken", "conflict": return L("books.note.new.taken")
+            default: return nil
             }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
         }
     }
 

@@ -80,7 +80,7 @@ struct NoteDetailView: View {
         .animation(appState.animation(.slow), value: entry.relativePath)
         .background {
             // ⌘S saves (local notes write to disk; vim :w does the same).
-            Button("Save") { editor.save() }
+            Button(L("books.common.save")) { editor.save() }
                 .keyboardShortcut("s", modifiers: .command)
                 .hidden()
         }
@@ -166,7 +166,7 @@ struct NoteDetailView: View {
             if let v = NoteViewHooks.view(ctx) {
                 v.id(entry.relativePath + "#" + mode.rawValue)
             } else {
-                Text("no \(mode.label) view registered").foregroundStyle(theme.textDim)
+                Text(L("books.note.no_view", mode.label)).foregroundStyle(theme.textDim)
             }
         }
     }
@@ -275,7 +275,7 @@ private struct DetailStatusBar: View {
                 Spacer()
                 StatusLabel(editor: editor)
                 Button(action: onSave) {
-                    Label("Save", systemImage: "checkmark")
+                    Label(L("books.common.save"), systemImage: "checkmark")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.plain)
@@ -730,17 +730,17 @@ private struct StatusLabel: View {
 
     private func labelParts(for editor: EditorState) -> (icon: String?, text: String, color: Color) {
         if editor.isDirty {
-            return ("circle.fill", "modified", theme.warning)
+            return ("circle.fill", L("books.note.state.modified"), theme.warning)
         }
         switch editor.status {
         case .saved:
-            return ("checkmark.circle", "saved", theme.info)
+            return ("checkmark.circle", L("books.note.state.saved"), theme.info)
         case .saving:
-            return ("arrow.up.doc", "saving…", theme.textDim)
+            return ("arrow.up.doc", L("books.note.state.saving"), theme.textDim)
         case .conflict:
-            return ("exclamationmark.triangle", "external change", theme.error)
+            return ("exclamationmark.triangle", L("books.note.state.external"), theme.error)
         case .error:
-            return ("xmark.circle", "error", theme.error)
+            return ("xmark.circle", L("books.note.state.error"), theme.error)
         case .idle, .loaded:
             return (nil, "", theme.textDim)
         }
@@ -758,13 +758,13 @@ private struct ConflictBanner: View {
         HStack(spacing: 12) {
             Image(systemName: "exclamationmark.triangle.fill")
                 .foregroundStyle(theme.error)
-            Text("file changed on disk since last load")
+            Text(L("books.note.disk_changed"))
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.text)
             Spacer()
-            Button("Reload", action: onReload).buttonStyle(.borderless)
-            Button("Overwrite", action: onForceSave).buttonStyle(.borderless)
-            Button("Discard", action: onDiscard).buttonStyle(.borderless)
+            Button(L("books.note.reload"), action: onReload).buttonStyle(.borderless)
+            Button(L("books.note.overwrite"), action: onForceSave).buttonStyle(.borderless)
+            Button(L("sync.recovery.discard"), action: onDiscard).buttonStyle(.borderless)
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
@@ -799,7 +799,7 @@ struct NoteDetailEmpty: View {
             Image(systemName: "doc.text")
                 .font(.system(size: 36, weight: .light))
                 .foregroundStyle(theme.textDim)
-            Text("select a note")
+            Text(L("books.note.select"))
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.textDim)
         }

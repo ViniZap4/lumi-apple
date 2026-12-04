@@ -435,22 +435,22 @@ private struct OfflinePrompts: ViewModifier {
             ) { prompt in
                 switch prompt.kind {
                 case .signOut:
-                    Button("Sign out") { Task { await appState.performSignOut(prompt.key) } }
+                    Button(L("account.sign_out.confirm")) { Task { await appState.performSignOut(prompt.key) } }
                 case .remove:
-                    Button("Export, then remove") {
+                    Button(L("account.remove.export")) {
                         Task { await appState.performRemoveAccount(prompt.key, export: true) }
                     }
-                    Button("Remove without exporting", role: .destructive) {
+                    Button(L("account.remove.no_export"), role: .destructive) {
                         Task { await appState.performRemoveAccount(prompt.key, export: false) }
                     }
                 }
-                Button("Cancel", role: .cancel) {}
+                Button(L("books.common.cancel"), role: .cancel) {}
             } message: { prompt in
                 switch prompt.kind {
                 case .signOut:
-                    Text("\(prompt.pending) note\(prompt.pending == 1 ? " has" : "s have") offline edits not sent yet. They stay on this device and sync after you sign in again as \(prompt.key.description).")
+                    Text(L("account.sign_out.pending", prompt.pending, prompt.key.description))
                 case .remove:
-                    Text("\(prompt.pending) note\(prompt.pending == 1 ? " has" : "s have") offline edits not sent yet. Removing the account deletes every offline copy of its books from this device.")
+                    Text(L("account.remove.pending", prompt.pending))
                 }
             }
             .sheet(item: Binding(get: { appState.linksPrompt }, set: { appState.linksPrompt = $0 })) { prompt in
@@ -462,15 +462,15 @@ private struct OfflinePrompts: ViewModifier {
                 }
             }
             .confirmationDialog(
-                "Offline edits",
+                L("sync.recovery.title"),
                 isPresented: Binding(get: { appState.recoveryPrompt != nil },
                                      set: { if !$0 { appState.recoveryPrompt = nil } }),
                 titleVisibility: .visible,
                 presenting: appState.recoveryPrompt
             ) { prompt in
-                Button("Export to Documents") { appState.exportRecovered(prompt.notes) }
-                Button("Discard", role: .destructive) { appState.discardRecovered(prompt.notes) }
-                Button("Later", role: .cancel) {}
+                Button(L("sync.recovery.export")) { appState.exportRecovered(prompt.notes) }
+                Button(L("sync.recovery.discard"), role: .destructive) { appState.discardRecovered(prompt.notes) }
+                Button(L("sync.recovery.later"), role: .cancel) {}
             } message: { prompt in
                 Text(prompt.message + " " + prompt.notes.map(\.conflictTitle).prefix(5).joined(separator: ", "))
             }
@@ -478,8 +478,8 @@ private struct OfflinePrompts: ViewModifier {
 
     private var accountTitle: String {
         switch appState.accountActionPrompt?.kind {
-        case .remove: return "Remove account?"
-        default: return "Sign out?"
+        case .remove: return L("account.remove.title")
+        default: return L("account.sign_out.title")
         }
     }
 }

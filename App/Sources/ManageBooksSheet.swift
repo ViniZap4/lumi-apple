@@ -20,9 +20,9 @@ struct ManageBooksSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
-                Text("manage books").font(.headline).foregroundStyle(theme.text)
+                Text(L("books.manage.title")).font(.headline).foregroundStyle(theme.text)
                 Spacer()
-                Button("Done") { dismiss() }.buttonStyle(.borderless)
+                Button(L("books.common.done")) { dismiss() }.buttonStyle(.borderless)
             }
             if let reason = appState.books.readOnlyReason {
                 Text(reason).font(.caption).foregroundStyle(theme.warning)
@@ -40,7 +40,7 @@ struct ManageBooksSheet: View {
             if let errorMessage {
                 Text(errorMessage).font(.callout).foregroundStyle(theme.error)
             }
-            Text("drag to reorder — ⌃⌘1–9 follow the switcher order. unlinking never deletes anything on the server.")
+            Text(L("books.manage.hint"))
                 .font(.caption)
                 .foregroundStyle(theme.textDim)
         }
@@ -55,10 +55,10 @@ struct ManageBooksSheet: View {
         HStack(spacing: 10) {
             BookStatusDot(status: appState.sync.status(for: book))
             if editing == book.id {
-                TextField("Name", text: $draftName, onCommit: { Task { await commitRename(book) } })
+                TextField(L("books.create.name"), text: $draftName, onCommit: { Task { await commitRename(book) } })
                     .textFieldStyle(.roundedBorder)
-                Button("Save") { Task { await commitRename(book) } }
-                Button("Cancel") { editing = nil }
+                Button(L("books.common.save")) { Task { await commitRename(book) } }
+                Button(L("books.common.cancel")) { editing = nil }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(book.name).font(.system(.body, design: .monospaced))
@@ -77,24 +77,24 @@ struct ManageBooksSheet: View {
     private func actions(_ book: Book) -> some View {
         let renameAllowed = book.kind == .local || canManage[book.id] == true
         Menu {
-            Button("Rename…") {
+            Button(L("books.remote.menu.rename")) {
                 draftName = book.name
                 editing = book.id
             }
             .disabled(!renameAllowed)
             if book.kind == .bound && !renameAllowed {
-                Text("renaming a linked book renames it for everyone and needs vault.manage")
+                Text(L("books.manage.rename_hint"))
             }
             if book.kind == .bound {
                 if let alts = appState.sync.alternates[book.id], !alts.isEmpty {
-                    Menu("Switch server…") {
+                    Menu(L("books.manage.switch_server")) {
                         ForEach(alts, id: \.self) { alt in
                             Button(alt.description) { Task { await appState.sync.switchServer(book.id, to: alt) } }
                         }
                     }
                 }
                 if book.vaultID == nil, let choices = relinkChoices[book.id], !choices.isEmpty {
-                    Menu("Relink to…") {
+                    Menu(L("books.manage.relink")) {
                         ForEach(choices, id: \.1.id) { key, vault in
                             Button("\(vault.name) — \(key.description)") {
                                 appState.books.relink(book.id, to: key, vaultID: vault.id)
@@ -105,7 +105,7 @@ struct ManageBooksSheet: View {
                     }
                 }
                 if let key = book.accountKey, !appState.accounts.state(key).isSignedIn {
-                    Button("Sign in…") {
+                    Button(L("books.manage.sign_in")) {
                         appState.signInPrefill = key
                         dismiss()
                         appState.showAddServer = true
@@ -113,12 +113,12 @@ struct ManageBooksSheet: View {
                 }
                 Divider()
                 Button(book.path != nil || appState.books.bookmarks.bookmark(for: book.id) != nil
-                       ? "Unlink (keep folder as local book)" : "Remove from list") {
+                       ? L("books.manage.unlink") : L("books.manage.remove")) {
                     if let key = book.accountKey, let vault = book.vaultUUID {
                         // The book no longer syncs here: its offline
                         // replicas go too (pending text offered for export).
                         appState.purgeOffline(account: key, vaultID: vault, reason: .accessRevoked,
-                                              why: "\(book.name) was unlinked.")
+                                              why: L("books.manage.unlinked_why", book.name))
                     }
                     appState.books.unlink(book.id)
                     appState.sync.forgetBook(book.id)
@@ -126,7 +126,7 @@ struct ManageBooksSheet: View {
                 }
             } else {
                 Divider()
-                Button("Remove from list (folder stays on disk)") {
+                Button(L("books.manage.remove_local")) {
                     appState.books.remove(book.id)
                     refresh()
                 }
@@ -140,10 +140,10 @@ struct ManageBooksSheet: View {
 
     private func subtitle(_ book: Book) -> String {
         switch book.kind {
-        case .local: return book.path ?? "this device"
+        case .local: return book.path ?? L("books.this_device")
         case .bound:
             let who = book.accountKey?.description ?? "?"
-            return book.vaultID == nil ? "\(who) · incomplete link" : who
+            return book.vaultID == nil ? L("books.manage.incomplete", who) : who
         }
     }
 
@@ -190,7 +190,7 @@ struct ManageBooksSheet: View {
                 let updated = try await client.renameVault(vaultID: vault, name: name)
                 appState.books.updateCachedName(book.id, to: updated.name)
             } catch {
-                errorMessage = "rename failed: \(error)"
+                errorMessage = L("books.manage.rename_failed", "\(error)")
                 return
             }
         }

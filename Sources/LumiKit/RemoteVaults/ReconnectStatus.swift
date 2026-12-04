@@ -55,13 +55,13 @@ public struct ReconnectStatus: Sendable, Equatable {
     public func formatHint(now: Date) -> String {
         let remaining = remainingSeconds(now: now)
         if remaining <= 0 {
-            return "Reconnecting…"
+            return L("sync.reconnect.now")
         }
         // Ceil so "0.4s left" reads as "1s" rather than "0s" (which
         // would re-trigger "Reconnecting…" before the wake-up actually
         // happens).
         let secs = Int((remaining + 0.999).rounded(.down))
         let display = max(1, secs)
-        return "Reconnecting in \(display)s…"
+        return L("sync.reconnect.in", display)
     }
 }

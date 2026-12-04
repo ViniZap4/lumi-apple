@@ -39,18 +39,18 @@ public enum AttachmentError: Error, Sendable, Equatable {
 
     public var message: String {
         switch self {
-        case .notFound: return "arquivo não encontrado"
-        case .exists: return "já existe um arquivo com esse nome"
+        case .notFound: return L("errors.file.not_found")
+        case .exists: return L("errors.file.exists")
         case let .tooLarge(max):
             let mb = max.map { Int(($0 + 1_048_575) / 1_048_576) } ?? 25
-            return "arquivo maior que \(mb) MB"
-        case .unsupportedType: return "tipo não suportado"
-        case .invalidPath: return "nome de arquivo inválido"
+            return L("errors.file.too_large", mb)
+        case .unsupportedType: return L("errors.file.unsupported")
+        case .invalidPath: return L("errors.file.invalid_name")
         case let .forbidden(code):
-            return code == "mirror_read_only" ? "este livro é somente leitura" : "seu papel neste livro não permite enviar arquivos"
-        case .unauthorized: return "sessão expirada: entre de novo"
-        case let .network(m): return "sem conexão (\(m))"
-        case let .server(s): return "erro do servidor (\(s))"
+            return code == "mirror_read_only" ? L("errors.file.read_only") : L("errors.file.forbidden")
+        case .unauthorized: return L("errors.file.unauthorized")
+        case let .network(m): return L("errors.file.network", m)
+        case let .server(s): return L("errors.file.server", s)
         }
     }
 

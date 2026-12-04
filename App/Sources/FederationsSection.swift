@@ -19,18 +19,18 @@ struct FederationsSection: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("FEDERAÇÃO")
+                Text(L("federation.section.title"))
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
                     .foregroundStyle(theme.accent)
                 Spacer()
                 if canInvite {
-                    Button { showInvite = true } label: { Label("Convidar espelho…", systemImage: "plus.circle") }
+                    Button { showInvite = true } label: { Label(L("federation.section.invite"), systemImage: "plus.circle") }
                         .buttonStyle(.borderless)
                         .foregroundStyle(theme.primary)
                 }
             }
             if appState.remoteVaultsStore.selectedVaultIsMirror {
-                Text("Este livro é um espelho somente leitura neste servidor.")
+                Text(L("federation.section.is_mirror"))
                     .font(.callout)
                     .foregroundStyle(theme.textDim)
             }
@@ -39,7 +39,7 @@ struct FederationsSection: View {
             } else if let error {
                 Text(error).font(.callout).foregroundStyle(theme.error)
             } else if links.isEmpty {
-                Text("Este livro não está federado com outro servidor.")
+                Text(L("federation.section.none"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -65,7 +65,7 @@ struct FederationsSection: View {
             links = try await appState.remoteVaultsStore.federations()
             error = nil
         } catch {
-            self.error = "não foi possível carregar a federação — \(appState.describe(error))"
+            self.error = L("federation.section.load_failed", appState.describe(error))
         }
     }
 
@@ -84,8 +84,8 @@ struct FederationsSection: View {
             }
             Text(l.peerURL).font(.caption.monospaced()).foregroundStyle(theme.textDim).textSelection(.enabled)
             let facts = [FederationCopy.lag(l), FederationCopy.pendingDeletes(l), FederationCopy.integrity(l),
-                         l.lastContactAt.map { "último contato " + FederationCopy.relative($0) },
-                         l.publish.flatMap { $0.allowed ? "publica " + $0.scopeLabel + ($0.index ? " · indexável" : "") : nil }]
+                         l.lastContactAt.map { L("federation.last_contact", FederationCopy.relative($0)) },
+                         l.publish.flatMap { $0.allowed ? ($0.index ? L("federation.publishes_indexed", $0.scopeLabel) : L("federation.publishes", $0.scopeLabel)) : nil }]
                 .compactMap { $0 }
             if !facts.isEmpty {
                 Text(facts.joined(separator: " · ")).font(.caption).foregroundStyle(theme.textDim)
@@ -116,9 +116,9 @@ struct MirrorInviteSheet: View {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .flagged: return "Só notas marcadas (Publicar)"
-            case .all: return "O livro inteiro"
-            case .folder: return "Uma pasta"
+            case .flagged: return L("federation.invite.scope.flagged")
+            case .all: return L("federation.invite.scope.all")
+            case .folder: return L("federation.invite.scope.folder")
             }
         }
     }
@@ -152,49 +152,49 @@ struct MirrorInviteSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Text("Convidar um espelho").font(.headline)
-            Text("Um espelho é uma cópia somente leitura deste livro em outro servidor, atualizada a partir daqui.")
+            Text(L("federation.invite.title")).font(.headline)
+            Text(L("federation.invite.detail"))
                 .font(.callout).foregroundStyle(theme.textDim)
-            TextField("Servidor do espelho (opcional)", text: $serverHint)
+            TextField(L("federation.invite.server"), text: $serverHint)
                 .textFieldStyle(.roundedBorder)
-            Toggle("Publicar na web (leitura pública, sem login)", isOn: $publish)
+            Toggle(L("federation.invite.publish"), isOn: $publish)
                 .disabled(!canPublish)
             if !canPublish {
-                Text("Publicar exige a permissão vault.manage.").font(.caption).foregroundStyle(theme.textDim)
+                Text(L("federation.invite.publish_needs")).font(.caption).foregroundStyle(theme.textDim)
             }
             if publish, let policy {
-                Picker("O que publicar", selection: $scope) {
+                Picker(L("federation.invite.what"), selection: $scope) {
                     ForEach(ScopeChoice.allCases) { Text($0.label).tag($0) }
                 }
                 if scope == .folder {
-                    TextField("pasta (ex.: publico/)", text: $folder).textFieldStyle(.roundedBorder)
+                    TextField(L("federation.invite.folder"), text: $folder).textFieldStyle(.roundedBorder)
                 }
-                Toggle("Permitir indexação por mecanismos de busca", isOn: $index)
+                Toggle(L("federation.invite.index"), isOn: $index)
                 Text(FederationCopy.publishConsent(policy))
                     .font(.callout)
                     .foregroundStyle(theme.text)
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 8).fill(theme.warning.opacity(0.10)))
-                Toggle("Entendo e autorizo esta publicação", isOn: $consent)
+                Toggle(L("federation.invite.consent"), isOn: $consent)
             }
             if let error { Text(error).font(.callout).foregroundStyle(theme.error) }
             if let created {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("Convite criado. Envie este código ao administrador do servidor espelho:")
+                    Text(L("federation.invite.created"))
                         .font(.callout)
                     HStack {
                         Text(created.token).font(.caption.monospaced()).textSelection(.enabled).lineLimit(1)
                         Spacer()
-                        Button("Copiar") { copy(created.token) }
+                        Button(L("books.common.copy")) { copy(created.token) }
                     }
                 }
             }
             HStack {
                 Spacer()
-                Button(created == nil ? "Cancelar" : "Fechar") { dismiss() }
+                Button(created == nil ? L("books.common.cancel") : L("books.common.close")) { dismiss() }
                     .keyboardShortcut(.cancelAction)
                 if created == nil {
-                    Button(submitting ? "Criando…" : "Criar convite") { Task { await submit() } }
+                    Button(submitting ? L("federation.invite.creating") : L("books.invite.submit")) { Task { await submit() } }
                         .keyboardShortcut(.defaultAction)
                         .disabled(!canSubmit)
                 }
@@ -218,9 +218,9 @@ struct MirrorInviteSheet: View {
             error = nil
         } catch let e {
             if case let .server(_, code, detail) = e, code == "validation" || code == "validation_failed" {
-                error = detail ?? "convite inválido"
+                error = detail ?? L("federation.invite.invalid")
             } else if case .server(403, _, _) = e {
-                error = "sem permissão para federar este livro"
+                error = L("federation.invite.forbidden")
             } else {
                 error = appState.describe(e)
             }

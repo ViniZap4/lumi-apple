@@ -40,7 +40,7 @@ struct RemoteNoteDetailView: View {
         .background {
             // ⌘S for the REST fallback editor (visionOS: no live replica).
             if canEditNotes && liveSession == nil {
-                Button("Save", action: requestSave)
+                Button(L("books.common.save"), action: requestSave)
                     .keyboardShortcut("s", modifiers: .command)
                     .hidden()
             }
@@ -100,7 +100,7 @@ struct RemoteNoteDetailView: View {
                         .font(.system(.callout, design: .monospaced))
                         .foregroundStyle(theme.text)
                     Spacer()
-                    Text("attempt \(status.attempt)")
+                    Text(L("sync.reconnect.attempt", status.attempt))
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(theme.textDim)
                 }
@@ -125,7 +125,7 @@ struct RemoteNoteDetailView: View {
             if let termination = session.termination {
                 bannerRow(icon: "lock", tint: theme.warning,
                           message: session.mode == .read && termination == .forbidden
-                              ? "leitura ao vivo encerrada pelo servidor (somente leitura)" : describe(termination))
+                              ? L("sync.live.read_closed") : describe(termination))
             } else if let notice = session.connectionNotice {
                 bannerRow(icon: "wifi.exclamationmark", tint: theme.warning, message: notice)
             } else if session.mode == .edit, session.hasSynced, session.emptyAtSync, session.text.isEmpty,
@@ -134,11 +134,11 @@ struct RemoteNoteDetailView: View {
                 HStack(spacing: 8) {
                     Image(systemName: "doc.badge.arrow.up")
                         .foregroundStyle(theme.info)
-                    Text("the live document is empty but the file has content")
+                    Text(L("sync.live.empty_doc"))
                         .font(.system(.callout, design: .monospaced))
                         .foregroundStyle(theme.text)
                     Spacer()
-                    Button("Load file contents") { session.initialiseFromFile(body) }
+                    Button(L("sync.live.load_file")) { session.initialiseFromFile(body) }
                         .buttonStyle(.borderless)
                         .foregroundStyle(theme.primary)
                 }
@@ -181,11 +181,11 @@ struct RemoteNoteDetailView: View {
             HStack(spacing: 8) {
                 Image(systemName: "arrow.triangle.merge")
                     .foregroundStyle(theme.warning)
-                Text("another device saved first — your edits are preserved, save again to merge")
+                Text(L("sync.conflict.banner"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button("Dismiss") { appState.remoteEditor.discard() }
+                Button(L("books.common.dismiss")) { appState.remoteEditor.discard() }
                     .buttonStyle(.borderless)
                     .foregroundStyle(theme.textDim)
             }
@@ -211,7 +211,7 @@ struct RemoteNoteDetailView: View {
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.error)
                 Spacer()
-                Button("Dismiss") { appState.remoteEditor.discard() }
+                Button(L("books.common.dismiss")) { appState.remoteEditor.discard() }
                     .buttonStyle(.borderless)
                     .foregroundStyle(theme.textDim)
             }
@@ -357,8 +357,8 @@ struct RemoteNoteDetailView: View {
                         if session.termination == nil { ProgressView().controlSize(.small) }
                         Text(session.termination.map(describe)
                              ?? (appState.isRemoteOffline
-                                 ? "offline — no offline copy of this note yet; open it once online to edit it offline"
-                                 : "connecting to live editing…"))
+                                 ? L("sync.live.offline_no_replica")
+                                 : L("sync.live.connecting_editing")))
                             .font(.system(.callout, design: .monospaced))
                             .foregroundStyle(theme.textDim)
                     }
@@ -419,23 +419,23 @@ struct RemoteNoteDetailView: View {
     private func phaseLabel(_ session: OpenNoteSession) -> String {
         switch session.phase {
         case .live where session.mode == .read:
-            return appState.remoteVaultsStore.selectedVaultIsMirror ? "ao vivo · espelho somente leitura" : "ao vivo · somente leitura"
-        case .live: return session.peers.isEmpty ? "live" : "live · \(session.peers.count + 1) editing"
-        case .syncing: return "syncing…"
-        case .connecting: return "connecting…"
-        case .offline: return session.hasPendingLocalChanges ? "offline · edits pending" : "offline"
-        case .closed: return "closed"
+            return appState.remoteVaultsStore.selectedVaultIsMirror ? L("sync.phase.live_mirror_read") : L("sync.phase.live_read")
+        case .live: return session.peers.isEmpty ? L("sync.phase.live") : L("sync.phase.live_editing", session.peers.count + 1)
+        case .syncing: return L("sync.phase.syncing")
+        case .connecting: return L("sync.phase.connecting")
+        case .offline: return session.hasPendingLocalChanges ? L("sync.phase.offline_pending") : L("sync.phase.offline")
+        case .closed: return L("sync.phase.closed")
         }
     }
 
     private func describe(_ termination: SessionTermination) -> String {
         switch termination {
-        case .unauthorized: return "session expired — sign in again to keep editing"
-        case .forbidden: return "read-only — you don't have note.edit on this vault"
-        case .notFound: return "this note was deleted on the server"
-        case .policy: return "too many open live sessions — close another note and retry"
-        case .notConfigured: return "no server session — sign in to edit live"
-        case .lineageChanged: return "this note's history changed on the server — reloading it"
+        case .unauthorized: return L("sync.end.unauthorized")
+        case .forbidden: return L("sync.end.forbidden")
+        case .notFound: return L("sync.end.not_found")
+        case .policy: return L("sync.end.policy")
+        case .notConfigured: return L("sync.end.not_configured")
+        case .lineageChanged: return L("sync.end.lineage")
         }
     }
 
@@ -454,7 +454,7 @@ struct RemoteNoteDetailView: View {
     private var loadingState: some View {
         VStack(spacing: 8) {
             ProgressView()
-            Text("loading note from server…")
+            Text(L("sync.note.loading"))
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.textDim)
         }
@@ -465,16 +465,16 @@ struct RemoteNoteDetailView: View {
     @ViewBuilder
     private func errorState(_ error: LumiAPIError) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Label("Couldn't load note", systemImage: "exclamationmark.triangle")
+            Label(L("sync.note.load_failed"), systemImage: "exclamationmark.triangle")
                 .font(.system(.headline, design: .monospaced))
                 .foregroundStyle(theme.error)
             Text(describe(error))
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.textDim)
             HStack {
-                Button("Retry") { refresh() }
+                Button(L("books.common.retry")) { refresh() }
                     .buttonStyle(.borderedProminent)
-                Button("Back") { close() }
+                Button(L("books.common.back")) { close() }
                     .buttonStyle(.borderless)
             }
             .padding(.top, 8)
@@ -616,18 +616,12 @@ struct RemoteNoteDetailView: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
+        error.localizedMessage { code, _ in
             switch code {
-            case "forbidden": return "you don't have permission to read this note (note.read)"
-            case "not_found": return "this note no longer exists on the server"
-            default: return detail ?? code
+            case "forbidden": return L("sync.note.read_forbidden")
+            case "not_found": return L("sync.note.gone")
+            default: return nil
             }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
         }
     }
 }

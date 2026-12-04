@@ -154,15 +154,15 @@ public struct FilterLine: View {
             Text(query.isEmpty && typing ? "" : query).foregroundStyle(ramp.ink1)
             if typing { Rectangle().fill(theme.primary).frame(width: 1.5, height: 14) }
             Spacer(minLength: 8)
-            Text(matches == 1 ? "1 resultado" : "\(matches) resultados").foregroundStyle(ramp.ink3)
-            Text(typing ? "⏎ aplicar · Esc limpar" : "n N próximo · Esc limpar").foregroundStyle(ramp.ink4)
+            Text(matches == 0 ? L("books.filter.results_zero") : L("books.filter.results", matches)).foregroundStyle(ramp.ink3)
+            Text(typing ? L("books.filter.typing_hint") : L("books.filter.next_hint")).foregroundStyle(ramp.ink4)
         }
         .font(ShellFont.chrome)
         .padding(.horizontal, 10)
         .frame(height: 28)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ramp.surface1))
         .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(typing ? ramp.accentLine : ramp.hairlineSoft, lineWidth: 0.5))
-        .accessibilityLabel("Filtro: \(query)")
+        .accessibilityLabel(L("books.filter.a11y", query))
     }
 }
 
@@ -219,10 +219,12 @@ public struct BookBackdropView: View {
 
     /// Keys and labels of the ways out, in order (spec order). An empty
     /// book's `a` has its own line above.
-    public static let ways: [(Way, String, String)] = [
-        (.explorer, "-", "explorador"), (.inicio, "Esc", "início"), (.books, "gb", "livros"),
-        (.palette, "␣", "comandos"), (.help, "?", "atalhos"),
-    ]
+    public static var ways: [(Way, String, String)] {
+        [
+            (.explorer, "-", L("books.ways.explorer")), (.inicio, "Esc", L("books.ways.home")), (.books, "gb", L("books.ways.books")),
+            (.palette, "␣", L("books.keys.commands")), (.help, "?", L("books.keys.shortcuts")),
+        ]
+    }
 
     public var body: some View {
         let ramp = theme.ramp
@@ -241,9 +243,9 @@ public struct BookBackdropView: View {
                 if info.isEmptyBook {
                     Button { onWay?(.create) } label: {
                         HStack(spacing: 6) {
-                            Text("Livro vazio —").foregroundStyle(ramp.ink3)
+                            Text(L("books.hero.empty_lead")).foregroundStyle(ramp.ink3)
                             KeyCap("a")
-                            Text("cria uma nota").foregroundStyle(ramp.ink2)
+                            Text(L("books.hero.empty_tail")).foregroundStyle(ramp.ink2)
                         }
                         .contentShape(Rectangle())
                     }
@@ -263,7 +265,7 @@ public struct BookBackdropView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         .background(theme.background)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("\(info.name): sem nota aberta")
+        .accessibilityLabel(L("books.hero.a11y", info.name))
     }
 
     @ViewBuilder
@@ -276,10 +278,10 @@ public struct BookBackdropView: View {
             if !info.statusLabel.isEmpty { Text(info.statusLabel) }
             if info.loading {
                 if !info.statusLabel.isEmpty { Text("·").opacity(0.5) }
-                Text("carregando notas…").lumiBreathing(low: 0.45, period: 1.6, active: true)
+                Text(L("books.hero.loading")).lumiBreathing(low: 0.45, period: 1.6, active: true)
             } else if let n = info.notes, n > 0 {
                 if !info.statusLabel.isEmpty { Text("·").opacity(0.5) }
-                Text(n == 1 ? "1 nota" : "\(n) notas")
+                Text(BooksShelf.notes(n))
             }
         }
         .font(ShellFont.chrome)
@@ -298,7 +300,7 @@ public struct BookBackdropView: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(onWay == nil)
-                .accessibilityLabel("\(label) (\(key))")
+                .accessibilityLabel(Text(verbatim: "\(label) (\(key))"))
             }
         }
         .font(ShellFont.small)

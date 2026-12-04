@@ -68,8 +68,8 @@ public final class AccountsStore {
     }
 
     public func state(_ key: AccountKey) -> AccountAuthState {
-        guard account(key) != nil else { return .needsSignIn(reason: "no account on this device") }
-        return authState[key] ?? .needsSignIn(reason: "not signed in")
+        guard account(key) != nil else { return .needsSignIn(reason: L("sync.reason.no_account_device")) }
+        return authState[key] ?? .needsSignIn(reason: L("sync.reason.not_signed_in"))
     }
 
     /// Session token for `key`, read from the token store each time (never
@@ -132,7 +132,7 @@ public final class AccountsStore {
         // 1. Rows removed elsewhere: this app's session for them ends too.
         for keychainAccount in signedIn.keys.sorted() {
             guard let key = Self.key(fromKeychainAccount: keychainAccount), !freshKeys.contains(key) else { continue }
-            dropLocalSession(key, reason: "account removed on this Mac")
+            dropLocalSession(key, reason: L("sync.reason.removed_mac"))
             signedIn[keychainAccount] = nil
         }
         // 2. "Sair neste Mac" elsewhere: sessions older than signed_out_at end.
@@ -140,7 +140,7 @@ public final class AccountsStore {
             guard let out = acc.signedOutAt, token(for: acc.key) != nil else { continue }
             let since = signedIn[acc.key.keychainAccount].map { floor($0.timeIntervalSince1970) } ?? -.infinity
             if floor(out.timeIntervalSince1970) >= since {
-                dropLocalSession(acc.key, reason: "signed out on this Mac")
+                dropLocalSession(acc.key, reason: L("sync.reason.signed_out_mac"))
                 signedIn[acc.key.keychainAccount] = nil
             }
         }
@@ -232,10 +232,10 @@ public final class AccountsStore {
                 markSignedIn(acc.key)
                 authState[acc.key] = .signedIn
             } catch {
-                authState[acc.key] = .needsSignIn(reason: "could not migrate saved session")
+                authState[acc.key] = .needsSignIn(reason: L("sync.reason.migrate_failed"))
             }
         } else {
-            authState[acc.key] = .needsSignIn(reason: "saved session had no token")
+            authState[acc.key] = .needsSignIn(reason: L("sync.reason.no_token"))
         }
         if legacyKeychainAccount != acc.key.keychainAccount {
             try? tokens.deleteToken(account: legacyKeychainAccount)
@@ -312,7 +312,7 @@ public final class AccountsStore {
         forgetSignedIn(key)
         setLinkOptOut(key, true)
         clients[key] = nil
-        authState[key] = .needsSignIn(reason: "signed out")
+        authState[key] = .needsSignIn(reason: L("sync.reason.signed_out"))
         restHealth[key] = nil
     }
 
@@ -347,7 +347,7 @@ public final class AccountsStore {
         try? tokens.deleteToken(account: key.keychainAccount)
         forgetSignedIn(key)
         clients[key] = nil
-        authState[key] = .needsSignIn(reason: "signed out")
+        authState[key] = .needsSignIn(reason: L("sync.reason.signed_out"))
         restHealth[key] = nil
     }
 
@@ -432,7 +432,7 @@ public final class AccountsStore {
         case .success:
             restHealth[key] = .ok
         case .failure(.unauthorized):
-            markNeedsSignIn(key, reason: "session rejected (401)")
+            markNeedsSignIn(key, reason: L("sync.reason.rejected"))
         case .failure(.network(let message)):
             restHealth[key] = .network(message)
         case .failure(let error) where error.isNonTransient:

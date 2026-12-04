@@ -25,8 +25,8 @@ struct ReconnectStatusTests {
     func hintDueState() {
         let armed = Date(timeIntervalSince1970: 1_700_000_000)
         let status = ReconnectStatus(attempt: 1, delaySeconds: 1.0, scheduledAt: armed)
-        #expect(status.formatHint(now: armed.addingTimeInterval(1.0)) == "Reconnecting…")
-        #expect(status.formatHint(now: armed.addingTimeInterval(5.0)) == "Reconnecting…")
+        #expect(status.formatHint(now: armed.addingTimeInterval(1.0)) == "Reconectando…")
+        #expect(status.formatHint(now: armed.addingTimeInterval(5.0)) == "Reconectando…")
     }
 
     @Test("formatHint counts remaining whole seconds, ceiled to at least 1")
@@ -34,13 +34,13 @@ struct ReconnectStatusTests {
         let armed = Date(timeIntervalSince1970: 1_700_000_000)
         let status = ReconnectStatus(attempt: 4, delaySeconds: 8.0, scheduledAt: armed)
         // 8s remaining → "8s"
-        #expect(status.formatHint(now: armed) == "Reconnecting in 8s…")
+        #expect(status.formatHint(now: armed) == "Reconectando em 8 s…")
         // 7.5s remaining → ceil to 8 (we already passed 0.5s, hint
         // should not jump to "7" mid-flash).
-        #expect(status.formatHint(now: armed.addingTimeInterval(0.5)) == "Reconnecting in 8s…")
+        #expect(status.formatHint(now: armed.addingTimeInterval(0.5)) == "Reconectando em 8 s…")
         // 0.4s remaining → ceil to 1, never "0s" (which would conflict
         // with the due-state branch).
-        #expect(status.formatHint(now: armed.addingTimeInterval(7.6)) == "Reconnecting in 1s…")
+        #expect(status.formatHint(now: armed.addingTimeInterval(7.6)) == "Reconectando em 1 s…")
     }
 
     @Test("Equatable compares all three fields")

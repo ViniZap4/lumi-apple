@@ -21,7 +21,7 @@ public struct DeviceLinkApproval: Identifiable, Sendable, Equatable {
 
     /// "O lumi no Terminal quer entrar como alice em lumi.work.com".
     public var message: String {
-        "O lumi no Terminal quer entrar como \(account.username) em \(ServerURL.displayHost(account.serverURL))."
+        L("account.link.request", account.username, ServerURL.displayHost(account.serverURL))
     }
 }
 

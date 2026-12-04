@@ -60,27 +60,27 @@ struct RemoteVaultDetailView: View {
                 .environment(\.theme, theme)
         }
         .confirmationDialog(
-            noteToDelete.map { "Delete \"\($0.title.isEmpty ? $0.id : $0.title)\"?" } ?? "Delete note?",
+            noteToDelete.map { L("books.remote.delete_note.title_named", $0.title.isEmpty ? $0.id : $0.title) } ?? L("books.remote.delete_note.title"),
             isPresented: Binding(get: { noteToDelete != nil }, set: { if !$0 { noteToDelete = nil } }),
             titleVisibility: .visible,
             presenting: noteToDelete
         ) { row in
-            Button("Delete note", role: .destructive) {
+            Button(L("books.remote.delete_note.confirm"), role: .destructive) {
                 Task { await commitDelete(row) }
             }
-            Button("Cancel", role: .cancel) { noteToDelete = nil }
+            Button(L("books.common.cancel"), role: .cancel) { noteToDelete = nil }
         } message: { _ in
-            Text("Permanently removes the note from the server. This action cannot be undone.")
+            Text(L("books.remote.delete_note.message"))
         }
         .confirmationDialog(
-            "Delete vault \"\(vault.name)\"?",
+            L("books.remote.delete_book.title", vault.name),
             isPresented: $showDeleteConfirm,
             titleVisibility: .visible
         ) {
-            Button("Delete vault", role: .destructive) { Task { await commitDelete() } }
-            Button("Cancel", role: .cancel) {}
+            Button(L("books.remote.delete_book.confirm"), role: .destructive) { Task { await commitDelete() } }
+            Button(L("books.common.cancel"), role: .cancel) {}
         } message: {
-            Text("This permanently removes the vault on the server, including all notes and member rows. This action cannot be undone.")
+            Text(L("books.remote.delete_book.message"))
         }
     }
 
@@ -170,38 +170,26 @@ struct RemoteVaultDetailView: View {
     }
 
     private func describeManage(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
+        error.localizedMessage { code, detail in
             switch code {
-            case "forbidden":
-                return "you don't have permission to manage this vault (vault.manage)"
-            case "not_found":
-                return "this vault no longer exists on the server"
-            case "validation", "validation_failed":
-                return detail ?? "validation error"
-            case "owner_protected":
-                return detail ?? "the vault owner cannot be removed or demoted — transfer ownership first"
-            default:
-                return detail ?? code
+            case "forbidden": return L("books.remote.error.manage_forbidden")
+            case "not_found": return L("books.remote.error.book_gone")
+            case "owner_protected": return detail ?? L("errors.code.owner_protected")
+            default: return nil
             }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
         }
     }
 
     @ViewBuilder
     private var auditSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Audit log")
+            sectionTitle(L("books.remote.audit.title"))
             if !canReadAudit && appState.remoteVaultsStore.auditEntries.isEmpty {
-                Text("not visible (audit.read required)")
+                Text(L("books.remote.audit.hidden"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else if appState.remoteVaultsStore.auditEntries.isEmpty {
-                Text(appState.remoteVaultsStore.isLoading ? "loading…" : "no audit entries yet")
+                Text(appState.remoteVaultsStore.isLoading ? L("books.common.loading") : L("books.remote.audit.empty"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -212,7 +200,7 @@ struct RemoteVaultDetailView: View {
                     Button {
                         Task { await appState.remoteVaultsStore.loadMoreAudit() }
                     } label: {
-                        Label("Load more", systemImage: "arrow.down.circle")
+                        Label(L("books.common.load_more"), systemImage: "arrow.down.circle")
                             .font(.system(.callout, design: .monospaced))
                     }
                     .buttonStyle(.borderless)
@@ -241,7 +229,7 @@ struct RemoteVaultDetailView: View {
                     .foregroundStyle(theme.text)
                 Spacer()
                 if let when = entry.createdAt {
-                    Text(when.formatted(.relative(presentation: .named)))
+                    Text(L10n.relative(when))
                         .font(.caption2)
                         .foregroundStyle(theme.textDim)
                 }
@@ -284,7 +272,7 @@ struct RemoteVaultDetailView: View {
         if let member = appState.remoteVaultsStore.members.first(where: { $0.userID == id }) {
             return "@\(member.username)"
         }
-        return "user \(id.uuidString.prefix(8).lowercased())"
+        return L("books.remote.user_id", String(id.uuidString.prefix(8).lowercased()))
     }
 
     private func payloadChip(key: String, value: AuditJSONValue) -> some View {
@@ -308,13 +296,13 @@ struct RemoteVaultDetailView: View {
     private var inviteSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                sectionTitle("Invites")
+                sectionTitle(L("books.remote.invites.title"))
                 Spacer()
                 if canCreateInvites {
                     Button {
                         showCreateInvite = true
                     } label: {
-                        Label("New invite", systemImage: "plus.circle")
+                        Label(L("books.remote.invites.new"), systemImage: "plus.circle")
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(theme.primary)
@@ -322,7 +310,7 @@ struct RemoteVaultDetailView: View {
             }
 
             if appState.remoteVaultsStore.invites.isEmpty {
-                Text(canCreateInvites ? "no invites yet" : "no invites visible (members.invite required)")
+                Text(canCreateInvites ? L("books.remote.invites.empty") : L("books.remote.invites.hidden"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -362,7 +350,7 @@ struct RemoteVaultDetailView: View {
                     Button {
                         Task { await revoke(invite) }
                     } label: {
-                        Label("Revoke", systemImage: "xmark.circle")
+                        Label(L("books.remote.invites.revoke"), systemImage: "xmark.circle")
                             .labelStyle(.iconOnly)
                     }
                     .buttonStyle(.borderless)
@@ -377,16 +365,16 @@ struct RemoteVaultDetailView: View {
                 .truncationMode(.middle)
             HStack(spacing: 12) {
                 if invite.maxUses > 0 {
-                    Text("uses: \(invite.useCount) / \(invite.maxUses)")
+                    Text(L("books.remote.invites.uses", invite.useCount, invite.maxUses))
                         .font(.caption2)
                         .foregroundStyle(theme.textDim)
                 } else {
-                    Text("unlimited uses · \(invite.useCount) used")
+                    Text(L("books.remote.invites.unlimited", invite.useCount))
                         .font(.caption2)
                         .foregroundStyle(theme.textDim)
                 }
                 if let expires = invite.expiresAt {
-                    Text("expires \(expires.formatted(date: .abbreviated, time: .shortened))")
+                    Text(L("books.invite.expires", L10n.date(expires, date: .abbreviated, time: .shortened)))
                         .font(.caption2)
                         .foregroundStyle(theme.textDim)
                 }
@@ -404,10 +392,10 @@ struct RemoteVaultDetailView: View {
     @ViewBuilder
     private func statusBadge(for invite: VaultInvite) -> some View {
         let (label, color): (String, Color) = {
-            if invite.isRevoked { return ("revoked", theme.error) }
-            if invite.isExpired { return ("expired", theme.error) }
-            if invite.isExhausted { return ("used up", theme.warning) }
-            return ("active", theme.accent)
+            if invite.isRevoked { return (L("books.remote.invites.state.revoked"), theme.error) }
+            if invite.isExpired { return (L("books.remote.invites.state.expired"), theme.error) }
+            if invite.isExhausted { return (L("books.remote.invites.state.used_up"), theme.warning) }
+            return (L("books.remote.invites.state.active"), theme.accent)
         }()
         Text(label)
             .font(.system(.caption2, design: .monospaced))
@@ -419,7 +407,7 @@ struct RemoteVaultDetailView: View {
     }
 
     private func roleName(for id: UUID) -> String {
-        appState.remoteVaultsStore.roles.first(where: { $0.id == id })?.name ?? "(unknown role)"
+        appState.remoteVaultsStore.roles.first(where: { $0.id == id })?.name ?? L("books.remote.unknown_role")
     }
 
     private func revoke(_ invite: VaultInvite) async {
@@ -431,14 +419,14 @@ struct RemoteVaultDetailView: View {
         VStack(alignment: .leading, spacing: 4) {
             HStack(spacing: 10) {
                 if isEditingName {
-                    TextField("Vault name", text: $editedName, onCommit: { Task { await commitRename() } })
+                    TextField(L("books.remote.name_placeholder"), text: $editedName, onCommit: { Task { await commitRename() } })
                         .textFieldStyle(.roundedBorder)
                         .font(.system(.title2, design: .default).weight(.semibold))
                         .frame(maxWidth: 400)
-                    Button("Save") { Task { await commitRename() } }
+                    Button(L("books.common.save")) { Task { await commitRename() } }
                         .buttonStyle(.borderedProminent)
                         .disabled(editedName.trimmingCharacters(in: .whitespaces).isEmpty || editedName == vault.name)
-                    Button("Cancel") {
+                    Button(L("books.common.cancel")) {
                         isEditingName = false
                         editedName = vault.name
                         manageError = nil
@@ -457,21 +445,21 @@ struct RemoteVaultDetailView: View {
                                 editedName = vault.name
                                 isEditingName = true
                             } label: {
-                                Label("Rename…", systemImage: "pencil")
+                                Label(L("books.remote.menu.rename"), systemImage: "pencil")
                             }
                         }
                         if canExportVault {
                             Button {
                                 showSendCopy = true
                             } label: {
-                                Label("Send a Copy…", systemImage: "doc.on.doc")
+                                Label(L("books.remote.menu.send_copy"), systemImage: "doc.on.doc")
                             }
                         }
                         if isOwner {
                             Button {
                                 showTransferOwnership = true
                             } label: {
-                                Label("Transfer Ownership…", systemImage: "crown")
+                                Label(L("books.remote.menu.transfer"), systemImage: "crown")
                             }
                         }
                         if canManageVault {
@@ -479,7 +467,7 @@ struct RemoteVaultDetailView: View {
                             Button(role: .destructive) {
                                 showDeleteConfirm = true
                             } label: {
-                                Label("Delete vault…", systemImage: "trash")
+                                Label(L("books.remote.menu.delete"), systemImage: "trash")
                             }
                         }
                     } label: {
@@ -491,7 +479,7 @@ struct RemoteVaultDetailView: View {
                 Button {
                     Task { await appState.remoteVaultsStore.selectVault(vault.id) }
                 } label: {
-                    Label("Refresh", systemImage: "arrow.clockwise")
+                    Label(L("books.common.refresh"), systemImage: "arrow.clockwise")
                         .labelStyle(.iconOnly)
                 }
                 .buttonStyle(.borderless)
@@ -507,7 +495,7 @@ struct RemoteVaultDetailView: View {
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.textDim)
             if let created = vault.createdAt {
-                Text("created \(created.formatted(date: .abbreviated, time: .omitted))")
+                Text(L("books.remote.created", L10n.date(created)))
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             }
@@ -520,7 +508,7 @@ struct RemoteVaultDetailView: View {
                         .font(.caption2)
                 }
                 .foregroundStyle(theme.textDim)
-                .help("This vault started as a copy — it shares nothing with the original.")
+                .help(L("books.remote.copy_hint"))
             }
             if let error = appState.remoteVaultsStore.lastError {
                 Text(describe(error))
@@ -534,9 +522,9 @@ struct RemoteVaultDetailView: View {
     @ViewBuilder
     private var memberSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Members")
+            sectionTitle(L("books.remote.members.title"))
             if appState.remoteVaultsStore.members.isEmpty {
-                Text(appState.remoteVaultsStore.isLoading ? "loading…" : "no members yet")
+                Text(appState.remoteVaultsStore.isLoading ? L("books.common.loading") : L("books.remote.members.empty"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -577,9 +565,9 @@ struct RemoteVaultDetailView: View {
     @ViewBuilder
     private var roleSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            sectionTitle("Roles")
+            sectionTitle(L("books.remote.roles.title"))
             if appState.remoteVaultsStore.roles.isEmpty {
-                Text(appState.remoteVaultsStore.isLoading ? "loading…" : "no roles defined")
+                Text(appState.remoteVaultsStore.isLoading ? L("books.common.loading") : L("books.remote.roles.empty"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -598,7 +586,7 @@ struct RemoteVaultDetailView: View {
                     .font(.system(.body, design: .monospaced).weight(.semibold))
                     .foregroundStyle(theme.text)
                 if role.isSeed {
-                    Text("seed")
+                    Text(L("books.remote.roles.seed"))
                         .font(.system(.caption2, design: .monospaced))
                         .padding(.horizontal, 6)
                         .padding(.vertical, 1)
@@ -608,7 +596,7 @@ struct RemoteVaultDetailView: View {
                 }
             }
             if role.capabilities.isEmpty {
-                Text("no capabilities")
+                Text(L("books.remote.roles.no_caps"))
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -637,24 +625,24 @@ struct RemoteVaultDetailView: View {
     private var noteSection: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                sectionTitle("Notes")
+                sectionTitle(L("books.remote.notes.title"))
                 Spacer()
                 if canCreateNotes {
                     Button {
                         showCreateNote = true
                     } label: {
-                        Label("New note", systemImage: "plus.circle")
+                        Label(L("books.remote.notes.new"), systemImage: "plus.circle")
                     }
                     .buttonStyle(.borderless)
                     .foregroundStyle(theme.primary)
                 }
             }
             if !canReadNotes && appState.remoteVaultsStore.notes.isEmpty {
-                Text("not visible (note.read required)")
+                Text(L("books.remote.notes.hidden"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else if appState.remoteVaultsStore.notes.isEmpty {
-                Text(appState.remoteVaultsStore.isLoading ? "loading…" : "no notes yet")
+                Text(appState.remoteVaultsStore.isLoading ? L("books.common.loading") : L("books.remote.notes.empty"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
@@ -666,10 +654,10 @@ struct RemoteVaultDetailView: View {
                     }
                     .buttonStyle(.plain)
                     .contextMenu {
-                        Button("Open") { openServerNote(note) }
+                        Button(L("books.common.open")) { openServerNote(note) }
                         if canDeleteNotes {
                             Divider()
-                            Button("Delete…", role: .destructive) {
+                            Button(L("books.common.delete_ellipsis"), role: .destructive) {
                                 noteToDelete = note
                             }
                         }
@@ -679,7 +667,7 @@ struct RemoteVaultDetailView: View {
                     Button {
                         Task { await appState.remoteVaultsStore.loadMoreNotes() }
                     } label: {
-                        Label("Load more", systemImage: "arrow.down.circle")
+                        Label(L("books.common.load_more"), systemImage: "arrow.down.circle")
                             .font(.system(.callout, design: .monospaced))
                     }
                     .buttonStyle(.borderless)
@@ -781,11 +769,10 @@ struct RemoteVaultDetailView: View {
     }
 
     private func copiedFromLabel(_ provenance: VaultCopyProvenance) -> String {
-        var label = "copied from \(provenance.slug)"
         if let when = provenance.copiedAt {
-            label += " on \(when.formatted(date: .abbreviated, time: .omitted))"
+            return L("books.remote.copied_from_on", provenance.slug, L10n.date(when))
         }
-        return label
+        return L("books.remote.copied_from", provenance.slug)
     }
 
     private func sectionTitle(_ text: String) -> some View {
@@ -802,7 +789,7 @@ struct RemoteVaultDetailView: View {
         HStack(spacing: 4) {
             Image(systemName: "crown.fill")
                 .font(.caption2)
-            Text("owner")
+            Text(L("books.remote.owner"))
                 .font(.system(.caption, design: .monospaced).weight(.medium))
         }
         .padding(.horizontal, 8)
@@ -813,7 +800,7 @@ struct RemoteVaultDetailView: View {
                 .overlay(Capsule().stroke(theme.border, lineWidth: 0.5))
         )
         .foregroundStyle(theme.warning)
-        .help("Vault owner — cannot be removed or demoted. Transfer ownership first.")
+        .help(L("books.remote.owner_hint"))
     }
 
     private func roleChip(_ name: String, isSeed: Bool) -> some View {
@@ -830,14 +817,7 @@ struct RemoteVaultDetailView: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail): return detail ?? code
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
-        }
+        error.localizedMessage()
     }
 }
 

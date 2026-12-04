@@ -32,11 +32,11 @@ struct TransferOwnershipSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(transferred == nil ? "transfer ownership of \(vault.name)" : "ownership transferred")
+                Text(transferred == nil ? L("books.transfer.title", vault.name) : L("books.transfer.done_title"))
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button(transferred == nil ? "Cancel" : "Done") { dismiss() }
+                Button(transferred == nil ? L("books.common.cancel") : L("books.common.done")) { dismiss() }
                     .buttonStyle(.borderless)
             }
 
@@ -59,39 +59,39 @@ struct TransferOwnershipSheet: View {
             isPresented: $showConfirm,
             titleVisibility: .visible
         ) {
-            Button("Transfer ownership", role: .destructive) {
+            Button(L("books.transfer.confirm"), role: .destructive) {
                 Task { await submit() }
             }
-            Button("Cancel", role: .cancel) {}
+            Button(L("books.common.cancel"), role: .cancel) {}
         } message: {
-            Text("The new owner gains a permanent Admin-equivalent grant and you lose owner status. This cannot be undone without their cooperation.")
+            Text(L("books.transfer.confirm_detail"))
         }
     }
 
     private var confirmTitle: String {
         if let member = selectedMember {
-            return "Make @\(member.username) the owner of \"\(vault.name)\"?"
+            return L("books.transfer.confirm_title", member.username, vault.name)
         }
-        return "Transfer ownership?"
+        return L("books.transfer.confirm_title_plain")
     }
 
     @ViewBuilder
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
             if candidates.isEmpty {
-                Text("no other members to transfer to — invite someone first")
+                Text(L("books.transfer.no_members"))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             } else {
-                fieldLabel("New owner")
-                Picker("New owner", selection: $selectedUserID) {
+                fieldLabel(L("books.transfer.new_owner"))
+                Picker(L("books.transfer.new_owner"), selection: $selectedUserID) {
                     ForEach(candidates) { member in
                         Text(memberLabel(member)).tag(Optional(member.userID))
                     }
                 }
                 .pickerStyle(.menu)
 
-                Text("The target must already be a member. Ownership carries a non-removable Admin-equivalent grant.")
+                Text(L("books.transfer.hint"))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
             }
@@ -108,7 +108,7 @@ struct TransferOwnershipSheet: View {
                 Button {
                     showConfirm = true
                 } label: {
-                    Text(isSubmitting ? "Transferring…" : "Transfer Ownership…")
+                    Text(isSubmitting ? L("books.transfer.submitting") : L("books.remote.menu.transfer"))
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedUserID == nil || isSubmitting)
@@ -127,7 +127,7 @@ struct TransferOwnershipSheet: View {
                 Image(systemName: "crown.fill")
                     .foregroundStyle(theme.warning)
             }
-            Text("You keep your current role; the new owner now holds the protected grant.")
+            Text(L("books.transfer.done_detail"))
                 .font(.caption)
                 .foregroundStyle(theme.textDim)
         }
@@ -135,9 +135,9 @@ struct TransferOwnershipSheet: View {
 
     private func resultLabel(_ vault: RemoteVault) -> String {
         if let owner = members.first(where: { $0.userID == vault.ownerUserID }) {
-            return "@\(owner.username) now owns \(vault.name)"
+            return L("books.transfer.done_named", owner.username, vault.name)
         }
-        return "\(vault.name) has a new owner"
+        return L("books.transfer.done_plain", vault.name)
     }
 
     private func memberLabel(_ member: RemoteMember) -> String {
@@ -149,7 +149,7 @@ struct TransferOwnershipSheet: View {
     private func submit() async {
         errorMessage = nil
         guard let userID = selectedUserID else {
-            errorMessage = "pick a member first"
+            errorMessage = L("books.transfer.pick_member")
             return
         }
         isSubmitting = true
@@ -164,21 +164,12 @@ struct TransferOwnershipSheet: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
+        error.localizedMessage { code, detail in
             switch code {
-            case "forbidden":
-                return "only the current owner can transfer ownership"
-            case "validation", "validation_failed":
-                return detail ?? "the target must already be a member of this vault"
-            default:
-                return detail ?? code
+            case "forbidden": return L("books.transfer.forbidden")
+            case "validation", "validation_failed": return detail ?? L("books.transfer.not_member")
+            default: return nil
             }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
         }
     }
 

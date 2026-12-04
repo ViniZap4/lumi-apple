@@ -51,7 +51,7 @@ final class EditorState {
             self.loadedMTime = loaded.mtime
             self.status = .loaded
         } catch {
-            self.status = .error(message: "could not read note: \(error.localizedDescription)")
+            self.status = .error(message: L("books.note.read_failed", error.localizedDescription))
         }
     }
 
@@ -128,7 +128,7 @@ final class EditorState {
                 loadedMTime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
                 status = .saved(at: Date())
             } catch {
-                status = .error(message: "could not write note: \(error.localizedDescription)")
+                status = .error(message: L("books.note.write_failed", error.localizedDescription))
             }
             return
         }
@@ -142,7 +142,7 @@ final class EditorState {
             loadedMTime = newMTime
             status = .saved(at: Date())
         } catch {
-            status = .error(message: "could not write note: \(error.localizedDescription)")
+            status = .error(message: L("books.note.write_failed", error.localizedDescription))
         }
     }
 }

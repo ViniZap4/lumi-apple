@@ -204,7 +204,7 @@ public final class BooksSyncEngine {
         switch output {
         case .state(let s):
             feedState[key] = s
-            if s == .authDead { accounts.markNeedsSignIn(key, reason: "session ended") }
+            if s == .authDead { accounts.markNeedsSignIn(key, reason: L("sync.reason.session_ended")) }
         case .problem(let message):
             for b in registry.books where b.accountKey == key { logError(b.id, message) }
         case .event(let event):
@@ -258,7 +258,7 @@ public final class BooksSyncEngine {
             markRevoked(b.id, reason: reason)
             onAccessRevoked?(b)
         case .sessionEnded:
-            accounts.markNeedsSignIn(key, reason: "session ended")
+            accounts.markNeedsSignIn(key, reason: L("sync.reason.session_ended"))
             onSessionEnded?(key)
         case .aiConfirm(let ev):
             onAIConfirm?(key, ev)

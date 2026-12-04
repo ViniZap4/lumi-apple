@@ -10,15 +10,15 @@ struct DeviceLinkPrompts: ViewModifier {
         let broker = appState.linkBroker
         content
             .alert(
-                "Entrar no Terminal?",
+                L("account.link.title"),
                 isPresented: Binding(get: { broker.pendingApprovals.first != nil },
                                      set: { _ in }),
                 presenting: broker.pendingApprovals.first
             ) { approval in
-                Button("Permitir") { Task { await broker.approve(approval.id) } }
-                Button("Não permitir", role: .cancel) { broker.deny(approval.id) }
+                Button(L("account.link.allow")) { Task { await broker.approve(approval.id) } }
+                Button(L("account.link.deny"), role: .cancel) { broker.deny(approval.id) }
             } message: { approval in
-                Text(approval.message + " O Terminal recebe uma sessão própria, que você pode encerrar a qualquer momento.")
+                Text(approval.message + " " + L("account.link.detail"))
             }
             .onChange(of: broker.pendingApprovals.count) { old, new in
                 if new > old { appState.requestAttentionForLink() }

@@ -23,15 +23,16 @@ public enum BookSyncStatus: Sendable, Equatable {
         }
     }
 
+    /// Short label in the UI language (the state ids above stay fixed).
     public var label: String {
         switch self {
-        case .local: return "local"
-        case .needsSignIn: return "sign in"
-        case .error: return "error"
-        case .offline: return "offline"
-        case .syncing: return "syncing"
-        case .readOnly: return "read-only"
-        case .upToDate: return "up to date"
+        case .local: return L("sync.state.local")
+        case .needsSignIn: return L("sync.state.needs_sign_in")
+        case .error: return L("sync.state.error")
+        case .offline: return L("sync.state.offline")
+        case .syncing: return L("sync.state.syncing")
+        case .readOnly: return L("sync.state.read_only")
+        case .upToDate: return L("sync.state.up_to_date")
         }
     }
 }
@@ -113,13 +114,13 @@ public func bookStatus(
 ) -> BookSyncStatus {
     if book.kind == .local { return .local }
 
-    if !book.hasAccount { return .needsSignIn(reason: "no account for this server on this device") }
-    if !book.hasToken { return .needsSignIn(reason: "not signed in") }
-    if accountFeed == .authDead { return .needsSignIn(reason: "session ended") }
-    if restHealth == .unauthorized { return .needsSignIn(reason: "session rejected (401)") }
+    if !book.hasAccount { return .needsSignIn(reason: L("sync.reason.no_account")) }
+    if !book.hasToken { return .needsSignIn(reason: L("sync.reason.not_signed_in")) }
+    if accountFeed == .authDead { return .needsSignIn(reason: L("sync.reason.session_ended")) }
+    if restHealth == .unauthorized { return .needsSignIn(reason: L("sync.reason.rejected")) }
 
-    if !book.hasVaultID { return .error(reason: "incomplete link (no vault id)") }
-    if book.revoked { return .error(reason: "you no longer have access to this book") }
+    if !book.hasVaultID { return .error(reason: L("sync.reason.incomplete")) }
+    if book.revoked { return .error(reason: L("sync.unavailable.revoked")) }
     if case let .failed(count, reason) = catchUp.phase, count >= bookStatusErrorThreshold {
         return .error(reason: reason)
     }

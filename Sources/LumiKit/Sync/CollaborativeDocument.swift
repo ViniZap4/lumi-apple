@@ -68,13 +68,13 @@ public struct RemoteUpdateNotice: Sendable, Equatable {
         self.serial = serial
     }
 
-    /// pt-BR toast copy.
+    /// Toast copy, in the UI language.
     public var message: String {
         switch kind {
         case .splitPairRepaired:
-            return "Uma edição recebida dividiu um emoji ao meio; as metades aparecem como �."
+            return L("sync.notice.split_pair")
         case .quarantined:
-            return "Uma edição recebida não pôde ser aplicada com segurança e ficou de fora; ela volta na próxima sincronização."
+            return L("sync.notice.quarantined")
         }
     }
 }

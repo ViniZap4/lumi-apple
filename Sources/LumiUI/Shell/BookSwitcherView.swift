@@ -32,7 +32,7 @@ public struct BookChip<Dot: View>: View {
                 } else {
                     Image(systemName: "books.vertical").font(.system(size: 11)).foregroundStyle(ramp.ink3)
                 }
-                Text(name ?? "Livros")
+                Text(name ?? L("books.shelf.books"))
                     .font(ShellFont.chromeBold)
                     .foregroundStyle(ramp.ink1)
                     .lineLimit(1)
@@ -63,8 +63,8 @@ public struct BookChip<Dot: View>: View {
             if let a = motion.fade { withAnimation(a) { hover = h } } else { hover = h }
         }
         .animation(motion.animation(.snappy), value: open)
-        .help(name.map { "\($0) — trocar de livro (gb)" } ?? "Livros — escolher um livro (gb)")
-        .accessibilityLabel(name.map { "Livro \($0), \(account). Trocar de livro" } ?? "Livros")
+        .help(name.map { L("books.chip.help", $0) } ?? L("books.chip.help_none"))
+        .accessibilityLabel(name.map { L("books.chip.a11y", $0, account) } ?? L("books.shelf.books"))
     }
 }
 
@@ -126,7 +126,7 @@ public struct BookSwitcherView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 1) {
                         if groups.isEmpty {
-                            Text(model.filter.isEmpty ? "Nenhum livro ainda" : "Nenhum livro com esse filtro")
+                            Text(model.filter.isEmpty ? L("books.switcher.empty") : L("books.switcher.no_match"))
                                 .font(ShellFont.chrome)
                                 .foregroundStyle(ramp.ink3)
                                 .padding(.horizontal, 12)
@@ -164,7 +164,7 @@ public struct BookSwitcherView: View {
         .clipShape(RoundedRectangle(cornerRadius: LumiRadius.lg, style: .continuous))
         .lumiElevation(.menu, radius: LumiRadius.lg, ramp: ramp)
         .accessibilityElement(children: .contain)
-        .accessibilityLabel("Trocar de livro")
+        .accessibilityLabel(L("books.switcher.title"))
     }
 
     // MARK: Pieces
@@ -177,7 +177,7 @@ public struct BookSwitcherView: View {
                 .foregroundStyle(model.inputFocused ? theme.primary : ramp.ink3)
             ZStack(alignment: .leading) {
                 if model.filter.isEmpty {
-                    Text("Filtrar livros e contas")
+                    Text(L("books.switcher.filter_placeholder"))
                         .foregroundStyle(ramp.ink4)
                         .padding(.leading, model.inputFocused ? 3 : 0)
                 }
@@ -191,7 +191,7 @@ public struct BookSwitcherView: View {
             .font(ShellFont.prompt)
             .lineLimit(1)
             Spacer(minLength: 8)
-            Text(BooksShelf.plural(model.bookCount, "livro", "livros"))
+            Text(BooksShelf.books(model.bookCount))
                 .font(ShellFont.small)
                 .foregroundStyle(ramp.ink3)
                 .fixedSize()
@@ -202,7 +202,7 @@ public struct BookSwitcherView: View {
         .onTapGesture { onFilter() }
         .lumiHint("switcher.filter") { onFilter() }
         .accessibilityElement(children: .combine)
-        .accessibilityLabel(model.filter.isEmpty ? "Filtro vazio" : "Filtro: \(model.filter)")
+        .accessibilityLabel(model.filter.isEmpty ? L("books.filter.empty_a11y") : L("books.filter.a11y", model.filter))
     }
 
     private func header(_ g: BookSwitcher.Group) -> some View {
@@ -287,9 +287,9 @@ public struct BookSwitcherView: View {
         let ramp = theme.ramp
         let keys: [(String, String)] = model.inputFocused
             ? (model.filter.isEmpty
-                ? [("⏎", "abrir"), ("j k ↑↓", "mover"), ("Tab", "lista"), ("g1–9", "livro"), ("esc", "fechar")]
-                : [("⏎", "abrir"), ("↑↓", "mover"), ("Tab", "lista"), ("esc", "limpar")])
-            : [("⏎ l", "abrir"), ("o", "ao lado"), ("j k", "mover"), ("a", "novo"), ("/", "filtrar"), ("q", "fechar")]
+                ? [("⏎", L("books.keys.open")), ("j k ↑↓", L("books.keys.move")), ("Tab", L("books.keys.list")), ("g1–9", L("books.keys.book")), ("esc", L("books.keys.close"))]
+                : [("⏎", L("books.keys.open")), ("↑↓", L("books.keys.move")), ("Tab", L("books.keys.list")), ("esc", L("books.keys.clear"))])
+            : [("⏎ l", L("books.keys.open")), ("o", L("books.keys.beside")), ("j k", L("books.keys.move")), ("a", L("books.keys.new")), ("/", L("books.keys.filter")), ("q", L("books.keys.close"))]
         return HStack(spacing: 12) {
             ForEach(keys, id: \.0) { k, label in
                 HStack(spacing: 4) {

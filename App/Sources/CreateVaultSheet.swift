@@ -38,17 +38,17 @@ struct CreateVaultSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
-                Text("new book")
+                Text(L("books.create.title"))
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button("Cancel") { dismiss() }
+                Button(L("books.common.cancel")) { dismiss() }
                     .buttonStyle(.borderless)
             }
 
-            fieldLabel("Where")
-            Picker("Where", selection: $destination) {
-                Text("On this device (folder)").tag(AccountKey?.none)
+            fieldLabel(L("books.create.where"))
+            Picker(L("books.create.where"), selection: $destination) {
+                Text(L("books.create.this_device")).tag(AccountKey?.none)
                 ForEach(appState.accounts.accounts.filter { appState.accounts.state($0.key).isSignedIn }) { acc in
                     Text(acc.key.description).tag(Optional(acc.key))
                 }
@@ -56,24 +56,24 @@ struct CreateVaultSheet: View {
             .labelsHidden()
 
             if destination == nil {
-                Text("choose (or create) a folder; its markdown files become the book.")
+                Text(L("books.create.folder_hint"))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
                 HStack {
                     Spacer()
-                    Button("Choose folder…") { showImporter = true }
+                    Button(L("books.create.choose_folder")) { showImporter = true }
                         .buttonStyle(.borderedProminent)
                 }
             } else {
-            fieldLabel("Name")
-            TextField("Work team", text: $name)
+            fieldLabel(L("books.create.name"))
+            TextField(L("books.create.name_placeholder"), text: $name)
                 .textFieldStyle(.roundedBorder)
                 .onChange(of: name) { _, _ in
                     if !slugTouched { slug = derivedSlug }
                 }
 
             fieldLabel("Slug")
-            TextField("work-team", text: $slug)
+            TextField(L("books.create.slug_placeholder"), text: $slug)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 #if os(iOS) || os(visionOS)
@@ -83,7 +83,7 @@ struct CreateVaultSheet: View {
                     slugTouched = !new.isEmpty && new != derivedSlug
                 }
 
-            Text("slug appears in URLs and can't contain spaces. leave blank to let the server derive it from the name.")
+            Text(L("books.create.slug_hint"))
                 .font(.caption)
                 .foregroundStyle(theme.textDim)
 
@@ -102,7 +102,7 @@ struct CreateVaultSheet: View {
                     if isSubmitting {
                         ProgressView().controlSize(.small)
                     } else {
-                        Text("Create Book")
+                        Text(L("books.create.submit"))
                     }
                 }
                 .buttonStyle(.borderedProminent)
@@ -141,23 +141,8 @@ struct CreateVaultSheet: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
-            switch code {
-            case "slug_taken":
-                return "that slug is taken on this server — try a different one"
-            case "validation", "validation_failed":
-                return detail ?? "the server rejected the form — check your inputs"
-            case "forbidden":
-                return "you don't have permission to create vaults here"
-            default:
-                return detail ?? code
-            }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
+        error.localizedMessage { code, _ in
+            code == "forbidden" ? L("books.create.forbidden") : nil
         }
     }
 

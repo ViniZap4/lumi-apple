@@ -21,11 +21,11 @@ struct SendCopySheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(fork == nil ? "send a copy of \(vault.name)" : "copy sent")
+                Text(fork == nil ? L("books.copy.title", vault.name) : L("books.copy.sent"))
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button(fork == nil ? "Cancel" : "Done") { dismiss() }
+                Button(fork == nil ? L("books.common.cancel") : L("books.common.done")) { dismiss() }
                     .buttonStyle(.borderless)
             }
 
@@ -43,8 +43,8 @@ struct SendCopySheet: View {
     @ViewBuilder
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
-            fieldLabel("Recipient username")
-            TextField("username on this server", text: $recipientUsername)
+            fieldLabel(L("books.copy.recipient"))
+            TextField(L("books.copy.recipient_placeholder"), text: $recipientUsername)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
                 #if os(iOS) || os(visionOS)
@@ -52,7 +52,7 @@ struct SendCopySheet: View {
                 #endif
                 .onSubmit { Task { await submit() } }
 
-            Text("Creates an independent fork owned by the recipient. Edits diverge permanently — nothing stays shared.")
+            Text(L("books.copy.detail"))
                 .font(.caption)
                 .foregroundStyle(theme.textDim)
 
@@ -68,7 +68,7 @@ struct SendCopySheet: View {
                 Button {
                     Task { await submit() }
                 } label: {
-                    Text(isSubmitting ? "Sending…" : "Send Copy")
+                    Text(isSubmitting ? L("books.copy.sending") : L("books.copy.submit"))
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(trimmedRecipient.isEmpty || isSubmitting)
@@ -80,7 +80,7 @@ struct SendCopySheet: View {
     private func resultPanel(_ fork: RemoteVault) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Label {
-                Text("@\(trimmedRecipient) now owns a copy named \"\(fork.name)\"")
+                Text(L("books.copy.done", trimmedRecipient, fork.name))
                     .font(.system(.callout, design: .monospaced))
                     .foregroundStyle(theme.text)
             } icon: {
@@ -91,7 +91,7 @@ struct SendCopySheet: View {
                 .font(.system(.caption, design: .monospaced))
                 .foregroundStyle(theme.textDim)
                 .textSelection(.enabled)
-            Text("The copy is fully theirs — it won't receive any future changes from this vault.")
+            Text(L("books.copy.done_detail"))
                 .font(.caption)
                 .foregroundStyle(theme.textDim)
         }
@@ -118,23 +118,14 @@ struct SendCopySheet: View {
 
     private func describe(_ error: LumiAPIError) -> String {
         if error.isRecipientNotFound {
-            return "no user named @\(trimmedRecipient) on this server — check the username"
+            return L("books.copy.no_user", trimmedRecipient)
         }
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
+        return error.localizedMessage { code, detail in
             switch code {
-            case "forbidden":
-                return "you don't have permission to export this vault (vault.export)"
-            case "validation", "validation_failed":
-                return detail ?? "the server rejected the request — check the username"
-            default:
-                return detail ?? code
+            case "forbidden": return L("books.copy.forbidden")
+            case "validation", "validation_failed": return detail ?? L("books.copy.invalid")
+            default: return nil
             }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
         }
     }
 

@@ -39,13 +39,13 @@ extension AppState {
             let status = sync.status(for: book)
             let open = book.id == openBook?.id
             let quiet = status == .upToDate || status == .local
-            let badge: String? = quiet ? (open ? "aberto" : nil) : InicioHost.statusPT(status)
+            let badge: String? = quiet ? (open ? L("books.switcher.open_badge") : nil) : InicioHost.statusPT(status)
             let count = open ? explorer.tree.noteCount : bookNoteCounts[book.id]
             out[book.id] = BookSwitcherRowInfo(
                 isLocal: book.kind == .local,
                 badge: badge,
                 badgeColor: quiet ? theme.primary : BookStatusStyle.color(status, theme),
-                notes: count.flatMap { $0 > 0 ? BooksShelf.plural($0, "nota", "notas") : nil },
+                notes: count.flatMap { $0 > 0 ? BooksShelf.notes($0) : nil },
                 when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? ""
             )
         }
@@ -54,7 +54,7 @@ extension AppState {
 
     /// The chip's account line: `user@server`, or "este aparelho".
     static func chipAccount(_ book: Book) -> String {
-        if book.kind == .local { return "este aparelho" }
+        if book.kind == .local { return L("books.this_device") }
         return "\(book.account ?? "")@\(book.serverURL.map(ServerURL.displayHost) ?? "")"
     }
 
@@ -153,7 +153,7 @@ extension AppState {
         case let .openBeside(id):
             guard let book = books.book(id) else { return }
             guard let last = bookMemory.lastNote(forBook: id) else {
-                showToast("\(book.name): nenhuma nota aberta ainda neste aparelho")
+                showToast(L("books.switcher.no_last_note", book.name))
                 return
             }
             closeBookSwitcher(restore: false)
@@ -238,9 +238,9 @@ struct ShellBookChip: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(shellHintSpace)) } action: { appState.bookChipFrame = $0 }
         #endif
         .contextMenu {
-            Button("Trocar de livro…") { appState.openBookSwitcher() }
+            Button(L("books.switcher.switch")) { appState.openBookSwitcher() }
             if book != nil {
-                Button("Sincronização…") { showDetails = true }
+                Button(L("books.switcher.sync")) { showDetails = true }
             }
         }
         .popover(isPresented: $showDetails, arrowEdge: .bottom) {

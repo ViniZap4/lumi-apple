@@ -51,11 +51,11 @@ public struct AccountsRegistryFile: Sendable {
             // Show the rows, refuse to write.
             let lenient = text.replacingOccurrences(of: "version: \(v)", with: "version: \(AccountsFile.currentVersion)")
             return Snapshot(document: try? AccountsFile.decode(lenient),
-                            readOnlyReason: "accounts.yaml uses format version \(v); update Lumi to edit accounts",
+                            readOnlyReason: L("account.registry.newer", v),
                             fingerprint: fp)
         } catch {
             return Snapshot(document: nil,
-                            readOnlyReason: "accounts.yaml could not be read (\(error)); fix or remove it",
+                            readOnlyReason: L("account.registry.unreadable", "\(error)"),
                             fingerprint: fp)
         }
     }

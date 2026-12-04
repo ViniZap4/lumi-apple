@@ -40,12 +40,12 @@ public struct PublishPolicy: Codable, Sendable, Equatable, Hashable {
         }
     }
 
-    /// pt-BR label of the scope.
+    /// Label of the scope, in the UI language.
     public var scopeLabel: String {
         switch Scope(wire: scope) {
-        case .flagged: return "notas marcadas para publicar"
-        case .all: return "o livro inteiro"
-        case .folder(let p): return "a pasta \(p)"
+        case .flagged: return L("federation.scope.flagged")
+        case .all: return L("federation.scope.all")
+        case .folder(let p): return L("federation.scope.folder", p)
         }
     }
 }
@@ -170,24 +170,24 @@ public struct FederationInvite: Decodable, Sendable, Equatable {
     }
 }
 
-/// pt-BR presentation of a link for the book settings sheet (pure;
+/// Presentation of a link (UI language) for the book settings sheet (pure;
 /// unit-tested).
 public enum FederationCopy {
     public static func role(_ l: FederationLink) -> String {
         switch (l.isHome, l.isMirror) {
-        case (true, true): return l.publish?.allowed == true ? "Espelho de publicação (este servidor é a origem)" : "Espelho (este servidor é a origem)"
-        case (true, false): return "Réplica (este servidor é a origem)"
-        case (false, true): return l.promoted ? "Espelho promovido" : "Espelho somente leitura deste livro"
-        case (false, false): return "Réplica deste livro"
+        case (true, true): return l.publish?.allowed == true ? L("federation.role.home_publish") : L("federation.role.home_mirror")
+        case (true, false): return L("federation.role.home_replica")
+        case (false, true): return l.promoted ? L("federation.role.promoted") : L("federation.role.mirror")
+        case (false, false): return L("federation.role.replica")
         }
     }
 
     public static func status(_ l: FederationLink) -> String {
-        if l.paused { return "pausado" }
+        if l.paused { return L("federation.status.paused") }
         switch l.status {
-        case "active": return "ativo"
-        case "revoked": return "revogado"
-        case "severed": return "desligado"
+        case "active": return L("federation.status.active")
+        case "revoked": return L("federation.status.revoked")
+        case "severed": return L("federation.status.severed")
         default: return l.status
         }
     }
@@ -195,39 +195,38 @@ public enum FederationCopy {
     /// Lag line (home side of a mirror).
     public static func lag(_ l: FederationLink) -> String? {
         guard l.isHome, l.isMirror, let lag = l.lagSeq else { return nil }
-        if lag <= 0 { return "em dia" }
-        return lag == 1 ? "1 alteração atrás" : "\(lag) alterações atrás"
+        if lag <= 0 { return L("federation.lag.none") }
+        return L("federation.lag.behind", lag)
     }
 
     public static func pendingDeletes(_ l: FederationLink) -> String? {
         guard l.isHome, l.isMirror, let n = l.pendingDeletes, n > 0 else { return nil }
-        return n == 1 ? "1 exclusão pendente" : "\(n) exclusões pendentes"
+        return L("federation.pending_deletes", n)
     }
 
     /// LGPD erasure SLA warning (home side).
     public static func erasureWarning(_ l: FederationLink) -> String? {
         guard l.erasureLagging else { return nil }
-        return "O espelho não aplicou exclusões dentro do prazo (24 h). Dados apagados aqui ainda podem existir lá."
+        return L("federation.erasure_warning")
     }
 
     public static func integrity(_ l: FederationLink, now: Date = Date()) -> String? {
         guard !l.isHome, l.isMirror else { return nil }
-        guard let at = l.lastIntegrityAt else { return "integridade ainda não verificada" }
-        return "integridade verificada " + relative(at, now: now)
+        guard let at = l.lastIntegrityAt else { return L("federation.integrity.never") }
+        return L("federation.integrity.checked", relative(at, now: now))
     }
 
     public static func relative(_ date: Date, now: Date = Date()) -> String {
         let s = max(0, Int(now.timeIntervalSince(date)))
-        if s < 60 { return "agora há pouco" }
-        if s < 3600 { return "há \(s / 60) min" }
-        if s < 86400 { return "há \(s / 3600) h" }
-        return "há \(s / 86400) d"
+        if s < 60 { return L("federation.ago.now") }
+        if s < 3600 { return L("federation.ago.minutes", s / 60) }
+        if s < 86400 { return L("federation.ago.hours", s / 3600) }
+        return L("federation.ago.days", s / 86400)
     }
 
     /// Consent text shown before creating a publish mirror invite.
     public static func publishConsent(_ p: PublishPolicy) -> String {
-        "Publicar torna \(p.scopeLabel) legível por qualquer pessoa na internet, sem login, a partir do servidor espelho. "
-            + (p.index ? "Mecanismos de busca poderão indexar as páginas. " : "As páginas não serão indexadas por mecanismos de busca. ")
-            + "Quando o vínculo for desfeito, o espelho apaga a cópia."
+        L("federation.consent", p.scopeLabel,
+          p.index ? L("federation.consent.indexed") : L("federation.consent.not_indexed"))
     }
 }

@@ -229,21 +229,13 @@ public final class RemoteEditorState {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
+        error.localizedMessage { code, detail in
             switch code {
-            case "forbidden": return "Seu papel neste livro não permite editar esta nota."
-            case "not_found": return "this note no longer exists on the server"
-            case "validation_failed", "validation": return detail ?? "validation failed"
-            case "crdt_unavailable": return "the server's CRDT service is offline — try again shortly"
-            case "conflict": return detail ?? "another device saved first — refetch and resave"
-            default: return detail ?? code
+            case "forbidden": return L("sync.edit.forbidden")
+            case "not_found": return L("sync.note.gone")
+            case "conflict": return detail ?? L("errors.code.conflict")
+            default: return nil
             }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
         }
     }
 }

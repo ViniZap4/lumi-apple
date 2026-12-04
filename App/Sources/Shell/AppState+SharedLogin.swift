@@ -48,7 +48,7 @@ extension AppState {
             if remoteVaultsStore.replicaAccount == key { remoteVaultsStore.destroyOpenSession() }
             await accounts.signOutEverywhereOnThisMac(key)
             await accountsChanged()
-            showToast("signed out of \(key.description) on this Mac", tone: .info)
+            showToast(L("account.signed_out_mac", key.description), tone: .info)
         }
     }
 
@@ -58,7 +58,7 @@ extension AppState {
         accounts.setLinkOptOut(key, false)
         Task {
             await linkBroker.scan()
-            showToast("open lumi in the Terminal to finish signing in as \(key.description)", tone: .info)
+            showToast(L("account.link.open_terminal", key.description), tone: .info)
         }
     }
 }

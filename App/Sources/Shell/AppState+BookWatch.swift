@@ -44,7 +44,7 @@ extension AppState {
             explorer.rescanLocal()
             rescanned = true
             closePrimaryNoteForRemoval()
-            showToast("“\(NoteTree.stem(open))” saiu do livro (apagada ou movida fora do lumi)", tone: .warning)
+            showToast(L("books.watch.note_left", NoteTree.stem(open)), tone: .warning)
         }
         // A note created or removed outside: the explorer lists it.
         let known = Set(explorer.tree.allNotes.map(\.path))

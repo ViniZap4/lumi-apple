@@ -31,12 +31,47 @@ public enum LumiAPIError: Error, Sendable, Equatable {
 }
 
 extension LumiAPIError {
-    /// pt-BR copy for a locked account: "Conta bloqueada — tente de novo
-    /// em N min" (minutes rounded up, at least 1).
+    /// Copy for a locked account: "Conta bloqueada — tente de novo em
+    /// N min" / "Account locked — try again in N min" (minutes rounded up,
+    /// at least 1).
     public static func accountLockedMessage(retryAfter: Int?) -> String {
-        guard let s = retryAfter, s > 0 else { return "Conta bloqueada — tente de novo mais tarde." }
+        guard let s = retryAfter, s > 0 else { return L("errors.account_locked.later") }
         let minutes = max(1, (s + 59) / 60)
-        return "Conta bloqueada — tente de novo em \(minutes) min"
+        return L("errors.account_locked.minutes", minutes)
+    }
+
+    /// Server error codes with a client-side message (`errors.code.<code>`).
+    /// Codes stay untranslated on the wire; only the copy is localized.
+    public static let knownCodes: [String] = [
+        "forbidden", "not_found", "conflict", "slug_taken", "crdt_unavailable",
+        "registration_closed", "consent_required", "username_taken", "invalid_credentials",
+        "invite_not_found", "invite_expired", "invite_exhausted", "already_member",
+        "missing_token", "owner_protected", "recipient_not_found", "capability_required",
+        "rate_limited", "resync_required", "read_only", "ticket_stale",
+    ]
+
+    /// The localized message for a server error code, if lumi has one.
+    public static func message(forCode code: String) -> String? {
+        knownCodes.contains(code) ? L("errors.code." + code) : nil
+    }
+
+    /// A user-facing message in the UI language. `specific` lets a screen
+    /// say something sharper for a code (`forbidden` → which capability);
+    /// otherwise known codes map to `errors.code.*`, validation errors
+    /// prefer the server's detail, and unknown codes fall back to the
+    /// server's detail or the bare code.
+    public func localizedMessage(_ specific: (_ code: String, _ detail: String?) -> String? = { _, _ in nil }) -> String {
+        switch self {
+        case .unauthorized: return L("errors.session_expired")
+        case .network(let m): return L("errors.network", m)
+        case .server(_, let code, let detail):
+            if let s = specific(code, detail) { return s }
+            if code == "validation" || code == "validation_failed" { return detail ?? L("errors.validation") }
+            return Self.message(forCode: code) ?? detail ?? code
+        case .invalidResponse(let s): return L("errors.invalid_response", s)
+        case .accountLocked(let s): return Self.accountLockedMessage(retryAfter: s)
+        case .decoding(let m): return L("errors.decoding", m)
+        }
     }
 
     /// Map a non-2xx response to an error (pure; unit-tested).

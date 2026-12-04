@@ -66,7 +66,7 @@ struct BookStatusDot: View {
             }
         }
         .help(status.label)
-        .accessibilityLabel(Text("sync status: \(status.label)"))
+        .accessibilityLabel(Text(L("sync.status.a11y", status.label)))
     }
 }
 
@@ -91,7 +91,7 @@ struct SyncStatusIndicator: View {
                 }
             }
             .buttonStyle(.plain)
-            .help("Sync status for \(book.name)")
+            .help(L("sync.status.help", book.name))
             .popover(isPresented: $showDetails, arrowEdge: .bottom) {
                 BookDetailsPanel(book: book)
                     .environment(appState)
@@ -125,15 +125,15 @@ struct BookDetailsPanel: View {
             if book.kind == .bound {
                 grid
             } else {
-                row("folder", book.path ?? "(bookmark only)")
-                Text("local books live only on this device — no server, no feed.")
+                row(L("sync.details.folder"), book.path ?? L("sync.details.bookmark_only"))
+                Text(L("sync.details.local_hint"))
                     .font(.system(.caption, design: .monospaced))
                     .foregroundStyle(theme.textDim)
             }
 
             if let alts = appState.sync.alternates[book.id], !alts.isEmpty {
                 Divider()
-                Text("also on").font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
+                Text(L("sync.details.also_on")).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
                 ForEach(alts, id: \.self) { alt in
                     Text(alt.description).font(.system(.caption, design: .monospaced))
                 }
@@ -141,7 +141,7 @@ struct BookDetailsPanel: View {
 
             if let errors = appState.sync.recentErrors[book.id], !errors.isEmpty {
                 Divider()
-                Text("recent errors").font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
+                Text(L("sync.details.recent_errors")).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
                 ForEach(errors, id: \.self) { e in
                     Text(e).font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.error)
                         .lineLimit(2)
@@ -159,29 +159,29 @@ struct BookDetailsPanel: View {
     @ViewBuilder
     private var grid: some View {
         let key = book.accountKey
-        row("server", book.serverURL.map(ServerURL.displayHost) ?? "—")
+        row(L("sync.details.server"), book.serverURL.map(ServerURL.displayHost) ?? "—")
         if let s = book.serverURL, ServerURL.isInsecure(s) {
-            Text("⚠︎ plain http — traffic is not encrypted")
+            Text(L("sync.details.plain_http"))
                 .font(.system(.caption2, design: .monospaced))
                 .foregroundStyle(theme.warning)
         }
-        row("account", book.account ?? "—")
-        row("role", appState.sync.remote[book.id]?.role ?? "—")
-        row("feed", key.flatMap { appState.sync.feedState[$0] }.map(feedLabel) ?? "not connected")
-        row("last sync", appState.sync.lastSyncedAt[book.id].map { $0.formatted(.relative(presentation: .named)) } ?? "never")
+        row(L("sync.details.account"), book.account ?? "—")
+        row(L("sync.details.role"), appState.sync.remote[book.id]?.role ?? "—")
+        row(L("sync.details.feed"), key.flatMap { appState.sync.feedState[$0] }.map(feedLabel) ?? L("sync.details.not_connected"))
+        row(L("sync.details.last_sync"), appState.sync.lastSyncedAt[book.id].map { L10n.relative($0) } ?? L("sync.details.never"))
         let cu = appState.sync.catchUp[book.id]
-        row("cursor / head", "\(appState.sync.cursor(book.id)) / \(cu?.head.map(String.init) ?? "?")")
+        row(L("sync.details.cursor"), "\(appState.sync.cursor(book.id)) / \(cu?.head.map(String.init) ?? "?")")
         let pending = appState.sync.pendingReplicas[book.id] ?? 0
-        row("pending", pending == 0 ? "nothing unsent" : "\(pending) note\(pending == 1 ? "" : "s") with offline edits not sent yet")
+        row(L("sync.details.pending"), pending == 0 ? L("sync.details.nothing_unsent") : L("sync.details.pending_notes", pending))
     }
 
     private func feedLabel(_ s: AccountFeedState) -> String {
         switch s {
-        case .connecting: return "connecting"
-        case .open: return "open"
-        case let .backoff(attempt, retry): return "retry #\(attempt) in \(Int(retry.rounded()))s"
-        case .authDead: return "session ended"
-        case .disabled: return "unavailable on this server (REST only)"
+        case .connecting: return L("sync.feed.connecting")
+        case .open: return L("sync.feed.open")
+        case let .backoff(attempt, retry): return L("sync.feed.backoff", attempt, Int(retry.rounded()))
+        case .authDead: return L("sync.feed.auth_dead")
+        case .disabled: return L("sync.feed.disabled")
         }
     }
 
@@ -189,22 +189,22 @@ struct BookDetailsPanel: View {
     private func actions(_ status: BookSyncStatus) -> some View {
         HStack(spacing: 10) {
             if book.kind == .bound {
-                Button("Try now") { Task { await appState.sync.retryNow(book) } }
+                Button(L("sync.details.try_now")) { Task { await appState.sync.retryNow(book) } }
                 if case .needsSignIn = status {
-                    Button("Sign in") {
+                    Button(L("account.title.sign_in")) {
                         appState.signInPrefill = book.accountKey
                         appState.showAddServer = true
                     }
                 }
                 if let alts = appState.sync.alternates[book.id], !alts.isEmpty {
-                    Menu("Switch server…") {
+                    Menu(L("books.manage.switch_server")) {
                         ForEach(alts, id: \.self) { alt in
                             Button(alt.description) { Task { await appState.sync.switchServer(book.id, to: alt) } }
                         }
                     }
                     .fixedSize()
                 }
-                Button("Unlink") {
+                Button(L("sync.details.unlink")) {
                     appState.books.unlink(book.id)
                     appState.sync.forgetBook(book.id)
                 }
@@ -250,27 +250,27 @@ struct BookUnavailableView: View {
             Text(book.name).font(.system(.title3, design: .monospaced))
             switch status {
             case .needsSignIn:
-                message("sign in to \(book.serverURL.map(ServerURL.displayHost) ?? "the server") to sync")
-                Button("Sign in") {
+                message(L("sync.unavailable.sign_in", book.serverURL.map(ServerURL.displayHost) ?? L("sync.unavailable.the_server")))
+                Button(L("account.title.sign_in")) {
                     appState.signInPrefill = book.accountKey
                     appState.showAddServer = true
                 }
                 .buttonStyle(.borderedProminent)
             case .error where appState.sync.revoked.contains(book.id):
-                message("you no longer have access to this book")
-                Button("Remove from list") {
+                message(L("sync.unavailable.revoked"))
+                Button(L("books.manage.remove")) {
                     appState.books.remove(book.id)
                     appState.sync.forgetBook(book.id)
                     appState.selectedRemoteVaultID = nil
                 }
                 .buttonStyle(.bordered)
             case .error where book.vaultID == nil:
-                message("incomplete link: this book has no server vault id")
-                Button("Relink…") { appState.showManageBooks = true }
+                message(L("sync.unavailable.incomplete"))
+                Button(L("sync.unavailable.relink")) { appState.showManageBooks = true }
                     .buttonStyle(.bordered)
             case .local:
-                message("this folder isn't available on this device — open it again to restore access")
-                Button("Open folder…") { appState.showNewBook = true }
+                message(L("sync.unavailable.folder"))
+                Button(L("sync.unavailable.open_folder")) { appState.showNewBook = true }
                     .buttonStyle(.bordered)
             default:
                 ProgressView().controlSize(.small)

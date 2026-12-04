@@ -30,11 +30,11 @@ struct CreateInviteSheet: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
             HStack {
-                Text(created == nil ? "new invite for \(vault.name)" : "invite created")
+                Text(created == nil ? L("books.invite.new_for", vault.name) : L("books.invite.created"))
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button(created == nil ? "Cancel" : "Done") { dismiss() }
+                Button(created == nil ? L("books.common.cancel") : L("books.common.done")) { dismiss() }
                     .buttonStyle(.borderless)
             }
 
@@ -59,31 +59,31 @@ struct CreateInviteSheet: View {
     @ViewBuilder
     private var form: some View {
         VStack(alignment: .leading, spacing: 10) {
-            fieldLabel("Role")
-            Picker("Role", selection: $selectedRoleID) {
+            fieldLabel(L("books.invite.role"))
+            Picker(L("books.invite.role"), selection: $selectedRoleID) {
                 ForEach(roles) { role in
                     Text(role.name).tag(Optional(role.id))
                 }
             }
             .pickerStyle(.menu)
 
-            fieldLabel("Max uses (0 = unlimited)")
+            fieldLabel(L("books.invite.max_uses"))
             Stepper(value: $maxUses, in: 0...100) {
                 Text("\(maxUses)")
                     .font(.system(.body, design: .monospaced))
                     .foregroundStyle(theme.text)
             }
 
-            fieldLabel("Expires")
+            fieldLabel(L("books.invite.expires_label"))
             DatePicker(
-                "Expires",
+                L("books.invite.expires_label"),
                 selection: $expiryDate,
                 in: Date()...,
                 displayedComponents: [.date, .hourAndMinute]
             )
             .labelsHidden()
 
-            fieldLabel("Email hint (optional)")
+            fieldLabel(L("books.invite.email_hint"))
             TextField("alice@example.com", text: $emailHint)
                 .textFieldStyle(.roundedBorder)
                 .autocorrectionDisabled()
@@ -104,7 +104,7 @@ struct CreateInviteSheet: View {
                 Button {
                     Task { await submit() }
                 } label: {
-                    Text("Create Invite")
+                    Text(L("books.invite.submit"))
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(selectedRoleID == nil)
@@ -115,7 +115,7 @@ struct CreateInviteSheet: View {
     @ViewBuilder
     private func resultPanel(_ invite: CreatedInvite) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("share this link with the invitee:")
+            Text(L("books.invite.share"))
                 .font(.callout)
                 .foregroundStyle(theme.textDim)
             Text(shareString(invite))
@@ -132,7 +132,7 @@ struct CreateInviteSheet: View {
                 Button {
                     copyToPasteboard(shareString(invite))
                 } label: {
-                    Label("Copy", systemImage: "doc.on.doc")
+                    Label(L("books.common.copy"), systemImage: "doc.on.doc")
                 }
                 .buttonStyle(.bordered)
                 Spacer()
@@ -141,7 +141,7 @@ struct CreateInviteSheet: View {
                     .foregroundStyle(theme.textDim)
             }
             if let expiry = invite.expiresAt {
-                Text("expires \(expiry.formatted(date: .abbreviated, time: .shortened))")
+                Text(L("books.invite.expires", L10n.date(expiry, date: .abbreviated, time: .shortened)))
                     .font(.caption)
                     .foregroundStyle(theme.textDim)
             }
@@ -164,7 +164,7 @@ struct CreateInviteSheet: View {
     }
 
     private func maxUsesLabel(_ invite: CreatedInvite) -> String {
-        invite.maxUses == 0 ? "unlimited uses" : "\(invite.maxUses) use\(invite.maxUses == 1 ? "" : "s")"
+        invite.maxUses == 0 ? L("books.invite.unlimited") : L("books.invite.uses_count", invite.maxUses)
     }
 
     private func copyToPasteboard(_ text: String) {
@@ -179,7 +179,7 @@ struct CreateInviteSheet: View {
     private func submit() async {
         errorMessage = nil
         guard let roleID = selectedRoleID else {
-            errorMessage = "pick a role first"
+            errorMessage = L("books.invite.pick_role")
             return
         }
         do {
@@ -197,21 +197,8 @@ struct CreateInviteSheet: View {
     }
 
     private func describe(_ error: LumiAPIError) -> String {
-        switch error {
-        case .unauthorized: return "session expired — sign in again"
-        case .network(let m): return "network error: \(m)"
-        case .server(_, let code, let detail):
-            switch code {
-            case "forbidden", "capability_required":
-                return "you don't have permission to create invites in this vault (members.invite)"
-            case "invalid_role_id", "validation_failed":
-                return detail ?? "the server rejected the form — check your inputs"
-            default:
-                return detail ?? code
-            }
-        case .invalidResponse(let s): return "unexpected response (HTTP \(s))"
-        case .accountLocked(let s): return LumiAPIError.accountLockedMessage(retryAfter: s)
-        case .decoding(let m): return "decode failed: \(m)"
+        error.localizedMessage { code, _ in
+            code == "forbidden" || code == "capability_required" ? L("books.invite.forbidden") : nil
         }
     }
 

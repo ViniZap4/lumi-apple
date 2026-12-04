@@ -38,7 +38,7 @@ extension AppState {
     /// server (metadata is not replicated). Returns false and explains.
     func requireOnline(_ action: String) -> Bool {
         guard !explorer.isLocal, isRemoteOffline else { return true }
-        showToast("offline — \(action) needs a connection; open notes stay editable", tone: .warning)
+        showToast(L("sync.offline.needs_connection", action), tone: .warning)
         return false
     }
 
@@ -73,11 +73,11 @@ extension AppState {
         sync.onAccessRevoked = { [weak self] book in
             guard let self, let key = book.accountKey, let vault = book.vaultUUID else { return }
             self.purgeOffline(account: key, vaultID: vault, reason: .accessRevoked,
-                              why: "Access to \(book.name) ended.")
+                              why: L("sync.purge.access_ended", book.name))
         }
         sync.onSessionEnded = { [weak self] key in
             self?.purgeOffline(account: key, vaultID: nil, reason: .sessionEnded,
-                               why: "The session of \(key.description) ended.")
+                               why: L("sync.purge.session_ended", key.description))
         }
     }
 
@@ -96,17 +96,17 @@ extension AppState {
         guard !stranded.isEmpty else { return }
         recoveryPrompt = RecoveryPrompt(
             notes: stranded,
-            message: "\(why) \(stranded.count) note\(stranded.count == 1 ? " had" : "s had") offline edits that were never sent.")
+            message: why + " " + L("sync.purge.stranded", stranded.count))
     }
 
     /// Palette: every recovered text not uploaded yet.
     func showRecoveredNotes() {
         let all = replicas?.recovered() ?? []
         guard !all.isEmpty else {
-            showToast("no offline copies waiting")
+            showToast(L("sync.recovery.none"))
             return
         }
-        recoveryPrompt = RecoveryPrompt(notes: all, message: "\(all.count) offline cop\(all.count == 1 ? "y" : "ies") could not be synced.")
+        recoveryPrompt = RecoveryPrompt(notes: all, message: L("sync.recovery.count", all.count))
     }
 
     /// Write recovered texts as `.md` files under Documents/lumi recovered
@@ -123,10 +123,10 @@ extension AppState {
         do {
             let urls = try ReplicaStore.export(notes, to: dir)
             remoteVaultsStore.deleteRecovered(notes.map(\.id))
-            showToast("exported \(urls.count) note\(urls.count == 1 ? "" : "s") to \(dir.path)", tone: .success)
+            showToast(L("sync.recovery.exported", urls.count, dir.path), tone: .success)
             return dir
         } catch {
-            showToast("export failed: \(error.localizedDescription)", tone: .error)
+            showToast(L("sync.recovery.export_failed", error.localizedDescription), tone: .error)
             return nil
         }
     }

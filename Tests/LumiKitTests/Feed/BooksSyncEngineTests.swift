@@ -70,7 +70,7 @@ struct BooksSyncEngineTests {
         #expect(!engine.revoked.contains(book.id))
         await engine.handle(.event(.vaultRevoked(vaultID: vid, reason: "removed")), from: key)
         #expect(engine.revoked.contains(book.id))
-        #expect(engine.status(for: book) == .error(reason: "you no longer have access to this book"))
+        #expect(engine.status(for: book) == .error(reason: "você não tem mais acesso a este livro"))
     }
 
     @Test("session.ended → account needs sign-in, book shows Sign in")

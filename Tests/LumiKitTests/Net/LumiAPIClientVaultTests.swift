@@ -2326,14 +2326,14 @@ struct LumiAPIClientVaultTests {
         } catch {
             transferThrown = error
         }
-        #expect(transferThrown == .network(message: "no vault selected"))
+        #expect(transferThrown == .network(message: "nenhum livro escolhido"))
         var copyThrown: LumiAPIError?
         do {
             _ = try await store.sendCopy(recipientUsername: "bob")
         } catch {
             copyThrown = error
         }
-        #expect(copyThrown == .network(message: "no vault selected"))
+        #expect(copyThrown == .network(message: "nenhum livro escolhido"))
     }
 
     @Test("RemoteVaultsStore.transferOwnership rethrows owner_protected with readable detail")

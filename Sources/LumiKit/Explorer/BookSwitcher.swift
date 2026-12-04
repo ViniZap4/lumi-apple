@@ -61,9 +61,9 @@ public struct BookSwitcher: Sendable, Equatable {
 
         public var title: String {
             switch self {
-            case .newBook: return "Novo livro"
-            case .linkBook: return "Ligar livro de um servidor"
-            case .accounts: return "Contas e servidores"
+            case .newBook: return L("books.switcher.new_book")
+            case .linkBook: return L("books.switcher.link_book")
+            case .accounts: return L("books.shelf.accounts_servers")
             }
         }
 
@@ -106,7 +106,7 @@ public struct BookSwitcher: Sendable, Equatable {
         case hints
     }
 
-    public static let localTitle = "Este aparelho"
+    public static var localTitle: String { L("books.switcher.this_device") }
 
     public private(set) var groups: [Group]
     public private(set) var filter: String = ""

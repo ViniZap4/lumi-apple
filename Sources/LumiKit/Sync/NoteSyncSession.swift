@@ -510,7 +510,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             // (30–60 s) and say why instead of a silently dead view.
             policyDrops += 1
             phase = hasSynced ? .offline : .connecting
-            connectionNotice = "Muitas conexões abertas: tentando de novo em instantes."
+            connectionNotice = L("sync.notice.too_many")
             let delay = policyBackoff(policyDrops)
             reconnectStatus = ReconnectStatus(attempt: attempt + 1, delaySeconds: delay, scheduledAt: Date())
             connectTask = Task { [weak self] in
@@ -531,7 +531,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
                     terminate(.unauthorized)
                     return
                 case .ok:
-                    connectionNotice = "cannot reach live editing — retrying"
+                    connectionNotice = L("sync.notice.unreachable")
                 case .unknown:
                     break
                 }
