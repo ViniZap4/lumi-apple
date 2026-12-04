@@ -32,15 +32,15 @@ import Testing
         L10n.$override.withValue(.en) {
             #expect(LaunchTarget.home.label == "Home")
             #expect(LaunchTarget.last.label == "Last opened note")
-            #expect(BookOpenTarget.lastNote.label == "Last note, as you left it")
+            #expect(BookOpenTarget.lastNote.label == "Last note, as it was")
             #expect(InicioAction.newNote.title == "New note")
             #expect(InicioNav.Section.allCases.map(\.title) == ["Today", "Recent", "Books", "Actions"])
             let labels = InicioMenu.entries(.livros).map(\.label)
             #expect(labels == ["Open the book", "Recent from this book"])
-            #expect(L("home.books.notes", 1) == "1 note")
-            #expect(L("home.books.notes", 42) == "42 notes")
+            #expect(BooksShelf.notes(1) == "1 note")
+            #expect(BooksShelf.notes(42) == "42 notes")
         }
-        #expect(L("home.books.notes", 42) == "42 notas")
+        #expect(BooksShelf.notes(42) == "42 notas")
         #expect(InicioNav.Section.allCases.map(\.title) == ["Hoje", "Recentes", "Livros", "Ações"])
     }
 
