@@ -16,9 +16,16 @@ public typealias MarkdownPlatformScrollView = UIScrollView
 /// wrapped in somebody else's `NSScrollView`.
 public struct MarkdownScrollViewSink {
     public let attach: @MainActor (MarkdownPlatformScrollView) -> Void
+    /// Asked once the reader lands in a window: may it take the keyboard?
+    /// A split's new pane mounts after the shell already moved the focus
+    /// to it (its focus call found no view), so the pane claims it here.
+    /// Nil: the reader never grabs the keyboard by itself.
+    public let shouldAutoFocus: (@MainActor () -> Bool)?
 
-    public init(attach: @escaping @MainActor (MarkdownPlatformScrollView) -> Void) {
+    public init(attach: @escaping @MainActor (MarkdownPlatformScrollView) -> Void,
+                shouldAutoFocus: (@MainActor () -> Bool)? = nil) {
         self.attach = attach
+        self.shouldAutoFocus = shouldAutoFocus
     }
 }
 

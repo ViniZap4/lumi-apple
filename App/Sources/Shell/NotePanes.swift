@@ -344,10 +344,15 @@ struct SecondaryNotePane: View {
                     onTableEdit: canEdit ? { appState.applyPaneTableRequest($0, leaf: leaf, path: path) } : nil
                 )
                 .lumiReveal(trigger: path)
-                .environment(\.markdownScrollViewSink, MarkdownScrollViewSink { scroll in
+                .environment(\.markdownScrollViewSink, MarkdownScrollViewSink(attach: { scroll in
                     reader.attach(scrollView: scroll)
                     appState.paneReaders[leaf] = reader
-                })
+                }, shouldAutoFocus: {
+                    // The split moved the keyboard here before this reader
+                    // existed: claim it now (only the focused pane, never
+                    // under an overlay, never from a pane's editor).
+                    appState.readerMayTakeFocus(leaf)
+                }))
                 .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })
@@ -599,7 +604,9 @@ extension AppState {
     /// Keys in a focused secondary reader.
     func performSecondaryReader(_ action: ShellAction, leaf: PaneLeafID) -> Bool {
         if performShared(action) { return true }
-        let c = paneReaders[leaf] ?? readCoordinator
+        // Not the primary's reader: a pane still mounting has nothing to
+        // scroll yet, and its keys must not scroll the pane beside it.
+        guard let c = paneReaders[leaf] else { return paneReaderPending(action, leaf: leaf) }
         let view = c.scrollView
         switch action {
         case let .move(n): c.glide(by: CGFloat(22 * n))
@@ -623,6 +630,33 @@ extension AppState {
             if !MarkdownReading.copySelection(in: view) { showToast("select text to copy") }
         default: return false
         }
+        return true
+    }
+
+    /// Keys for a reader pane that has not mounted yet: the pane-level
+    /// verbs still work; reading verbs wait for the view (swallowed).
+    private func paneReaderPending(_ action: ShellAction, leaf: PaneLeafID) -> Bool {
+        switch action {
+        case .edit: setPaneView(leaf, preferences.editMode == .live ? .live : .source)
+        case .close: closeLeaf(leaf)
+        case .explore: openFloatingExplorer()
+        case .books: openFloatingExplorer(level: .books)
+        case .move, .halfPage, .page, .top, .bottom, .nextHeading, .prevHeading,
+             .find, .nextMatch, .prevMatch, .clearOrBack, .parent, .hover, .follow, .open, .yank:
+            break
+        default: return false
+        }
+        return true
+    }
+
+    /// A pane's reader that just mounted may take the keyboard when its
+    /// pane is the focused one, no overlay is up, and no text field (an
+    /// editor, the command line) holds it.
+    func readerMayTakeFocus(_ leaf: PaneLeafID) -> Bool {
+        guard leaf != primaryLeaf, editorMayTakeFocus(leaf), paneView(leaf) == .reading else { return false }
+        #if canImport(AppKit)
+        if let text = NSApp.keyWindow?.firstResponder as? NSText, text.isEditable { return false }
+        #endif
         return true
     }
 }

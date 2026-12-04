@@ -38,6 +38,21 @@ final class MarkdownDocumentNSTextView: NSTextView {
         return ok
     }
 
+    /// Host policy for taking the keyboard on mount (`MarkdownScrollViewSink`).
+    var shouldAutoFocus: (@MainActor () -> Bool)?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        guard window != nil, shouldAutoFocus != nil else { return }
+        // Next turn: the host decides at the moment of the grab (the user
+        // may have moved on while the pane was mounting).
+        DispatchQueue.main.async { [weak self] in
+            guard let self, let window = self.window, let allows = self.shouldAutoFocus, allows(),
+                  window.firstResponder !== self else { return }
+            window.makeFirstResponder(self)
+        }
+    }
+
     override func scrollWheel(with event: NSEvent) {
         onInteraction?()
         super.scrollWheel(with: event)
@@ -555,6 +570,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     }
 
     func attachSink(_ sink: MarkdownScrollViewSink?) {
+        textView.shouldAutoFocus = sink?.shouldAutoFocus
         guard let sink, attachedSink !== scrollView else { return }
         attachedSink = scrollView
         sink.attach(scrollView)
