@@ -1,0 +1,31 @@
+# ~/.config/lumi/books.yaml — lumi book registry. Format: SPEC-LIVROS §2.3.
+version: 1
+active: null
+books:
+  - id: 0192f7a1-3b4c-7d5e-8f60-718293a4b5c6
+    name: "Trabalho"
+    kind: bound
+    server_url: "https://lumi.work.com"
+    account: "alice"
+    vault_id: 8c5a1d9f-2e3b-4c4d-9e5f-6a7b8c9d0e1f
+    path: "~/notes/work"
+    sort: 10
+    added_at: 2026-11-22T10:00:00Z
+    last_opened_at: null
+    placement: "sync"
+    disclosure:
+      server: "https://lumi.work.com"
+      at: 2026-12-06T12:00:00Z
+      files: 120
+      bytes: 345678
+  - id: 1f2e3d4c-5b6a-4978-8a9b-0c1d2e3f4a5b
+    name: "Diário"
+    kind: local
+    server_url: null
+    account: null
+    vault_id: null
+    path: "~/Documents/Diário"
+    sort: 20
+    added_at: 2026-11-20T08:30:00Z
+    last_opened_at: null
+    placement: "local"

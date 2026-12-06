@@ -77,6 +77,14 @@ public enum BooksFile {
                 out.append("    sort: \(b.sort)")
                 out.append("    added_at: \(timestamp(b.addedAt))")
                 out.append("    last_opened_at: \(b.lastOpenedAt.map(timestamp) ?? "null")")
+                if let p = b.placement, !p.isEmpty { out.append("    placement: \(quoted(p))") }
+                if let d = b.disclosure {
+                    out.append("    disclosure:")
+                    out.append("      server: \(d.server.map(quoted) ?? "null")")
+                    out.append("      at: \(timestamp(d.at))")
+                    out.append("      files: \(d.files)")
+                    out.append("      bytes: \(d.bytes)")
+                }
             }
         }
         return out.joined(separator: "\n") + "\n"
@@ -187,7 +195,8 @@ public enum BooksFile {
             }
             guard current != nil else { continue }
             if let (key, value) = try splitKV(item, line: idx + 1) {
-                current?[key] = value
+                // Lines nested under `disclosure:` (indent > 4) are stored as `disclosure.<key>`.
+                current?[indent > 4 ? "disclosure.\(key)" : key] = value
             }
         }
         flush()
@@ -216,12 +225,24 @@ public enum BooksFile {
                 path: row["path"] ?? nil,
                 sort: (row["sort"] ?? nil).flatMap { Int($0) } ?? (i + 1) * 10,
                 addedAt: (row["added_at"] ?? nil).flatMap(parseTimestamp) ?? Date(timeIntervalSince1970: 0),
-                lastOpenedAt: (row["last_opened_at"] ?? nil).flatMap(parseTimestamp)
+                lastOpenedAt: (row["last_opened_at"] ?? nil).flatMap(parseTimestamp),
+                placement: (row["placement"] ?? nil).flatMap { $0.isEmpty ? nil : $0 },
+                disclosure: disclosure(row)
             )
             doc.books.append(book)
         }
         doc.books.sort(by: Book.registryOrder)
         return doc
+    }
+
+    private static func disclosure(_ row: [String: String?]) -> BookDisclosure? {
+        guard let atRaw = row["disclosure.at"] ?? nil, let at = parseTimestamp(atRaw) else { return nil }
+        return BookDisclosure(
+            server: (row["disclosure.server"] ?? nil).map(ServerURL.normalizedOrRaw),
+            at: at,
+            files: (row["disclosure.files"] ?? nil).flatMap { Int($0) } ?? 0,
+            bytes: (row["disclosure.bytes"] ?? nil).flatMap { Int64($0) } ?? 0
+        )
     }
 
     /// Lowercase UUID-shaped ids so the writer can emit them bare.

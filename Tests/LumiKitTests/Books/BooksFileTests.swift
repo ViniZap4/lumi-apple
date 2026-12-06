@@ -11,6 +11,19 @@ struct BooksFileTests {
         #expect(Data(BooksFile.encode(doc).utf8) == bytes)
     }
 
+    @Test("placement and disclosure round-trip byte for byte (TUI golden)")
+    func roundTripLink() throws {
+        let bytes = try Fixtures.data("books/books.v1.link.yaml")
+        let doc = try BooksFile.decode(String(decoding: bytes, as: UTF8.self))
+        #expect(doc.books[0].placement == "sync")
+        #expect(doc.books[0].disclosure?.files == 120)
+        #expect(doc.books[0].disclosure?.bytes == 345678)
+        #expect(doc.books[0].disclosure?.server == "https://lumi.work.com")
+        #expect(doc.books[1].placement == "local")
+        #expect(doc.books[1].disclosure == nil)
+        #expect(Data(BooksFile.encode(doc).utf8) == bytes)
+    }
+
     @Test("empty fixture round-trips byte for byte")
     func roundTripEmpty() throws {
         let bytes = try Fixtures.data("books/books.v1.empty.yaml")

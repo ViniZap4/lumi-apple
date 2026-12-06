@@ -28,6 +28,11 @@ public struct Book: Sendable, Hashable, Identifiable, Codable {
     public var sort: Int
     public var addedAt: Date
     public var lastOpenedAt: Date?
+    /// Where the book's files live relative to the server (SPEC-LIVROS-SERVIDORES
+    /// §3.1). Written only when set; preserved verbatim.
+    public var placement: String?
+    /// The accepted first-upload disclosure (§3.4); counts only.
+    public var disclosure: BookDisclosure?
 
     public init(
         id: String,
@@ -39,7 +44,9 @@ public struct Book: Sendable, Hashable, Identifiable, Codable {
         path: String? = nil,
         sort: Int,
         addedAt: Date,
-        lastOpenedAt: Date? = nil
+        lastOpenedAt: Date? = nil,
+        placement: String? = nil,
+        disclosure: BookDisclosure? = nil
     ) {
         self.id = id
         self.name = name
@@ -51,6 +58,8 @@ public struct Book: Sendable, Hashable, Identifiable, Codable {
         self.sort = sort
         self.addedAt = addedAt
         self.lastOpenedAt = lastOpenedAt
+        self.placement = placement
+        self.disclosure = disclosure
     }
 
     /// Account key this book syncs through, when bound.
@@ -68,6 +77,21 @@ public struct Book: Sendable, Hashable, Identifiable, Codable {
     public static func registryOrder(_ a: Book, _ b: Book) -> Bool {
         if a.sort != b.sort { return a.sort < b.sort }
         return Array(a.id.utf8).lexicographicallyPrecedes(Array(b.id.utf8))
+    }
+}
+
+/// The `disclosure` block of a book entry in books.yaml.
+public struct BookDisclosure: Sendable, Hashable, Codable {
+    public var server: String?
+    public var at: Date
+    public var files: Int
+    public var bytes: Int64
+
+    public init(server: String?, at: Date, files: Int, bytes: Int64) {
+        self.server = server
+        self.at = at
+        self.files = files
+        self.bytes = bytes
     }
 }
 
