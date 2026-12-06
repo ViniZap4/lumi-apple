@@ -417,7 +417,7 @@ struct CommandPalette: View {
         }
         cmd("new-book", L("palette.cmd.new_book"), aliases: "create book vault") { appState.showNewBook = true }
         cmd("link-folder", L("palette.cmd.link_folder"), aliases: "local folder open add") { appState.showLinkFolder = true }
-        cmd("manage-books", L("palette.cmd.manage_books"), aliases: "books remove reorder") { appState.showManageBooks = true }
+        cmd("manage-books", L("palette.cmd.manage_books"), aliases: "books servers servidores livros :livros :books remove reorder") { appState.showManageBooks = true }
         cmd("add-server", L("palette.cmd.add_server"), aliases: "sign in login account") {
             appState.signInPrefill = nil
             appState.showAddServer = true

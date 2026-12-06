@@ -228,13 +228,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage Books…"
+            "value" : "Books and Servers…"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gerenciar Livros…"
+            "value" : "Livros e Servidores…"
           }
         }
       }

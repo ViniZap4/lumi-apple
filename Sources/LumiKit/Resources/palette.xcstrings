@@ -874,13 +874,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Manage books…"
+            "value" : "Books and servers…"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gerenciar livros…"
+            "value" : "Livros e servidores…"
           }
         }
       }
