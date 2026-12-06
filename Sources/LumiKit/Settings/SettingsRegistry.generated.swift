@@ -4,7 +4,7 @@
 enum SettingsRegistryData {
     static let json = #"""
 {
-  "version": 1,
+  "version": 2,
   "sections": [
     "general",
     "appearance",
@@ -675,6 +675,599 @@ enum SettingsRegistryData {
           "0": false
         }
       }
+    },
+    {
+      "id": "appearance.reading.enabled",
+      "section": "appearance",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Leitura assistida",
+        "en": "Assisted reading"
+      },
+      "help": {
+        "pt-BR": "Libera o modo de leitura (em construção).",
+        "en": "Enables the reading mode (in progress)."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.mode",
+      "section": "appearance",
+      "type": "enum",
+      "default": "focus",
+      "values": [
+        "focus",
+        "rsvp",
+        "follow",
+        "paced"
+      ],
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Modo de leitura",
+        "en": "Reading mode"
+      },
+      "help": {
+        "pt-BR": "Foco, RSVP, Voz ou Ritmo.",
+        "en": "Focus, RSVP, Voice or Pacer."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.wpm",
+      "section": "appearance",
+      "type": "int",
+      "default": 250,
+      "values": {
+        "min": 60,
+        "max": 900,
+        "step": 25
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Palavras por minuto",
+        "en": "Words per minute"
+      },
+      "help": {
+        "pt-BR": "Velocidade base da leitura assistida.",
+        "en": "Base speed of assisted reading."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.chunk",
+      "section": "appearance",
+      "type": "int",
+      "default": 1,
+      "values": {
+        "min": 1,
+        "max": 4,
+        "step": 1
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Palavras por vez",
+        "en": "Words at a time"
+      },
+      "help": {
+        "pt-BR": "Quantas palavras o RSVP mostra juntas.",
+        "en": "How many words RSVP shows together."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.pause-scale",
+      "section": "appearance",
+      "type": "float",
+      "default": 1.0,
+      "values": {
+        "min": 0,
+        "max": 2,
+        "step": 0.25
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Escala das pausas",
+        "en": "Pause scale"
+      },
+      "help": {
+        "pt-BR": "0 desliga as pausas; 2 dobra.",
+        "en": "0 turns pauses off; 2 doubles them."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.ramp",
+      "section": "appearance",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Rampa de velocidade",
+        "en": "Speed ramp"
+      },
+      "help": {
+        "pt-BR": "Começa mais devagar e acelera até o máximo.",
+        "en": "Starts slower and speeds up to the maximum."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.ramp-max",
+      "section": "appearance",
+      "type": "int",
+      "default": 375,
+      "values": {
+        "min": 100,
+        "max": 900,
+        "step": 25
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Velocidade máxima da rampa",
+        "en": "Ramp maximum speed"
+      },
+      "help": {
+        "pt-BR": "Palavras por minuto no fim da rampa.",
+        "en": "Words per minute at the end of the ramp."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.bionic",
+      "section": "appearance",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Ênfase biônica",
+        "en": "Bionic emphasis"
+      },
+      "help": {
+        "pt-BR": "Destaca o começo de cada palavra.",
+        "en": "Emphasises the start of each word."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.bionic-strength",
+      "section": "appearance",
+      "type": "float",
+      "default": 0.5,
+      "values": {
+        "min": 0.3,
+        "max": 0.7,
+        "step": 0.05
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Força da ênfase biônica",
+        "en": "Bionic strength"
+      },
+      "help": {
+        "pt-BR": "Quanto de cada palavra fica em destaque.",
+        "en": "How much of each word is emphasised."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.orp-color",
+      "section": "appearance",
+      "type": "enum",
+      "default": "accent",
+      "values": [
+        "accent",
+        "warm",
+        "cool",
+        "none"
+      ],
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Cor do ponto de fixação",
+        "en": "Fixation point colour"
+      },
+      "help": {
+        "pt-BR": "Cor da letra de fixação no RSVP.",
+        "en": "Colour of the fixation letter in RSVP."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.focus-dim",
+      "section": "appearance",
+      "type": "float",
+      "default": 0.35,
+      "values": {
+        "min": 0.2,
+        "max": 0.6,
+        "step": 0.05
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Escurecimento do foco",
+        "en": "Focus dimming"
+      },
+      "help": {
+        "pt-BR": "Quanto o texto fora do foco escurece.",
+        "en": "How much text outside the focus dims."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.focus-unit",
+      "section": "appearance",
+      "type": "enum",
+      "default": "sentence",
+      "values": [
+        "sentence",
+        "paragraph",
+        "line"
+      ],
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Unidade do foco",
+        "en": "Focus unit"
+      },
+      "help": {
+        "pt-BR": "Frase, parágrafo ou linha acesa.",
+        "en": "Sentence, paragraph or line lit."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.code",
+      "section": "appearance",
+      "type": "enum",
+      "default": "unit",
+      "values": [
+        "skip",
+        "unit",
+        "read"
+      ],
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Código na leitura",
+        "en": "Code in reading"
+      },
+      "help": {
+        "pt-BR": "Pular, ler como uma unidade ou palavra a palavra.",
+        "en": "Skip, read as one unit, or word by word."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.table",
+      "section": "appearance",
+      "type": "enum",
+      "default": "unit",
+      "values": [
+        "skip",
+        "unit",
+        "read"
+      ],
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Tabelas",
+        "en": "Tables"
+      },
+      "help": {
+        "pt-BR": "Pular, ler como uma unidade ou célula a célula.",
+        "en": "Skip, read as one unit, or cell by cell."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.font",
+      "section": "appearance",
+      "type": "enum",
+      "default": "prose",
+      "values": [
+        "prose",
+        "dyslexic",
+        "hyperlegible"
+      ],
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Fonte de leitura",
+        "en": "Reading font"
+      },
+      "help": {
+        "pt-BR": "Fonte de prosa, OpenDyslexic ou Atkinson.",
+        "en": "Prose font, OpenDyslexic or Atkinson."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.line-mask",
+      "section": "appearance",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Máscara de linhas",
+        "en": "Line mask"
+      },
+      "help": {
+        "pt-BR": "Mostra só 3 linhas por vez.",
+        "en": "Shows only 3 lines at a time."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.tts.voice",
+      "section": "appearance",
+      "type": "string",
+      "default": "auto",
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Voz",
+        "en": "Voice"
+      },
+      "help": {
+        "pt-BR": "Voz do sistema; auto escolhe pelo idioma.",
+        "en": "System voice; auto picks by language."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.tts.rate",
+      "section": "appearance",
+      "type": "float",
+      "default": 1.0,
+      "values": {
+        "min": 0.6,
+        "max": 2.0,
+        "step": 0.1
+      },
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Velocidade da voz",
+        "en": "Voice rate"
+      },
+      "help": {
+        "pt-BR": "Velocidade da leitura em voz alta.",
+        "en": "Speed of reading aloud."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.tts.remote",
+      "section": "appearance",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web"
+      ],
+      "label": {
+        "pt-BR": "Vozes remotas",
+        "en": "Remote voices"
+      },
+      "help": {
+        "pt-BR": "O navegador pode enviar o texto ao fabricante.",
+        "en": "The browser may send the text to its vendor."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.tts.list-cues",
+      "section": "appearance",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple"
+      ],
+      "label": {
+        "pt-BR": "Avisar itens de lista",
+        "en": "Announce list items"
+      },
+      "help": {
+        "pt-BR": "Fala \"item\" antes de cada item de lista.",
+        "en": "Says \"item\" before each list item."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.tts.command",
+      "section": "appearance",
+      "type": "string",
+      "default": "",
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Comando de voz",
+        "en": "Voice command"
+      },
+      "help": {
+        "pt-BR": "Comando externo (say, espeak); o texto vai pela entrada padrão.",
+        "en": "External command (say, espeak); text goes to stdin."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.reading.confirm-resume",
+      "section": "appearance",
+      "type": "bool",
+      "default": true,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Perguntar ao continuar",
+        "en": "Ask before resuming"
+      },
+      "help": {
+        "pt-BR": "Oferece continuar de onde parou.",
+        "en": "Offers to continue where you stopped."
+      },
+      "legacy": {},
+      "legacy_map": null
     },
     {
       "id": "editor.vim",
