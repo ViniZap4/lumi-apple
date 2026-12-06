@@ -18,6 +18,8 @@ struct SettingsSheet: View {
     @FocusState private var rootFocused: Bool
     @FocusState private var searchFocused: Bool
     @State private var pickSignOut = false
+    /// The row whose panel has the keyboard (Enter on it; Esc returns).
+    @State private var innerID: String?
 
     var body: some View {
         Group {
@@ -92,7 +94,7 @@ struct SettingsSheet: View {
 
     private func handle(_ press: KeyPress, _ model: SettingsScreenModel) -> KeyPress.Result {
         // Never inside a text field (the search field has its own handlers).
-        guard !searchFocused else { return .ignored }
+        guard !searchFocused, innerID == nil else { return .ignored }
         let mods = press.modifiers
         if mods.contains(.command) || mods.contains(.option) { return .ignored }
         let key: SettingsKey
@@ -123,12 +125,37 @@ struct SettingsSheet: View {
             dismiss()
         case .beginSearch:
             searchFocused = true
-        case .editString, .openList:
-            break
+        case let .editString(id), let .openList(id), let .openPanel(id):
+            enterInner(id)
+        case .palette:
+            leave { appState.openPalette() }
+        case .cmdline:
+            leave { appState.openPalette(commands: true) }
+        case .help:
+            leave { appState.showHelp = true }
         case let .runAction(id):
             run(action: id, model)
         }
         return .handled
+    }
+
+    /// Closes the sheet, then runs `then` (the palette, the help and the
+    /// command line live under the sheet).
+    private func leave(_ then: @escaping @MainActor () -> Void) {
+        dismiss()
+        Task { @MainActor in then() }
+    }
+
+    /// Hands the keyboard to the panel of a row (`.vimrc`, escape sequences,
+    /// the AI and calendar panels, a string field). Esc returns to the list.
+    private func enterInner(_ id: String) {
+        innerID = id
+        rootFocused = false
+    }
+
+    private func exitInner() {
+        innerID = nil
+        rootFocused = true
     }
 
     /// Control chords arrive as control characters (`⌃R` is U+0012); fold
@@ -307,11 +334,15 @@ struct SettingsSheet: View {
                         if let row = model.registry.byID[id] {
                             SettingRowCard(model: model, row: row, index: i, showSection: !model.query.isEmpty,
                                            reduceMotion: reduceMotion, runAction: { run(action: $0, model) },
-                                           takeFocus: { rootFocused = true })
+                                           takeFocus: { rootFocused = true },
+                                           inner: innerID == id, exitInner: exitInner)
+                                .id(id)
+                        } else if model.isExtra(id) {
+                            ExtraRowCard(model: model, id: id, index: i, inner: innerID == id, exitInner: exitInner,
+                                         takeFocus: { rootFocused = true }, enter: { enterInner(id) })
                                 .id(id)
                         }
                     }
-                    if model.query.isEmpty, let sec = model.currentSection { extras(sec) }
                 }
                 .padding(28)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -351,25 +382,6 @@ struct SettingsSheet: View {
             }
         }
         .padding(.bottom, 4)
-    }
-
-    /// What lives in a section without a registry row of its own.
-    @ViewBuilder
-    private func extras(_ section: String) -> some View {
-        switch section {
-        case "appearance":
-            ThemeRow()
-        case "privacy":
-            Hairline()
-            CalendarSettingsView()
-        case "ai":
-            Hairline()
-            InAppAISettingsSection()
-            Hairline()
-            AIAgentsSettingsView()
-        default:
-            EmptyView()
-        }
     }
 
     // MARK: Footer
@@ -425,6 +437,8 @@ private struct SettingRowCard: View {
     let reduceMotion: Bool
     let runAction: (String) -> Void
     let takeFocus: () -> Void
+    let inner: Bool
+    let exitInner: () -> Void
 
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
@@ -448,6 +462,7 @@ private struct SettingRowCard: View {
             .fill(theme.accent.opacity(flash ? 0.18 : 0)).allowsHitTesting(false))
         .contentShape(Rectangle())
         .onTapGesture { model.focusOption(index); takeFocus() }
+        .keyboardHandoff(active: inner, exit: exitInner)
         .onChange(of: model.flashTick) { _, _ in
             guard model.flashID == row.id else { return }
             // The remote-edit flash; Reduce Motion removes it.
@@ -597,6 +612,80 @@ private struct SettingRowCard: View {
         }
     }
 }
+
+/// A row with no registry row: the theme (cycles on `l`), the calendar feed
+/// and the AI panels (Enter hands them the keyboard, Esc takes it back).
+private struct ExtraRowCard: View {
+    let model: SettingsScreenModel
+    let id: String
+    let index: Int
+    let inner: Bool
+    let exitInner: () -> Void
+    let takeFocus: () -> Void
+    let enter: () -> Void
+    @Environment(\.theme) private var theme
+
+    private var focused: Bool { model.focus == .options && model.optionIndex == index }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            switch id {
+            case "x.theme": ThemeRow()
+            case "x.calendar": CalendarSettingsView()
+            case "x.ai.inapp": InAppAISettingsSection()
+            case "x.ai.agents": AIAgentsSettingsView()
+            default: EmptyView()
+            }
+            if focused && !inner && id != "x.theme" {
+                Text(L("settings.screen.enter_panel"))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(theme.accent)
+            }
+        }
+        .padding(2)
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .stroke(focused ? theme.accent.opacity(0.85) : Color.clear, lineWidth: 1.25))
+        .contentShape(Rectangle())
+        .onTapGesture { model.focusOption(index); takeFocus() }
+        .keyboardHandoff(active: inner, exit: exitInner)
+    }
+}
+
+extension View {
+    /// Moves the key view into this row while `active` and maps Esc to `exit`.
+    func keyboardHandoff(active: Bool, exit: @escaping () -> Void) -> some View {
+        background(KeyViewHandoff(active: active)).onExitCommand(perform: exit)
+    }
+}
+
+#if canImport(AppKit)
+import AppKit
+
+/// Asks the window to make the next key view after this anchor first
+/// responder, so the controls of the row's panel take the keyboard.
+private struct KeyViewHandoff: NSViewRepresentable {
+    let active: Bool
+
+    func makeNSView(context: Context) -> NSView { NSView() }
+
+    func updateNSView(_ view: NSView, context: Context) {
+        guard active else { context.coordinator.handed = false; return }
+        guard !context.coordinator.handed else { return }
+        context.coordinator.handed = true
+        DispatchQueue.main.async { [weak view] in
+            guard let view, let window = view.window else { return }
+            if let next = view.nextValidKeyView ?? view.superview?.nextValidKeyView {
+                window.makeFirstResponder(next)
+            }
+        }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+    final class Coordinator { var handed = false }
+}
+#else
+private struct KeyViewHandoff: View { let active: Bool; var body: some View { EmptyView() } }
+#endif
 
 /// The theme picker: the app's colour theme has no registry row yet.
 private struct ThemeRow: View {

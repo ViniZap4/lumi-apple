@@ -1,5 +1,6 @@
 import Foundation
 import LumiKit
+import LumiUI
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -15,7 +16,18 @@ extension AppState {
     /// A fresh model per opening: the undo stack lives for one session of
     /// the screen and is cleared on close.
     func makeSettingsModel() -> SettingsScreenModel {
-        SettingsScreenModel(access: settingsAccess, lang: { L10n.current.rawValue })
+        let m = SettingsScreenModel(access: settingsAccess, lang: { L10n.current.rawValue })
+        // Rows with no registry row stay reachable by j/k (SPEC-KEYMAP §4.7).
+        m.extraRows = [
+            SettingsExtraRow(id: "x.theme", section: "appearance", cycle: { [unowned self] in
+                let all = LumiTheme.allCases
+                if let i = all.firstIndex(of: theme) { theme = all[(i + 1) % all.count] }
+            }),
+            SettingsExtraRow(id: "x.calendar", section: "privacy"),
+            SettingsExtraRow(id: "x.ai.inapp", section: "ai"),
+            SettingsExtraRow(id: "x.ai.agents", section: "ai"),
+        ]
+        return m
     }
 
     /// Opens the screen on what `input` names: `:settings [arg]` or

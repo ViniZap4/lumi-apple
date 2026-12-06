@@ -29,6 +29,34 @@ public enum SettingsEffect: Equatable, Sendable {
     case runAction(String)
     /// `l` on a list row (the view owns the editor).
     case openList(String)
+    /// Enter on an extra row that is a panel: the view hands the keyboard to it.
+    case openPanel(String)
+    /// `Space Space`, `Space ;` and `?` (SPEC-KEYMAP §4.7).
+    case palette
+    case cmdline
+    case help
+}
+
+/// The keymap command a key resolved to (the ids of `spec/vectors/keymap`).
+public struct SettingsCommand: Equatable, Sendable {
+    public var id: String?
+    public var n: Int?
+    public var pending: String?
+    public static let unbound = SettingsCommand(id: nil)
+    static func cmd(_ id: String, n: Int? = nil) -> SettingsCommand { SettingsCommand(id: id, n: n) }
+}
+
+/// A row of the screen that has no registry row (the theme, the AI panels,
+/// the calendar feed): reachable by `j`/`k` like any other. `cycle` rows
+/// change in place on `l`/Enter; the others are panels the view hands the
+/// keyboard to.
+public struct SettingsExtraRow: Sendable {
+    public var id: String
+    public var section: String
+    public var cycle: (@MainActor @Sendable () -> Void)?
+    public init(id: String, section: String, cycle: (@MainActor @Sendable () -> Void)? = nil) {
+        self.id = id; self.section = section; self.cycle = cycle
+    }
 }
 
 /// The settings screen state machine (SPEC-SETTINGS §7, SPEC-KEYMAP §4.7):
@@ -70,6 +98,10 @@ public final class SettingsScreenModel {
 
     @ObservationIgnored private var count = ""
     @ObservationIgnored private var pendingG = false
+    @ObservationIgnored private var pendingLeader = false
+    @ObservationIgnored public var extraRows: [SettingsExtraRow] = []
+    /// What the last key resolved to (the keymap vectors read it).
+    public private(set) var lastCommand: SettingsCommand = .unbound
     @ObservationIgnored private var stepCoalesce: String?
 
     public init(registry: SettingsRegistry = .shared, platform: String = "apple", access: SettingsAccess,
@@ -106,7 +138,15 @@ public final class SettingsScreenModel {
             return SettingsUI.search(registry, query: query, lang: lang(), platform: platform).filter(visibleIDs.contains)
         }
         guard let s = currentSection else { return [] }
-        return rows(in: s).map(\.id)
+        return rows(in: s).map(\.id) + extraRows.filter { $0.section == s }.map(\.id)
+    }
+
+    public func isExtra(_ id: String) -> Bool { extraRows.contains { $0.id == id } }
+
+    /// The focused id on the right, registry or extra.
+    public var focusedID: String? {
+        guard focus == .options, optionIDs.indices.contains(optionIndex) else { return nil }
+        return optionIDs[optionIndex]
     }
 
     public var focusedRow: SettingRow? {
@@ -351,6 +391,10 @@ public final class SettingsScreenModel {
             if !optionIDs.isEmpty { focus = .options; optionIndex = 0 }
             return .none
         case .options:
+            if let id = focusedID, let extra = extraRows.first(where: { $0.id == id }) {
+                if let cycle = extra.cycle { cycle(); flashID = id; flashTick += 1; return .none }
+                return .openPanel(id)
+            }
             guard let row = focusedRow else { return .none }
             switch row.type {
             case "bool", "enum":
@@ -370,9 +414,11 @@ public final class SettingsScreenModel {
         }
     }
 
-    /// Feeds one key. Never call it while a text field has focus.
+    /// Feeds one key. Never call it while a text field has focus. The
+    /// command the key resolved to is left in `lastCommand`.
     @discardableResult
     public func press(_ key: SettingsKey) -> SettingsEffect {
+        lastCommand = .unbound
         // The inline confirm swallows everything until answered.
         if pendingReset != nil {
             switch key {
@@ -381,52 +427,80 @@ public final class SettingsScreenModel {
             }
             return .none
         }
-        if case .char(let c) = key, c.isNumber, !(c == "0" && count.isEmpty), !stepperOpen {
-            count.append(c); pendingG = false
+        // The leader: `Space Space` opens the palette, `Space ;` the command line.
+        if pendingLeader {
+            pendingLeader = false
+            switch key {
+            case .char(" "): lastCommand = .cmd("palette.open"); return .palette
+            case .char(";"): lastCommand = .cmd("cmdline.open"); return .cmdline
+            default: return .none
+            }
+        }
+        if case .char(" ") = key, !stepperOpen {
+            pendingLeader = true
+            count = ""; pendingG = false
+            lastCommand = SettingsCommand(id: "pending", pending: "Space")
             return .none
         }
-        if case .char("g") = key {
-            if pendingG { pendingG = false; count = ""; jump(top: true); return .none }
+        if case .char(let c) = key, c.isNumber, !(c == "0" && count.isEmpty), !stepperOpen {
+            count.append(c); pendingG = false
+            lastCommand = SettingsCommand(id: "pending", pending: count)
+            return .none
+        }
+        if case .char("g") = key, !stepperOpen {
+            if pendingG { pendingG = false; count = ""; jump(top: true); lastCommand = .cmd("cursor.top"); return .none }
             pendingG = true
+            lastCommand = SettingsCommand(id: "pending", pending: "g")
             return .none
         }
         pendingG = false
         if stepperOpen {
+            func stepBy(_ n: Int) {
+                lastCommand = .cmd("settings.step", n: n)
+                if let r = focusedRow { step(n, row: r) }
+            }
             switch key {
-            case .char("h"), .left, .char("-"): if let r = focusedRow { step(-1, row: r) }
-            case .char("l"), .right, .char("+"), .char("="): if let r = focusedRow { step(1, row: r) }
-            case .char("H"): if let r = focusedRow { step(-10, row: r) }
-            case .char("L"): if let r = focusedRow { step(10, row: r) }
-            case .enter, .escape: closeStepper()
-            case .char("u"): closeStepper(); undo()
-            case .ctrl("r"): closeStepper(); redo()
+            case .char("h"), .left, .char("-"): stepBy(-1)
+            case .char("l"), .right, .char("+"), .char("="): stepBy(1)
+            case .char("H"): stepBy(-10)
+            case .char("L"): stepBy(10)
+            case .enter, .escape: lastCommand = key == .escape ? .cmd("settings.back") : .cmd("settings.change"); closeStepper()
+            case .char("u"): lastCommand = .cmd("settings.undo"); closeStepper(); undo()
+            case .ctrl("r"): lastCommand = .cmd("settings.redo"); closeStepper(); redo()
             default: break
             }
             return .none
         }
         switch key {
-        case .char("j"), .down: move(take())
-        case .char("k"), .up: move(-take())
-        case .char("G"): count = ""; jump(top: false)
-        case .ctrl("d"): move(8 * take())
-        case .ctrl("u"): move(-8 * take())
+        case .char("j"), .down:
+            let n = take(); lastCommand = .cmd("cursor.down", n: n); move(n)
+        case .char("k"), .up:
+            let n = take(); lastCommand = .cmd("cursor.up", n: n); move(-n)
+        case .char("G"): count = ""; lastCommand = .cmd("cursor.bottom"); jump(top: false)
+        case .ctrl("d"): let n = take(); lastCommand = .cmd("scroll.half", n: 1); move(8 * n)
+        case .ctrl("u"): let n = take(); lastCommand = .cmd("scroll.half", n: -1); move(-8 * n)
         case .char("h"), .left:
             count = ""
+            lastCommand = .cmd("settings.sections.focus")
             if focus == .options { focus = .sections }
         case .char("l"), .right, .enter:
             count = ""
+            lastCommand = .cmd("settings.change")
             return change()
-        case .char("/"): count = ""; searching = true; return .beginSearch
-        case .char("n"): stepMatch(take())
-        case .char("N"): stepMatch(-take())
-        case .char("u"): count = ""; undo()
-        case .ctrl("r"): count = ""; redo()
-        case .char("R"): count = ""; requestReset()
+        case .char("/"): count = ""; searching = true; lastCommand = .cmd("explorer.filter"); return .beginSearch
+        case .char("n"): lastCommand = .cmd("explorer.match.next"); stepMatch(take())
+        case .char("N"): lastCommand = .cmd("explorer.match.prev"); stepMatch(-take())
+        case .char("u"): count = ""; lastCommand = .cmd("settings.undo"); undo()
+        case .ctrl("r"): count = ""; lastCommand = .cmd("settings.redo"); redo()
+        case .char("R"): count = ""; lastCommand = .cmd("settings.reset"); requestReset()
+        case .char("?"): count = ""; lastCommand = .cmd("help.open"); return .help
         case .tab, .shiftTab:
             // Scopes beyond the device arrive with S3/S4: nothing to cycle yet.
             count = ""
+            lastCommand = .cmd("settings.scope", n: key == .tab ? 1 : -1)
         case .escape:
             count = ""
+            lastCommand = .cmd("settings.back")
             if !query.isEmpty { setQuery(""); focus = .options; searching = false }
             else if focus == .options { focus = .sections }
             else { return .close }
