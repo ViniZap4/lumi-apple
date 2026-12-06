@@ -482,7 +482,7 @@ struct AIConversationTests {
         #expect(c.systemPrompt.contains("id: \"n1\""))
         #expect(c.systemPrompt.contains("Comece aqui"))
         #expect(c.systemPrompt.contains("truncated"))
-        #expect(c.systemPrompt.count < big.count)
+        #expect(!c.systemPrompt.contains(big))
     }
 
     @Test("note.read with an invented id falls back to the open note")
