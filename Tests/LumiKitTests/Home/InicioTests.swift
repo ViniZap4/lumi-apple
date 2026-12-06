@@ -154,43 +154,24 @@ struct InicioTests {
         #expect(Set(fewer.map(\.bookID)) == ["b0"])
     }
 
-    @Test("keyboard: j/k (counts) cross sections, gg/G the ends, Tab cycles non-empty sections, n/N wrap")
+    @Test("keyboard (HOME3): one list, books then filtered recents; j/k, gg/G, n/N")
     func nav() {
-        var counts: [InicioNav.Section: Int] = [.hoje: 0, .recentes: 3, .livros: 2, .acoes: InicioAction.allCases.count]
+        let counts: [InicioNav.Section: Int] = [.livros: 2, .recentes: 3]
         var n = InicioNav.start(counts)
-        #expect(n.section == .recentes)
-        n.move(1, counts); n.move(2, counts)
         #expect(n == InicioNav(section: .livros, index: 0))
+        n.move(1, counts); n.move(1, counts)
+        #expect(n == InicioNav(section: .recentes, index: 0))
         n.move(-9, counts)
-        #expect(n == InicioNav(section: .recentes, index: 0))
+        #expect(n == InicioNav(section: .livros, index: 0))
         n.bottom(counts)
-        #expect(n == InicioNav(section: .acoes, index: InicioAction.allCases.count - 1))
+        #expect(n == InicioNav(section: .recentes, index: 2))
         n.move(5, counts)
-        #expect(n.section == .acoes)
+        #expect(n == InicioNav(section: .recentes, index: 2))
         n.top(counts)
-        #expect(n == InicioNav(section: .recentes, index: 0))
         n.cycleItem(-1, counts)
-        #expect(n.section == .acoes) // N wraps to the last item
+        #expect(n == InicioNav(section: .recentes, index: 2)) // N wraps to the last item
         n.cycleItem(1, counts)
-        #expect(n == InicioNav(section: .recentes, index: 0))
-        n.cycle(1, counts)
-        #expect(n.section == .livros)
-        n.cycle(1, counts)
-        #expect(n.section == .acoes)
-        n.cycle(1, counts)
-        #expect(n.section == .recentes) // Hoje is empty: skipped
-        n.cycle(-1, counts)
-        #expect(n.section == .acoes)
-        counts[.hoje] = 4
-        n.cycle(1, counts)
-        #expect(n.section == .hoje)
-        n.index = 3
-        counts[.hoje] = 2
-        n.clamp(counts)
-        #expect(n.index == 1)
-        counts[.hoje] = 0
-        n.clamp(counts)
-        #expect(n.section == .recentes && n.index == 0)
+        #expect(n == InicioNav(section: .livros, index: 0))
         #expect(InicioAction.allCases.map(\.title) == ["Nova nota", "Agenda", "Calendário", "Hoje", "Paleta", "Buscar"])
     }
 

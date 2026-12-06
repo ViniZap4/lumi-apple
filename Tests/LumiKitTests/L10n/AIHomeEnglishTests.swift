@@ -34,14 +34,14 @@ import Testing
             #expect(LaunchTarget.last.label == "Last opened note")
             #expect(BookOpenTarget.lastNote.label == "Last note, as it was")
             #expect(InicioAction.newNote.title == "New note")
-            #expect(InicioNav.Section.allCases.map(\.title) == ["Today", "Recent", "Books", "Actions"])
+            #expect(InicioNav.Section.allCases.map(\.title) == ["Books", "Recent", "Today", "Actions"])
             let labels = InicioMenu.entries(.livros).map(\.label)
-            #expect(labels == ["Open the book", "Recent from this book"])
+            #expect(labels == ["Open the book", "Open beside"])
             #expect(BooksShelf.notes(1) == "1 note")
             #expect(BooksShelf.notes(42) == "42 notes")
         }
         #expect(BooksShelf.notes(42) == "42 notas")
-        #expect(InicioNav.Section.allCases.map(\.title) == ["Hoje", "Recentes", "Livros", "Ações"])
+        #expect(InicioNav.Section.allCases.map(\.title) == ["Livros", "Recentes", "Hoje", "Ações"])
     }
 
     @Test func aiLabelsInEnglish() {

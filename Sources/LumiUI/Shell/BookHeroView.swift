@@ -91,10 +91,12 @@ public struct DenseBookRow: View {
     let selected: Bool
     let isOpen: Bool
     let key: String?
+    let account: String
     @Environment(\.theme) private var theme
 
     public init(name: String, badge: String, when: String, symbol: String = "book.closed", selected: Bool,
-                isOpen: Bool = false, key: String? = nil) {
+                isOpen: Bool = false, key: String? = nil, account: String = "") {
+        self.account = account
         self.name = name
         self.badge = badge
         self.when = when
@@ -119,7 +121,8 @@ public struct DenseBookRow: View {
                 Text(L("books.hero.open")).font(ShellFont.small).foregroundStyle(theme.primary)
             }
             Spacer(minLength: 12)
-            Text(badge).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1)
+            if !account.isEmpty { Text(account).font(ShellFont.small).foregroundStyle(ramp.ink4).lineLimit(1) }
+            if !badge.isEmpty { Text(badge).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1) }
             Text(when).font(ShellFont.small).foregroundStyle(ramp.ink3)
                 .frame(width: 76, alignment: .trailing)
             if let key {
@@ -203,7 +206,7 @@ public struct BookBackdropInfo: Equatable {
 public struct BookBackdropView: View {
     /// What a way out does (the host wires it).
     public enum Way: String, CaseIterable, Sendable {
-        case explorer, inicio, books, create, palette, help
+        case explorer, inicio, books, create, palette, help, search
     }
 
     let info: BookBackdropInfo
@@ -219,6 +222,13 @@ public struct BookBackdropView: View {
 
     /// Keys and labels of the ways out, in order (spec order). An empty
     /// book's `a` has its own line above.
+    public static var inicioWays: [(Way, String, String)] {
+        [
+            (.explorer, "-", L("books.ways.explorer")), (.books, "gb", L("books.ways.books")), (.palette, "␣", L("books.keys.commands")),
+            (.search, "/", L("books.ways.search")), (.help, "?", L("books.keys.shortcuts")),
+        ]
+    }
+
     public static var ways: [(Way, String, String)] {
         [
             (.explorer, "-", L("books.ways.explorer")), (.inicio, "Esc", L("books.ways.home")), (.books, "gb", L("books.ways.books")),
@@ -288,9 +298,24 @@ public struct BookBackdropView: View {
         .foregroundStyle(ramp.ink3)
     }
 
-    private var waysLine: some View {
+    private var waysLine: some View { WaysOutLine(ways: Self.ways, onWay: onWay) }
+}
+
+/// The one line of ways out, shared by the book backdrop and Início
+/// (SPEC-PARTE2 §2.1 HOME3): a key cap and a label per way, each a button.
+public struct WaysOutLine: View {
+    let ways: [(BookBackdropView.Way, String, String)]
+    let onWay: ((BookBackdropView.Way) -> Void)?
+    @Environment(\.theme) private var theme
+
+    public init(ways: [(BookBackdropView.Way, String, String)], onWay: ((BookBackdropView.Way) -> Void)? = nil) {
+        self.ways = ways
+        self.onWay = onWay
+    }
+
+    public var body: some View {
         HStack(spacing: 14) {
-            ForEach(Self.ways, id: \.0) { way, key, label in
+            ForEach(ways, id: \.0) { way, key, label in
                 Button { onWay?(way) } label: {
                     HStack(spacing: 5) {
                         KeyCap(key)

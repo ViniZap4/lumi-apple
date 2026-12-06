@@ -21,7 +21,7 @@ struct BookHome: View {
             case .create:
                 appState.openFloatingExplorer()
                 appState.beginCreate()
-            case .palette: appState.openPalette()
+            case .palette, .search: appState.openPalette()
             case .help: appState.showHelp = true
             }
         }

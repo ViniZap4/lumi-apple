@@ -3720,6 +3720,23 @@
           }
         }
       }
+    },
+    "books.ways.search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "search"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "buscar"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -30,12 +30,12 @@ struct InicioKeyboardTests {
         #expect(Self.route([Self.c("g")]) == .pending)
     }
 
-    @Test("Tab / Shift-Tab, x, b, o, r, -, q")
+    @Test("t, o, r, -, q; HOME3 dropped Tab, x, b")
     func own() {
-        #expect(Self.route([.key(.tab)]) == .section(1))
-        #expect(Self.route([.key(.tab)], shift: true) == .section(-1))
-        #expect(Self.route([Self.c("x")]) == .toggle)
-        #expect(Self.route([Self.c("b")]) == .recentsBook)
+        #expect(Self.route([.key(.tab)]) == nil)
+        #expect(Self.route([Self.c("t")]) == .agenda)
+        #expect(Self.route([Self.c("a")]) == .shell(.create))
+        #expect(Self.route([Self.c("x")]) != .agenda)
         #expect(Self.route([Self.c("o")]) == .split)
         #expect(Self.route([Self.c("r")]) == .refresh)
         #expect(Self.route([Self.c("-")]) == .explore)
@@ -48,7 +48,6 @@ struct InicioKeyboardTests {
         #expect(Self.route([Self.c("F")]) == .hints)
         #expect(Self.route([Self.c("m")]) == .menu)
         #expect(Self.route([.key(.menu)]) == .menu)
-        #expect(Self.route([Self.c("g"), Self.c("S")]) == .statusPick)
         #expect(Self.route([Self.c("S")]) == nil)
         #expect(Self.route([Self.c("e")]) == .shell(.open))
         #expect(Self.route([Self.c("i")]) == .shell(.open))
@@ -57,24 +56,17 @@ struct InicioKeyboardTests {
         #expect(Self.route([KeyStroke("m", command: true)]) == nil)
     }
 
-    @Test("gS only right after g (the chord times out)")
-    func gSTimeout() {
-        var km = ShellKeymap()
-        _ = InicioKeys.route(Self.c("g"), shift: false, keymap: &km, now: 0)
-        #expect(InicioKeys.route(Self.c("S"), shift: false, keymap: &km, now: 5) == nil)
-    }
-
     // MARK: Cursor
 
     static let ids: [InicioNav.Section: [String]] = [
         .hoje: ["h1", "h2"], .recentes: ["r1", "r2", "r3"], .livros: ["b1"], .acoes: ["newNote", "agenda"],
     ]
 
-    @Test("untouched: the first row, even when Hoje fills in after Recentes")
+    @Test("untouched: the first row (books come first)")
     func untouched() {
         let c = InicioCursor()
-        #expect(c.resolve([.recentes: ["r1"], .livros: ["b1"]]) == InicioNav(section: .recentes, index: 0))
-        #expect(c.resolve(Self.ids) == InicioNav(section: .hoje, index: 0))
+        #expect(c.resolve([.recentes: ["r1"], .livros: ["b1"]]) == InicioNav(section: .livros, index: 0))
+        #expect(c.resolve(Self.ids) == InicioNav(section: .livros, index: 0))
     }
 
     @Test("touched: follows its item; a vanished item keeps the row; across sections by id")
@@ -92,7 +84,7 @@ struct InicioKeyboardTests {
         #expect(c.resolve(ids) == InicioNav(section: .recentes, index: 0))
         // Recentes empty: the first section with rows.
         ids[.recentes] = []
-        #expect(c.resolve(ids).section == .hoje)
+        #expect(c.resolve(ids).section == .livros)
     }
 
     // MARK: Menus
@@ -121,8 +113,8 @@ struct InicioKeyboardTests {
         #expect(late.contains { $0.action == .linked })
         let ro = InicioMenu.entries(.hoje, entry: Self.task(), readOnly: true, today: "2026-12-03")
         #expect(ro.filter(\.disabled).map(\.action) == [.toggle, .status, .reschedule(.tomorrow), .reschedule(.nextWeek), .promote])
-        #expect(InicioMenu.entries(.recentes).map(\.action) == [.open, .split, .recentsBook])
-        #expect(InicioMenu.entries(.livros).map(\.action) == [.open, .recentsBook])
+        #expect(InicioMenu.entries(.recentes).map(\.action) == [.open, .split])
+        #expect(InicioMenu.entries(.livros).map(\.action) == [.open, .split])
         #expect(InicioMenu.entries(.acoes).isEmpty)
     }
 

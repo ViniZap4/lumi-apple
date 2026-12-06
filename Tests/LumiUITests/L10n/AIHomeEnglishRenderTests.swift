@@ -13,13 +13,10 @@ struct AIHomeEnglishRenderTests {
     @Test("Início in English")
     func inicio() throws {
         try L10n.$override.withValue(.en) {
-            let now = Date()
             let view = InicioView(
-                greeting: InicioClock.greeting(), date: InicioClock.longDate(now),
-                accounts: [InicioAccountDot(id: "ana", label: "ana@lumi.example", color: .green)],
-                today: [], todayTotal: 0, day: "2026-12-02", todayLoading: false,
-                recents: [.init(id: "1", title: "Launch plan", book: "Examples", when: InicioClock.relative(now.addingTimeInterval(-300)), kind: .markdown)],
-                groups: [], nav: InicioNav(section: .acoes, index: 0), callbacks: InicioCallbacks())
+                status: InicioStatus(label: "up to date", color: .green, books: 2, tasks: 3),
+                books: [.init(id: "ex", name: "Examples", isLocal: true, isOpen: true, when: "5 min ago", number: 1)],
+                recents: [], nav: InicioNav(section: .livros, index: 0), callbacks: InicioCallbacks())
                 .environment(\.lumiMotionPolicy, .reduced)
             #expect(InicioNav.Section.hoje.title == "Today")
             try PanesRenderTests.render(view, size: CGSize(width: 1100, height: 720), theme: .tokyoNight, name: "home-mac-en")

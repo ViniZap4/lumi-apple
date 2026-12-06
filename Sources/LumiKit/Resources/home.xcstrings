@@ -154,108 +154,6 @@
         }
       }
     },
-    "home.books.badge_local" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "local"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "local"
-          }
-        }
-      }
-    },
-    "home.books.badge_server" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "server"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "servidor"
-          }
-        }
-      }
-    },
-    "home.books.empty" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No books yet. A book is a space for notes: a folder on this Mac or a book on a server."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhum livro ainda. Um livro é um espaço de notas: uma pasta neste Mac ou um livro num servidor."
-          }
-        }
-      }
-    },
-    "home.books.last_note" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "last: %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "última: %@"
-          }
-        }
-      }
-    },
-    "home.books.link_folder" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Link folder"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Vincular pasta"
-          }
-        }
-      }
-    },
-    "home.books.new" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "New book"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Novo livro"
-          }
-        }
-      }
-    },
     "home.books.none_named" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -358,57 +256,6 @@
         }
       }
     },
-    "home.hint.book_recents" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "book's recent notes"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "recentes do livro"
-          }
-        }
-      }
-    },
-    "home.hint.books" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "books"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "livros"
-          }
-        }
-      }
-    },
-    "home.hint.open" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "open"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "abrir"
-          }
-        }
-      }
-    },
     "home.launch.home" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -507,23 +354,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "comandos"
-          }
-        }
-      }
-    },
-    "home.legend.complete" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "complete"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "concluir"
           }
         }
       }
@@ -647,23 +477,6 @@
         }
       }
     },
-    "home.legend.recents_by_book" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "recent by book"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "recentes por livro"
-          }
-        }
-      }
-    },
     "home.legend.refresh" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -711,57 +524,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "executar"
-          }
-        }
-      }
-    },
-    "home.legend.section" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "section"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "seção"
-          }
-        }
-      }
-    },
-    "home.legend.status" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "status"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "status"
-          }
-        }
-      }
-    },
-    "home.legend.today" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "today"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "hoje"
           }
         }
       }
@@ -902,40 +664,6 @@
         }
       }
     },
-    "home.menu.recents_book" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recent from this book"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recentes deste livro"
-          }
-        }
-      }
-    },
-    "home.menu.recents_only_book" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recent from this book only"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Recentes só deste livro"
-          }
-        }
-      }
-    },
     "home.menu.reopen" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1000,91 +728,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Reagendar para amanhã"
-          }
-        }
-      }
-    },
-    "home.menu.status_title" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status"
-          }
-        }
-      }
-    },
-    "home.recents.all_books" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "All books"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Todos os livros"
-          }
-        }
-      }
-    },
-    "home.recents.empty" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Notes you open show up here."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As notas que você abrir aparecem aqui."
-          }
-        }
-      }
-    },
-    "home.recents.empty_book" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No note opened in this book yet."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nenhuma nota aberta neste livro ainda."
-          }
-        }
-      }
-    },
-    "home.recents.nothing_found" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing found."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada encontrado."
           }
         }
       }
@@ -1456,23 +1099,6 @@
         }
       }
     },
-    "home.toast.actions_no_menu" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Actions have no menu: ⏎ runs them"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "As ações não têm menu: ⏎ executa"
-          }
-        }
-      }
-    },
     "home.toast.book_gone" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1524,23 +1150,6 @@
         }
       }
     },
-    "home.toast.completed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Done"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Concluída"
-          }
-        }
-      }
-    },
     "home.toast.create_book_first" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1554,40 +1163,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Crie ou vincule um livro primeiro"
-          }
-        }
-      }
-    },
-    "home.toast.date_removed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Date removed"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Data removida"
-          }
-        }
-      }
-    },
-    "home.toast.gs_today" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gS changes the status of Today's tasks"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gS muda o status das tarefas de Hoje"
           }
         }
       }
@@ -1609,160 +1184,7 @@
         }
       }
     },
-    "home.toast.only_tasks_check" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only tasks and cards can be checked here"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Só tarefas e cartões são marcados aqui"
-          }
-        }
-      }
-    },
-    "home.toast.only_tasks_status" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Only tasks and cards have a status"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Só tarefas e cartões têm status"
-          }
-        }
-      }
-    },
-    "home.toast.read_only" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Read-only: this book doesn't accept changes"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Somente leitura: este livro não aceita alterações"
-          }
-        }
-      }
-    },
-    "home.toast.reopened" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reopened"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reaberta"
-          }
-        }
-      }
-    },
-    "home.toast.rescheduled" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Rescheduled to %@"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Reagendada para %@"
-          }
-        }
-      }
-    },
-    "home.toast.status_changed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status changed"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Status alterado"
-          }
-        }
-      }
-    },
-    "home.toast.x_completes" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x completes Today's items"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "x conclui os itens de Hoje"
-          }
-        }
-      }
-    },
-    "home.today.daily_note" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Today's note"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nota de hoje"
-          }
-        }
-      }
-    },
-    "home.today.empty" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nothing for today and nothing overdue."
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Nada para hoje nem atrasado."
-          }
-        }
-      }
-    },
-    "home.today.more_in_agenda" : {
+    "home.status.tasks_today" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
@@ -1771,13 +1193,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "+%lld in the agenda"
+                  "value" : "%lld task today"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "+%lld in the agenda"
+                  "value" : "%lld tasks today"
                 }
               }
             }
@@ -1789,13 +1211,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "+%lld na agenda"
+                  "value" : "%lld tarefa hoje"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "+%lld na agenda"
+                  "value" : "%lld tarefas hoje"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld tarefas hoje"
                 }
               }
             }
@@ -1803,19 +1231,87 @@
         }
       }
     },
-    "home.today.see_agenda" : {
+    "home.books.none_yet" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "See agenda"
+            "value" : "No books yet"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ver agenda"
+            "value" : "Nenhum livro ainda"
+          }
+        }
+      }
+    },
+    "home.books.create_tail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "creates a book"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cria um livro"
+          }
+        }
+      }
+    },
+    "home.books.link_server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link a book from a server"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar um livro de um servidor"
+          }
+        }
+      }
+    },
+    "home.legend.open_beside" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "open beside"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "abrir ao lado"
+          }
+        }
+      }
+    },
+    "home.legend.new_book" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "new book"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "novo livro"
           }
         }
       }

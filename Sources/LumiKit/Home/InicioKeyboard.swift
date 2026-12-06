@@ -17,12 +17,8 @@ public enum InicioCommand: Equatable, Sendable {
     /// A motion or a key shared with the explorer (j/k, gg/G, ⌃d/⌃u, /,
     /// n/N, h, Esc, gb, g1–9, Space, `?`, `,`, `[ ]`, F…).
     case shell(ShellAction)
-    /// Tab / Shift-Tab.
-    case section(Int)
-    /// `x`: conclude the Hoje item.
-    case toggle
-    /// `b`: Recentes by book (on a Livros row: that book).
-    case recentsBook
+    /// `t`: the agenda (today's tasks).
+    case agenda
     /// `o`: the note in a vertical split.
     case split
     /// `r`: reload Hoje and Recentes.
@@ -31,8 +27,6 @@ public enum InicioCommand: Equatable, Sendable {
     case explore
     /// `m`, the menu key, Shift-F10: the row menu.
     case menu
-    /// `gS`: the status picker of a Hoje task / card.
-    case statusPick
     /// `f` / `F`: hint mode.
     case hints
     /// `q`: like Esc (clear, then back to the open book).
@@ -46,24 +40,16 @@ public enum InicioKeys {
     /// Shift modifier (Tab carries no character).
     public static func route(_ k: KeyStroke, shift: Bool, keymap: inout ShellKeymap, now: TimeInterval) -> InicioCommand? {
         if k.command || k.option { return nil }
-        if k.special == .tab {
-            keymap.reset()
-            return .section(shift ? -1 : 1)
-        }
+        // HOME3: one list, no sections: Tab is not Início's.
+        if k.special == .tab { return nil }
         if k.special == .menu {
             keymap.reset()
             return .menu
         }
         if k.special == nil, !k.control, let c = k.chars {
-            // `gS`: read before the `g` prefix is dropped.
-            if c == "S", keymap.isArmed("g", now: now) {
-                keymap.reset()
-                return .statusPick
-            }
             if keymap.pendingDisplay.isEmpty {
                 switch c {
-                case "x": return .toggle
-                case "b": return .recentsBook
+                case "t": return .agenda
                 case "o": return .split
                 case "r": return .refresh
                 case "-": return .explore
@@ -130,7 +116,7 @@ public struct InicioCursor: Equatable, Sendable {
 // MARK: - Row menu and status picker
 
 public enum InicioMenuAction: Equatable, Sendable {
-    case open, split, linked, toggle, status, promote, recentsBook
+    case open, split, linked, toggle, status, promote
     /// Reagendar (hoje / amanhã / próxima semana).
     case reschedule(QuickDate)
     /// The status picker: a status symbol, or a modifier ("" clears).
@@ -180,10 +166,9 @@ public enum InicioMenu {
             out.append(InicioMenuEntry(.promote, L("home.menu.promote"), key: "t", disabled: readOnly || !marker))
             return out
         case .recentes:
-            return [InicioMenuEntry(.open, L("home.menu.open"), key: "⏎"), InicioMenuEntry(.split, L("home.menu.open_beside"), key: "o"),
-                    InicioMenuEntry(.recentsBook, L("home.menu.recents_only_book"), key: "b")]
+            return [InicioMenuEntry(.open, L("home.menu.open"), key: "⏎"), InicioMenuEntry(.split, L("home.menu.open_beside"), key: "o")]
         case .livros:
-            return [InicioMenuEntry(.open, L("home.menu.open_book"), key: "⏎"), InicioMenuEntry(.recentsBook, L("home.menu.recents_book"), key: "b")]
+            return [InicioMenuEntry(.open, L("home.menu.open_book"), key: "⏎"), InicioMenuEntry(.split, L("home.menu.open_beside"), key: "o")]
         case .acoes:
             return []
         }

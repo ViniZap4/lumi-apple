@@ -372,7 +372,7 @@ public enum InicioAction: String, CaseIterable, Identifiable, Sendable {
 /// non-empty sections. Same contract as web and TUI.
 public struct InicioNav: Equatable, Sendable {
     public enum Section: String, CaseIterable, Sendable {
-        case hoje, recentes, livros, acoes
+        case livros, recentes, hoje, acoes
 
         public var title: String {
             switch self {
@@ -387,7 +387,7 @@ public struct InicioNav: Equatable, Sendable {
     public var section: Section
     public var index: Int
 
-    public init(section: Section = .hoje, index: Int = 0) {
+    public init(section: Section = .livros, index: Int = 0) {
         self.section = section
         self.index = index
     }
