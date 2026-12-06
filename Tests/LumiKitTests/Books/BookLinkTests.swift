@@ -280,7 +280,7 @@ struct BookLinkTests {
                 == "---\nid: b\ntitle: T\n---\nbody\n")
         #expect(try String(contentsOf: root.appendingPathComponent("has.md"), encoding: .utf8) == "---\nid: has\n---\nx\n")
         let rescanned = try LinkScan.scan(root: root)
-        #expect(LinkIDWriter.candidates(root: root, entries: rescanned.entries).count == 1)  // the loser of the x-a-b tie
+        #expect(LinkIDWriter.candidates(root: root, entries: rescanned.entries).isEmpty)  // the loser of the x-a-b tie sees the winner's id; CRLF frontmatter is recognised
         #expect(m.entries.filter { $0.path == "a.md" }.first?.sha256 == rescanned.entries.first { $0.path == "a.md" }?.sha256)
     }
 
@@ -312,12 +312,14 @@ struct BookLinkTests {
     // MARK: Flow: the disclosure gate and binding
 
     @MainActor
-    private func flow(root: URL, cache: URL, server: FakeImportServer, book: Book? = nil) -> (LinkFlow, BooksRegistry) {
+    private func flow(root: URL, cache: URL, server: FakeImportServer, book: Book? = nil,
+                      serverText: @escaping @Sendable (String) async -> String? = { _ in nil }) -> (LinkFlow, BooksRegistry) {
         let reg = BooksRegistry(fileURL: cache.appendingPathComponent("books.yaml"), defaults: UserDefaults(suiteName: UUID().uuidString)!,
                                 bookmarks: InMemoryBookmarkStore())
         let local = reg.addLocal(name: "Meu", path: root.path, bookmark: nil)!
         let f = LinkFlow(book: book ?? local, root: root, account: AccountKey(serverURL: "https://s.example", username: "alice"),
-                         api: server, registry: reg, cacheDir: cache.appendingPathComponent("jobs"), sleep: { _ in })
+                         api: server, registry: reg, cacheDir: cache.appendingPathComponent("jobs"), sleep: { _ in },
+                         serverText: serverText)
         return (f, reg)
     }
 
@@ -405,6 +407,84 @@ struct BookLinkTests {
         try await waitFor { f.phase == .report }
         #expect(await server.noteCount == 3)
         #expect(f.report?.problems.contains { $0.copyPath == "a (importado).md" } == true)
+    }
+
+    @MainActor
+    private func mergeKeepBoth(root: URL, cache: URL, _ choice: LinkResolution) async throws -> (LinkFlow, FakeImportServer) {
+        let server = FakeImportServer()
+        await server.seed(path: "a.md", raw: "---\nid: a\n---\n\nserver a\n")
+        let (f, _) = flow(root: root, cache: cache, server: server, serverText: { id in await server.notes[id]?.raw })
+        f.mode = .merge
+        f.target = LinkRemoteVault(id: "8c5a1d9f-2e3b-4c4d-9e5f-6a7b8c9d0e1f", name: "Servidor")
+        try f.scan(); f.review(); f.accept()
+        try await waitFor { f.phase == .conflicts }
+        f.chooseConflict(choice)
+        try await waitFor { f.phase == .report }
+        return (f, server)
+    }
+
+    @MainActor
+    @Test("keep_both moves the local file to (importado) with the new id and pulls the server's original")
+    func keepBothSettles() async throws {
+        let root = makeTempDir(); let cache = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: cache) }
+        writeFile(root, "a.md", "---\nid: a\n---\n\nlocal a\n")
+        let (_, server) = try await mergeKeepBoth(root: root, cache: cache, .keepBoth)
+        let mine = try String(contentsOf: root.appendingPathComponent("a (importado).md"), encoding: .utf8)
+        #expect(mine == "---\nid: a-2\n---\n\nlocal a\n")
+        #expect(try String(contentsOf: root.appendingPathComponent("a.md"), encoding: .utf8) == "---\nid: a\n---\n\nserver a\n")
+        #expect(await server.noteCount == 2)
+        #expect(!FileManager.default.fileExists(atPath: root.appendingPathComponent(".lumi/replaced").path))
+    }
+
+    @MainActor
+    @Test("keep_both moves nothing when the (importado) path is taken locally")
+    func keepBothTaken() async throws {
+        let root = makeTempDir(); let cache = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: cache) }
+        writeFile(root, "a.md", "---\nid: a\n---\n\nlocal a\n")
+        writeFile(root, "a (importado).md", "mine already\n")
+        _ = try await mergeKeepBoth(root: root, cache: cache, .keepBoth)
+        #expect(try String(contentsOf: root.appendingPathComponent("a.md"), encoding: .utf8) == "---\nid: a\n---\n\nlocal a\n")
+        let kept = try String(contentsOf: root.appendingPathComponent("a (importado).md"), encoding: .utf8)
+        #expect(kept.contains("mine already") && !kept.contains("local a"))
+    }
+
+    @MainActor
+    @Test("keep_server writes the server note whole, frontmatter included, and backs the local one up")
+    func keepServerWritesFrontmatter() async throws {
+        let root = makeTempDir(); let cache = makeTempDir()
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: cache) }
+        writeFile(root, "a.md", "---\nid: a\n---\n\nlocal a\n")
+        let (f, _) = try await mergeKeepBoth(root: root, cache: cache, .keepServer)
+        #expect(try String(contentsOf: root.appendingPathComponent("a.md"), encoding: .utf8) == "---\nid: a\n---\n\nserver a\n")
+        _ = f
+        let backups = try FileManager.default.contentsOfDirectory(atPath: root.appendingPathComponent(".lumi/replaced").path)
+        #expect(backups.count == 1)
+    }
+
+    @Test("a server note renders like the TUI: lumi keys first, rest sorted, timestamps plain")
+    func serverTextRender() {
+        let fm: AuditJSONValue = .object([
+            "tags": .array([.string("x"), .string("true")]),
+            "title": .string("Olá: mundo"),
+            "kanban-plugin": .string("board"),
+            "created_at": .string("2026-02-16T11:00:00-03:00"),
+            "updated_at": .string("2026-12-10T00:00:00Z"),
+            "publish": .bool(true),
+            "count": .number(3),
+        ])
+        let text = LinkServerText.render(path: "n/a.md", id: "a", frontmatter: fm, body: "body\n\n\n")
+        #expect(text == "---\nid: a\ntitle: \"Olá: mundo\"\ncreated_at: 2026-02-16T11:00:00-03:00\nupdated_at: 2026-12-10\ntags:\n  - x\n  - \"true\"\ncount: 3\nkanban-plugin: board\npublish: true\n---\n\nbody\n")
+        #expect(LinkServerText.render(path: "c.canvas", id: "c", frontmatter: fm, body: "{}") == "{}")
+        #expect(LinkServerText.render(path: "b.md", id: "b", frontmatter: nil, body: "x") == "x")
+    }
+
+    @Test("setID replaces an existing id line and keeps the rest byte for byte")
+    func setIDReplaces() {
+        #expect(LinkScan.setID("---\ntitle: T\nid: old\n---\nbody id: x\n", id: "new") == "---\ntitle: T\nid: new\n---\nbody id: x\n")
+        #expect(LinkScan.setID("plain\n", id: "n") == "---\nid: n\n---\n\nplain\n")
+        #expect(LinkScan.setID("---\r\nid: o\r\n---\r\nx", id: "n") == "---\r\nid: n\r\n---\r\nx")
     }
 
     @MainActor

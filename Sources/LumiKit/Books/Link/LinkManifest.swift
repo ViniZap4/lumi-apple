@@ -330,15 +330,17 @@ public enum LinkScan {
     /// The YAML block of a markdown file ("" when none).
     static func frontmatterBlock(_ content: String) -> String {
         guard content.hasPrefix("---\n") || content.hasPrefix("---\r\n") else { return "" }
-        guard let nl = content.firstIndex(of: "\n") else { return "" }
-        let rest = content[content.index(after: nl)...]
-        var offset = rest.startIndex
-        while offset < rest.endIndex {
-            let lineEnd = rest[offset...].firstIndex(of: "\n") ?? rest.endIndex
-            let line = rest[offset..<lineEnd].trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if line == "---" { return String(rest[rest.startIndex..<offset]) }
-            if lineEnd == rest.endIndex { break }
-            offset = rest.index(after: lineEnd)
+        // UTF-16 offsets: a "\r\n" is one Character in Swift, never equal to "\n".
+        let ns = content as NSString
+        var offset = ns.range(of: "\n").location + 1
+        let start = offset
+        while offset < ns.length {
+            let nl = ns.range(of: "\n", range: NSRange(location: offset, length: ns.length - offset))
+            let lineEnd = nl.location == NSNotFound ? ns.length : nl.location
+            let line = ns.substring(with: NSRange(location: offset, length: lineEnd - offset)).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+            if line == "---" { return ns.substring(with: NSRange(location: start, length: offset - start)) }
+            if nl.location == NSNotFound { break }
+            offset = lineEnd + 1
         }
         return ""
     }

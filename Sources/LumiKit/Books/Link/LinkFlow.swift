@@ -135,8 +135,9 @@ public final class LinkFlow {
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored public var afterBatch: (@Sendable (Int) throws -> Void)?
 
-    /// `serverText(noteID)` returns the server's text of a note for
-    /// `keep_server`; nil leaves the local file alone.
+    /// `serverText(noteID)` returns the server's note as a file (frontmatter
+    /// and body, `LinkServerText.render`) for `keep_server` and `keep_both`;
+    /// nil leaves the local file alone.
     public init(book: Book, root: URL, account: AccountKey, api: any LinkAPI, registry: BooksRegistry,
                 cacheDir: URL = LinkJob.defaultCacheDir(), sleep: @escaping LinkSleeper = linkRealSleep,
                 serverText: @escaping @Sendable (String) async -> String? = { _ in nil }) {
@@ -332,6 +333,12 @@ public final class LinkFlow {
             if (try? LinkReplace.replaceLocal(root: root, path: e.path, with: text)) != nil {
                 j.files[i].resolved = LinkResolution.keepServer.rawValue
             }
+        }
+        // keep_both: the local text moves to the "(importado)" path and the
+        // server's original is pulled into the freed one (§2.5).
+        for e in j.files where e.isNote && (e.state == .sent || e.state == .exists)
+            && e.resolved == LinkResolution.keepBoth.rawValue && !e.serverPath.isEmpty && e.serverPath != e.path {
+            await LinkSettle.keepBoth(root: root, entry: e, serverText: serverText)
         }
         job = j
         try? j.save()

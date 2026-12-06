@@ -84,10 +84,10 @@ final class LinkServerModel {
         let vaultForText = targetVault?.id
         let f = LinkFlow(book: book, root: root, account: key, api: LumiLinkAPI(client: client), registry: appState.books,
                          serverText: { [client] noteID in
-            // keep_server: the server's text, with the id so the file keeps its identity.
+            // keep_server / keep_both: the whole server note, frontmatter included (as the TUI writes it).
             guard let vault = vaultForText else { return nil }
             guard let c = try? await client.getNoteContent(vaultID: vault, noteID: noteID) else { return nil }
-            return "---\nid: \(noteID)\n---\n\n" + c.body
+            return LinkServerText.render(c)
         })
         f.mode = mode
         f.name = name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? book.name : name.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -109,7 +109,7 @@ final class LinkServerModel {
         let f = LinkFlow(book: book, root: root, account: key, api: LumiLinkAPI(client: client), registry: appState.books,
                          serverText: { [client] noteID in
             guard let vault, let c = try? await client.getNoteContent(vaultID: vault, noteID: noteID) else { return nil }
-            return "---\nid: \(noteID)\n---\n\n" + c.body
+            return LinkServerText.render(c)
         })
         flow = f
         f.resume(job)
