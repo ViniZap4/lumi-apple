@@ -156,6 +156,13 @@ public final class AIConversation {
         return s
     }
 
+    /// The registry label in the app's language (pt-BR copy, else the English summary).
+    static func toolTitle(_ e: OpsRegistry.Entry?, op: String, language: ResolvedLanguage = L10n.current) -> String {
+        guard let e else { return op }
+        let t = language == .en ? e.summary : e.summaryPT
+        return t.isEmpty ? (e.summary.isEmpty ? op : e.summary) : t
+    }
+
     public static func languageName(_ l: ResolvedLanguage) -> String {
         l == .en ? "English" : "Brazilian Portuguese"
     }
@@ -291,7 +298,7 @@ public final class AIConversation {
         do { split = try AIToolCatalog.split(use.input, spec: spec) } catch {
             return AIToolOutcome(content: (error as? OpError)?.message ?? "invalid input", isError: true)
         }
-        var activity = AIToolActivity(id: use.id, name: spec.name, op: spec.op, title: entry?.summaryPT ?? spec.op,
+        var activity = AIToolActivity(id: use.id, name: spec.name, op: spec.op, title: Self.toolTitle(entry, op: spec.op),
                                       detail: Self.detail(note: split.note, args: split.args), destructive: spec.destructive,
                                       read: spec.read, status: .running, changesetID: nil)
         let entryID = append(.tool(activity))

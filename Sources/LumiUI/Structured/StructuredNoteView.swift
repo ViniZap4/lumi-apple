@@ -287,10 +287,12 @@ public struct StructuredNoteView: View {
                 }
             }
             state.kanban?.hostRoutesKeys = keySink != nil
+            state.canvas?.hostRoutesKeys = keySink != nil
             if let keySink { keySink(handler) } else if let handler { StructuredKeyRouting.install(state, handler) }
         }
         .onDisappear {
             state.kanban?.hostRoutesKeys = false
+            state.canvas?.hostRoutesKeys = false
             if let keySink { keySink(nil) } else { StructuredKeyRouting.uninstall(state) }
             state.stop()
         }

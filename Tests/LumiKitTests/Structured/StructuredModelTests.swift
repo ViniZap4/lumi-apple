@@ -368,3 +368,17 @@ struct KanbanKeyRoutingTests {
         #expect(m.cur == KanbanCursor(lane: 0, card: 1))
     }
 }
+
+@Suite("CanvasBoardModel key routing")
+@MainActor
+struct CanvasKeyRoutingTests {
+    @Test("a host that routes keys is the only path: the view's key press is ignored")
+    func hostRoutedKeysNotDoubled() throws {
+        let m = CanvasBoardModel(doc: MemoryLiveText(try Fixtures.text("canvas/obsidian.canvas")))
+        m.setSize(CGSize(width: 1000, height: 700))
+        m.hostRoutesKeys = true
+        #expect(!m.handleViewKey(StructuredKey("l")))
+        m.hostRoutesKeys = false
+        _ = m.handleViewKey(StructuredKey("Tab"))
+    }
+}

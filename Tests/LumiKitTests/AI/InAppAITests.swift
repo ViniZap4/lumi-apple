@@ -473,6 +473,22 @@ struct AIConversationTests {
         }
     }
 
+    @Test("panel header, provider and tool copy follow the app language")
+    func headerCopy() {
+        L10n.$override.withValue(.ptBR) {
+            #expect(L("ai.chat.title_note", "Comece aqui") == "IA · Comece aqui")
+            #expect(AIProviderKind.apple.label == "Apple Intelligence (neste Mac)")
+            #expect(L("ai.chat.status.failed") == "falhou")
+            #expect(AIConversation.toolTitle(OpsRegistry.entry("note.read"), op: "note.read") == "Ler nota")
+        }
+        L10n.$override.withValue(.en) {
+            #expect(L("ai.chat.title_note", "Start here") == "AI · Start here")
+            #expect(AIProviderKind.apple.label == "Apple Intelligence (on this Mac)")
+            #expect(L("ai.chat.status.failed") == "failed")
+            #expect(AIConversation.toolTitle(OpsRegistry.entry("note.read"), op: "note.read") != "Ler nota")
+        }
+    }
+
     @Test("open note text goes in the prompt, clipped with a marker")
     func noteContext() {
         let p = ScriptedAIProvider(kind: .apple, contextTokens: 4_096) { _, _ in [.end(.endTurn)] }

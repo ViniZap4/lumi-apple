@@ -1017,6 +1017,16 @@ public final class CanvasBoardModel {
 
     // MARK: - Keyboard
 
+    /// True when the host's shell router feeds every key to `handleKey`;
+    /// the view's own `.onKeyPress` then stays out (no double handling).
+    public var hostRoutesKeys = false
+
+    @discardableResult
+    public func handleViewKey(_ e: StructuredKey) -> Bool {
+        if hostRoutesKeys { return false }
+        return handleKey(e)
+    }
+
     @discardableResult
     public func handleKey(_ e: StructuredKey) -> Bool {
         if picker != nil { return pickerKey(e) }

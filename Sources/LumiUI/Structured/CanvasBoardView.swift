@@ -127,7 +127,7 @@ public struct CanvasBoardView: View {
                 return .handled
             }
             guard press.phase == .down, let k = StructuredKey(press: press) else { return .ignored }
-            return model.handleKey(k) ? .handled : .ignored
+            return model.handleViewKey(k) ? .handled : .ignored
         }
         .onAppear { focused = true }
         .onChange(of: model.focusRequest) { _, _ in if model.editing == nil && model.picker == nil { focused = true } }
