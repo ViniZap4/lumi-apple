@@ -453,6 +453,68 @@ struct AIConversationTests {
         #expect(p.requests.count == AIConversation.maxToolCalls + 1)
     }
 
+    @Test("system prompt follows the app language")
+    func promptLanguage() {
+        let host = FakeLocalBook(["a.md": "x"])
+        func prompt(_ l: ResolvedLanguage, tokens: Int) -> String {
+            let p = ScriptedAIProvider(kind: .apple, contextTokens: tokens) { _, _ in [.end(.endTurn)] }
+            return AIConversation(provider: p, executor: LocalPlannerExecutor(host: host), book: personal(), bookName: "B",
+                                  access: .write, scope: .book, language: l).systemPrompt
+        }
+        for tokens in [4_096, 200_000] {
+            #expect(prompt(.en, tokens: tokens).contains("Answer in English"))
+            #expect(!prompt(.en, tokens: tokens).contains("Brazilian"))
+            #expect(prompt(.ptBR, tokens: tokens).contains("Answer in Brazilian Portuguese"))
+        }
+        L10n.$override.withValue(.en) {
+            let p = ScriptedAIProvider(kind: .apple, contextTokens: 4_096) { _, _ in [.end(.endTurn)] }
+            let c = AIConversation(provider: p, executor: nil, book: personal(), bookName: "B", access: .write, scope: .book)
+            #expect(c.systemPrompt.contains("English"))
+        }
+    }
+
+    @Test("open note text goes in the prompt, clipped with a marker")
+    func noteContext() {
+        let p = ScriptedAIProvider(kind: .apple, contextTokens: 4_096) { _, _ in [.end(.endTurn)] }
+        let big = String(repeating: "a", count: AIConversation.noteContextChars + 50)
+        let c = AIConversation(provider: p, executor: nil, book: personal(), bookName: "B", access: .write,
+                               scope: .note(path: "comece.md", title: "Comece aqui"), noteID: "n1", noteText: big)
+        #expect(c.systemPrompt.contains("id: \"n1\""))
+        #expect(c.systemPrompt.contains("Comece aqui"))
+        #expect(c.systemPrompt.contains("truncated"))
+        #expect(c.systemPrompt.count < big.count)
+    }
+
+    @Test("note.read with an invented id falls back to the open note")
+    func readFallback() async {
+        let host = FakeLocalBook(["comece.md": "# Comece aqui\n\nolá mundo\n"])
+        let p = ScriptedAIProvider(kind: .apple, contextTokens: 4_096) { req, n in
+            if n == 0 { return [toolUse("lumi_read_note", #"{"note":"abrir"}"#), .end(.toolUse)] }
+            guard case let .toolResult(_, content, false)? = req.messages.last?.parts.first,
+                  content.contains("was not found"), content.contains("olá mundo") else { return [.text("falhou")] }
+            return [.text("ok"), .end(.endTurn)]
+        }
+        let c = AIConversation(provider: p, executor: LocalPlannerExecutor(host: host), book: personal(), bookName: "B",
+                               access: .write, scope: .note(path: "comece.md", title: "Comece aqui"))
+        c.send("consegue resumir")
+        await c.wait()
+        guard case let .assistant(last, false)? = c.entries.last?.kind else { Issue.record("no answer"); return }
+        #expect(last == "ok")
+    }
+
+    @Test("note ref resolution: id, path, title (case-insensitive), resolver")
+    func refResolution() {
+        let p = ScriptedAIProvider(kind: .apple, contextTokens: 4_096) { _, _ in [.end(.endTurn)] }
+        let c = AIConversation(provider: p, executor: nil, book: personal(), bookName: "B", access: .write,
+                               scope: .note(path: "comece.md", title: "Comece aqui"), noteID: "n1")
+        c.resolveTitle = { $0 == "Outra" ? "n2" : nil }
+        #expect(c.resolveNoteRef("n1") == "n1")
+        #expect(c.resolveNoteRef("comece.md") == "n1")
+        #expect(c.resolveNoteRef("COMECE AQUI") == "n1")
+        #expect(c.resolveNoteRef("Outra") == "n2")
+        #expect(c.resolveNoteRef("abrir") == nil)
+    }
+
     @Test("native provider (Foundation Models shape): tools through invoke")
     func native() async {
         let host = FakeLocalBook(["a.md": "# A\nconteúdo"])

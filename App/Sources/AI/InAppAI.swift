@@ -395,7 +395,12 @@ extension AppState {
                 ? .note(path: self.openNotePath ?? "", title: self.openNoteTitle ?? "")
                 : .book
             guard let executor = await self.aiExecutor(book, provider: provider.kind) else { return }
-            let c = AIConversation(provider: provider, executor: executor, book: ctx, bookName: book.name, access: access, scope: scope)
+            let c = AIConversation(provider: provider, executor: executor, book: ctx, bookName: book.name, access: access, scope: scope,
+                                   noteID: scope == .book ? nil : self.selectedRemoteNoteID,
+                                   noteText: scope == .book ? nil : self.openNoteText)
+            c.resolveTitle = { [weak self] t in
+                self?.remoteVaultsStore.notes.first { $0.title.caseInsensitiveCompare(t) == .orderedSame }?.id
+            }
             c.onAwaitingApproval = { [weak self] wait in self?.aiServerApprovalWaiting(wait, book: book) }
             c.onNotesChanged = { [weak self] notes in self?.aiNotesChanged(notes, book: book) }
             self.inAppAI.conversation?.cancel()
