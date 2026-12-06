@@ -392,6 +392,23 @@
         }
       }
     },
+    "settings.book.tab.people" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pessoas"
+          }
+        }
+      }
+    },
     "settings.book.title" : {
       "extractionState" : "manual",
       "localizations" : {

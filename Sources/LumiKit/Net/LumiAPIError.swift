@@ -47,7 +47,7 @@ extension LumiAPIError {
         "registration_closed", "consent_required", "username_taken", "invalid_credentials",
         "invite_not_found", "invite_expired", "invite_exhausted", "already_member",
         "missing_token", "owner_protected", "recipient_not_found", "capability_required",
-        "rate_limited", "resync_required", "read_only", "ticket_stale",
+        "rate_limited", "resync_required", "read_only", "ticket_stale", "sole_admin",
     ]
 
     /// The localized message for a server error code, if lumi has one.

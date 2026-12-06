@@ -928,6 +928,29 @@ public final class RemoteVaultsStore {
         await refreshInvites()
     }
 
+    /// Change a member's role in the selected vault (`members.manage`) and
+    /// reload the member list. `owner_protected` / `sole_admin` rethrow typed.
+    public func changeMemberRole(userID: UUID, roleID: UUID) async throws(LumiAPIError) {
+        guard let id = selectedVaultID else {
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
+        }
+        try await client.changeMemberRole(vaultID: id, userID: userID, roleID: roleID)
+        await reloadMembers(id)
+    }
+
+    /// Remove a member from the selected vault (`members.manage`).
+    public func removeMember(userID: UUID) async throws(LumiAPIError) {
+        guard let id = selectedVaultID else {
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
+        }
+        try await client.removeMember(vaultID: id, userID: userID)
+        await reloadMembers(id)
+    }
+
+    private func reloadMembers(_ id: UUID) async {
+        if let fresh = try? await client.listMembers(vaultID: id), selectedVaultID == id { members = fresh }
+    }
+
     /// Create a new vault server-side and prepend it to the local cache.
     /// Caller becomes Admin. Returns the created vault so the UI can select
     /// it without waiting for a full list refresh.

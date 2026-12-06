@@ -32,7 +32,7 @@ struct BookSettingsSheet: View {
                 }
                 .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 220)
+                .frame(width: 320)
                 .padding(.vertical, 8)
                 Hairline()
             }
@@ -45,6 +45,9 @@ struct BookSettingsSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .transition(appState.transition(.opacity))
+            } else if appState.bookSettingsTab == .people, appState.openBook != nil {
+                PeopleSettingsView()
+                    .transition(appState.transition(.opacity))
             } else {
                 content
             }
@@ -80,6 +83,15 @@ struct BookSettingsSheet: View {
                         .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     #endif
+                    if book.kind == .local {
+                        Button(L("books.manage.link")) {
+                            dismiss()
+                            DispatchQueue.main.async { appState.linkServerBook = book }
+                        }
+                        .padding(.horizontal, 14)
+                        .padding(.top, 6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    }
                 }
             }
         } else {

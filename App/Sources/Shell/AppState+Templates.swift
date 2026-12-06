@@ -31,9 +31,15 @@ extension TemplateResult: Sendable where Value: Sendable {}
 
 /// Book settings sheet tabs.
 enum BookSettingsTab: String, CaseIterable, Identifiable {
-    case general, folders
+    case general, folders, people
     var id: String { rawValue }
-    var label: String { self == .general ? L("settings.book.tab.general") : L("settings.book.tab.folders") }
+    var label: String {
+        switch self {
+        case .general: return L("settings.book.tab.general")
+        case .folders: return L("settings.book.tab.folders")
+        case .people: return L("settings.book.tab.people")
+        }
+    }
 }
 
 /// The open template picker.

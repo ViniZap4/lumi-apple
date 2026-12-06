@@ -358,6 +358,23 @@
         }
       }
     },
+    "errors.code.sole_admin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This is the book's only Admin."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este é o único Admin do livro."
+          }
+        }
+      }
+    },
     "errors.code.ticket_stale" : {
       "extractionState" : "manual",
       "localizations" : {

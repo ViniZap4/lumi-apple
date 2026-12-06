@@ -252,6 +252,27 @@ public actor LumiAPIClient {
         return envelope.members
     }
 
+    /// `PATCH /api/vaults/:vault/members/:user` `{role_id}` — capability
+    /// `members.manage`. 204; `owner_protected` / `sole_admin` come back as 409.
+    public func changeMemberRole(vaultID: UUID, userID: UUID, roleID: UUID) async throws(LumiAPIError) {
+        let _: EmptyResponse = try await request(
+            method: "PATCH",
+            path: "/api/vaults/\(vaultID.uuidString.lowercased())/members/\(userID.uuidString.lowercased())",
+            body: ChangeMemberRoleRequest(roleID: roleID.uuidString.lowercased()),
+            requireToken: true
+        )
+    }
+
+    /// `DELETE /api/vaults/:vault/members/:user` — capability `members.manage`.
+    public func removeMember(vaultID: UUID, userID: UUID) async throws(LumiAPIError) {
+        let _: EmptyResponse = try await request(
+            method: "DELETE",
+            path: "/api/vaults/\(vaultID.uuidString.lowercased())/members/\(userID.uuidString.lowercased())",
+            body: EmptyBody(),
+            requireToken: true
+        )
+    }
+
     /// `GET /api/vaults/:vault/roles`.
     public func listRoles(vaultID: UUID) async throws(LumiAPIError) -> [RemoteRole] {
         let envelope: RoleListResponse = try await request(method: "GET", path: "/api/vaults/\(vaultID.uuidString.lowercased())/roles", body: nil as EmptyBody?, requireToken: true)
@@ -819,6 +840,11 @@ struct CopyVaultRequest: Codable, Sendable {
     enum CodingKeys: String, CodingKey {
         case recipientUsername = "recipient_username"
     }
+}
+
+struct ChangeMemberRoleRequest: Encodable, Sendable {
+    let roleID: String
+    enum CodingKeys: String, CodingKey { case roleID = "role_id" }
 }
 
 struct MemberListResponse: Decodable, Sendable {
