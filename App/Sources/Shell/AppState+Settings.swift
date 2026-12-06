@@ -1,0 +1,145 @@
+import Foundation
+import LumiKit
+#if canImport(AppKit)
+import AppKit
+#endif
+
+/// The settings screen's hooks into the app (SPEC-SETTINGS §7, wave S2):
+/// deep links, the model factory, palette entries and the live reload of
+/// `settings.yaml` when the TUI writes it.
+extension AppState {
+    var settingsAccess: PreferencesSettingsAccess {
+        PreferencesSettingsAccess(prefs: preferences)
+    }
+
+    /// A fresh model per opening: the undo stack lives for one session of
+    /// the screen and is cleared on close.
+    func makeSettingsModel() -> SettingsScreenModel {
+        SettingsScreenModel(access: settingsAccess, lang: { L10n.current.rawValue })
+    }
+
+    /// Opens the screen on what `input` names: `:settings [arg]` or
+    /// `lumi://settings[/arg]`. An invalid link opens nothing and says
+    /// nothing; a link never changes a value.
+    func openSettings(input: String) {
+        let link = SettingsUI.resolveLink(.shared, input: input, platform: "apple")
+        guard link.target != .invalid else { return }
+        openSettings(link: link)
+    }
+
+    func openSettings(link: SettingsUI.Link) {
+        settingsLink = link
+        settingsLinkTick += 1
+        showSettings = true
+    }
+
+    func takeSettingsLink() -> SettingsUI.Link? {
+        defer { settingsLink = nil }
+        return settingsLink
+    }
+
+    /// `lumi://settings…` (handled before `LumiOpenURL`, which only knows
+    /// `open`). Same strictness: the whole URL goes through the vectors'
+    /// resolver.
+    func handleSettingsURL(_ url: URL) {
+        #if canImport(AppKit)
+        let link = SettingsUI.resolveLink(.shared, input: url.absoluteString, platform: "apple")
+        guard link.target != .invalid else { return }
+        NSApp.activate()
+        NSApp.windows.first { $0.isVisible && $0.canBecomeMain }?.makeKeyAndOrderFront(nil)
+        openSettings(link: link)
+        #endif
+    }
+
+    /// "Adicionar conta" from the screen: the sheet closes first.
+    func openAddServerFromSettings() {
+        showSettings = false
+        Task { @MainActor in
+            signInPrefill = nil
+            showAddServer = true
+        }
+    }
+
+    func startSettingsWatcher() {
+        let w = SettingsFileWatcher(fileURL: PreferencesStore.shared.settings.fileURL) { [weak self] in
+            guard let self else { return }
+            preferences.reloadFromStore()
+            settingsRevision += 1
+        }
+        w.start()
+        settingsWatcher = w
+    }
+
+    // MARK: Palette
+
+    struct SettingPaletteEntry {
+        var id: String
+        var title: String
+        var value: String
+        var aliases: String
+        var run: @MainActor () -> Void
+    }
+
+    /// Every setting of the registry on this platform: "Ajustes: <label>"
+    /// with the current value; Enter flips a bool or cycles an enum in
+    /// place, anything else opens the screen on the row. Actions are their
+    /// own commands (SPEC-SETTINGS §7.9).
+    func settingPaletteEntries() -> [SettingPaletteEntry] {
+        let reg = SettingsRegistry.shared
+        let lang = L10n.current.rawValue
+        let access = settingsAccess
+        var out: [SettingPaletteEntry] = []
+        for row in reg.rows where SettingsUI.onPlatform(row, "apple") {
+            let label = row.label[lang] ?? row.id
+            let help = row.help[lang] ?? ""
+            let aliases = "\(row.id) \(help) \(SettingsUI.sectionLabel(row.section, lang: lang))"
+            let open: @MainActor () -> Void = { [unowned self] in
+                openSettings(link: SettingsUI.Link(.row, section: row.section, id: row.id))
+            }
+            if row.type == "action" {
+                out.append(SettingPaletteEntry(id: row.id, title: label, value: "", aliases: aliases) { [unowned self] in
+                    runSettingAction(row.id)
+                })
+                continue
+            }
+            let v = access.value(row.id)
+            let value: String
+            switch row.type {
+            case "bool": value = (v.boolValue ?? false) ? L("settings.palette.on") : L("settings.palette.off")
+            case "enum": value = SettingsLabels.label(row, v)
+            case "int", "float": value = SettingsLabels.number(row, v.doubleValue ?? 0)
+            case "string": value = v.stringValue ?? ""
+            default: value = ""
+            }
+            let inPlace = row.hasScope("device") && (row.type == "bool" || row.type == "enum") && row.id != "editor.vimrc"
+            out.append(SettingPaletteEntry(id: row.id, title: L("settings.palette.title", label), value: value, aliases: aliases) { [unowned self] in
+                guard inPlace else { open(); return }
+                let cur = access.value(row.id)
+                var next = cur
+                if row.type == "bool" { next = .bool(!(cur.boolValue ?? false)) }
+                else if let vals = row.values.listValue, !vals.isEmpty {
+                    next = vals[((vals.firstIndex(of: cur) ?? -1) + 1) % vals.count]
+                }
+                if access.set(row.id, next) { settingsRevision += 1 }
+            })
+        }
+        return out
+    }
+
+    func runSettingAction(_ id: String) {
+        switch id {
+        case "accounts.add":
+            signInPrefill = nil
+            showAddServer = true
+        case "accounts.sign-out":
+            let signedIn = accounts.accounts.filter { accounts.state($0.key).isSignedIn }
+            if signedIn.count == 1, let a = signedIn.first { requestSignOut(a.key) }
+            else { openSettings(link: SettingsUI.Link(.row, section: "accounts", id: id)) }
+        case "ai.token.create":
+            aiTokenCreatePending = true
+            openSettings(link: SettingsUI.Link(.row, section: "ai", id: id))
+        default:
+            break
+        }
+    }
+}

@@ -35,6 +35,8 @@ struct SettingsVectorTests {
         let doc = try SettingsYAML.parse(SettingsSpecDir.text("settings/registry.yaml"))
         let spec = try #require(SettingsRegistry(document: doc))
         #expect(spec.version == reg.version)
+        #expect(spec.sections == reg.sections)
+        #expect(!reg.sections.isEmpty)
         #expect(spec.rows.count == reg.rows.count)
         for (a, b) in zip(spec.rows, reg.rows) { #expect(a == b, "row \(a.id) drifted: run scripts/gen-settings-registry.rb") }
     }
@@ -125,6 +127,41 @@ struct SettingsVectorTests {
             } else {
                 #expect(r.overridden == nil, "\(name): overridden")
             }
+        }
+    }
+}
+
+@Suite("Settings: S2 screen vectors", .enabled(if: SettingsSpecDir.url != nil))
+struct SettingsScreenVectorTests {
+    let reg = SettingsRegistry.shared
+
+    @Test("search.cases.json")
+    func search() throws {
+        let doc = try SettingsSpecDir.json("vectors/settings/search.cases.json")
+        let cases = try #require(doc.mapValue?["cases"]?.listValue)
+        #expect(cases.count > 5)
+        for c in cases {
+            let m = try #require(c.mapValue)
+            let got = SettingsUI.search(reg, query: m["query"]?.stringValue ?? "", lang: m["lang"]?.stringValue ?? "en",
+                                        platform: m["platform"]?.stringValue ?? "")
+            let want = (m["expect"]?.listValue ?? []).compactMap(\.stringValue)
+            #expect(got == want, "\(m["name"]?.stringValue ?? "")")
+        }
+    }
+
+    @Test("deeplink.cases.json")
+    func deepLinks() throws {
+        let doc = try SettingsSpecDir.json("vectors/settings/deeplink.cases.json")
+        let cases = try #require(doc.mapValue?["cases"]?.listValue)
+        #expect(cases.count > 30)
+        for c in cases {
+            let m = try #require(c.mapValue)
+            let e = try #require(m["expect"]?.mapValue)
+            let got = SettingsUI.resolveLink(reg, input: m["input"]?.stringValue ?? "", platform: m["platform"]?.stringValue ?? "")
+            #expect(got.target.rawValue == e["target"]?.stringValue, "\(m["name"]?.stringValue ?? "")")
+            #expect(got.section == e["section"]?.stringValue, "\(m["name"]?.stringValue ?? "")")
+            #expect(got.id == e["id"]?.stringValue, "\(m["name"]?.stringValue ?? "")")
+            #expect(got.notice == e["notice"]?.stringValue, "\(m["name"]?.stringValue ?? "")")
         }
     }
 }

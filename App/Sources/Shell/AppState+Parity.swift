@@ -440,6 +440,12 @@ extension AppState {
     /// Ex commands the editor hands to the app (`:preview`, `:preview
     /// split`, `:settings`, `\p`).
     func performHostCommand(_ command: String) {
+        // `:settings [id|section]` (SPEC-SETTINGS §7.8).
+        let trimmed = command.trimmingCharacters(in: .whitespaces)
+        if trimmed == "settings" || trimmed.hasPrefix("settings ") {
+            openSettings(input: ":" + trimmed)
+            return
+        }
         if performPaneHostCommand(command.trimmingCharacters(in: .whitespaces)) { return }
         switch command.trimmingCharacters(in: .whitespaces) {
         case "preview split", "preview s":

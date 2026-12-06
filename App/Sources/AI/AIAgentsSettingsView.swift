@@ -63,7 +63,9 @@ struct AIAgentsSettingsView: View {
         .task(id: account) { await reload() }
         .onAppear {
             if account == nil { account = appState.activeAccountKey ?? signedIn.first?.key }
+            startCreateIfAsked()
         }
+        .onChange(of: appState.aiTokenCreatePending) { _, _ in startCreateIfAsked() }
         .confirmationDialog(tokenToRevoke.map { L("ai.agents.revoke_named", $0.name) } ?? L("ai.agents.revoke_token"),
                             isPresented: Binding(get: { tokenToRevoke != nil }, set: { if !$0 { tokenToRevoke = nil } }),
                             titleVisibility: .visible, presenting: tokenToRevoke) { t in
@@ -78,6 +80,14 @@ struct AIAgentsSettingsView: View {
         } message: {
             Text(L("ai.agents.erase_all_detail"))
         }
+    }
+
+    /// "Criar token de agente" from the settings screen or the palette.
+    private func startCreateIfAsked() {
+        guard appState.aiTokenCreatePending else { return }
+        appState.aiTokenCreatePending = false
+        draft = AgentTokenDraft()
+        creating = true
     }
 
     // MARK: Pieces

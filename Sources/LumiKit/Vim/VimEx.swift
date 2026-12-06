@@ -94,7 +94,7 @@ extension VimEngine {
         case "preview", "prev":
             fx = .host(args.isEmpty ? "preview" : "preview " + args)
         case "settings":
-            fx = .host("settings")
+            fx = .host(args.isEmpty ? "settings" : "settings " + args)
         // Dates (SPEC-KEYMAP): `:agenda`, `:calendario`, `:hoje`.
         case "agenda":
             fx = .host("agenda")

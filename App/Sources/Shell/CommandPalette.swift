@@ -424,6 +424,9 @@ struct CommandPalette: View {
         }
         cmd("theme", L("palette.cmd.theme"), aliases: "colorscheme appearance") { appState.query(paletteFor: .themes) }
         cmd("settings", L("palette.cmd.settings"), "⌘,", aliases: "preferences vim escape vimrc :settings") { appState.showSettings = true }
+        for e in appState.settingPaletteEntries() {
+            cmd("setting:" + e.id, e.title, e.value, aliases: e.aliases) { e.run() }
+        }
         cmd("legend", appState.preferences.showKeybindsBar ? L("palette.cmd.legend_hide") : L("palette.cmd.legend_show"), aliases: "view keys hints which-key") {
             appState.preferences.showKeybindsBar.toggle()
         }

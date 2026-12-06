@@ -474,6 +474,65 @@ public final class LumiPreferences {
         self.parsedVimrc = Vimrc.parse(rc)
     }
 
+    /// Re-reads every preference from the store and applies what changed
+    /// (the settings screen wrote an id, or the TUI rewrote `settings.yaml`).
+    /// Only differing values are assigned, so unchanged ones never rewrite
+    /// the files.
+    public func reloadFromStore() {
+        store.settings.reload()
+        func adopt<T: Equatable>(_ kp: ReferenceWritableKeyPath<LumiPreferences, T>, _ v: T) {
+            if self[keyPath: kp] != v { self[keyPath: kp] = v }
+        }
+        adopt(\.vimNavigationInList, store.bool(Keys.vimNavInList) ?? true)
+        adopt(\.jjEscapeMapping, store.bool(Keys.jjEscape) ?? true)
+        adopt(\.jkScrollInView, store.bool(Keys.jkScroll) ?? true)
+        adopt(\.defaultOpenMode, DefaultOpenMode(rawValue: store.string(Keys.defaultOpenMode) ?? "") ?? .view)
+        adopt(\.editMode, EditMode(rawValue: store.string(Keys.editMode) ?? "") ?? .live)
+        adopt(\.onLaunch, LaunchTarget.parse(store.string(Keys.onLaunch)))
+        adopt(\.onBookOpen, BookOpenTarget.parse(store.string(Keys.onBookOpen)))
+        adopt(\.showLineNumbers, store.bool(Keys.showLineNumbers) ?? false)
+        adopt(\.relativeLineNumbers, store.bool(Keys.relativeLineNumbers) ?? false)
+        adopt(\.lineNumbersInLive, store.bool(Keys.lineNumbersInLive) ?? true)
+        adopt(\.suggestInSource, store.bool(Keys.suggestInSource) ?? true)
+        adopt(\.suggestInLive, store.bool(Keys.suggestInLive) ?? true)
+        adopt(\.suggestWords, store.bool(Keys.suggestWords) ?? true)
+        adopt(\.suggestSnippets, store.bool(Keys.suggestSnippets) ?? true)
+        adopt(\.suggestClosers, store.bool(Keys.suggestClosers) ?? true)
+        adopt(\.editorFontSize, store.double(Keys.editorFontSize) ?? 14)
+        adopt(\.previewLines, store.int(Keys.previewLines) ?? 20)
+        adopt(\.vimBlockCursor, store.bool(Keys.vimBlockCursor) ?? true)
+        adopt(\.editorSyntaxColor, store.bool(Keys.editorSyntaxColor) ?? true)
+        adopt(\.showKeybindsBar, store.bool(Keys.showKeybindsBar) ?? true)
+        adopt(\.zenMode, store.bool(Keys.zenMode) ?? false)
+        adopt(\.vimEnabled, store.bool(Keys.vimEnabled) ?? true)
+        adopt(\.contentAnimations, store.bool(Keys.contentAnimations) ?? true)
+        adopt(\.readingFontFamily, ReadingFontFamily(rawValue: store.string(Keys.readingFontFamily) ?? "") ?? .system)
+        adopt(\.readingScale, store.double(Keys.readingScale) ?? 1.0)
+        if let m = store.string(Keys.readingMeasure).flatMap(ReadingMeasure.init(rawValue:)) { adopt(\.readingMeasure, m) }
+        adopt(\.density, ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable)
+        adopt(\.hrStyle, MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line)
+        adopt(\.showLinkFavicons, store.bool(Keys.showLinkFavicons) ?? true)
+        var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
+        let reduce = store.bool(Keys.reduceMotion) ?? false
+        if reduce && level == .full { level = .reduced }
+        adopt(\.motionLevel, level)
+        adopt(\.escapeSequences, EscapeSequences.decode(store.string(Keys.escapeSequences)))
+        adopt(\.escapeTimeoutMs, EscapeSequences.clampTimeout(store.int(Keys.escapeTimeout) ?? EscapeSequences.defaultTimeoutMs))
+        adopt(\.lineWrapping, store.bool(Keys.lineWrapping) ?? true)
+        adopt(\.explorerShowHidden, store.bool(Keys.explorerShowHidden) ?? false)
+        adopt(\.explorerShowPreview, store.bool(Keys.explorerShowPreview) ?? true)
+        adopt(\.splitPreview, store.bool(Keys.splitPreview) ?? false)
+        adopt(\.splitPreviewRatio, ScrollSync.clampRatio(store.double(Keys.splitPreviewRatio) ?? 0.5))
+        adopt(\.ctrlHJKLPanes, store.bool(Keys.ctrlHJKLPanes) ?? true)
+        adopt(\.hoverPreviews, store.bool(Keys.hoverPreviews) ?? true)
+        adopt(\.remindersEnabled, store.bool(Keys.remindersEnabled) ?? true)
+        adopt(\.previewReturnMovesCursor, store.bool(Keys.previewReturnMovesCursor) ?? false)
+        adopt(\.linkFormat, LinkFormat(rawValue: store.string(Keys.linkFormat) ?? "") ?? .markdown)
+        let lang = LumiLanguage.parse(store.string(Keys.language))
+        if language != lang { language = lang }
+        adopt(\.themeMode, ThemeMode(rawValue: store.string(Keys.themeMode) ?? "") ?? .auto)
+    }
+
     /// One-shot migration of legacy `UserDefaults` values into the yaml
     /// store. Runs at most once per process; subsequent calls no-op via the
     /// store's "already-loaded" guard. Old defaults are left intact so a

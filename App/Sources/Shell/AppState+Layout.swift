@@ -308,6 +308,11 @@ extension AppState {
     /// note, bring the window forward. Anything unknown is a toast —
     /// accounts, servers and books are never added from a link.
     func handleOpenURL(_ url: URL) {
+        // `lumi://settings[/<id>]` (SPEC-SETTINGS §7.8) never opens a book.
+        if url.scheme?.lowercased() == "lumi", url.host == "settings" {
+            handleSettingsURL(url)
+            return
+        }
         // A deep link opens its exact target, whatever "Ao abrir o lumi"
         // and "Ao abrir um livro" say (HOME.md).
         launchedByLink = true

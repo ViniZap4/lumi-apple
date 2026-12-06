@@ -10,6 +10,9 @@ public struct SettingRow: Equatable, Sendable {
     public let values: SettingValue
     public let scopes: [String]
     public let platforms: [String]
+    /// Display copy by language (`pt-BR`, `en`), from the registry.
+    public let label: [String: String]
+    public let help: [String: String]
     public let legacy: [String: String]
     public let legacyMap: [String: [String: SettingValue]]
 
@@ -59,11 +62,14 @@ public struct SettingRow: Equatable, Sendable {
 public struct SettingsRegistry: Sendable {
     /// The registry integer carried in `settings.yaml`.
     public let version: Int
+    /// Section ids in taxonomy order (SPEC-SETTINGS §2).
+    public let sections: [String]
     public let rows: [SettingRow]
     public let byID: [String: SettingRow]
 
-    public init(version: Int, rows: [SettingRow]) {
+    public init(version: Int, sections: [String] = [], rows: [SettingRow]) {
         self.version = version
+        self.sections = sections
         self.rows = rows
         self.byID = Dictionary(rows.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
     }
@@ -85,10 +91,15 @@ public struct SettingsRegistry: Sendable {
 
     public init?(document doc: SettingValue) {
         guard let m = doc.mapValue, let version = m["version"]?.intValue, let list = m["settings"]?.listValue else { return nil }
+        func strings(_ v: SettingValue?) -> [String] { (v?.listValue ?? []).compactMap(\.stringValue) }
         var rows: [SettingRow] = []
         for item in list {
             guard let r = item.mapValue, let id = r["id"]?.stringValue else { return nil }
-            func strings(_ v: SettingValue?) -> [String] { (v?.listValue ?? []).compactMap(\.stringValue) }
+            func strMap(_ v: SettingValue?) -> [String: String] {
+                var o: [String: String] = [:]
+                for (k, x) in v?.mapValue ?? [:] { if let s = x.stringValue { o[k] = s } }
+                return o
+            }
             var legacy: [String: String] = [:]
             for (k, v) in r["legacy"]?.mapValue ?? [:] { if let s = v.stringValue { legacy[k] = s } }
             var legacyMap: [String: [String: SettingValue]] = [:]
@@ -97,9 +108,10 @@ public struct SettingsRegistry: Sendable {
                 id: id, section: r["section"]?.stringValue ?? "", type: r["type"]?.stringValue ?? "",
                 defaultValue: r["default"] ?? .null, values: r["values"] ?? .null,
                 scopes: strings(r["scopes"]), platforms: strings(r["platforms"]),
+                label: strMap(r["label"]), help: strMap(r["help"]),
                 legacy: legacy, legacyMap: legacyMap
             ))
         }
-        self.init(version: version, rows: rows)
+        self.init(version: version, sections: strings(m["sections"]), rows: rows)
     }
 }

@@ -2,558 +2,629 @@ import SwiftUI
 import LumiKit
 import LumiUI
 
-/// Two-pane settings: sections list on the left, current section's controls
-/// on the right. Matches the macOS System Settings convention and gives
-/// future sections room to grow without scrolling-through-everything.
+/// The one settings screen (SPEC-SETTINGS §7, wave S2): the sections of the
+/// taxonomy on the left, the registry rows of the section on the right, each
+/// with its one-line help. Keys follow the `settings` keymap context
+/// (SPEC-KEYMAP §4.7) and are interpreted by `SettingsScreenModel`; changes
+/// apply as they are made. Anything without a registry row (the theme, the
+/// agent tokens, the calendar feed, ...) sits in its section below the rows.
 struct SettingsSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
-    enum Section: String, CaseIterable, Identifiable {
-        case general, appearance, editor, vim, navigation, chrome, calendar, tasks, ai
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .general: return L("settings.section.general")
-            case .appearance: return L("settings.section.appearance")
-            case .editor: return L("settings.section.editor")
-            case .vim: return L("settings.section.vim")
-            case .navigation: return L("settings.section.navigation")
-            case .chrome: return L("settings.section.chrome")
-            case .calendar: return L("settings.section.calendar")
-            case .tasks: return L("settings.section.tasks")
-            case .ai: return L("settings.section.ai")
-            }
-        }
-        var icon: String {
-            switch self {
-            case .general: return "house"
-            case .appearance: return "paintbrush.fill"
-            case .editor: return "square.and.pencil"
-            case .vim: return "command"
-            case .navigation: return "rectangle.3.group"
-            case .chrome: return "macwindow"
-            case .calendar: return "calendar"
-            case .tasks: return "checklist"
-            case .ai: return "sparkles"
-            }
-        }
-    }
-
-    @State private var selected: Section = .general
+    @State private var model: SettingsScreenModel?
+    @FocusState private var rootFocused: Bool
+    @FocusState private var searchFocused: Bool
+    @State private var pickSignOut = false
 
     var body: some View {
-        HStack(spacing: 0) {
-            sidebar
-            Divider().background(theme.border)
-            contentPane
-        }
-        .frame(minWidth: 680, minHeight: 520)
-        .background(theme.background)
-        .overlay(alignment: .topTrailing) {
-            Button(action: { dismiss() }) {
-                Image(systemName: "xmark.circle.fill")
-                    .font(.title3)
-                    // textDim was nearly invisible on light themes;
-                    // dial up to 60 % text so the dismiss target is
-                    // findable everywhere without screaming.
-                    .foregroundStyle(theme.text.opacity(0.6))
+        Group {
+            if let model {
+                content(model)
+            } else {
+                Color.clear
             }
-            .buttonStyle(.plain)
-            .keyboardShortcut(.cancelAction)
-            .padding(12)
         }
+        .frame(minWidth: 720, minHeight: 540)
+        .background(theme.background)
         // An agent may ask while settings are open (sheet over the shell).
         .overlay { AIConfirmationOverlay() }
+        .onAppear {
+            if model == nil {
+                let m = appState.makeSettingsModel()
+                model = m
+                consumeLink(m)
+            }
+            rootFocused = true
+        }
+        .onChange(of: appState.settingsLinkTick) { _, _ in
+            if let model { consumeLink(model) }
+        }
+        .onChange(of: appState.settingsRevision) { _, _ in model?.reload() }
     }
 
-    // MARK: - Sidebar
+    private func consumeLink(_ m: SettingsScreenModel) {
+        guard let link = appState.takeSettingsLink() else { return }
+        m.apply(link: link)
+    }
+
+    private var reduceMotion: Bool {
+        systemReduceMotion || appState.preferences.motionLevel == .reduced || appState.preferences.reduceMotion
+    }
+
+    // MARK: Layout
 
     @ViewBuilder
-    private var sidebar: some View {
+    private func content(_ model: SettingsScreenModel) -> some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 0) {
+                sidebar(model)
+                Divider().background(theme.border)
+                contentPane(model)
+            }
+            Divider().background(theme.border)
+            footer(model)
+        }
+        .focusable()
+        .focused($rootFocused)
+        .focusEffectDisabled()
+        .onKeyPress(phases: [.down, .repeat]) { press in handle(press, model) }
+        .onChange(of: model.searching) { _, on in
+            if on { searchFocused = true }
+        }
+        .confirmationDialog(L("settings.screen.sign_out_which"), isPresented: $pickSignOut) {
+            ForEach(signedIn, id: \.key) { acc in
+                Button(acc.key.description, role: .destructive) {
+                    dismiss()
+                    appState.requestSignOut(acc.key)
+                }
+            }
+        }
+    }
+
+    private var signedIn: [Account] {
+        appState.accounts.accounts.filter { appState.accounts.state($0.key).isSignedIn }
+    }
+
+    // MARK: Keys
+
+    private func handle(_ press: KeyPress, _ model: SettingsScreenModel) -> KeyPress.Result {
+        // Never inside a text field (the search field has its own handlers).
+        guard !searchFocused else { return .ignored }
+        let mods = press.modifiers
+        if mods.contains(.command) || mods.contains(.option) { return .ignored }
+        let key: SettingsKey
+        switch press.key {
+        case .upArrow: key = .up
+        case .downArrow: key = .down
+        case .leftArrow: key = .left
+        case .rightArrow: key = .right
+        case .return: key = .enter
+        case .escape: key = .escape
+        case .tab: key = mods.contains(.shift) ? .shiftTab : .tab
+        default:
+            if mods.contains(.control) {
+                guard let c = press.characters.first.map({ Character($0.lowercased()) }) ?? Optional(press.key.character) else { return .ignored }
+                key = .ctrl(controlLetter(press, fallback: c))
+            } else {
+                guard press.characters.count == 1, let c = press.characters.first else { return .ignored }
+                key = .char(c)
+            }
+        }
+        let wasPending = model.pendingReset != nil
+        let effect = model.press(key)
+        switch effect {
+        case .none:
+            // The legend and the confirm are part of the same state.
+            _ = wasPending
+        case .close:
+            dismiss()
+        case .beginSearch:
+            searchFocused = true
+        case .editString, .openList:
+            break
+        case let .runAction(id):
+            run(action: id, model)
+        }
+        return .handled
+    }
+
+    /// Control chords arrive as control characters (`⌃R` is U+0012); fold
+    /// them back to the letter.
+    private func controlLetter(_ press: KeyPress, fallback: Character) -> Character {
+        if let u = press.characters.unicodeScalars.first, u.value >= 1, u.value <= 26,
+           let l = Unicode.Scalar(u.value + 96) {
+            return Character(l)
+        }
+        return Character(fallback.lowercased())
+    }
+
+    private func run(action id: String, _ model: SettingsScreenModel) {
+        switch id {
+        case "accounts.add":
+            appState.openAddServerFromSettings()
+        case "accounts.sign-out":
+            switch signedIn.count {
+            case 0: break
+            case 1:
+                if let acc = signedIn.first { dismiss(); appState.requestSignOut(acc.key) }
+            default: pickSignOut = true
+            }
+        case "ai.token.create":
+            model.focusRow(id)
+            appState.aiTokenCreatePending = true
+        default:
+            break
+        }
+    }
+
+    // MARK: Sidebar
+
+    @ViewBuilder
+    private func sidebar(_ model: SettingsScreenModel) -> some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Image(systemName: "gearshape.fill")
-                    .foregroundStyle(theme.primary)
+                Image(systemName: "gearshape.fill").foregroundStyle(theme.primary)
                 Text(L("settings.title"))
                     .font(.system(.callout, design: .monospaced).weight(.semibold))
                     .foregroundStyle(theme.text)
+                Spacer()
+                Button { dismiss() } label: {
+                    Image(systemName: "xmark.circle.fill").foregroundStyle(theme.text.opacity(0.6))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("settings.screen.close"))
             }
             .padding(.horizontal, 16)
             .padding(.top, 18)
-            .padding(.bottom, 14)
+            .padding(.bottom, 10)
 
-            ForEach(Section.allCases) { section in
-                let isSelected = selected == section
-                Button {
-                    selected = section
-                } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: section.icon)
-                            .frame(width: 18)
-                            // Subtle accent treatment instead of fully-
-                            // filled accent + theme.background text. The
-                            // previous combo produced weak perceptual
-                            // contrast on saturated-accent themes like
-                            // tokyo-night (light-cyan accent + dark-navy
-                            // text reads as a low-vibration pair even
-                            // though the hex values pass a strict ratio).
-                            .foregroundStyle(isSelected ? theme.accent : theme.text.opacity(0.75))
-                        Text(section.label)
-                            .font(.system(.body, design: .monospaced).weight(isSelected ? .semibold : .regular))
-                            .foregroundStyle(isSelected ? theme.accent : theme.text)
-                        Spacer()
+            searchField(model)
+                .padding(.horizontal, 10)
+                .padding(.bottom, 10)
+
+            ScrollView {
+                VStack(spacing: 2) {
+                    ForEach(Array(model.sections.enumerated()), id: \.element) { i, sec in
+                        sectionButton(model, index: i, section: sec)
                     }
-                    .padding(.horizontal, 12)
-                    .padding(.vertical, 6)
-                    .background(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .fill(isSelected ? theme.accent.opacity(0.18) : Color.clear)
-                    )
-                    .overlay(
-                        RoundedRectangle(cornerRadius: 4, style: .continuous)
-                            .stroke(isSelected ? theme.accent.opacity(0.45) : Color.clear, lineWidth: 0.5)
-                    )
                 }
-                .buttonStyle(.plain)
                 .padding(.horizontal, 8)
             }
-            Spacer()
+            Spacer(minLength: 0)
         }
-        .frame(width: 200, alignment: .topLeading)
+        .frame(width: 210, alignment: .topLeading)
         .background(theme.overlayBackground)
     }
 
-    // MARK: - Content pane
+    @ViewBuilder
+    private func searchField(_ model: SettingsScreenModel) -> some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(theme.textDim)
+            TextField(L("settings.screen.search_placeholder"), text: Binding(get: { model.query }, set: { model.setQuery($0) }))
+                .textFieldStyle(.plain)
+                .font(.system(.callout, design: .monospaced))
+                .focused($searchFocused)
+                .onSubmit { endSearch(model) }
+                .onKeyPress(.escape) {
+                    model.setQuery("")
+                    endSearch(model)
+                    return .handled
+                }
+            if !model.query.isEmpty {
+                Button {
+                    model.setQuery("")
+                    endSearch(model)
+                } label: { Image(systemName: "xmark.circle.fill").font(.caption).foregroundStyle(theme.textDim) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("settings.screen.clear_search"))
+            }
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 5)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.background))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .stroke(searchFocused ? theme.accent.opacity(0.6) : theme.border, lineWidth: 0.5))
+    }
+
+    private func endSearch(_ model: SettingsScreenModel) {
+        model.searching = false
+        searchFocused = false
+        rootFocused = true
+    }
 
     @ViewBuilder
-    private var contentPane: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 18) {
-                sectionHeader
-                switch selected {
-                case .general: generalSection
-                case .appearance: appearanceSection
-                case .editor: editorSection
-                case .vim: vimSection
-                case .navigation: navigationSection
-                case .chrome: chromeSection
-                case .calendar: CalendarSettingsView()
-                case .tasks: TaskStatusSettingsView()
-                case .ai:
-                    InAppAISettingsSection()
-                    Hairline()
-                    AIAgentsSettingsView()
+    private func sectionButton(_ model: SettingsScreenModel, index i: Int, section sec: String) -> some View {
+        let selected = model.query.isEmpty && model.sectionIndex == i
+        let focused = selected && model.focus == .sections
+        let count = model.nonDefaultCount(sec)
+        Button {
+            model.selectSection(i)
+            rootFocused = true
+        } label: {
+            HStack(spacing: 10) {
+                Image(systemName: Self.icon(sec))
+                    .frame(width: 18)
+                    .foregroundStyle(selected ? theme.accent : theme.text.opacity(0.75))
+                Text(model.sectionLabel(sec))
+                    .font(.system(.body, design: .monospaced).weight(selected ? .semibold : .regular))
+                    .foregroundStyle(selected ? theme.accent : theme.text)
+                Spacer()
+                if count > 0 {
+                    Text("\(count)")
+                        .font(.system(.caption, design: .monospaced))
+                        .foregroundStyle(theme.text.opacity(0.7))
+                        .accessibilityLabel(L("settings.screen.changed") + " \(count)")
                 }
             }
-            .padding(28)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 12)
+            .padding(.vertical, 6)
+            .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .fill(selected ? theme.accent.opacity(focused ? 0.26 : 0.14) : Color.clear))
+            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
+                .stroke(focused ? theme.accent.opacity(0.7) : (selected ? theme.accent.opacity(0.3) : Color.clear), lineWidth: 0.75))
+        }
+        .buttonStyle(.plain)
+    }
+
+    static func icon(_ section: String) -> String {
+        switch section {
+        case "general": return "house"
+        case "appearance": return "paintbrush.fill"
+        case "editor": return "square.and.pencil"
+        case "keyboard": return "command"
+        case "books": return "books.vertical"
+        case "accounts": return "person.crop.circle"
+        case "ai": return "sparkles"
+        case "sync": return "arrow.triangle.2.circlepath"
+        case "privacy": return "lock.shield"
+        default: return "info.circle"
         }
     }
+
+    // MARK: Right pane
 
     @ViewBuilder
-    private var sectionHeader: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(selected.label.lowercased())
-                .font(.system(.title2, design: .monospaced).weight(.semibold))
-                .foregroundStyle(theme.text)
-            // Subtitle moved from `theme.textDim` to dimmed `theme.text`
-            // so the breadcrumb-style hint stays legible on light themes.
-            Text(headerSubtitle)
-                .font(.caption)
-                .foregroundStyle(theme.text.opacity(0.65))
-        }
-        .padding(.bottom, 8)
-    }
-
-    private var headerSubtitle: String {
-        switch selected {
-        case .general: return L("settings.subtitle.general")
-        case .appearance: return L("settings.subtitle.appearance")
-        case .editor: return L("settings.subtitle.editor")
-        case .vim: return L("settings.subtitle.vim")
-        case .navigation: return L("settings.subtitle.navigation")
-        case .chrome: return L("settings.subtitle.chrome")
-        case .calendar: return L("settings.subtitle.calendar")
-        case .tasks: return L("settings.subtitle.tasks")
-        case .ai: return L("settings.subtitle.ai")
-        }
-    }
-
-    // MARK: - Sections
-    //
-    // Each section grabs @Bindable inside its own scope so the row-level
-    // `$prefs.field` returns a real `Binding`. Trying to pass `Bindable<T>`
-    // across function boundaries crosses the wires — Bindable is the
-    // *property-wrapper* projection, not a Binding, and the row helpers
-    // (Toggle, Picker, Stepper) need a concrete Binding<Field>.
-
-    /// Geral (HOME.md, owner 2026-12-03): L("settings.general.on_launch") and "Ao
-    /// abrir um livro". Deep links (lumi://open) always open their target.
-    @ViewBuilder
-    private var generalSection: some View {
-        @Bindable var prefs = appState.preferences
-        VStack(alignment: .leading, spacing: 14) {
-            // "Idioma / Language" (i18n): automatic follows the system
-            // (pt* → pt-BR, else English); applies live.
-            pickerRow(
-                title: L("settings.language.title"),
-                detail: L("settings.language.detail"),
-                selection: $prefs.language,
-                options: LumiLanguage.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.general.on_launch"),
-                detail: L("settings.general.on_launch.detail"),
-                selection: $prefs.onLaunch,
-                options: LaunchTarget.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.general.on_book_open"),
-                detail: L("settings.general.on_book_open.detail"),
-                selection: $prefs.onBookOpen,
-                options: BookOpenTarget.allCases,
-                label: { $0.label }
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var appearanceSection: some View {
-        @Bindable var prefs = appState.preferences
-        @Bindable var bound = appState
-        VStack(alignment: .leading, spacing: 14) {
-            pickerRow(
-                title: L("settings.appearance.mode"),
-                detail: L("settings.appearance.mode.detail"),
-                selection: $prefs.themeMode,
-                options: LumiPreferences.ThemeMode.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.appearance.theme"),
-                detail: L("settings.appearance.theme.detail"),
-                selection: $bound.theme,
-                options: LumiTheme.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.appearance.reading_font"),
-                detail: L("settings.appearance.reading_font.detail"),
-                selection: $prefs.readingFontFamily,
-                options: LumiPreferences.ReadingFontFamily.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.appearance.divider"),
-                detail: L("settings.appearance.divider.detail"),
-                selection: $prefs.hrStyle,
-                options: MarkdownHrStyle.allCases,
-                label: { $0.label }
-            )
-            toggleRow(
-                title: L("settings.appearance.favicons"),
-                detail: L("settings.appearance.favicons.detail"),
-                isOn: $prefs.showLinkFavicons
-            )
-            toggleRow(
-                title: L("settings.appearance.animate"),
-                detail: L("settings.appearance.animate.detail"),
-                isOn: $prefs.contentAnimations
-            )
-            pickerRow(
-                title: L("settings.appearance.motion"),
-                detail: L("settings.appearance.motion.detail"),
-                selection: $prefs.motionLevel,
-                options: MotionLevel.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.appearance.reading_width"),
-                detail: L("settings.appearance.reading_width.detail"),
-                selection: $prefs.readingMeasure,
-                options: ReadingMeasure.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.appearance.density"),
-                detail: L("settings.appearance.density.detail"),
-                selection: $prefs.density,
-                options: ShellDensity.allCases,
-                label: { $0.label }
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var editorSection: some View {
-        @Bindable var prefs = appState.preferences
-        VStack(alignment: .leading, spacing: 14) {
-            pickerRow(
-                title: L("settings.editor.open_mode"),
-                detail: L("settings.editor.open_mode.detail"),
-                selection: $prefs.defaultOpenMode,
-                options: LumiPreferences.DefaultOpenMode.allCases,
-                label: { $0.label }
-            )
-            pickerRow(
-                title: L("settings.editor.edit_mode"),
-                detail: L("settings.editor.edit_mode.detail"),
-                selection: $prefs.editMode,
-                options: LumiPreferences.EditMode.allCases,
-                label: { $0.label }
-            )
-            stepperRow(
-                title: L("settings.editor.font_size"),
-                detail: L("settings.editor.font_size.detail"),
-                value: $prefs.editorFontSize,
-                in: 11.0...22.0,
-                step: 1.0,
-                format: { String(format: "%.0f pt", $0) }
-            )
-            toggleRow(
-                title: L("settings.editor.line_numbers"),
-                detail: L("settings.editor.line_numbers.detail"),
-                isOn: $prefs.showLineNumbers
-            )
-            toggleRow(
-                title: L("settings.editor.relative_numbers"),
-                detail: L("settings.editor.relative_numbers.detail"),
-                isOn: $prefs.relativeLineNumbers
-            )
-            toggleRow(
-                title: L("settings.editor.numbers_live"),
-                detail: L("settings.editor.numbers_live.detail"),
-                isOn: $prefs.lineNumbersInLive
-            )
-            toggleRow(
-                title: L("settings.editor.suggest_source"),
-                detail: L("settings.editor.suggest_source.detail"),
-                isOn: $prefs.suggestInSource
-            )
-            toggleRow(
-                title: L("settings.editor.suggest_live"),
-                detail: L("settings.editor.suggest_live.detail"),
-                isOn: $prefs.suggestInLive
-            )
-            toggleRow(
-                title: L("settings.editor.suggest_words"),
-                detail: L("settings.editor.suggest_words.detail"),
-                isOn: $prefs.suggestWords
-            )
-            toggleRow(
-                title: L("settings.editor.snippets"),
-                detail: L("settings.editor.snippets.detail"),
-                isOn: $prefs.suggestSnippets
-            )
-            toggleRow(
-                title: L("settings.editor.closers"),
-                detail: L("settings.editor.closers.detail"),
-                isOn: $prefs.suggestClosers
-            )
-            pickerRow(
-                title: L("settings.editor.link_format"),
-                detail: L("settings.editor.link_format.detail"),
-                selection: $prefs.linkFormat,
-                options: LinkFormat.allCases,
-                label: { $0.label }
-            )
-            toggleRow(
-                title: L("settings.editor.syntax_color"),
-                detail: L("settings.editor.syntax_color.detail"),
-                isOn: $prefs.editorSyntaxColor
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var vimSection: some View {
-        @Bindable var prefs = appState.preferences
-        VStack(alignment: .leading, spacing: 14) {
-            toggleRow(
-                title: L("settings.vim.enable"),
-                detail: L("settings.vim.enable.detail"),
-                isOn: $prefs.vimEnabled
-            )
-            toggleRow(
-                title: L("settings.vim.block_cursor"),
-                detail: L("settings.vim.block_cursor.detail"),
-                isOn: $prefs.vimBlockCursor
-            )
-            toggleRow(
-                title: L("settings.vim.jj"),
-                detail: L("settings.vim.jj.detail"),
-                isOn: $prefs.jjEscapeMapping
-            )
-            EscapeSequencesRow(prefs: appState.preferences)
-            stepperRow(
-                title: L("settings.vim.escape_timeout"),
-                detail: L("settings.vim.escape_timeout.detail"),
-                value: Binding<Double>(
-                    get: { Double(prefs.escapeTimeoutMs) },
-                    set: { prefs.escapeTimeoutMs = Int($0) }
-                ),
-                in: Double(EscapeSequences.timeoutMinMs)...Double(EscapeSequences.timeoutMaxMs),
-                step: 50,
-                format: { "\(Int($0)) ms" }
-            )
-            toggleRow(
-                title: L("settings.vim.wrap"),
-                detail: L("settings.vim.wrap.detail"),
-                isOn: $prefs.lineWrapping
-            )
-            VimrcEditorRow(prefs: appState.preferences)
-        }
-    }
-
-    @ViewBuilder
-    private var navigationSection: some View {
-        @Bindable var prefs = appState.preferences
-        VStack(alignment: .leading, spacing: 14) {
-            toggleRow(
-                title: L("settings.nav.preview"),
-                detail: L("settings.nav.preview.detail"),
-                isOn: $prefs.explorerShowPreview
-            )
-            toggleRow(
-                title: L("settings.nav.hidden"),
-                detail: L("settings.nav.hidden.detail"),
-                isOn: Binding(
-                    get: { prefs.explorerShowHidden },
-                    set: {
-                        prefs.explorerShowHidden = $0
-                        appState.explorer.setShowHidden($0)
+    private func contentPane(_ model: SettingsScreenModel) -> some View {
+        ScrollViewReader { proxy in
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    header(model)
+                    if let n = model.notice {
+                        Text(n == "unknown-setting" ? L("settings.screen.unknown") : n)
+                            .font(.callout)
+                            .foregroundStyle(theme.warning)
                     }
-                )
-            )
-            toggleRow(
-                title: L("settings.nav.jk_scroll"),
-                detail: L("settings.nav.jk_scroll.detail"),
-                isOn: $prefs.jkScrollInView
-            )
-            toggleRow(
-                title: L("settings.nav.ctrl_hjkl"),
-                detail: L("settings.nav.ctrl_hjkl.detail"),
-                isOn: $prefs.ctrlHJKLPanes
-            )
-            toggleRow(
-                title: L("settings.nav.hover"),
-                detail: L("settings.nav.hover.detail"),
-                isOn: $prefs.hoverPreviews
-            )
-            toggleRow(
-                title: L("settings.nav.preview_return"),
-                detail: L("settings.nav.preview_return.detail"),
-                isOn: $prefs.previewReturnMovesCursor
-            )
-        }
-    }
-
-    @ViewBuilder
-    private var chromeSection: some View {
-        @Bindable var prefs = appState.preferences
-        VStack(alignment: .leading, spacing: 14) {
-            toggleRow(
-                title: L("settings.chrome.legend"),
-                detail: L("settings.chrome.legend.detail"),
-                isOn: $prefs.showKeybindsBar
-            )
-        }
-    }
-
-    // MARK: - Reusable rows
-
-    @ViewBuilder
-    private func toggleRow(title: String, detail: String, isOn: Binding<Bool>) -> some View {
-        rowContainer {
-            HStack(alignment: .top) {
-                settingLabel(title: title, detail: detail)
-                Spacer(minLength: 12)
-                Toggle("", isOn: isOn)
-                    .labelsHidden()
-                    .toggleStyle(.switch)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func pickerRow<Value: Hashable & Identifiable, S: Sequence>(
-        title: String,
-        detail: String,
-        selection: Binding<Value>,
-        options: S,
-        label: @escaping (Value) -> String
-    ) -> some View where S.Element == Value {
-        rowContainer {
-            HStack(alignment: .top) {
-                settingLabel(title: title, detail: detail)
-                Spacer(minLength: 12)
-                Picker("", selection: selection) {
-                    ForEach(Array(options)) { opt in
-                        Text(label(opt)).tag(opt)
+                    let ids = model.optionIDs
+                    if ids.isEmpty {
+                        Text(model.query.isEmpty ? L("settings.screen.empty_section") : L("settings.screen.no_matches"))
+                            .font(.callout)
+                            .foregroundStyle(theme.text.opacity(0.7))
                     }
+                    ForEach(Array(ids.enumerated()), id: \.element) { i, id in
+                        if let row = model.registry.byID[id] {
+                            SettingRowCard(model: model, row: row, index: i, showSection: !model.query.isEmpty,
+                                           reduceMotion: reduceMotion, runAction: { run(action: $0, model) },
+                                           takeFocus: { rootFocused = true })
+                                .id(id)
+                        }
+                    }
+                    if model.query.isEmpty, let sec = model.currentSection { extras(sec) }
                 }
-                .labelsHidden()
-                .pickerStyle(.menu)
-                .frame(maxWidth: 220)
+                .padding(28)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onChange(of: model.optionIndex) { _, _ in scroll(proxy, model) }
+            .onChange(of: model.focus) { _, _ in scroll(proxy, model) }
+            .onChange(of: model.flashTick) { _, _ in
+                if let id = model.flashID {
+                    if reduceMotion { proxy.scrollTo(id, anchor: .center) }
+                    else { withAnimation(.easeOut(duration: 0.18)) { proxy.scrollTo(id, anchor: .center) } }
+                }
             }
         }
     }
 
-    @ViewBuilder
-    private func stepperRow(
-        title: String,
-        detail: String,
-        value: Binding<Double>,
-        in range: ClosedRange<Double>,
-        step: Double,
-        format: @escaping (Double) -> String
-    ) -> some View {
-        rowContainer {
-            HStack(alignment: .top) {
-                settingLabel(title: title, detail: detail)
-                Spacer(minLength: 12)
-                Stepper(value: value, in: range, step: step) {
-                    Text(format(value.wrappedValue))
-                        .font(.system(.body, design: .monospaced))
-                        .foregroundStyle(theme.text)
-                        .frame(minWidth: 90, alignment: .trailing)
-                }
-                .labelsHidden()
-            }
-        }
+    private func scroll(_ proxy: ScrollViewProxy, _ model: SettingsScreenModel) {
+        guard model.focus == .options, model.optionIDs.indices.contains(model.optionIndex) else { return }
+        let id = model.optionIDs[model.optionIndex]
+        if reduceMotion { proxy.scrollTo(id) } else { withAnimation(.easeOut(duration: 0.12)) { proxy.scrollTo(id) } }
     }
 
     @ViewBuilder
-    private func rowContainer<Content: View>(@ViewBuilder content: () -> Content) -> some View {
-        content()
-            .padding(14)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(
-                RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(theme.overlayBackground)
-            )
-    }
-
-    @ViewBuilder
-    private func settingLabel(title: String, detail: String) -> some View {
+    private func header(_ model: SettingsScreenModel) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title)
-                .font(.system(.body, design: .monospaced).weight(.semibold))
-                .foregroundStyle(theme.text)
-            // The description used to be `theme.textDim` which on every
-            // dark theme sat just above the row background's overlay
-            // tint — borderline unreadable in the screenshot the user
-            // flagged. Bump to a dimmed `theme.text` so the explanation
-            // text reads everywhere without competing with the title.
-            Text(detail)
+            if model.query.isEmpty, let sec = model.currentSection {
+                let n = model.nonDefaultCount(sec)
+                Text(model.sectionLabel(sec).lowercased() + (n > 0 ? " · \(n)" : ""))
+                    .font(.system(.title2, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(theme.text)
+            } else {
+                Text(L("settings.screen.search_placeholder").lowercased())
+                    .font(.system(.title2, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(theme.text)
+                Text("“\(model.query)” · \(model.optionIDs.count)")
+                    .font(.caption)
+                    .foregroundStyle(theme.text.opacity(0.65))
+            }
+        }
+        .padding(.bottom, 4)
+    }
+
+    /// What lives in a section without a registry row of its own.
+    @ViewBuilder
+    private func extras(_ section: String) -> some View {
+        switch section {
+        case "appearance":
+            ThemeRow()
+        case "privacy":
+            Hairline()
+            CalendarSettingsView()
+        case "ai":
+            Hairline()
+            InAppAISettingsSection()
+            Hairline()
+            AIAgentsSettingsView()
+        default:
+            EmptyView()
+        }
+    }
+
+    // MARK: Footer
+
+    @ViewBuilder
+    private func footer(_ model: SettingsScreenModel) -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            if let target = model.pendingReset {
+                HStack(spacing: 10) {
+                    Text(confirmText(model, target))
+                        .font(.system(.callout, design: .monospaced))
+                        .foregroundStyle(theme.warning)
+                    Spacer()
+                    Button(L("settings.legend.confirm")) { model.confirmReset(); rootFocused = true }
+                    Button(L("settings.legend.cancel")) { model.cancelReset(); rootFocused = true }
+                }
+            }
+            Text(legend(model))
+                .font(.system(.caption, design: .monospaced))
+                .foregroundStyle(theme.text.opacity(0.7))
+                .accessibilityLabel(L("settings.screen.legend"))
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(theme.overlayBackground)
+    }
+
+    private func confirmText(_ model: SettingsScreenModel, _ t: SettingsScreenModel.ResetTarget) -> String {
+        switch t {
+        case let .row(id):
+            return L("settings.screen.confirm_row", model.registry.byID[id].map(model.label) ?? id)
+        case let .section(s):
+            return L("settings.screen.confirm_section", model.confirmCount(), model.sectionLabel(s))
+        }
+    }
+
+    private func legend(_ model: SettingsScreenModel) -> String {
+        model.legendKeys.map { "\($0.key) \(L("settings.legend." + $0.action))" }.joined(separator: " · ")
+    }
+}
+
+// MARK: - Row
+
+/// One registry row: non-default dot, label, one-line help, the control,
+/// and the source badge. Highlights when focused and flashes once when its
+/// value changes (never under Reduce Motion).
+private struct SettingRowCard: View {
+    let model: SettingsScreenModel
+    let row: SettingRow
+    let index: Int
+    let showSection: Bool
+    let reduceMotion: Bool
+    let runAction: (String) -> Void
+    let takeFocus: () -> Void
+
+    @Environment(AppState.self) private var appState
+    @Environment(\.theme) private var theme
+    @State private var flash = false
+
+    private var focused: Bool { model.focus == .options && model.optionIndex == index }
+    private var writable: Bool { row.hasScope("device") }
+
+    var body: some View {
+        Group {
+            switch row.id {
+            case "editor.vimrc": VimrcEditorRow(prefs: appState.preferences)
+            case "editor.escape-sequences": EscapeSequencesRow(prefs: appState.preferences)
+            case "books.task-statuses": TaskStatusSettingsView()
+            default: standard
+            }
+        }
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .stroke(focused ? theme.accent.opacity(0.85) : Color.clear, lineWidth: 1.25))
+        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
+            .fill(theme.accent.opacity(flash ? 0.18 : 0)).allowsHitTesting(false))
+        .contentShape(Rectangle())
+        .onTapGesture { model.focusOption(index); takeFocus() }
+        .onChange(of: model.flashTick) { _, _ in
+            guard model.flashID == row.id else { return }
+            // The remote-edit flash; Reduce Motion removes it.
+            guard !reduceMotion else { return }
+            flash = true
+            withAnimation(.easeOut(duration: 0.22)) { flash = false }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private var standard: some View {
+        HStack(alignment: .top, spacing: 12) {
+            labelColumn
+            Spacer(minLength: 12)
+            if writable || row.type == "action" { control } else { bookNote }
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.overlayBackground))
+    }
+
+    private var labelColumn: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 6) {
+                if model.isNonDefault(row) {
+                    Circle().fill(theme.accent).frame(width: 7, height: 7)
+                        .accessibilityLabel(L("settings.screen.changed"))
+                }
+                highlighted(model.label(row))
+                    .font(.system(.body, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(theme.text)
+                badge
+            }
+            Text(model.help(row))
                 .font(.caption)
                 .foregroundStyle(theme.text.opacity(0.7))
                 .fixedSize(horizontal: false, vertical: true)
+            if showSection {
+                Text(model.sectionLabel(row.section))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(theme.text.opacity(0.55))
+            }
         }
+    }
+
+    @ViewBuilder
+    private var badge: some View {
+        if row.type != "action" {
+            Text(writable ? L("settings.screen.source.device") : L("settings.screen.source.book"))
+                .font(.system(.caption2, design: .monospaced))
+                .foregroundStyle(theme.text.opacity(0.65))
+                .padding(.horizontal, 5)
+                .padding(.vertical, 1)
+                .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.border, lineWidth: 0.5))
+        }
+    }
+
+    /// The match highlight of a search.
+    private func highlighted(_ text: String) -> Text {
+        let q = model.query.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty, let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) else { return Text(text) }
+        return Text(text[..<r.lowerBound]) + Text(text[r]).foregroundColor(theme.accent).underline() + Text(text[r.upperBound...])
+    }
+
+    private var bookNote: some View {
+        VStack(alignment: .trailing, spacing: 6) {
+            Text(L("settings.screen.book_row"))
+                .font(.caption)
+                .foregroundStyle(theme.text.opacity(0.7))
+                .multilineTextAlignment(.trailing)
+                .frame(maxWidth: 220, alignment: .trailing)
+            if appState.openBook != nil {
+                Button(L("menu.book_settings")) {
+                    appState.showSettings = false
+                    Task { @MainActor in appState.showBookSettings = true }
+                }
+            }
+        }
+    }
+
+    // MARK: Controls
+
+    @ViewBuilder
+    private var control: some View {
+        switch row.type {
+        case "bool":
+            Toggle("", isOn: Binding(
+                get: { model.value(row.id).boolValue ?? false },
+                set: { model.set(row.id, .bool($0)) }
+            ))
+            .labelsHidden()
+            .toggleStyle(.switch)
+            .accessibilityLabel(model.label(row))
+        case "enum":
+            let vals = row.values.listValue ?? []
+            Picker("", selection: Binding<Int>(
+                get: { vals.firstIndex(of: model.value(row.id)) ?? 0 },
+                set: { if vals.indices.contains($0) { model.set(row.id, vals[$0]) } }
+            )) {
+                ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
+                    Text(SettingsLabels.label(row, v)).tag(i)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(maxWidth: 220)
+            .accessibilityLabel(model.label(row))
+        case "int", "float":
+            numberControl
+        case "action":
+            Button(L("settings.screen.run")) { model.focusOption(index); runAction(row.id) }
+        case "string":
+            Text(model.value(row.id).stringValue ?? "")
+                .font(.system(.body, design: .monospaced))
+                .foregroundStyle(theme.text)
+        default:
+            EmptyView()
+        }
+    }
+
+    private var numberControl: some View {
+        let range = row.values.mapValue
+        let lo = range?["min"]?.doubleValue ?? -.greatestFiniteMagnitude
+        let hi = range?["max"]?.doubleValue ?? .greatestFiniteMagnitude
+        let step = range?["step"]?.doubleValue ?? 1
+        let value = Binding<Double>(
+            get: { model.value(row.id).doubleValue ?? 0 },
+            set: { model.set(row.id, .number($0), coalesce: true) }
+        )
+        return VStack(alignment: .trailing, spacing: 4) {
+            Stepper(value: value, in: lo...hi, step: step) {
+                Text(SettingsLabels.number(row, value.wrappedValue))
+                    .font(.system(.body, design: .monospaced))
+                    .foregroundStyle(theme.text)
+                    .frame(minWidth: 90, alignment: .trailing)
+            }
+            .labelsHidden()
+            if focused && model.stepperOpen {
+                Text(L("settings.screen.stepper"))
+                    .font(.system(.caption2, design: .monospaced))
+                    .foregroundStyle(theme.accent)
+            } else {
+                Text(SettingsLabels.number(row, value.wrappedValue))
+                    .font(.system(.caption, design: .monospaced))
+                    .foregroundStyle(theme.text.opacity(0.8))
+            }
+        }
+    }
+}
+
+/// The theme picker: the app's colour theme has no registry row yet.
+private struct ThemeRow: View {
+    @Environment(AppState.self) private var appState
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        @Bindable var bound = appState
+        HStack(alignment: .top) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(L("settings.appearance.theme"))
+                    .font(.system(.body, design: .monospaced).weight(.semibold))
+                    .foregroundStyle(theme.text)
+                Text(L("settings.appearance.theme.detail"))
+                    .font(.caption)
+                    .foregroundStyle(theme.text.opacity(0.7))
+            }
+            Spacer(minLength: 12)
+            Picker("", selection: $bound.theme) {
+                ForEach(LumiTheme.allCases) { t in Text(t.label).tag(t) }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .frame(maxWidth: 220)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.overlayBackground))
     }
 }
 

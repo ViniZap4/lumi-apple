@@ -168,6 +168,15 @@ final class AppState {
     /// Cmd+, keyboard shortcut (defined on the App-level Scene) and the
     /// toolbar button share state without dueling `@State` containers.
     var showSettings: Bool = false
+    /// A settings deep link waiting for the screen (`:settings ia`,
+    /// `lumi://settings/editor.vim`); the tick re-triggers an open screen.
+    var settingsLink: SettingsUI.Link?
+    var settingsLinkTick = 0
+    /// Bumped when values changed behind the screen (palette, file watcher).
+    var settingsRevision = 0
+    /// "Criar token de agente" asked from the screen or the palette.
+    var aiTokenCreatePending = false
+    @ObservationIgnored var settingsWatcher: SettingsFileWatcher?
 
     /// Column visibility for the navigation split. Default is
     /// `.detailOnly` so the app opens straight onto the home pane (ASCII
@@ -467,6 +476,7 @@ final class AppState {
         BeepSilencer.install()
         keyRouter = KeyRouter(appState: self)
         #endif
+        startSettingsWatcher()
         NoteViewHooks.registerBuiltIns()
         // Kick the math/diagram render service awake at launch so the
         // hidden KaTeX/Mermaid WebView finishes loading scripts in

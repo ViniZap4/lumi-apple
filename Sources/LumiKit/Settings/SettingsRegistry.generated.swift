@@ -5,6 +5,18 @@ enum SettingsRegistryData {
     static let json = #"""
 {
   "version": 1,
+  "sections": [
+    "general",
+    "appearance",
+    "editor",
+    "keyboard",
+    "books",
+    "accounts",
+    "ai",
+    "sync",
+    "privacy",
+    "about"
+  ],
   "settings": [
     {
       "id": "general.language",
@@ -25,6 +37,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Idioma",
+        "en": "Language"
+      },
+      "help": {
+        "pt-BR": "Idioma da interface.",
+        "en": "Interface language."
+      },
       "legacy": {
         "tui": "language",
         "apple": "language",
@@ -49,6 +69,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Abrir notas em",
+        "en": "Open notes in"
+      },
+      "help": {
+        "pt-BR": "Modo ao abrir uma nota.",
+        "en": "Mode used when opening a note."
+      },
       "legacy": {
         "tui": "open_in",
         "apple": "default_open_mode",
@@ -81,6 +109,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Modo de edição",
+        "en": "Edit mode"
+      },
+      "help": {
+        "pt-BR": "Live Preview ou Fonte ao editar.",
+        "en": "Live Preview or Source when editing."
+      },
       "legacy": {
         "apple": "edit_mode",
         "web": "lumi.v2.editor#editMode"
@@ -105,6 +141,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Ao abrir o app",
+        "en": "On launch"
+      },
+      "help": {
+        "pt-BR": "O que mostrar ao iniciar.",
+        "en": "What to show at startup."
+      },
       "legacy": {
         "tui": "on_launch",
         "apple": "on_launch",
@@ -130,6 +174,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Ao abrir um livro",
+        "en": "On book open"
+      },
+      "help": {
+        "pt-BR": "Onde começar ao abrir um livro.",
+        "en": "Where to start when opening a book."
+      },
       "legacy": {
         "tui": "on_book_open",
         "apple": "on_book_open",
@@ -158,6 +210,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Pasta dos livros",
+        "en": "Books folder"
+      },
+      "help": {
+        "pt-BR": "Onde propor novos livros clonados.",
+        "en": "Where cloned books are proposed."
+      },
       "legacy": {
         "tui": "books_dir"
       },
@@ -175,6 +235,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Origens web",
+        "en": "Web origins"
+      },
+      "help": {
+        "pt-BR": "Mapa servidor=URL web para links.",
+        "en": "Server=web URL map used for links."
+      },
       "legacy": {
         "tui": "web_origins"
       },
@@ -192,6 +260,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Mouse",
+        "en": "Mouse"
+      },
+      "help": {
+        "pt-BR": "Habilita o mouse no terminal.",
+        "en": "Enable mouse in the terminal."
+      },
       "legacy": {
         "tui": "mouse"
       },
@@ -216,6 +292,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Modo do tema",
+        "en": "Theme mode"
+      },
+      "help": {
+        "pt-BR": "Escuro, claro ou automático.",
+        "en": "Dark, light or automatic."
+      },
       "legacy": {
         "tui": "theme_mode",
         "apple": "theme_mode",
@@ -237,6 +321,14 @@ enum SettingsRegistryData {
         "web",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Tema escuro",
+        "en": "Dark theme"
+      },
+      "help": {
+        "pt-BR": "Tema usado no modo escuro.",
+        "en": "Theme used in dark mode."
+      },
       "legacy": {
         "tui": "dark_theme",
         "web": "lumi.v2.theme#darkName"
@@ -257,6 +349,14 @@ enum SettingsRegistryData {
         "web",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Tema claro",
+        "en": "Light theme"
+      },
+      "help": {
+        "pt-BR": "Tema usado no modo claro.",
+        "en": "Theme used in light mode."
+      },
       "legacy": {
         "tui": "light_theme",
         "web": "lumi.v2.theme#lightName"
@@ -279,6 +379,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Fundo",
+        "en": "Background"
+      },
+      "help": {
+        "pt-BR": "Preenche ou não o fundo do terminal.",
+        "en": "Whether to fill the terminal background."
+      },
       "legacy": {
         "tui": "background"
       },
@@ -300,6 +408,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Densidade",
+        "en": "Density"
+      },
+      "help": {
+        "pt-BR": "Espaçamento da interface.",
+        "en": "Interface spacing."
+      },
       "legacy": {
         "apple": "density",
         "web": "lumi.v2.editor#density"
@@ -326,6 +442,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Largura de leitura",
+        "en": "Reading width"
+      },
+      "help": {
+        "pt-BR": "Largura do texto na leitura.",
+        "en": "Text width when reading."
+      },
       "legacy": {
         "apple": "reading_measure",
         "web": "lumi.v2.editor#readingWidth"
@@ -348,6 +472,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "Escala de leitura",
+        "en": "Reading scale"
+      },
+      "help": {
+        "pt-BR": "Tamanho do texto na leitura.",
+        "en": "Text size when reading."
+      },
       "legacy": {
         "apple": "reading_scale"
       },
@@ -370,6 +502,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Fonte da leitura",
+        "en": "Reading font"
+      },
+      "help": {
+        "pt-BR": "Família da fonte na leitura.",
+        "en": "Font family when reading."
+      },
       "legacy": {
         "apple": "reading_font_family",
         "web": "lumi.v2.editor#proseFont"
@@ -397,6 +537,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Estilo da régua",
+        "en": "Rule style"
+      },
+      "help": {
+        "pt-BR": "Aparência de ---.",
+        "en": "Look of horizontal rules."
+      },
       "legacy": {
         "apple": "hr_style",
         "web": "lumi.v2.editor#hrStyle"
@@ -421,6 +569,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Movimento",
+        "en": "Motion"
+      },
+      "help": {
+        "pt-BR": "Intensidade das animações.",
+        "en": "Animation intensity."
+      },
       "legacy": {
         "apple": "motion_level",
         "web": "lumi.v2.editor#motion"
@@ -446,6 +602,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Reduzir movimento",
+        "en": "Reduce motion"
+      },
+      "help": {
+        "pt-BR": "Desliga animações.",
+        "en": "Turn animations off."
+      },
       "legacy": {
         "tui": "reduce_motion",
         "apple": "reduce_motion",
@@ -465,6 +629,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "Animações de conteúdo",
+        "en": "Content animations"
+      },
+      "help": {
+        "pt-BR": "Anima listas e conteúdo.",
+        "en": "Animate lists and content."
+      },
       "legacy": {
         "apple": "content_animations"
       },
@@ -484,6 +656,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Modo zen",
+        "en": "Zen mode"
+      },
+      "help": {
+        "pt-BR": "Esconde elementos de interface.",
+        "en": "Hide interface chrome."
+      },
       "legacy": {
         "tui": "zen",
         "apple": "zen_mode",
@@ -511,6 +691,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Modo vim",
+        "en": "Vim mode"
+      },
+      "help": {
+        "pt-BR": "Usa os atalhos do vim no editor.",
+        "en": "Use vim keys in the editor."
+      },
       "legacy": {
         "tui": "default_editor",
         "apple": "vim_enabled",
@@ -535,6 +723,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "Cursor em bloco",
+        "en": "Block cursor"
+      },
+      "help": {
+        "pt-BR": "Cursor em bloco no modo normal.",
+        "en": "Block cursor in normal mode."
+      },
       "legacy": {
         "apple": "vim_block_cursor"
       },
@@ -552,6 +748,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "Vim nas listas",
+        "en": "Vim in lists"
+      },
+      "help": {
+        "pt-BR": "hjkl nas listas do app.",
+        "en": "hjkl in app lists."
+      },
       "legacy": {
         "apple": "vim_navigation_in_list"
       },
@@ -569,6 +773,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "Escape com jj",
+        "en": "jj escape"
+      },
+      "help": {
+        "pt-BR": "Mapeia jj para Escape.",
+        "en": "Map jj to Escape."
+      },
       "legacy": {
         "apple": "jj_escape_mapping"
       },
@@ -586,6 +798,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "jk rola a vista",
+        "en": "jk scrolls view"
+      },
+      "help": {
+        "pt-BR": "j/k rolam em vez de mover o cursor.",
+        "en": "j/k scroll instead of moving the cursor."
+      },
       "legacy": {
         "apple": "jk_scroll_in_view"
       },
@@ -605,6 +825,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Sequências de escape",
+        "en": "Escape sequences"
+      },
+      "help": {
+        "pt-BR": "Teclas que saem do modo insert.",
+        "en": "Keys that leave insert mode."
+      },
       "legacy": {
         "tui": "escape_sequences",
         "apple": "escape_sequences",
@@ -630,6 +858,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Tempo da sequência (ms)",
+        "en": "Sequence timeout (ms)"
+      },
+      "help": {
+        "pt-BR": "Janela para completar a sequência.",
+        "en": "Window to complete the sequence."
+      },
       "legacy": {
         "tui": "escape_timeout_ms",
         "apple": "escape_timeout_ms",
@@ -651,6 +887,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Números de linha",
+        "en": "Line numbers"
+      },
+      "help": {
+        "pt-BR": "Mostra números de linha.",
+        "en": "Show line numbers."
+      },
       "legacy": {
         "tui": "show_line_numbers",
         "apple": "show_line_numbers",
@@ -671,6 +915,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Números relativos",
+        "en": "Relative numbers"
+      },
+      "help": {
+        "pt-BR": "Números relativos ao cursor.",
+        "en": "Numbers relative to the cursor."
+      },
       "legacy": {
         "apple": "relative_line_numbers",
         "web": "lumi.v2.editor#relativeLineNumbers"
@@ -690,6 +942,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Números no Live",
+        "en": "Numbers in Live"
+      },
+      "help": {
+        "pt-BR": "Números de linha no Live Preview.",
+        "en": "Line numbers in Live Preview."
+      },
       "legacy": {
         "apple": "line_numbers_in_live",
         "web": "lumi.v2.editor#lineNumbersInLive"
@@ -709,6 +969,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Quebra de linha",
+        "en": "Line wrapping"
+      },
+      "help": {
+        "pt-BR": "Quebra linhas longas.",
+        "en": "Wrap long lines."
+      },
       "legacy": {
         "apple": "line_wrapping",
         "web": "lumi.v2.editor#lineWrapping"
@@ -732,6 +1000,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Tamanho da fonte",
+        "en": "Font size"
+      },
+      "help": {
+        "pt-BR": "Tamanho da fonte do editor.",
+        "en": "Editor font size."
+      },
       "legacy": {
         "apple": "editor_font_size",
         "web": "lumi.v2.editor#fontSize"
@@ -754,6 +1030,14 @@ enum SettingsRegistryData {
       "platforms": [
         "web"
       ],
+      "label": {
+        "pt-BR": "Tamanho do tab",
+        "en": "Tab size"
+      },
+      "help": {
+        "pt-BR": "Espaços por tab.",
+        "en": "Spaces per tab."
+      },
       "legacy": {
         "web": "lumi.v2.editor#tabSize"
       },
@@ -771,6 +1055,14 @@ enum SettingsRegistryData {
       "platforms": [
         "apple"
       ],
+      "label": {
+        "pt-BR": "Cores de sintaxe",
+        "en": "Syntax colors"
+      },
+      "help": {
+        "pt-BR": "Colore a sintaxe markdown na fonte.",
+        "en": "Color markdown syntax in Source."
+      },
       "legacy": {
         "apple": "editor_syntax_color"
       },
@@ -790,6 +1082,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Sugestões na Fonte",
+        "en": "Suggestions in Source"
+      },
+      "help": {
+        "pt-BR": "Sugere ao digitar na Fonte.",
+        "en": "Suggest while typing in Source."
+      },
       "legacy": {
         "apple": "suggest_in_source",
         "web": "lumi.v2.editor#suggestSource"
@@ -810,6 +1110,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Sugestões no Live",
+        "en": "Suggestions in Live"
+      },
+      "help": {
+        "pt-BR": "Sugere ao digitar no Live.",
+        "en": "Suggest while typing in Live."
+      },
       "legacy": {
         "apple": "suggest_in_live",
         "web": "lumi.v2.editor#suggestLive"
@@ -830,6 +1138,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Sugerir palavras",
+        "en": "Suggest words"
+      },
+      "help": {
+        "pt-BR": "Sugere palavras da nota.",
+        "en": "Suggest words from the note."
+      },
       "legacy": {
         "apple": "suggest_words",
         "web": "lumi.v2.editor#suggestWords"
@@ -850,6 +1166,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Sugerir snippets",
+        "en": "Suggest snippets"
+      },
+      "help": {
+        "pt-BR": "Sugere trechos prontos.",
+        "en": "Suggest snippets."
+      },
       "legacy": {
         "apple": "suggest_snippets",
         "web": "lumi.v2.editor#suggestSnippets"
@@ -870,6 +1194,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Fechar pares",
+        "en": "Close pairs"
+      },
+      "help": {
+        "pt-BR": "Sugere fechar colchetes e aspas.",
+        "en": "Suggest closing brackets and quotes."
+      },
       "legacy": {
         "apple": "suggest_closers",
         "web": "lumi.v2.editor#suggestClosers"
@@ -890,6 +1222,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": ".vimrc",
+        "en": "vimrc"
+      },
+      "help": {
+        "pt-BR": ".vimrc seguro aplicado ao vim.",
+        "en": "Safe .vimrc applied to vim."
+      },
       "legacy": {
         "apple": "vimrc",
         "web": "lumi.v2.editor#vimrc"
@@ -908,6 +1248,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Aplicar .vimrc",
+        "en": "Apply vimrc"
+      },
+      "help": {
+        "pt-BR": "Liga ou desliga o .vimrc seguro.",
+        "en": "Turns the safe .vimrc on or off."
+      },
       "legacy": {
         "tui": "vimrc"
       },
@@ -925,6 +1273,14 @@ enum SettingsRegistryData {
       "platforms": [
         "web"
       ],
+      "label": {
+        "pt-BR": "Mapeamentos",
+        "en": "Mappings"
+      },
+      "help": {
+        "pt-BR": "Mapeamentos de teclas do vim.",
+        "en": "Vim key mappings."
+      },
       "legacy": {
         "web": "lumi.v2.editor#mappings"
       },
@@ -942,6 +1298,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Editor externo",
+        "en": "External editor"
+      },
+      "help": {
+        "pt-BR": "Comando do editor externo.",
+        "en": "External editor command."
+      },
       "legacy": {
         "tui": "editor"
       },
@@ -959,6 +1323,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Salvar automático",
+        "en": "Autosave"
+      },
+      "help": {
+        "pt-BR": "Salva sem pedir.",
+        "en": "Save without asking."
+      },
       "legacy": {
         "tui": "autosave"
       },
@@ -980,6 +1352,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Intervalo de salvamento (ms)",
+        "en": "Autosave delay (ms)"
+      },
+      "help": {
+        "pt-BR": "Espera antes de salvar.",
+        "en": "Wait before saving."
+      },
       "legacy": {
         "tui": "autosave_ms"
       },
@@ -997,6 +1377,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Sincronizar área de transferência",
+        "en": "Sync clipboard"
+      },
+      "help": {
+        "pt-BR": "Copia para a área do sistema.",
+        "en": "Copy to the system clipboard."
+      },
       "legacy": {
         "tui": "clipboard_sync"
       },
@@ -1014,6 +1402,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Estilo do cursor",
+        "en": "Cursor style"
+      },
+      "help": {
+        "pt-BR": "Forma do cursor no terminal.",
+        "en": "Terminal cursor shape."
+      },
       "legacy": {
         "tui": "cursor_style"
       },
@@ -1032,6 +1428,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Pré-visualização lateral",
+        "en": "Split preview"
+      },
+      "help": {
+        "pt-BR": "Mostra a leitura ao lado da Fonte.",
+        "en": "Show reading beside Source."
+      },
       "legacy": {
         "apple": "split_preview",
         "web": "lumi.v2.editor#previewSplit"
@@ -1055,6 +1459,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Proporção da pré-visualização",
+        "en": "Preview ratio"
+      },
+      "help": {
+        "pt-BR": "Largura relativa da pré-visualização.",
+        "en": "Relative preview width."
+      },
       "legacy": {
         "apple": "split_preview_ratio",
         "web": "lumi.v2.editor#previewRatio"
@@ -1074,6 +1486,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Sincronizar cursor",
+        "en": "Sync cursor"
+      },
+      "help": {
+        "pt-BR": "Cursor segue a pré-visualização.",
+        "en": "Cursor follows the preview."
+      },
       "legacy": {
         "apple": "preview_return_moves_cursor",
         "web": "lumi.v2.editor#previewCursorSync"
@@ -1093,6 +1513,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Prévia ao passar",
+        "en": "Hover preview"
+      },
+      "help": {
+        "pt-BR": "Cartão ao passar sobre links.",
+        "en": "Card when hovering links."
+      },
       "legacy": {
         "apple": "hover_previews",
         "web": "lumi.v2.editor#hoverPreview"
@@ -1117,6 +1545,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Perfil de teclas",
+        "en": "Key profile"
+      },
+      "help": {
+        "pt-BR": "Atalhos estilo vim ou padrão.",
+        "en": "Vim-style or standard keys."
+      },
       "legacy": {},
       "legacy_map": null
     },
@@ -1134,6 +1570,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Ctrl-hjkl entre painéis",
+        "en": "Ctrl-hjkl panes"
+      },
+      "help": {
+        "pt-BR": "Move entre painéis com Ctrl-hjkl.",
+        "en": "Move between panes with Ctrl-hjkl."
+      },
       "legacy": {
         "tui": "pane_nav",
         "apple": "ctrl_hjkl_panes",
@@ -1155,6 +1599,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Legenda de comandos",
+        "en": "Command legend"
+      },
+      "help": {
+        "pt-BR": "Mostra a legenda de atalhos.",
+        "en": "Show the shortcut legend."
+      },
       "legacy": {
         "tui": "show_legend",
         "apple": "show_keybinds_bar",
@@ -1181,6 +1633,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Formato de link",
+        "en": "Link format"
+      },
+      "help": {
+        "pt-BR": "Formato dos links inseridos.",
+        "en": "Format of inserted links."
+      },
       "legacy": {
         "tui": "link_format",
         "apple": "link_format",
@@ -1201,6 +1661,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Mostrar ocultos",
+        "en": "Show hidden"
+      },
+      "help": {
+        "pt-BR": "Mostra arquivos ocultos.",
+        "en": "Show hidden files."
+      },
       "legacy": {
         "tui": "show_hidden",
         "apple": "explorer_show_hidden"
@@ -1220,6 +1688,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Prévia no explorador",
+        "en": "Explorer preview"
+      },
+      "help": {
+        "pt-BR": "Coluna de prévia no explorador.",
+        "en": "Preview column in the explorer."
+      },
       "legacy": {
         "tui": "show_preview",
         "apple": "explorer_show_preview"
@@ -1244,6 +1720,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Linhas da prévia",
+        "en": "Preview lines"
+      },
+      "help": {
+        "pt-BR": "Linhas mostradas na prévia.",
+        "en": "Lines shown in the preview."
+      },
       "legacy": {
         "tui": "preview_lines",
         "apple": "preview_lines"
@@ -1265,6 +1749,14 @@ enum SettingsRegistryData {
       "platforms": [
         "tui"
       ],
+      "label": {
+        "pt-BR": "Busca padrão",
+        "en": "Default search"
+      },
+      "help": {
+        "pt-BR": "Busca por nome ou conteúdo.",
+        "en": "Search by name or content."
+      },
       "legacy": {
         "tui": "default_search_type"
       },
@@ -1284,6 +1776,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Fuso horário",
+        "en": "Time zone"
+      },
+      "help": {
+        "pt-BR": "Fuso horário do livro.",
+        "en": "The book's time zone."
+      },
       "legacy": {
         "web": "book_settings#timezone"
       },
@@ -1303,6 +1803,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Pasta das diárias",
+        "en": "Daily notes folder"
+      },
+      "help": {
+        "pt-BR": "Onde ficam as notas diárias.",
+        "en": "Where daily notes live."
+      },
       "legacy": {
         "web": "book_settings#daily.folder"
       },
@@ -1322,6 +1830,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Formato da diária",
+        "en": "Daily note format"
+      },
+      "help": {
+        "pt-BR": "Formato do nome da nota diária.",
+        "en": "Daily note name format."
+      },
       "legacy": {
         "web": "book_settings#daily.format"
       },
@@ -1341,6 +1857,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Modelo da diária",
+        "en": "Daily template"
+      },
+      "help": {
+        "pt-BR": "Modelo das notas diárias.",
+        "en": "Template for daily notes."
+      },
       "legacy": {
         "web": "book_settings#daily.template"
       },
@@ -1360,6 +1884,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Pasta de modelos",
+        "en": "Templates folder"
+      },
+      "help": {
+        "pt-BR": "Onde ficam os modelos.",
+        "en": "Where templates live."
+      },
       "legacy": {
         "web": "book_settings#templates.folder"
       },
@@ -1379,6 +1911,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Regras de pasta",
+        "en": "Folder rules"
+      },
+      "help": {
+        "pt-BR": "Modelo e tipo por pasta.",
+        "en": "Template and kind per folder."
+      },
       "legacy": {
         "web": "book_settings#rules"
       },
@@ -1398,6 +1938,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Status de tarefas",
+        "en": "Task statuses"
+      },
+      "help": {
+        "pt-BR": "Registro de status do livro.",
+        "en": "The book's status registry."
+      },
       "legacy": {
         "web": "book_settings#task_statuses"
       },
@@ -1417,6 +1965,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Adicionar conta",
+        "en": "Add account"
+      },
+      "help": {
+        "pt-BR": "Entra em um servidor.",
+        "en": "Sign in to a server."
+      },
       "legacy": {},
       "legacy_map": null
     },
@@ -1434,6 +1990,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Sair",
+        "en": "Sign out"
+      },
+      "help": {
+        "pt-BR": "Encerra a sessão deste aparelho.",
+        "en": "End this device's session."
+      },
       "legacy": {},
       "legacy_map": null
     },
@@ -1449,6 +2013,14 @@ enum SettingsRegistryData {
       "platforms": [
         "web"
       ],
+      "label": {
+        "pt-BR": "Contas de IA",
+        "en": "AI accounts"
+      },
+      "help": {
+        "pt-BR": "Provedores de IA configurados.",
+        "en": "Configured AI providers."
+      },
       "legacy": {
         "web": "lumi.ai.accounts.v1"
       },
@@ -1466,6 +2038,14 @@ enum SettingsRegistryData {
       "platforms": [
         "web"
       ],
+      "label": {
+        "pt-BR": "Aviso de IA dispensado",
+        "en": "AI banner dismissed"
+      },
+      "help": {
+        "pt-BR": "Esconde o aviso sobre IA.",
+        "en": "Hide the AI notice."
+      },
       "legacy": {
         "web": "lumi.ai.banner.v1"
       },
@@ -1485,6 +2065,14 @@ enum SettingsRegistryData {
         "apple",
         "tui"
       ],
+      "label": {
+        "pt-BR": "Criar token de agente",
+        "en": "Create agent token"
+      },
+      "help": {
+        "pt-BR": "Cria um token lpk_.",
+        "en": "Mint an lpk_ token."
+      },
       "legacy": {},
       "legacy_map": null
     },
@@ -1502,6 +2090,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Favicons de links",
+        "en": "Link favicons"
+      },
+      "help": {
+        "pt-BR": "Busca favicons pelo servidor.",
+        "en": "Fetch favicons via the server."
+      },
       "legacy": {
         "apple": "link_favicons",
         "web": "lumi.v2.editor#linkFavicons"
@@ -1521,6 +2117,14 @@ enum SettingsRegistryData {
         "web",
         "apple"
       ],
+      "label": {
+        "pt-BR": "Lembretes",
+        "en": "Reminders"
+      },
+      "help": {
+        "pt-BR": "Notificações de lembretes.",
+        "en": "Reminder notifications."
+      },
       "legacy": {
         "apple": "reminders_enabled",
         "web": "lumi.v2.editor#reminders"
