@@ -105,6 +105,8 @@ final class AppState {
     /// Presentation flags for the books UI.
     var showAddServer: Bool = false
     var showManageBooks: Bool = false
+    /// The local book being linked to a server ("Ligar a um servidor…").
+    var linkServerBook: Book?
     var showNewBook: Bool = false
     var showBookSwitcher: Bool = false
     /// Prefilled server for "Sign in" from a book row/status popover.

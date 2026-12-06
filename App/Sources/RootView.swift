@@ -37,6 +37,11 @@ struct RootView: View {
                 .environment(appState)
                 .environment(\.theme, theme)
         }
+        .sheet(item: $bound.linkServerBook) { book in
+            LinkServerSheet(book: book)
+                .environment(appState)
+                .environment(\.theme, theme)
+        }
         .sheet(isPresented: $bound.showNewBook) {
             CreateVaultSheet(onAddFolder: addVault)
                 .environment(appState)

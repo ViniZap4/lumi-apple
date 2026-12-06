@@ -325,6 +325,11 @@ struct CommandPalette: View {
                     appState.canvasTimeline()
                 }
             }
+            if let local = appState.openBook, local.kind == .local {
+                cmd("link-server", L("palette.cmd.link_server"), aliases: "ligar servidor link upload subir enviar server :ligar") {
+                    appState.linkServerBook = local
+                }
+            }
             cmd("book-settings", L("palette.cmd.book_settings"), "⌥⌘,", aliases: "book members roles invites audit rename delete") {
                 appState.showBookSettings = true
             }

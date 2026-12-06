@@ -23,7 +23,7 @@ extension AppState {
             explorerShown: showFloatingExplorer,
             modal: showPalette || showHelp || templatePicker != nil || projectSheet != nil || projectPicker != nil
                 || hintSession != nil || showSettings || showBookSettings || showAddServer || showNewBook
-                || showManageBooks || showLinkFolder
+                || showManageBooks || showLinkFolder || linkServerBook != nil
         )
     }
 

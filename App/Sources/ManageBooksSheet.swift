@@ -125,6 +125,10 @@ struct ManageBooksSheet: View {
                     refresh()
                 }
             } else {
+                Button(L("books.manage.link")) {
+                    dismiss()
+                    DispatchQueue.main.async { appState.linkServerBook = book }
+                }
                 Divider()
                 Button(L("books.manage.remove_local")) {
                     appState.books.remove(book.id)
@@ -143,7 +147,13 @@ struct ManageBooksSheet: View {
         case .local: return book.path ?? L("books.this_device")
         case .bound:
             let who = book.accountKey?.description ?? "?"
-            return book.vaultID == nil ? L("books.manage.incomplete", who) : who
+            let base = book.vaultID == nil ? L("books.manage.incomplete", who) : who
+            // A link job that did not finish (SPEC-LIVROS-SERVIDORES §2.6).
+            let root = book.path.map { URL(fileURLWithPath: expandHomeRelative($0), isDirectory: true) }
+            if let job = try? LinkJob.find(bookID: book.id, root: root), job.unfinished {
+                return base + " · " + L("books.manage.link_incomplete")
+            }
+            return base
         }
     }
 

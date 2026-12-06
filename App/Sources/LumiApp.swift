@@ -121,6 +121,8 @@ struct LumiApp: App {
                 Button(L("menu.new_book")) { appState.showNewBook = true }
                 Button(L("menu.link_folder")) { appState.showLinkFolder = true }
                 Button(L("menu.manage_books")) { appState.showManageBooks = true }
+                Button(L("menu.link_server")) { appState.linkServerBook = appState.openBook }
+                    .disabled(appState.openBook?.kind != .local)
                 Divider()
                 Button(L("menu.add_server")) { appState.showAddServer = true }
             }

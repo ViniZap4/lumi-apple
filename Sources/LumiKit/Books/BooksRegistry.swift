@@ -251,6 +251,32 @@ public final class BooksRegistry {
         return ok
     }
 
+    /// "Ligar a um servidor" (SPEC-LIVROS-SERVIDORES §2.2 step 6): the local
+    /// folder becomes the bound copy of `vaultID` and the accepted disclosure
+    /// (§3.4, counts only) is recorded. Refused when another list entry
+    /// already holds that vault.
+    @discardableResult
+    public func bindLinked(_ id: String, account: AccountKey, vaultID: UUID, name: String,
+                           disclosure: BookDisclosure?) -> Bool {
+        let vid = vaultID.uuidString.lowercased()
+        guard book(vaultID: vid) == nil || book(vaultID: vid)?.id == id else { return false }
+        let ok = mutate { books in
+            guard let i = books.firstIndex(where: { $0.id == id }) else { return }
+            books[i].kind = .bound
+            books[i].serverURL = account.serverURL
+            books[i].account = account.username
+            books[i].vaultID = vid
+            if !name.isEmpty { books[i].name = name }
+            if let disclosure { books[i].disclosure = disclosure }
+        }
+        if ok {
+            var dismissed = dismissedVaultIDs
+            dismissed.remove(vid)
+            dismissedVaultIDs = dismissed
+        }
+        return ok
+    }
+
     public func setActive(_ id: String) {
         setActiveID(id)
         mutate { books in

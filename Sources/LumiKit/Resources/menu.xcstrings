@@ -188,6 +188,23 @@
         }
       }
     },
+    "menu.link_server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link to a server…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar a um servidor…"
+          }
+        }
+      }
+    },
     "menu.live" : {
       "extractionState" : "manual",
       "localizations" : {

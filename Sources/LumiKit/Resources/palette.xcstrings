@@ -766,6 +766,23 @@
         }
       }
     },
+    "palette.cmd.link_server" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Link this book to a server…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ligar este livro a um servidor…"
+          }
+        }
+      }
+    },
     "palette.cmd.link_terminal" : {
       "extractionState" : "manual",
       "localizations" : {
