@@ -699,7 +699,8 @@ enum SettingsRegistryData {
         "en": "Enables the reading mode (in progress)."
       },
       "legacy": {},
-      "legacy_map": null
+      "legacy_map": null,
+      "hidden": true
     },
     {
       "id": "appearance.reading.mode",

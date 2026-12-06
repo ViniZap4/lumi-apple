@@ -15,6 +15,9 @@ public struct SettingRow: Equatable, Sendable {
     public let help: [String: String]
     public let legacy: [String: String]
     public let legacyMap: [String: [String: SettingValue]]
+    /// `hidden: true` rows exist in the registry but no screen, search or
+    /// palette shows them yet (a feature still in progress).
+    public var hidden: Bool = false
 
     public func hasScope(_ s: String) -> Bool { scopes.contains(s) }
 
@@ -109,7 +112,7 @@ public struct SettingsRegistry: Sendable {
                 defaultValue: r["default"] ?? .null, values: r["values"] ?? .null,
                 scopes: strings(r["scopes"]), platforms: strings(r["platforms"]),
                 label: strMap(r["label"]), help: strMap(r["help"]),
-                legacy: legacy, legacyMap: legacyMap
+                legacy: legacy, legacyMap: legacyMap, hidden: r["hidden"]?.boolValue ?? false
             ))
         }
         self.init(version: version, sections: strings(m["sections"]), rows: rows)

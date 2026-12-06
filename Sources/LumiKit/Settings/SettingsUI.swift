@@ -40,8 +40,9 @@ public enum SettingsUI {
         return mapped.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
     }
 
+    /// Whether a row shows up for `platform`: on it, and not `hidden`.
     public static func onPlatform(_ row: SettingRow, _ platform: String) -> Bool {
-        platform.isEmpty || row.platforms.isEmpty || row.platforms.contains(platform)
+        !row.hidden && (platform.isEmpty || row.platforms.isEmpty || row.platforms.contains(platform))
     }
 
     // MARK: Search (§7.1)

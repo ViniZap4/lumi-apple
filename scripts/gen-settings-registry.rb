@@ -16,7 +16,7 @@ rows = reg["settings"].map do |s|
     "scopes" => s["scopes"], "platforms" => s["platforms"],
     "label" => s["label"], "help" => s["help"],
     "legacy" => s["legacy"] || {}, "legacy_map" => s["legacy_map"],
-  }
+  }.tap { |r| r["hidden"] = true if s["hidden"] == true }
 end
 doc = { "version" => reg["version"], "sections" => reg["sections"], "settings" => rows }
 json = JSON.pretty_generate(doc)

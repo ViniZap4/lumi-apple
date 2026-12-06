@@ -26,3 +26,17 @@ struct PanelFocusOrderTests {
         #expect(PanelFocusOrder.step(count: 3, current: 0, backward: true) == 2)
     }
 }
+
+@Suite("Settings: hidden rows")
+struct SettingsHiddenRowsTests {
+    @Test("a hidden registry row is on no screen, search or deep link")
+    func hidden() throws {
+        let reg = SettingsRegistry.shared
+        let row = try #require(reg.byID["appearance.reading.enabled"])
+        #expect(row.hidden)
+        #expect(!SettingsUI.onPlatform(row, "apple"))
+        #expect(!SettingsUI.search(reg, query: "leitura assistida", lang: "pt-BR", platform: "apple").contains(row.id))
+        #expect(!SettingsUI.search(reg, query: "", lang: "en", platform: "apple").contains(row.id))
+        #expect(reg.rows.filter(\.hidden).count >= 1)
+    }
+}
