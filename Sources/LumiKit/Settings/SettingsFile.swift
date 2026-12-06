@@ -43,7 +43,7 @@ public enum SettingsFileCodec {
     public static func serialize(_ f: SettingsFile, registry reg: SettingsRegistry = .shared) throws -> String {
         var b = header
         b += "version: 1\n"
-        b += "registry: \(max(1, max(f.registry, reg.version)))\n"
+        b += "registry: \(max(1, f.registry))\n"
         var keep: [String] = []
         for id in f.settings.keys.sorted(by: SettingsFormat.byteLess) {
             let v = f.settings[id]!
