@@ -904,6 +904,20 @@ public final class KanbanBoardModel {
 
     // MARK: - Keyboard
 
+    /// True when the host (the Mac shell's `KeyRouter`) routes every key
+    /// into `handleKey` itself. The view's own `.onKeyPress` must then
+    /// stay out: the same key event would reach the model through both
+    /// paths and one `j` / `l` would move two cards / columns.
+    public var hostRoutesKeys = false
+
+    /// A key delivered by the view's responder-chain `.onKeyPress`
+    /// (false = not handled here, so the event keeps travelling).
+    @discardableResult
+    public func handleViewKey(_ e: StructuredKey) -> Bool {
+        if hostRoutesKeys { return false }
+        return handleKey(e)
+    }
+
     /// Feed a key; true when the board consumed it (so the shell must not).
     @discardableResult
     public func handleKey(_ e: StructuredKey) -> Bool {

@@ -286,9 +286,11 @@ public struct StructuredNoteView: View {
                     return handled
                 }
             }
+            state.kanban?.hostRoutesKeys = keySink != nil
             if let keySink { keySink(handler) } else if let handler { StructuredKeyRouting.install(state, handler) }
         }
         .onDisappear {
+            state.kanban?.hostRoutesKeys = false
             if let keySink { keySink(nil) } else { StructuredKeyRouting.uninstall(state) }
             state.stop()
         }

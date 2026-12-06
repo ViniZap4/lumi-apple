@@ -344,3 +344,27 @@ struct CanvasBoardModelTests {
         #expect(CanvasBoardModel.safeURL("file:///etc/passwd") == nil)
     }
 }
+
+@Suite("KanbanBoardModel key routing")
+@MainActor
+struct KanbanKeyRoutingTests {
+    @Test("a host that routes keys is the only path: the view's own key press is ignored (one j = one card)")
+    func hostRoutedKeysNotDoubled() {
+        let m = KanbanBoardModel(doc: MemoryLiveText(KanbanFixtures.text("basic.md")))
+        m.hostRoutesKeys = true
+        // The same event reaches both paths.
+        _ = m.handleKey(StructuredKey("j"))
+        #expect(!m.handleViewKey(StructuredKey("j")))
+        #expect(m.cur == KanbanCursor(lane: 0, card: 1))
+        _ = m.handleKey(StructuredKey("l"))
+        #expect(!m.handleViewKey(StructuredKey("l")))
+        #expect(m.cur.lane == 1)
+    }
+
+    @Test("without a host router the view's key press drives the board")
+    func viewKeysWhenUnrouted() {
+        let m = KanbanBoardModel(doc: MemoryLiveText(KanbanFixtures.text("basic.md")))
+        #expect(m.handleViewKey(StructuredKey("j")))
+        #expect(m.cur == KanbanCursor(lane: 0, card: 1))
+    }
+}

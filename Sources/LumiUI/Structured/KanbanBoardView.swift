@@ -125,7 +125,7 @@ public struct KanbanBoardView: View {
         .focused($focused)
         .onKeyPress(phases: .down) { press in
             guard let k = StructuredKey(press: press) else { return .ignored }
-            return model.handleKey(k) ? .handled : .ignored
+            return model.handleViewKey(k) ? .handled : .ignored
         }
         .onAppear { focused = true }
         .onChange(of: model.focusRequest) { _, _ in focused = true }
