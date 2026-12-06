@@ -136,6 +136,10 @@ enum SettingsRegistryData {
         "web": "lumi.v2.editor#onBookOpen"
       },
       "legacy_map": {
+        "tui": {
+          "last_folder": "last-folder",
+          "last_note": "last-note"
+        },
         "apple": {
           "last_folder": "last-folder",
           "last_note": "last-note"
@@ -323,7 +327,7 @@ enum SettingsRegistryData {
         "apple"
       ],
       "legacy": {
-        "apple": "reading_width",
+        "apple": "reading_measure",
         "web": "lumi.v2.editor#readingWidth"
       },
       "legacy_map": null
@@ -887,9 +891,25 @@ enum SettingsRegistryData {
         "tui"
       ],
       "legacy": {
-        "tui": "vimrc",
         "apple": "vimrc",
         "web": "lumi.v2.editor#vimrc"
+      },
+      "legacy_map": null
+    },
+    {
+      "id": "editor.vimrc-enabled",
+      "section": "editor",
+      "type": "bool",
+      "default": true,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "tui"
+      ],
+      "legacy": {
+        "tui": "vimrc"
       },
       "legacy_map": null
     },
@@ -1483,7 +1503,7 @@ enum SettingsRegistryData {
         "apple"
       ],
       "legacy": {
-        "apple": "show_link_favicons",
+        "apple": "link_favicons",
         "web": "lumi.v2.editor#linkFavicons"
       },
       "legacy_map": null
