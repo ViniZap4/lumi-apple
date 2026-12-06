@@ -661,27 +661,113 @@ extension View {
 #if canImport(AppKit)
 import AppKit
 
-/// Asks the window to make the next key view after this anchor first
-/// responder, so the controls of the row's panel take the keyboard.
+/// Hands the keyboard to the controls of the row's panel without relying on
+/// the system key-view loop (buttons, pop-ups and steppers only join it with
+/// "Full Keyboard Access" on). The anchor sits behind the row; the controls
+/// whose frame lies inside it are the panel. On activation the first one
+/// takes focus, and while active Tab / Shift-Tab walk them in reading order
+/// (wrapping), so the panel is operable on a default Mac. Space and Return
+/// act on the focused control natively; Esc is the row's exit command.
 private struct KeyViewHandoff: NSViewRepresentable {
     let active: Bool
 
     func makeNSView(context: Context) -> NSView { NSView() }
 
     func updateNSView(_ view: NSView, context: Context) {
-        guard active else { context.coordinator.handed = false; return }
-        guard !context.coordinator.handed else { return }
-        context.coordinator.handed = true
-        DispatchQueue.main.async { [weak view] in
-            guard let view, let window = view.window else { return }
-            if let next = view.nextValidKeyView ?? view.superview?.nextValidKeyView {
-                window.makeFirstResponder(next)
-            }
+        context.coordinator.anchor = view
+        if active {
+            guard !context.coordinator.handed else { return }
+            context.coordinator.handed = true
+            DispatchQueue.main.async { context.coordinator.begin() }
+        } else {
+            context.coordinator.end()
         }
     }
 
     func makeCoordinator() -> Coordinator { Coordinator() }
-    final class Coordinator { var handed = false }
+
+    static func dismantleNSView(_ nsView: NSView, coordinator: Coordinator) { coordinator.end() }
+
+    @MainActor
+    final class Coordinator {
+        var handed = false
+        weak var anchor: NSView?
+        private var monitor: Any?
+
+        func begin() {
+            guard handed else { return }
+            if monitor == nil {
+                monitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+                    guard let self, self.handed, event.keyCode == 48,
+                          event.modifierFlags.intersection([.command, .control, .option]).isEmpty else { return event }
+                    return self.tab(backward: event.modifierFlags.contains(.shift)) ? nil : event
+                }
+            }
+            _ = focus(step: nil, backward: false)
+        }
+
+        func end() {
+            handed = false
+            if let monitor { NSEvent.removeMonitor(monitor) }
+            monitor = nil
+        }
+
+        /// The panel's controls in reading order.
+        private func controls() -> [NSView] {
+            guard let anchor, let window = anchor.window, let root = window.contentView else { return [] }
+            let box = flip(anchor.convert(anchor.bounds, to: nil), in: window)
+            var found: [NSView] = []
+            func walk(_ v: NSView) {
+                if v.isHidden || v.alphaValue == 0 { return }
+                if let c = v as? NSControl, !(c is NSScroller), c.isEnabled, !c.isHiddenOrHasHiddenAncestor,
+                   (c as? NSTextField).map({ $0.isEditable }) ?? true {
+                    found.append(c)
+                    if c is NSPopUpButton || c is NSSegmentedControl { return }
+                }
+                v.subviews.forEach(walk)
+            }
+            walk(root)
+            let frames = found.map { flip($0.convert($0.bounds, to: nil), in: window) }
+            let inBox = PanelFocusOrder.inside(frames, container: box)
+            let ordered = PanelFocusOrder.order(inBox.map { frames[$0] }).map { found[inBox[$0]] }
+            return ordered
+        }
+
+        private func flip(_ r: NSRect, in window: NSWindow) -> CGRect {
+            CGRect(x: r.minX, y: window.frame.height - r.maxY, width: r.width, height: r.height)
+        }
+
+        private func current(in list: [NSView], window: NSWindow) -> Int? {
+            var r: NSResponder? = window.firstResponder
+            if let tv = r as? NSTextView, tv.isFieldEditor, let owner = tv.delegate as? NSView { r = owner }
+            guard let v = r as? NSView else { return nil }
+            return list.firstIndex { $0 === v || v.isDescendant(of: $0) }
+        }
+
+        private func tab(backward: Bool) -> Bool {
+            guard let window = anchor?.window else { return false }
+            let list = controls()
+            guard !list.isEmpty else { return false }
+            // Only while the focus is inside this panel (or nowhere in the window).
+            let cur = current(in: list, window: window)
+            if cur == nil, let fr = window.firstResponder as? NSView, fr !== window.contentView,
+               !(window.firstResponder is NSWindow) { return false }
+            return focus(step: cur, backward: backward)
+        }
+
+        private func focus(step current: Int?, backward: Bool) -> Bool {
+            guard let window = anchor?.window else { return false }
+            let list = controls()
+            guard var i = PanelFocusOrder.step(count: list.count, current: current, backward: backward) else { return false }
+            // A control may refuse (disabled by state): try the following ones.
+            for _ in list.indices {
+                if window.makeFirstResponder(list[i]) { return true }
+                guard let n = PanelFocusOrder.step(count: list.count, current: i, backward: backward) else { return false }
+                i = n
+            }
+            return false
+        }
+    }
 }
 #else
 private struct KeyViewHandoff: View { let active: Bool; var body: some View { EmptyView() } }
