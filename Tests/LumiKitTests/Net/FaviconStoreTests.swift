@@ -115,8 +115,10 @@ struct FaviconStoreTests {
 
     @Test("preference: link favicons on by default") @MainActor
     func preferenceDefault() {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("favprefs-\(UUID().uuidString).yaml")
-        defer { try? FileManager.default.removeItem(at: url) }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("favprefs-\(UUID().uuidString)")
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("apple.yaml")
         let prefs = LumiPreferences(store: PreferencesStore(fileURL: url))
         #expect(prefs.showLinkFavicons == true)
         prefs.showLinkFavicons = false

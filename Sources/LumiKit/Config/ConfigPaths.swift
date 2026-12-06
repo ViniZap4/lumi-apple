@@ -10,7 +10,8 @@ import Foundation
 /// File ownership:
 ///
 ///   ~/.config/lumi/config.yaml   — TUI prefs only (editor, themes, …)
-///   ~/.config/lumi/apple.yaml    — Apple client prefs only (this client)
+///   ~/.config/lumi/apple.yaml    — Apple client prefs, legacy (dual-written)
+///   ~/.config/lumi/settings.yaml — shared device settings (Apple + TUI; SPEC-SETTINGS §6)
 ///   ~/.config/lumi/vaults.yaml   — legacy vault registry (read-only import
 ///                                  source for books.yaml; left for old clients)
 ///   ~/.config/lumi/books.yaml    — shared book registry (Apple + TUI)
@@ -29,6 +30,13 @@ public enum ConfigPaths {
 
     public static var apple: URL {
         directory.appendingPathComponent("apple.yaml", isDirectory: false)
+    }
+
+    /// Shared device-scope settings (SPEC-SETTINGS §6), byte-identical to
+    /// what the TUI writes. `apple.yaml` stays as legacy input and as the
+    /// dual-write target for one release.
+    public static var settings: URL {
+        directory.appendingPathComponent("settings.yaml", isDirectory: false)
     }
 
     /// Shared book registry (SPEC-LIVROS §2.3), byte-compatible with the TUI.

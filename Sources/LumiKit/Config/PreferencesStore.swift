@@ -22,16 +22,24 @@ import Foundation
 ///   - Comments (`# …`) and blank lines are preserved on a re-read but lost
 ///     on rewrite. The file is small enough that this is acceptable.
 public final class PreferencesStore: @unchecked Sendable {
-    public static let shared = PreferencesStore(fileURL: ConfigPaths.apple)
+    public static let shared = PreferencesStore(fileURL: ConfigPaths.apple, settingsURL: ConfigPaths.settings)
 
     private let fileURL: URL
     private let queue = DispatchQueue(label: "com.vinizap.lumi.preferences-store")
     private var cache: [String: String]
     private var loaded = false
 
-    public init(fileURL: URL) {
+    /// The id-keyed device store (`settings.yaml`, SPEC-SETTINGS §6). Reads
+    /// of any key that has a registry row come from here; every write goes
+    /// to both files for one release (§5.2 rule 3), `apple.yaml` first so
+    /// `settings.yaml` stays the newer file.
+    public let settings: SettingsStore
+
+    /// `settingsURL` defaults to `settings.yaml` next to `fileURL`.
+    public init(fileURL: URL, settingsURL: URL? = nil) {
         self.fileURL = fileURL
         self.cache = [:]
+        self.settings = SettingsStore(fileURL: settingsURL ?? fileURL.deletingLastPathComponent().appendingPathComponent("settings.yaml"))
     }
 
     /// The per-device `.vimrc` lives next to this file (`apple.vimrc`):
@@ -44,6 +52,9 @@ public final class PreferencesStore: @unchecked Sendable {
 
     public func string(_ key: String) -> String? {
         load()
+        if let id = AppleSettingsBridge.idForKey[key], let row = SettingsRegistry.shared.byID[id] {
+            return AppleSettingsBridge.appleString(settings.value(id), row: row)
+        }
         return queue.sync { cache[key] }
     }
 
@@ -84,6 +95,7 @@ public final class PreferencesStore: @unchecked Sendable {
         queue.sync {
             cache[key] = value
             persistLocked()
+            mirror(key, value)
         }
     }
 
@@ -91,8 +103,43 @@ public final class PreferencesStore: @unchecked Sendable {
         queue.sync {
             guard !loaded else { return }
             loaded = true
-            cache = readFromDisk(fileURL) ?? [:]
+            let legacy = readFromDisk(fileURL)
+            cache = legacy ?? [:]
+            migrateLocked(hadLegacyFile: legacy != nil)
         }
+    }
+
+    /// SPEC-SETTINGS §5.2: read old, write new. Runs while `settings.yaml`
+    /// does not exist, and again when an older build wrote `apple.yaml`
+    /// after it (our own dual write keeps `settings.yaml` newer).
+    private func migrateLocked(hadLegacyFile: Bool) {
+        guard hadLegacyFile else { return }
+        let hasNew = settings.fileExists
+        var legacyNewer = false
+        if hasNew {
+            let a = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+            guard let a, let s = settings.modificationDate, a > s else { return }
+            legacyNewer = true
+        }
+        var dict = AppleSettingsBridge.legacyDictionary(cache)
+        if !hasNew {
+            for (k, raw) in AppleSettingsBridge.preS1Defaults where cache[k] == nil {
+                if let id = AppleSettingsBridge.idForKey[k], let row = SettingsRegistry.shared.byID[id], let rk = row.legacy["apple"] {
+                    dict[rk] = AppleSettingsBridge.typed(raw, row: row)
+                }
+            }
+        }
+        let current = settings.snapshot
+        let result = SettingsMigrate.migrate(store: .appleYAML, legacy: dict, existing: hasNew ? current : nil, legacyNewer: legacyNewer)
+        let next = result.file
+        try? settings.update(createIfEmpty: true) { $0 = SettingsFile(registry: max($0.registry, next.registry), settings: next.settings, unknown: next.unknown, legacy: next.legacy) }
+    }
+
+    /// Mirrors a legacy write into `settings.yaml` (after `apple.yaml`).
+    private func mirror(_ key: String, _ raw: String) {
+        guard let id = AppleSettingsBridge.idForKey[key], let row = SettingsRegistry.shared.byID[id] else { return }
+        // An invalid value is rejected (§3.4): the default applies again.
+        if !settings.set(id, AppleSettingsBridge.typed(raw, row: row)) { settings.unset(id) }
     }
 
     private func persistLocked() {
@@ -116,12 +163,17 @@ public final class PreferencesStore: @unchecked Sendable {
             // launch) started from an empty cache, so the migration
             // rewrote apple.yaml with only the legacy values and every
             // setting saved since was lost.
-            if !loaded { cache = readFromDisk(fileURL) ?? [:] }
+            if !loaded {
+                let legacy = readFromDisk(fileURL)
+                cache = legacy ?? [:]
+                loaded = true
+                migrateLocked(hadLegacyFile: legacy != nil)
+            }
             for (k, v) in values where cache[k] == nil {
                 cache[k] = v
+                mirror(k, v)
             }
-            loaded = true
-            persistLocked()
+            if !values.isEmpty || FileManager.default.fileExists(atPath: fileURL.path) { persistLocked() }
         }
     }
 }

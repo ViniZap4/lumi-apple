@@ -172,7 +172,7 @@ public final class LumiPreferences {
     /// pane renders.
     public var previewLines: Int {
         didSet {
-            let clamped = max(5, min(80, previewLines))
+            let clamped = [5, 10, 15, 20].min { abs($0 - previewLines) < abs($1 - previewLines) }!  // registry enum
             if clamped != previewLines {
                 previewLines = clamped
                 return
@@ -241,7 +241,7 @@ public final class LumiPreferences {
     /// Clamped to a sane range so it never breaks layout.
     public var readingScale: Double {
         didSet {
-            let clamped = max(0.85, min(1.6, readingScale))
+            let clamped = max(0.8, min(1.4, readingScale))  // registry range (appearance.reading-scale)
             if clamped != readingScale {
                 readingScale = clamped
                 return
@@ -449,8 +449,9 @@ public final class LumiPreferences {
         self.density = ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable
         self.hrStyle = MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line
         self.showLinkFavicons = store.bool(Keys.showLinkFavicons) ?? true
-        self.motionLevel = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "")
-            ?? ((store.bool(Keys.reduceMotion) ?? false) ? .reduced : .full)
+        var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
+        if (store.bool(Keys.reduceMotion) ?? false) && level == .full { level = .reduced }
+        self.motionLevel = level
         self.escapeSequences = EscapeSequences.decode(store.string(Keys.escapeSequences))
         self.escapeTimeoutMs = EscapeSequences.clampTimeout(store.int(Keys.escapeTimeout) ?? EscapeSequences.defaultTimeoutMs)
         self.lineWrapping = store.bool(Keys.lineWrapping) ?? true
