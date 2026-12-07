@@ -67,6 +67,12 @@ public final class AIConversation {
     public private(set) var isRunning = false
     /// Tool calls in the current run.
     public private(set) var toolCalls = 0
+    /// The last failure ("<op>|<code>|<message>") and how many times in a row
+    /// it came back: a model that keeps retrying the same failing call is
+    /// stopped after the second identical failure (LUMI-202).
+    private var lastFailure: String?
+    private var sameFailures = 0
+    static let maxSameFailures = 2
     /// The run read a shared book (SPEC-AI §6.2): every write needs a person.
     public private(set) var tainted = false
     /// Changesets the AI made in this conversation (server books), for
@@ -335,6 +341,8 @@ public final class AIConversation {
         }
         switch status {
         case let .ok(result, cs, notes):
+            lastFailure = nil
+            sameFailures = 0
             activity.changesetID = cs
             set(.ok(spec.read ? L("ai.chat.tool_read") : L("ai.chat.tool_done")))
             if let cs { changesets.append(cs) }
@@ -346,6 +354,14 @@ public final class AIConversation {
             return AIToolOutcome(content: note + AIText.clip(result, maxTokens: toolResultBudget))
         case let .failed(msg, code):
             set(.failed(msg))
+            let sig = spec.op + "|" + code + "|" + msg
+            sameFailures = sig == lastFailure ? sameFailures + 1 : 1
+            lastFailure = sig
+            if sameFailures >= Self.maxSameFailures {
+                append(.notice(L("ai.chat.same_failure", msg), warning: true))
+                return AIToolOutcome(content: "Error \(code): \(msg)\nThis call failed the same way \(sameFailures) times. Do not retry it; stop and tell the person what failed.",
+                                     isError: true, stop: true)
+            }
             return AIToolOutcome(content: "Error \(code): \(msg)", isError: true)
         case .denied:
             set(.denied)

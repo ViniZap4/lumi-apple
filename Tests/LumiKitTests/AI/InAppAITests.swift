@@ -453,6 +453,37 @@ struct AIConversationTests {
         #expect(p.requests.count == AIConversation.maxToolCalls + 1)
     }
 
+    @Test("the executor keeps its host alive (LUMI-201: weak host closed the book)")
+    func hostRetained() async {
+        // Nothing but the executor holds the host, as in the app.
+        let exec = LocalPlannerExecutor(host: FakeLocalBook(["a.md": "# A\n\nleite\n"]))
+        let p = ScriptedAIProvider(kind: .apple, contextTokens: 200_000) { _, n in
+            n == 0 ? [toolUse("lumi_read_note", #"{"note":"a"}"#), .end(.toolUse)] : [.text("ok"), .end(.endTurn)]
+        }
+        let c = AIConversation(provider: p, executor: exec, book: personal(), bookName: "B", access: .write, scope: .book)
+        c.send("leia")
+        await c.wait()
+        let tools = c.entries.compactMap { if case let .tool(a) = $0.kind { return a } else { return nil } }
+        #expect(tools.count == 1)
+        #expect(tools.first?.status == .ok("lido"))
+    }
+
+    @Test("the same failure twice stops the run (LUMI-202)")
+    func sameFailureStops() async {
+        let host = FakeLocalBook(["a.md": "x"])
+        let p = ScriptedAIProvider(kind: .apple, contextTokens: 200_000) { _, n in
+            [toolUse("lumi_read_note", #"{"note":"missing"}"#, id: "t\(n)"), .end(.toolUse)]
+        }
+        let c = AIConversation(provider: p, executor: LocalPlannerExecutor(host: host), book: personal(), bookName: "B",
+                               access: .write, scope: .book)
+        c.send("leia")
+        await c.wait()
+        let tools = c.entries.filter { if case .tool = $0.kind { return true } else { return false } }
+        #expect(tools.count == AIConversation.maxSameFailures)
+        #expect(c.entries.contains { if case .notice(_, true) = $0.kind { return true } else { return false } })
+        #expect(!c.isRunning)
+    }
+
     @Test("system prompt follows the app language")
     func promptLanguage() {
         let host = FakeLocalBook(["a.md": "x"])

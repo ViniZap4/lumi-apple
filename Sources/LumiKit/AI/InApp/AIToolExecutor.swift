@@ -224,7 +224,10 @@ public protocol AILocalBookHost: AnyObject {
 /// `confirm` before anything is written.
 @MainActor
 public final class LocalPlannerExecutor: AIToolExecutor {
-    public weak var host: AILocalBookHost?
+    /// Strong: nothing else retains the host (it holds the app weakly, so
+    /// no cycle); a weak reference here dropped it at once and every call
+    /// failed "The book was closed." (LUMI-201).
+    public var host: AILocalBookHost?
     /// Ask a person (the panel's inline card). True = approved.
     public var confirm: (@MainActor (AIApprovalWait) async -> Bool)?
 

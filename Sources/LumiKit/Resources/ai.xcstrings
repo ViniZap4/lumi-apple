@@ -1876,6 +1876,23 @@
         }
       }
     },
+    "ai.chat.same_failure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stopped: the same call failed twice (%@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parei: a mesma chamada falhou duas vezes (%@)."
+          }
+        }
+      }
+    },
     "ai.chat.scope_book" : {
       "extractionState" : "manual",
       "localizations" : {
