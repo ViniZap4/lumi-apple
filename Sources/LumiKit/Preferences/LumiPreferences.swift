@@ -318,6 +318,12 @@ public final class LumiPreferences {
         didSet { store.set(Keys.explorerShowHidden, explorerShowHidden) }
     }
 
+    /// Explorer: list the Issues / Ciclos / Releases folders of a
+    /// projects-v2 book (`books.explorer.show-project-folders`, off by
+    /// default; they stay reachable through search, links and the
+    /// project views).
+    public var explorerShowProjectFolders: Bool
+
     /// Explorer: show the preview column (`zp` toggles).
     public var explorerShowPreview: Bool {
         didSet { store.set(Keys.explorerShowPreview, explorerShowPreview) }
@@ -456,6 +462,7 @@ public final class LumiPreferences {
         self.escapeTimeoutMs = EscapeSequences.clampTimeout(store.int(Keys.escapeTimeout) ?? EscapeSequences.defaultTimeoutMs)
         self.lineWrapping = store.bool(Keys.lineWrapping) ?? true
         self.explorerShowHidden = store.bool(Keys.explorerShowHidden) ?? false
+        self.explorerShowProjectFolders = store.settings.value(Keys.showProjectFoldersID) == .bool(true)
         self.explorerShowPreview = store.bool(Keys.explorerShowPreview) ?? true
         self.splitPreview = store.bool(Keys.splitPreview) ?? false
         self.splitPreviewRatio = ScrollSync.clampRatio(store.double(Keys.splitPreviewRatio) ?? 0.5)
@@ -520,6 +527,7 @@ public final class LumiPreferences {
         adopt(\.escapeTimeoutMs, EscapeSequences.clampTimeout(store.int(Keys.escapeTimeout) ?? EscapeSequences.defaultTimeoutMs))
         adopt(\.lineWrapping, store.bool(Keys.lineWrapping) ?? true)
         adopt(\.explorerShowHidden, store.bool(Keys.explorerShowHidden) ?? false)
+        adopt(\.explorerShowProjectFolders, store.settings.value(Keys.showProjectFoldersID) == .bool(true))
         adopt(\.explorerShowPreview, store.bool(Keys.explorerShowPreview) ?? true)
         adopt(\.splitPreview, store.bool(Keys.splitPreview) ?? false)
         adopt(\.splitPreviewRatio, ScrollSync.clampRatio(store.double(Keys.splitPreviewRatio) ?? 0.5))
@@ -593,6 +601,8 @@ public final class LumiPreferences {
         static let escapeTimeout = "escape_timeout_ms"
         static let lineWrapping = "line_wrapping"
         static let explorerShowHidden = "explorer_show_hidden"
+        /// A registry id (settings.yaml), not an `apple.yaml` key.
+        static let showProjectFoldersID = "books.explorer.show-project-folders"
         static let explorerShowPreview = "explorer_show_preview"
         static let splitPreview = "split_preview"
         static let splitPreviewRatio = "split_preview_ratio"

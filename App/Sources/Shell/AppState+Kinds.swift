@@ -66,3 +66,11 @@ extension AppState {
         learnIcon(path, text: text)
     }
 }
+
+extension AppState {
+    /// Issues / Ciclos / Releases are hidden in the explorer of a
+    /// projects-v2 book unless `books.explorer.show-project-folders`.
+    func syncExplorerProjectFolders() {
+        explorer.setHiddenFolders(preferences.explorerShowProjectFolders ? [] : bookSettings.projects2.explorerHiddenFolders)
+    }
+}

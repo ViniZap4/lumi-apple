@@ -44,7 +44,11 @@ final class ExplorerModel {
     }
 
     private(set) var source: Source = .none
-    var nav = MillerNav()
+    /// A fresh `MillerNav` (book switch, reopen) keeps the hidden folders.
+    var nav = MillerNav() {
+        didSet { if nav.hiddenFolders != hiddenFolders { nav.hiddenFolders = hiddenFolders } }
+    }
+    private(set) var hiddenFolders: Set<String> = []
     private(set) var isLoading = false
     var prompt: Prompt?
     var pendingDelete: ExplorerEntry?
@@ -65,6 +69,12 @@ final class ExplorerModel {
         prompt = nil
         pendingDelete = nil
         isLoading = false
+    }
+
+    /// Hide (or show) the projects-v2 folders in every column.
+    func setHiddenFolders(_ folders: Set<String>) {
+        hiddenFolders = folders
+        if nav.hiddenFolders != folders { nav.hiddenFolders = folders }
     }
 
     func setShowHidden(_ show: Bool) {

@@ -4,7 +4,7 @@
 enum SettingsRegistryData {
     static let json = #"""
 {
-  "version": 2,
+  "version": 3,
   "sections": [
     "general",
     "appearance",
@@ -2354,6 +2354,31 @@ enum SettingsRegistryData {
       "legacy": {
         "tui": "default_search_type"
       },
+      "legacy_map": null
+    },
+    {
+      "id": "books.explorer.show-project-folders",
+      "section": "books",
+      "type": "bool",
+      "default": false,
+      "values": null,
+      "scopes": [
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Mostrar pastas de projetos",
+        "en": "Show project folders"
+      },
+      "help": {
+        "pt-BR": "Mostra Issues, Ciclos e Releases no explorador (ocultas por padrão).",
+        "en": "Shows Issues, Ciclos and Releases in the explorer (hidden by default)."
+      },
+      "legacy": {},
       "legacy_map": null
     },
     {

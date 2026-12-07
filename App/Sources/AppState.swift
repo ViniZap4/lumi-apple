@@ -84,7 +84,10 @@ final class AppState {
     /// `GET /api/vaults/:vault/settings`. Mirrored into
     /// `OpsLive.activeBook` for planners and renderers.
     var bookSettings = BookDateSettings() {
-        didSet { if ownsGlobals { OpsLive.activeBook = bookSettings } }
+        didSet {
+            if ownsGlobals { OpsLive.activeBook = bookSettings }
+            syncExplorerProjectFolders()
+        }
     }
     /// Bumped when the open book's status registry changes (views that
     /// draw statuses re-render).

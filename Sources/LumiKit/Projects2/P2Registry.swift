@@ -196,6 +196,13 @@ public struct P2Config: Equatable, Sendable {
         let v = (folders[k] ?? "").trimmingCharacters(in: .whitespaces).trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         return v.isEmpty ? Self.defaultFolders[k] ?? "" : v
     }
+    /// Folders the explorer hides by default on a model-2 book: the issue
+    /// notes, the cycles and the releases (the projects live in the
+    /// project views; `books.explorer.show-project-folders` shows them).
+    public var explorerHiddenFolders: Set<String> {
+        isModel2 ? Set(["issues", "cycles", "releases"].map(folder)) : []
+    }
+
     public var issuePrefix: String { prefix.isEmpty ? "ISS" : prefix }
 
     public var registry: P2Registry {

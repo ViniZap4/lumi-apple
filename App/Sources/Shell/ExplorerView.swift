@@ -129,6 +129,9 @@ struct ExplorerColumns: View {
                 explorer.nav.setCursor(i)
                 if entry.kind == .note { appState.floatingOpen(entry, appState.clickWhere) }
             }
+            // One column per folder: scroll offset, cursor slab and row
+            // state start fresh in each folder (nested shard folders).
+            .id("current:" + explorer.nav.dir)
             if explorer.isLoading {
                 HStack(spacing: 6) {
                     ProgressView().controlSize(.small)

@@ -33,6 +33,12 @@ public struct MillerNav: Sendable, Equatable {
     /// Show dot-files / dot-folders (`.` toggles).
     public var showHidden: Bool = false
 
+    /// Folders the explorer does not list (a projects-v2 book's Issues,
+    /// Ciclos and Releases, unless the user shows them). Still reachable:
+    /// one the user is inside, or any path opened through a link, a search
+    /// or a project view, keeps showing in its own breadcrumb and parent.
+    public var hiddenFolders: Set<String> = []
+
     private var memory: [String: Remembered] = [:]
     private var back: [Loc] = []
     private var fwd: [Loc] = []
@@ -44,7 +50,7 @@ public struct MillerNav: Sendable, Equatable {
     // MARK: Derived columns
 
     public var dir: String { tree.nearestExisting(cwd) }
-    public var allEntries: [ExplorerEntry] { tree.entries(in: dir, showHidden: showHidden) }
+    public var allEntries: [ExplorerEntry] { listed(in: dir) }
     public var entries: [ExplorerEntry] { NoteTree.filter(allEntries, query: filter) }
     public var cursor: Int { resolveCursor(dir, entries) }
     public var current: ExplorerEntry? {
@@ -56,7 +62,7 @@ public struct MillerNav: Sendable, Equatable {
     public var parent: String? { NoteTree.parentDir(dir) }
     public var parentEntries: [ExplorerEntry] {
         guard let parent else { return [] }
-        return tree.entries(in: parent, showHidden: showHidden)
+        return listed(in: parent)
     }
     /// The current folder's row in the parent column (-1 at the root).
     public var parentCursor: Int {
@@ -68,11 +74,24 @@ public struct MillerNav: Sendable, Equatable {
     /// the cursor is on a note (the preview renders the note instead).
     public var previewEntries: [ExplorerEntry]? {
         guard let cur = current, cur.kind == .folder else { return nil }
-        return tree.entries(in: cur.path, showHidden: showHidden)
+        return listed(in: cur.path)
     }
     public var previewCursor: Int {
         guard let cur = current, cur.kind == .folder, let pe = previewEntries else { return -1 }
         return resolveCursor(cur.path, pe)
+    }
+
+    /// What the explorer lists in `folder`: dot-entries and the hidden
+    /// project folders filtered out, except the folder the current
+    /// location is inside (so the parent column still names it).
+    func listed(in folder: String) -> [ExplorerEntry] {
+        let all = tree.entries(in: folder, showHidden: showHidden)
+        guard !hiddenFolders.isEmpty else { return all }
+        let here = dir
+        return all.filter { e in
+            guard e.kind == .folder, hiddenFolders.contains(e.path) else { return true }
+            return here == e.path || here.hasPrefix(e.path + "/")
+        }
     }
 
     public var canBack: Bool { !back.isEmpty }
@@ -197,7 +216,7 @@ public struct MillerNav: Sendable, Equatable {
         cwd = dir
         filter = ""
         if let selectKey {
-            let list = tree.entries(in: tree.nearestExisting(dir), showHidden: showHidden)
+            let list = listed(in: tree.nearestExisting(dir))
             if let i = list.firstIndex(where: { $0.key == selectKey }) {
                 remember(dir, key: selectKey, index: i)
             }
