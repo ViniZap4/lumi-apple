@@ -93,25 +93,31 @@ public enum ScrollSync {
 /// Hint mode (Vimium style): prefix-free home-row labels for every
 /// visible clickable thing (web `lib/hints.ts`).
 public enum HintLabels {
-    public static let alphabet = Array("asdfghjklqwertyuiopzxcvbnm")
+    /// SPEC-NAVEGACAO §3.4: home row first, no navigation / hand keys.
+    public static let alphabet = Array("sadfjklewcmpgh")
+    /// 14 + 13 · 14: the most targets one overlay labels.
+    public static let maxTargets = 196
 
-    /// `n` labels, shortest first: single letters while they suffice,
-    /// else all the same length (so no label prefixes another).
+    /// `n` prefix-free labels, as short as possible (SPEC-NAVEGACAO §3.4):
+    /// up to `k` targets get single letters; beyond that the last `p`
+    /// letters become two-letter prefixes, `p = ceil((n - k) / (k - 1))`,
+    /// and the first `k - p` letters stay single labels. Vectors:
+    /// `spec/vectors/hints/labels.json`. More than `maxTargets` is
+    /// truncated (the caller drops the farthest targets first).
     public static func make(_ n: Int, alphabet: [Character] = alphabet) -> [String] {
-        guard n > 0 else { return [] }
         let k = alphabet.count
-        var len = 1
-        var cap = k
-        while cap < n { len += 1; cap *= k }
-        return (0..<n).map { i in
-            var s = ""
-            var v = i
-            for _ in 0..<len {
-                s = String(alphabet[v % k]) + s
-                v /= k
+        guard n > 0, k > 1 else { return [] }
+        let n = min(n, k + (k - 1) * k)
+        if n <= k { return alphabet.prefix(n).map { String($0) } }
+        let p = (n - k + k - 2) / (k - 1)
+        var out = alphabet.prefix(k - p).map { String($0) }
+        for prefix in alphabet.suffix(p) {
+            for second in alphabet {
+                if out.count == n { return out }
+                out.append(String(prefix) + String(second))
             }
-            return s
         }
+        return out
     }
 
     /// Labels still matching `typed`; `hit` when one equals it.

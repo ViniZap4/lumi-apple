@@ -176,11 +176,12 @@ struct ScrollSyncTests {
 
     @Test("hint labels are prefix-free; filtering finds the hit")
     func hints() {
-        #expect(HintLabels.make(3) == ["a", "s", "d"])
+        #expect(HintLabels.make(3) == ["s", "a", "d"])
         let many = HintLabels.make(30)
-        #expect(Set(many.map(\.count)) == [2])
         #expect(Set(many).count == 30)
-        let f = HintLabels.filter(many, typed: many[7])
-        #expect(f.hit == 7 && f.live == [7])
+        // Prefix-free: no label starts another.
+        #expect(!many.contains { a in many.contains { b in a != b && b.hasPrefix(a) } })
+        let f = HintLabels.filter(many, typed: many[20])
+        #expect(f.hit == 20 && f.live == [20])
     }
 }
