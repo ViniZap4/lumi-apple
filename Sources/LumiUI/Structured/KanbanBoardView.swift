@@ -108,7 +108,11 @@ public struct KanbanBoardView: View {
                 }
                 .onChange(of: model.cur) { _, c in
                     guard model.drag == nil, model.lanes.indices.contains(c.lane) else { return }
-                    withAnimation(StructuredStyle.animation(animates)) { proxy.scrollTo(model.lanes[c.lane].id) }
+                    // The card carries the vertical position; its lane the
+                    // horizontal one (an empty lane scrolls to the lane).
+                    withAnimation(StructuredStyle.animation(animates)) {
+                        if let card = model.focusedCard { proxy.scrollTo(card.id) } else { proxy.scrollTo(model.lanes[c.lane].id) }
+                    }
                 }
             }
             }
@@ -543,6 +547,7 @@ public struct KanbanBoardView: View {
                     model.cardClicked(vm)
                     focused = true
                 }
+                .id(vm.id)
                 .lumiHoverLift(1)
                 // Cards pop in on open (a ripple) and bounce when they land.
                 .lumiEnter(MotionFrom(scale: 1.04, y: -3, opacity: landed[vm.id] == nil ? 0 : 1), spring: .bouncy,

@@ -346,6 +346,13 @@ public final class P2ViewModel {
         cursorPath = lines.first(where: \.selectable)?.row?.path
     }
 
+    /// What the Quadro must scroll into view for the focused card: its
+    /// column (horizontal) and the card (vertical). Nil off the board.
+    public var boardScrollTarget: (column: String, path: String)? {
+        guard view == .board, let p = cursorPath, let (c, _) = locate(p) else { return nil }
+        return (columns[c].id, p)
+    }
+
     func locate(_ path: String) -> (col: Int, row: Int)? {
         for (ci, c) in columns.enumerated() {
             if let ri = c.rows.firstIndex(where: { $0.path == path }) { return (ci, ri) }

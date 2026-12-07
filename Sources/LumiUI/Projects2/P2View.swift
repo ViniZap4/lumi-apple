@@ -462,15 +462,33 @@ struct P2Meter: View {
 struct P2Board: View {
     @Bindable var model: P2ViewModel
     @Environment(\.theme) private var theme
+    @Environment(\.lumiMotionPolicy) private var motion
+    /// Each column's own vertical scroller, to bring the focused card in.
+    @State private var columnProxies: [String: ScrollViewProxy] = [:]
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: LumiSpace.sp3) {
-                ForEach(Array(model.columns.enumerated()), id: \.element.id) { i, col in
-                    column(i, col)
+        ScrollViewReader { proxy in
+            ScrollView(.horizontal) {
+                HStack(alignment: .top, spacing: LumiSpace.sp3) {
+                    ForEach(Array(model.columns.enumerated()), id: \.element.id) { i, col in
+                        column(i, col).id("col-" + col.id)
+                    }
                 }
+                .padding(LumiSpace.sp4)
             }
-            .padding(LumiSpace.sp4)
+            .onChange(of: model.cursorPath) { _, _ in scrollToFocus(proxy) }
+            .onChange(of: model.boardCol) { _, _ in scrollToFocus(proxy) }
+        }
+    }
+
+    /// Horizontal: the focused column; vertical: the focused card in that
+    /// column's own scroller. Minimal scroll (no anchor); Reduce Motion
+    /// jumps without animation.
+    private func scrollToFocus(_ proxy: ScrollViewProxy) {
+        guard let t = model.boardScrollTarget else { return }
+        withAnimation(motion.animation(.snappy)) {
+            proxy.scrollTo("col-" + t.column)
+            columnProxies[t.column]?.scrollTo("card-" + t.path)
         }
     }
 
@@ -499,10 +517,13 @@ struct P2Board: View {
                     Spacer()
                 }
                 .padding(.horizontal, 4)
-                ScrollView {
-                    LazyVStack(spacing: LumiSpace.sp2) {
-                        ForEach(col.rows) { r in card(r) }
+                ScrollViewReader { inner in
+                    ScrollView {
+                        LazyVStack(spacing: LumiSpace.sp2) {
+                            ForEach(col.rows) { r in card(r).id("card-" + r.path) }
+                        }
                     }
+                    .onAppear { columnProxies[col.id] = inner }
                 }
             }
             .padding(LumiSpace.sp2)
