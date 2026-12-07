@@ -29,7 +29,7 @@ struct SettingsSheet: View {
                 Color.clear
             }
         }
-        .frame(minWidth: 720, minHeight: 540)
+        .frame(minWidth: SettingsMetrics.minSheetWidth, minHeight: 480)
         .background(theme.background)
         // An agent may ask while settings are open (sheet over the shell).
         .overlay { AIConfirmationOverlay() }
@@ -61,9 +61,9 @@ struct SettingsSheet: View {
     @ViewBuilder
     private func content(_ model: SettingsScreenModel) -> some View {
         VStack(spacing: 0) {
-            HStack(spacing: 0) {
+            SettingsSplit {
                 sidebar(model)
-                Divider().background(theme.border)
+            } content: {
                 contentPane(model)
             }
             Divider().background(theme.border)
@@ -228,7 +228,7 @@ struct SettingsSheet: View {
             }
             Spacer(minLength: 0)
         }
-        .frame(width: 210, alignment: .topLeading)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(theme.overlayBackground)
     }
 
@@ -284,7 +284,9 @@ struct SettingsSheet: View {
                 Text(model.sectionLabel(sec))
                     .font(.system(.body, design: .monospaced).weight(selected ? .semibold : .regular))
                     .foregroundStyle(selected ? theme.accent : theme.text)
-                Spacer()
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                Spacer(minLength: 0)
                 if count > 0 {
                     Text("\(count)")
                         .font(.system(.caption, design: .monospaced))
@@ -480,9 +482,9 @@ private struct SettingRowCard: View {
     }
 
     private var standard: some View {
-        HStack(alignment: .top, spacing: 12) {
+        SettingsRowLayout {
             labelColumn
-            Spacer(minLength: 12)
+        } control: {
             if writable || row.type == "action" { control } else { bookNote }
         }
         .padding(14)
@@ -584,6 +586,8 @@ private struct SettingRowCard: View {
             Text(model.value(row.id).stringValue ?? "")
                 .font(.system(.body, design: .monospaced))
                 .foregroundStyle(theme.text)
+                .lineLimit(1)
+                .truncationMode(.middle)
         default:
             EmptyView()
         }
