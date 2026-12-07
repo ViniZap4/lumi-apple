@@ -463,8 +463,6 @@ struct P2Board: View {
     @Bindable var model: P2ViewModel
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
-    /// Each column's own vertical scroller, to bring the focused card in.
-    @State private var columnProxies: [String: ScrollViewProxy] = [:]
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -486,9 +484,14 @@ struct P2Board: View {
     /// jumps without animation.
     private func scrollToFocus(_ proxy: ScrollViewProxy) {
         guard let t = model.boardScrollTarget else { return }
-        withAnimation(motion.animation(.snappy)) {
-            proxy.scrollTo("col-" + t.column)
-            columnProxies[t.column]?.scrollTo("card-" + t.path)
+        withAnimation(motion.animation(.snappy)) { proxy.scrollTo("col-" + t.column) }
+    }
+
+    private func scrollCard(_ inner: ScrollViewProxy, _ col: P2Column, _ path: String?) {
+        guard let path, col.rows.contains(where: { $0.path == path }) else { return }
+        // Next runloop: the LazyVStack must have laid the row out first.
+        DispatchQueue.main.async {
+            withAnimation(motion.animation(.snappy)) { inner.scrollTo("card-" + path) }
         }
     }
 
@@ -523,7 +526,11 @@ struct P2Board: View {
                             ForEach(col.rows) { r in card(r).id("card-" + r.path) }
                         }
                     }
-                    .onAppear { columnProxies[col.id] = inner }
+                    // Each column scrolls its own card in: a proxy stored
+                    // from onAppear goes stale, so the column reacts itself.
+                    .onChange(of: model.cursorPath) { _, p in scrollCard(inner, col, p) }
+                    .onChange(of: model.boardCol) { _, _ in scrollCard(inner, col, model.cursorPath) }
+                    .onAppear { scrollCard(inner, col, model.cursorPath) }
                 }
             }
             .padding(LumiSpace.sp2)
