@@ -99,11 +99,12 @@ struct MarkdownTableGridView: View {
     private func grid(_ model: TableModel) -> some View {
         let palette = MarkdownPalette.shared(theme)
         let header = model.grid[0]
+        let widths = TableLayout.columnWidths(for: table, available: width, em: em)
         return ScrollView(.horizontal) {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(Array(table.header.enumerated()), id: \.offset) { col, cell in
-                        cellView(cell, at: TablePosition(row: 0, col: col), model: model, header: header, palette: palette)
+                        cellView(cell, at: TablePosition(row: 0, col: col), model: model, header: header, palette: palette, widths: widths)
                     }
                 }
                 .background(Color(palette.tableHeader))
@@ -112,13 +113,13 @@ struct MarkdownTableGridView: View {
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
                             cellView(cell, at: TablePosition(row: index + 1, col: col), model: model, header: header,
-                                     palette: palette)
+                                     palette: palette, widths: widths)
                         }
                     }
                     .background(index % 2 == 1 ? Color(palette.tableZebra) : Color.clear)
                 }
             }
-            .frame(width: TableLayout.contentWidth(columns: table.header.count, available: width, em: em), alignment: .leading)
+            .frame(width: widths.reduce(0, +), alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.automatic)
@@ -160,7 +161,7 @@ struct MarkdownTableGridView: View {
 
     @ViewBuilder
     private func cellView(_ cell: [InlineNode], at pos: TablePosition, model: TableModel, header: [String],
-                          palette: MarkdownPalette) -> some View {
+                          palette: MarkdownPalette, widths: [CGFloat]) -> some View {
         let (frameAlign, textAlign, nsAlign) = alignment(pos.col)
         let size = 0.92 * em
         let isHeader = pos.row == 0
@@ -194,7 +195,8 @@ struct MarkdownTableGridView: View {
         .padding(.horizontal, 0.95 * size)
         .padding(.vertical, 0.55 * size)
         // Fill the row so borders / zebra line up with wrapped neighbours (#13).
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
+        .frame(width: pos.col < widths.count ? widths[pos.col] : nil, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
+        .frame(maxHeight: .infinity, alignment: .top)
         .background(editing ? Color(palette.rule).opacity(0.35) : Color.clear)
         .contentShape(Rectangle())
         .onTapGesture {

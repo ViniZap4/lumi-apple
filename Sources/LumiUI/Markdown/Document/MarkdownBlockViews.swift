@@ -194,11 +194,12 @@ struct MarkdownTableView: View {
 
     var body: some View {
         let palette = MarkdownPalette.shared(theme)
+        let widths = TableLayout.columnWidths(for: table, available: width, em: em)
         ScrollView(.horizontal) {
             Grid(alignment: .topLeading, horizontalSpacing: 0, verticalSpacing: 0) {
                 GridRow {
                     ForEach(Array(table.header.enumerated()), id: \.offset) { col, cell in
-                        cellView(cell, col: col, header: true, palette: palette)
+                        cellView(cell, col: col, header: true, palette: palette, widths: widths)
                     }
                 }
                 .background(Color(palette.tableHeader))
@@ -206,13 +207,13 @@ struct MarkdownTableView: View {
                     TableRule(color: Color(palette.rule))
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { col, cell in
-                            cellView(cell, col: col, header: false, palette: palette)
+                            cellView(cell, col: col, header: false, palette: palette, widths: widths)
                         }
                     }
                     .background(index % 2 == 1 ? Color(palette.tableZebra) : Color.clear)
                 }
             }
-            .frame(width: TableLayout.contentWidth(columns: table.header.count, available: width, em: em), alignment: .leading)
+            .frame(width: widths.reduce(0, +), alignment: .leading)
             .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.automatic)
@@ -230,7 +231,7 @@ struct MarkdownTableView: View {
         }
     }
 
-    private func cellView(_ cell: [InlineNode], col: Int, header: Bool, palette: MarkdownPalette) -> some View {
+    private func cellView(_ cell: [InlineNode], col: Int, header: Bool, palette: MarkdownPalette, widths: [CGFloat]) -> some View {
         let (frameAlign, textAlign) = alignment(col)
         let size = 0.92 * em
         return Text(InlineRenderer.render(cell, theme: theme))
@@ -243,7 +244,8 @@ struct MarkdownTableView: View {
             .padding(.vertical, 0.55 * size)
             // Fill the row: zebra / header backgrounds span the tallest
             // cell, so short cells line up with wrapped neighbours (#13).
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
+            .frame(width: col < widths.count ? widths[col] : nil, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
+            .frame(maxHeight: .infinity, alignment: .top)
             .textSelection(.enabled)
     }
 }
@@ -266,6 +268,78 @@ enum TableLayout {
     static func contentWidth(columns: Int, available: CGFloat, em: CGFloat) -> CGFloat {
         let minColumn = 7 * em
         return max(max(1, available - 2), CGFloat(max(1, columns)) * minColumn)
+    }
+
+    /// Per-column widths by content (LUMI-206). `natural` is a column's
+    /// widest cell on one line, `minimum` its longest unbreakable word
+    /// (both with cell padding). Short columns (natural <= `shortCap`)
+    /// keep their natural width and never wrap; the other columns share
+    /// what is left, the longest-text column taking the surplus. When even
+    /// the minimums do not fit, the grid is wider than `available` and the
+    /// table scrolls horizontally.
+    static func columnWidths(natural: [CGFloat], minimum: [CGFloat], available: CGFloat, shortCap: CGFloat) -> [CGFloat] {
+        let n = natural.count
+        guard n > 0 else { return [] }
+        let avail = max(1, available)
+        let nat = (0..<n).map { max(natural[$0], minimum[$0]) }
+        if nat.reduce(0, +) <= avail {
+            // Everything fits on one line: the widest column takes the slack.
+            var w = nat
+            if let widest = nat.indices.max(by: { nat[$0] < nat[$1] }) { w[widest] += avail - nat.reduce(0, +) }
+            return w
+        }
+        var w = nat
+        let flex = (0..<n).filter { nat[$0] > shortCap }
+        guard !flex.isEmpty else { return w }
+        let fixedSum = (0..<n).filter { !flex.contains($0) }.reduce(CGFloat(0)) { $0 + nat[$1] }
+        let room = avail - fixedSum
+        let minSum = flex.reduce(CGFloat(0)) { $0 + minimum[$1] }
+        if room <= minSum {
+            for i in flex { w[i] = minimum[i] }
+            return w
+        }
+        // Distribute the room above the minimums by how much each column
+        // would like to grow.
+        let want = flex.reduce(CGFloat(0)) { $0 + (nat[$1] - minimum[$1]) }
+        let spare = room - minSum
+        for i in flex {
+            w[i] = minimum[i] + (want > 0 ? spare * (nat[i] - minimum[i]) / want : 0)
+        }
+        return w
+    }
+
+    /// Widths for a rendered table, measured with the cell font.
+    static func columnWidths(for table: MarkdownTable, available: CGFloat, em: CGFloat) -> [CGFloat] {
+        let size = 0.92 * em
+        let pad = 2 * 0.95 * size + 2
+        let n = max(1, table.header.count)
+        var natural = [CGFloat](repeating: 0, count: n)
+        var minimum = [CGFloat](repeating: 0, count: n)
+        func measure(_ cells: [[InlineNode]], bold: Bool) {
+            #if canImport(AppKit)
+            let font = NSFont.systemFont(ofSize: size, weight: bold ? .semibold : .regular)
+            #endif
+            for (c, cell) in cells.enumerated() where c < n {
+                let text = MarkdownParser.plainText(cell)
+                #if canImport(AppKit)
+                let attrs: [NSAttributedString.Key: Any] = [.font: font]
+                let whole = (text as NSString).size(withAttributes: attrs).width
+                var longest: CGFloat = 0
+                for word in text.split(separator: " ") {
+                    longest = max(longest, (String(word) as NSString).size(withAttributes: attrs).width)
+                }
+                #else
+                let whole = CGFloat(text.count) * size * 0.56
+                let longest = CGFloat(text.split(separator: " ").map(\.count).max() ?? 0) * size * 0.56
+                #endif
+                // Inline code and links run a little wider than the plain face.
+                natural[c] = max(natural[c], whole * 1.06 + pad)
+                minimum[c] = max(minimum[c], longest * 1.06 + pad)
+            }
+        }
+        measure(table.header, bold: true)
+        for row in table.rows { measure(row, bold: false) }
+        return columnWidths(natural: natural, minimum: minimum, available: available - 2, shortCap: 14 * em)
     }
 }
 
