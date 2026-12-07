@@ -498,6 +498,7 @@ final class AppState {
         startSharedLogin()
         books.importIfNeeded(records: legacyRecords)
         books.reload()
+        books.startWatching()
         wireOfflineHooks()
         wireAI()
         installTransclusionSource()

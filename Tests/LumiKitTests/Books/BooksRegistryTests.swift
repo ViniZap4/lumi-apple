@@ -57,6 +57,35 @@ struct BooksRegistryTests {
         #expect(after.active == "tui-row")
     }
 
+    @Test("setActive after an external add keeps the external book; lock file sits beside the registry")
+    func lastOpenedKeepsExternalAdd() throws {
+        let dir = tempDir()
+        let reg = make(dir)
+        let mine = reg.addLocal(name: "Mine", path: nil, bookmark: nil)!
+        reg.reload()
+        var doc = try BooksFile.decode(String(contentsOf: reg.fileURL, encoding: .utf8))
+        doc.books.append(Book(id: "tui-row", name: "TUI", kind: .local, path: "~/tui", sort: 20, addedAt: ts("2026-11-22T00:00:00Z")))
+        try BooksFile.encode(doc).write(to: reg.fileURL, atomically: true, encoding: .utf8)
+        reg.setActive(mine.id)
+        let after = try BooksFile.decode(String(contentsOf: reg.fileURL, encoding: .utf8))
+        #expect(after.books.map(\.id).contains("tui-row"))
+        #expect(after.books.first { $0.id == mine.id }?.lastOpenedAt != nil)
+        #expect(reg.books.count == 2)
+        #expect(FileManager.default.fileExists(atPath: reg.fileURL.path + ".lock"))
+    }
+
+    @Test("reloadIfChanged picks up an external write")
+    func reloadsExternal() throws {
+        let dir = tempDir()
+        let reg = make(dir)
+        reg.addLocal(name: "Mine", path: nil, bookmark: nil)
+        var doc = try BooksFile.decode(String(contentsOf: reg.fileURL, encoding: .utf8))
+        doc.books.append(Book(id: "tui-row", name: "TUI", kind: .local, path: "~/tui", sort: 20, addedAt: ts("2026-11-22T00:00:00Z")))
+        try BooksFile.encode(doc).write(to: reg.fileURL, atomically: true, encoding: .utf8)
+        reg.reloadIfChanged()
+        #expect(reg.books.count == 2)
+    }
+
     @Test("unlink: with a folder → local; without → removed and dismissed")
     func unlink() {
         let reg = make()

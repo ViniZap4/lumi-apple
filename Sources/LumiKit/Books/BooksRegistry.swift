@@ -30,6 +30,7 @@ public final class BooksRegistry {
     /// Preserved verbatim (TUI-only field).
     @ObservationIgnored private var tuiActive: String?
     @ObservationIgnored private var lastWrittenText: String?
+    @ObservationIgnored private var watcher: DirectoryWatcher?
 
     public init(
         fileURL: URL = ConfigPaths.books,
@@ -100,6 +101,12 @@ public final class BooksRegistry {
         readVaultID: (String) -> String? = BooksMigration.serverVaultID(inFolder:)
     ) -> Bool {
         guard !fileExists else { reload(); return false }
+        return withFileLock { importLocked(records: records, vaultsYAML: vaultsYAML, readVaultID: readVaultID) }
+    }
+
+    private func importLocked(records: [LegacyVaultSnapshot], vaultsYAML: URL,
+                              readVaultID: (String) -> String?) -> Bool {
+        guard !fileExists else { reload(); return false }
         let legacy = FileManager.default.fileExists(atPath: vaultsYAML.path)
             ? VaultRegistry(fileURL: vaultsYAML).entries() : []
         let result = BooksMigration.migrate(records: records, vaultsYAML: legacy, readVaultID: readVaultID, now: now())
@@ -119,15 +126,67 @@ public final class BooksRegistry {
     /// registry is read-only or the write fails.
     @discardableResult
     public func mutate(_ body: (inout [Book]) -> Void) -> Bool {
+        withFileLock {
+            reload()
+            guard readOnlyReason == nil else { return false }
+            var copy = books
+            body(&copy)
+            let previous = books
+            books = copy.sorted(by: Book.registryOrder)
+            if write() { return true }
+            books = previous
+            return false
+        }
+    }
+
+    /// Exclusive `flock` on the sibling `books.yaml.lock` (same scheme as
+    /// `accounts.yaml.lock`), so the re-read and the write are one critical
+    /// section against any other locking writer. Bounded wait; proceeds
+    /// unlocked rather than hanging the main thread.
+    private func withFileLock<T>(_ body: () -> T) -> T {
+        let dir = fileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let lockPath = fileURL.path + ".lock"
+        let fd = open(lockPath, O_RDWR | O_CREAT | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return body() }
+        defer { close(fd) }
+        let deadline = Date().addingTimeInterval(5)
+        var locked = false
+        while true {
+            if flock(fd, LOCK_EX | LOCK_NB) == 0 { locked = true; break }
+            guard errno == EWOULDBLOCK || errno == EINTR, Date() < deadline else { break }
+            usleep(2_000)
+        }
+        defer { if locked { flock(fd, LOCK_UN) } }
+        return body()
+    }
+
+    // MARK: Watch
+
+    /// Reload when the TUI (or anything else) rewrites `books.yaml`.
+    public func startWatching() {
+        let dir = fileURL.deletingLastPathComponent()
+        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                 attributes: [.posixPermissions: 0o700])
+        let w = DirectoryWatcher(url: dir) { [weak self] in
+            Task { @MainActor in self?.reloadIfChanged() }
+        }
+        w.start()
+        watcher = w
+    }
+
+    public func stopWatching() {
+        watcher?.stop()
+        watcher = nil
+    }
+
+    /// Reload only when the on-disk text differs from what we last read or
+    /// wrote (directory events also fire for our own writes and the lock).
+    public func reloadIfChanged() {
+        guard let data = try? Data(contentsOf: fileURL), let text = String(data: data, encoding: .utf8),
+              text != lastWrittenText else { return }
         reload()
-        guard readOnlyReason == nil else { return false }
-        var copy = books
-        body(&copy)
-        let previous = books
-        books = copy.sorted(by: Book.registryOrder)
-        if write() { return true }
-        books = previous
-        return false
     }
 
     @discardableResult
