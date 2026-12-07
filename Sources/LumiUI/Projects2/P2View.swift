@@ -487,14 +487,6 @@ struct P2Board: View {
         withAnimation(motion.animation(.snappy)) { proxy.scrollTo("col-" + t.column) }
     }
 
-    private func scrollCard(_ inner: ScrollViewProxy, _ col: P2Column, _ path: String?) {
-        guard let path, col.rows.contains(where: { $0.path == path }) else { return }
-        // Next runloop: the LazyVStack must have laid the row out first.
-        DispatchQueue.main.async {
-            withAnimation(motion.animation(.snappy)) { inner.scrollTo("card-" + path) }
-        }
-    }
-
     @ViewBuilder
     private func column(_ i: Int, _ col: P2Column) -> some View {
         let ramp = theme.ramp
@@ -520,18 +512,7 @@ struct P2Board: View {
                     Spacer()
                 }
                 .padding(.horizontal, 4)
-                ScrollViewReader { inner in
-                    ScrollView {
-                        LazyVStack(spacing: LumiSpace.sp2) {
-                            ForEach(col.rows) { r in card(r).id("card-" + r.path) }
-                        }
-                    }
-                    // Each column scrolls its own card in: a proxy stored
-                    // from onAppear goes stale, so the column reacts itself.
-                    .onChange(of: model.cursorPath) { _, p in scrollCard(inner, col, p) }
-                    .onChange(of: model.boardCol) { _, _ in scrollCard(inner, col, model.cursorPath) }
-                    .onAppear { scrollCard(inner, col, model.cursorPath) }
-                }
+                P2ColumnScroller(model: model, rows: col.rows, focusedHere: focused, motion: motion) { card($0) }
             }
             .padding(LumiSpace.sp2)
             .frame(width: 264)
@@ -568,6 +549,51 @@ struct P2Board: View {
         .contentShape(Rectangle())
         .onTapGesture { model.click(r.path) }
         .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
+    }
+}
+
+/// One Quadro column: its own vertical scroller. Card frames are measured
+/// in the scroller's space and the offset moves by the minimum (plus a
+/// small margin) when the focused card is outside the visible rect.
+struct P2ColumnScroller<Card: View>: View {
+    @Bindable var model: P2ViewModel
+    let rows: [P2Row]
+    let focusedHere: Bool
+    let motion: LumiMotion
+    @ViewBuilder let card: (P2Row) -> Card
+    @State private var position = ScrollPosition()
+    @State private var frames: [String: CGRect] = [:]   // in content space
+    @State private var offset: CGFloat = 0
+    @State private var viewport: CGFloat = 0
+    private static var margin: CGFloat { 12 }
+
+    var body: some View {
+        ScrollView {
+            VStack(spacing: LumiSpace.sp2) {
+                ForEach(rows) { r in
+                    card(r)
+                        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("p2col")) } action: { frames[r.path] = $0; if r.path == model.cursorPath { reveal() } }
+                }
+            }
+            .coordinateSpace(name: "p2col")
+        }
+        .scrollPosition($position)
+        .onScrollGeometryChange(for: CGPoint.self) { $0.contentOffset } action: { _, o in offset = o.y }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { viewport = $0; reveal() }
+        .onChange(of: model.cursorPath) { _, _ in reveal() }
+        .onChange(of: model.boardCol) { _, _ in reveal() }
+    }
+
+    private func reveal() {
+        guard let p = model.cursorPath, let f = frames[p], viewport > 0 else { return }
+        let top = f.minY - Self.margin, bottom = f.maxY + Self.margin
+        let target: CGFloat
+        if top < offset { target = max(0, top) }
+        else if bottom > offset + viewport { target = bottom - viewport }
+        else { return }
+        if abs(target - offset) < 0.5 { return }
+        offset = target
+        withAnimation(motion.animation(.snappy)) { position.scrollTo(y: target) }
     }
 }
 

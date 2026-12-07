@@ -110,9 +110,7 @@ public struct KanbanBoardView: View {
                     guard model.drag == nil, model.lanes.indices.contains(c.lane) else { return }
                     // The card carries the vertical position; its lane the
                     // horizontal one (an empty lane scrolls to the lane).
-                    withAnimation(StructuredStyle.animation(animates)) {
-                        if let card = model.focusedCard { proxy.scrollTo(card.id) } else { proxy.scrollTo(model.lanes[c.lane].id) }
-                    }
+                    revealFocus(lane: model.lanes[c.lane].id)
                 }
             }
             }
@@ -594,6 +592,28 @@ public struct KanbanBoardView: View {
                 if d.kind == .card { landed[d.key, default: 0] += 1 }
                 focused = true
             }
+    }
+
+    /// Minimal scroll that brings the focused card (else its lane) into the
+    /// viewport with a margin. Works in content space (frame + offset), so
+    /// it stays right while an earlier scroll is still animating.
+    private func revealFocus(lane: String) {
+        let g = scrollGeo
+        guard g.container.width > 0, g.container.height > 0 else { return }
+        let top = embedded ? 0.0 : 45.0, m = 16.0
+        var tx = g.offset.x, ty = g.offset.y
+        if let r = model.laneFrames[lane] {
+            let minX = r.minX + g.offset.x, maxX = r.maxX + g.offset.x
+            if minX - m < tx { tx = minX - m } else if maxX + m > tx + g.container.width { tx = maxX + m - g.container.width }
+        }
+        if let id = model.focusedCard?.id, let r = model.cardFrames[id] {
+            let minY = r.minY - top + g.offset.y, maxY = r.maxY - top + g.offset.y
+            if minY - m < ty { ty = minY - m } else if maxY + m > ty + g.container.height { ty = maxY + m - g.container.height }
+        }
+        let maxOX = max(0, g.content.width - g.container.width), maxOY = max(0, g.content.height - g.container.height)
+        tx = max(0, min(maxOX, tx)); ty = max(0, min(maxOY, ty))
+        guard abs(tx - g.offset.x) >= 0.5 || abs(ty - g.offset.y) >= 0.5 else { return }
+        withAnimation(StructuredStyle.animation(animates)) { scroll.scrollTo(point: CGPoint(x: tx, y: ty)) }
     }
 
     /// Near an edge of the visible board while dragging: scroll that way,
