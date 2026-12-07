@@ -43,6 +43,10 @@ struct P2PanelOverlay: View {
                     .font(.system(size: 12)).foregroundStyle(theme.accent)
                 Text(r.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(2)
                 Spacer(minLength: 4)
+                Button { model.openPanelNote() } label: {
+                    Image(systemName: "pencil").font(.system(size: 11)).foregroundStyle(ramp.ink3)
+                }
+                .buttonStyle(.plain).help(L("nav.panel.full")).accessibilityLabel(L("nav.panel.full"))
                 Button { model.setDock(model.panelDock == .left ? .right : .left) } label: {
                     Image(systemName: model.panelDock == .left ? "sidebar.right" : "sidebar.left")
                         .font(.system(size: 11)).foregroundStyle(ramp.ink3)
@@ -69,14 +73,7 @@ struct P2PanelOverlay: View {
             }
             .padding(8)
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
-            ScrollView {
-                Text(model.panelBody.isEmpty ? L("nav.panel.empty") : model.panelBody)
-                    .font(.system(size: LumiType.sm))
-                    .foregroundStyle(model.panelBody.isEmpty ? ramp.ink3 : ramp.ink1)
-                    .textSelection(.enabled)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(12)
-            }
+            P2PanelBody(text: model.panelBody)
         }
         .background(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous).fill(theme.background))
         .overlay(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous)
@@ -84,5 +81,28 @@ struct P2PanelOverlay: View {
         .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L("nav.panel.title"))
+    }
+}
+
+/// The issue's note body, rendered by the same reader as every note
+/// (headings, lists, tasks, links), never as raw markdown source. Editing
+/// is the pencil in the header: it opens the issue note in the pane, the
+/// same live session as any other note.
+struct P2PanelBody: View {
+    let text: String
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            Text(L("nav.panel.empty"))
+                .font(.system(size: LumiType.sm))
+                .foregroundStyle(theme.ramp.ink3)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .padding(12)
+        } else {
+            MarkdownReader(title: "", text: text, scale: 0.88, contentAnimations: false, readingWidth: 560, showsHeader: false)
+                .environment(\.markdownLite, true)
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
     }
 }

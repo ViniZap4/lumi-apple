@@ -86,6 +86,12 @@ extension P2ViewModel {
         }
     }
 
+    /// The pencil / fullscreen button: the issue note opens in the pane.
+    public func openPanelNote(split: Bool = false) {
+        guard let p = panelPath else { return }
+        onOpen?(p, split)
+    }
+
     public var panelRow: P2Row? { panelPath.flatMap { row($0) } }
 
     /// The panel's properties header (SPEC-PROJECTS-V2 §6.1).
