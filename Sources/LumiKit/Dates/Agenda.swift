@@ -275,6 +275,10 @@ public struct BookDateSettings: Equatable, Sendable {
     /// Whether the book chose its own registry (server
     /// `task_statuses_custom`; a local `task_statuses` section).
     public var taskStatusesCustom = false
+    /// Projects v2 (`projects`, `issues`, `issue_statuses`, `issue_types`;
+    /// SPEC-PROJECTS-V2 §9). Read-only here: those sections are also kept
+    /// verbatim in `otherYAML`, so a rewrite never drops them.
+    public var projects2 = P2Config()
     /// Top-level `.lumi/book.yaml` sections this type does not model,
     /// kept verbatim when the file is rewritten.
     public var otherYAML: [String] = []
@@ -306,6 +310,7 @@ public struct BookDateSettings: Equatable, Sendable {
         if !templatesFolder.isEmpty { ctx.templates = TemplatesConfig(folder: GS(templatesFolder)) }
         ctx.rules = rules
         if !taskStatuses.isEmpty && Ops.validateTaskStatuses(taskStatuses).isEmpty { ctx.taskStatuses = taskStatuses }
+        ctx.p2 = projects2.isModel2 ? projects2 : nil
     }
 
     public static func from(json v: JV?) -> BookDateSettings {
@@ -318,6 +323,7 @@ public struct BookDateSettings: Equatable, Sendable {
         s.taskStatusesCustom = v?["task_statuses_custom"]?.b == true
         let st = TaskStatus.list(v?["task_statuses"])
         s.taskStatuses = s.taskStatusesCustom ? st : []
+        s.projects2 = P2Config.from(json: v)
         return s
     }
 
@@ -355,6 +361,7 @@ public struct BookDateSettings: Equatable, Sendable {
         }
         s.taskStatusesCustom = !s.taskStatuses.isEmpty
         s.otherYAML = doc.unknown(known: ["timezone", "daily", "templates", "rules", "task_statuses"])
+        s.projects2 = P2Config.parseYAML(text)
         return s
     }
 

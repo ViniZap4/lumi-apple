@@ -202,6 +202,7 @@ extension AppState {
     /// `lumi: project` (or whose frontmatter is not known yet).
     func isProjectNote(_ path: String, in book: ProjectBook) -> Bool {
         guard (path as NSString).lastPathComponent.lowercased() == "project.md" else { return false }
+        if isModel2(book) { return false }
         guard let fm = tableFrontmatter(path: path, in: book) else { return true }
         return fm.pmString("lumi") == "project"
     }

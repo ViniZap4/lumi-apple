@@ -1,0 +1,253 @@
+import Foundation
+
+// Keys of the `projects2` context (SPEC-KEYMAP §4.9, SPEC-PROJECTS-V2 §6):
+// a pure state machine, no UI. A port of web `projects2/keys.ts`; held to
+// the `projects2` cases of spec/vectors/keymap by P2KeymapVectorTests,
+// which feed them through P2ViewModel. The table lists the shell commands
+// too (palette, panes, `Space …`, books) so it is complete; the view runs
+// only the ones it owns (`viewCommands`) and leaves the rest to the shell.
+
+public enum P2ViewID: String, Sendable, CaseIterable {
+    case list, board, tree, roadmap
+}
+
+public struct P2KeyResult: Equatable, Sendable {
+    public var command: String
+    public var args: [String: P2Arg]
+    /// The legend text of an unfinished chord (command `pending`).
+    public var pending: String
+
+    public init(_ command: String, _ args: [String: P2Arg] = [:], pending: String = "") {
+        self.command = command
+        self.args = args
+        self.pending = pending
+    }
+}
+
+public enum P2Arg: Equatable, Sendable {
+    case str(String)
+    case int(Int)
+    case bool(Bool)
+}
+
+public final class P2Keymap {
+    struct Binding {
+        var seq: [String]
+        var command: String
+        var args: [String: P2Arg]
+        var tabs: [P2ViewID]?
+    }
+
+    public static let chordTimeoutMs = 800
+    public static let maxCount = 9999
+
+    static let lb: [P2ViewID] = [.list, .board]
+    static let anyButRoadmap: [P2ViewID] = [.list, .board, .tree]
+    static let rm: [P2ViewID] = [.roadmap]
+
+    static func b(_ keys: String, _ command: String, _ args: [String: P2Arg] = [:], _ tabs: [P2ViewID]? = nil) -> Binding {
+        Binding(seq: keys.split(separator: " ").map(String.init), command: command, args: args, tabs: tabs)
+    }
+
+    // Roadmap rows first: a view-scoped binding wins over the general one.
+    static let table: [Binding] = [
+        b("-", "project.zoom", ["dir": .str("out")], rm),
+        b("+", "project.zoom", ["dir": .str("in")], rm),
+        b("t", "project.today", [:], rm),
+        b("h", "project.date.shift", ["edge": .str("both"), "n": .int(-1)], rm),
+        b("l", "project.date.shift", ["edge": .str("both"), "n": .int(1)], rm),
+        b("H", "project.date.shift", ["edge": .str("end"), "n": .int(-1)], rm),
+        b("L", "project.date.shift", ["edge": .str("end"), "n": .int(1)], rm),
+        // the shell
+        b("<Space> <Space>", "palette.open"),
+        b("<D-k>", "palette.open"),
+        b("<Space> ;", "cmdline.open"),
+        b(":", "cmdline.open"),
+        b("?", "help.open"),
+        b(",", "settings.open"),
+        b("-", "explorer.open"),
+        b("<Space> e", "explorer.open"),
+        b("g b", "books.open"),
+        b("g s", "sync.details"),
+        b("<Space> z", "zen.toggle"),
+        b("<C-D-z>", "zen.toggle"),
+        b("f", "hints.start"),
+        b("F", "hints.start"),
+        b("<C-w> v", "pane.split", ["dir": .str("vertical")]),
+        b("<C-w> s", "pane.split", ["dir": .str("horizontal")]),
+        b("<C-w> q", "pane.close"),
+        b("<C-w> o", "pane.only"),
+        b("<C-w> =", "pane.equalize"),
+        b("<C-w> z", "pane.zoom"),
+        b("<C-w> w", "pane.next"),
+        b("<C-w> p", "pane.prev"),
+        b("<C-w> h", "pane.focus", ["dir": .str("left")]),
+        b("<C-w> l", "pane.focus", ["dir": .str("right")]),
+        b("<C-h>", "pane.focus", ["dir": .str("left")]),
+        b("<C-j>", "pane.focus", ["dir": .str("down")]),
+        b("<C-k>", "pane.focus", ["dir": .str("up")]),
+        b("<C-l>", "pane.focus", ["dir": .str("right")]),
+        b("<Space> d a", "agenda.open"),
+        b("<Space> d c", "calendar.open"),
+        b("<Space> d h", "daily.today"),
+        b("<Space> n d", "daily.today"),
+        b("<Space> n t", "template.new"),
+        b("<Space> g h", "home.open"),
+        b("<Space> n p", "project.new"),
+        b("<Space> n s", "sprint.new"),
+        b("<Space> n m", "milestone.new"),
+        b("<Space> n e", "epic.new"),
+        b("<Space> n i", "issue.new"),
+        // motion
+        b("j", "cursor.down", ["n": .int(1)]),
+        b("k", "cursor.up", ["n": .int(1)]),
+        b("g g", "cursor.top"),
+        b("G", "cursor.bottom"),
+        b("<C-d>", "scroll.half", ["n": .int(1)]),
+        b("<C-u>", "scroll.half", ["n": .int(-1)]),
+        b("h", "cursor.left"),
+        b("l", "cursor.right"),
+        b("/", "explorer.filter"),
+        b("n", "explorer.match.next"),
+        b("N", "explorer.match.prev"),
+        // views
+        b("1", "project.tab", ["view": .str("list")]),
+        b("2", "project.tab", ["view": .str("board")]),
+        b("3", "project.tab", ["view": .str("tree")]),
+        b("4", "project.tab", ["view": .str("roadmap")]),
+        b("] v", "project.tab.next"),
+        b("[ v", "project.tab.prev"),
+        b("<Space> P p", "project.open", ["pick": .bool(true)]),
+        b("<Space> P l", "project.open", ["view": .str("list")]),
+        b("<Space> P o l", "project.open", ["view": .str("list"), "split": .str("vertical")]),
+        b("<Space> P b", "project.open", ["view": .str("list"), "lens": .str("backlog")]),
+        b("<Space> P o b", "project.open", ["view": .str("list"), "lens": .str("backlog"), "split": .str("vertical")]),
+        b("<Space> P k", "project.open", ["view": .str("board")]),
+        b("<Space> P o k", "project.open", ["view": .str("board"), "split": .str("vertical")]),
+        b("<Space> P t", "project.open", ["view": .str("tree")]),
+        b("<Space> P o t", "project.open", ["view": .str("tree"), "split": .str("vertical")]),
+        b("<Space> P r", "project.open", ["view": .str("roadmap")]),
+        b("<Space> P o r", "project.open", ["view": .str("roadmap"), "split": .str("vertical")]),
+        b("<Space> P v", "project.open", ["view": .str("list"), "scope": .str("all")]),
+        b("<Space> P o v", "project.open", ["view": .str("list"), "scope": .str("all"), "split": .str("vertical")]),
+        b("s b", "project.lens", ["lens": .str("backlog")]),
+        b("s c", "project.lens", ["lens": .str("cycle")]),
+        b("s m", "project.lens", ["lens": .str("mine")]),
+        b("s o", "project.lens", ["lens": .str("open")]),
+        b("s n", "project.lens", ["lens": .str("none")]),
+        b("s a", "project.lens", ["lens": .str("all")]),
+        b("s g", "project.group", ["by": .str("next")]),
+        // hands
+        b("H", "board.card.move", ["dir": .str("left")], lb),
+        b("L", "board.card.move", ["dir": .str("right")], lb),
+        b("J", "board.card.move", ["dir": .str("down")], lb),
+        b("K", "board.card.move", ["dir": .str("up")], lb),
+        b("<CR>", "project.item.open", ["split": .str("none")]),
+        b("o", "project.item.open", ["split": .str("vertical")]),
+        b("x", "project.item.toggle"),
+        b("m", "task.status.pick"),
+        b("g S", "task.status.pick"),
+        b("t", "issue.type", [:], anyButRoadmap),
+        b("p", "issue.projects"),
+        b(">", "issue.parent", ["action": .str("set")]),
+        b("<", "issue.parent", ["action": .str("clear")]),
+        b("c", "issue.cycle"),
+        b("r", "issue.release"),
+        b("V", "project.select"),
+        b("d d", "project.item.delete"),
+        b("y y", "project.item.yank"),
+        b("e", "project.item.edit"),
+        b("a", "project.item.add"),
+        b("A", "project.item.add", ["child": .bool(true)]),
+        b("R", "project.reports"),
+        b("z o", "project.fold", ["op": .str("open")], anyButRoadmap),
+        b("z c", "project.fold", ["op": .str("close")], anyButRoadmap),
+        b("z a", "project.fold", ["op": .str("toggle")], anyButRoadmap),
+        b("J", "cursor.down", ["n": .int(1)], rm),
+        b("K", "cursor.up", ["n": .int(1)], rm),
+        b("u", "history.undo"),
+        b("<C-r>", "history.redo"),
+    ]
+
+    /// Commands the view runs itself; the rest belong to the shell.
+    public static let viewCommands: Set<String> = [
+        "cursor.down", "cursor.up", "cursor.top", "cursor.bottom", "scroll.half", "cursor.left", "cursor.right",
+        "explorer.filter", "explorer.match.next", "explorer.match.prev",
+        "project.tab", "project.tab.next", "project.tab.prev", "project.lens", "project.group",
+        "board.card.move", "project.item.open", "project.item.toggle", "task.status.pick", "issue.type", "issue.projects",
+        "issue.parent", "issue.cycle", "issue.release", "project.select", "project.item.delete", "project.item.yank",
+        "project.item.edit", "project.item.add", "project.reports", "project.fold", "history.undo", "history.redo",
+        "project.zoom", "project.today", "project.date.shift",
+    ]
+
+    private var buf: [String] = []
+    private var at = 0
+    private var count = ""
+    private let now: () -> Int
+
+    public init(now: @escaping () -> Int = { Int(ProcessInfo.processInfo.systemUptime * 1000) }) {
+        self.now = now
+    }
+
+    public func reset() {
+        buf = []
+        count = ""
+    }
+
+    /// The unfinished chord as the legend shows it ("" = none).
+    public var pending: String { buf.isEmpty ? "" : Self.pendingText(buf) }
+    public var typedCount: String { count }
+
+    static func pendingText(_ seq: [String]) -> String { seq.map { $0 == "<Space>" ? "Space" : $0 }.joined(separator: " ") }
+
+    private func candidates(_ tab: P2ViewID, ownedOnly: Bool) -> [Binding] {
+        Self.table.filter { x in
+            (x.tabs == nil || x.tabs!.contains(tab)) && (!ownedOnly || Self.viewCommands.contains(x.command))
+        }
+    }
+
+    /// Feed one key token (`j`, `J`, `<Space>`, `<CR>`, `<C-w>`, `<D-k>`).
+    /// nil = unbound (the key passes through). `ownedOnly` restricts the
+    /// table to the view's own commands (what the host routes).
+    public func feed(_ tok: String, tab: P2ViewID = .list, ownedOnly: Bool = false) -> P2KeyResult? {
+        let t = now()
+        if !buf.isEmpty, t - at >= Self.chordTimeoutMs { buf = [] }
+        if ["Shift", "Control", "Alt", "Meta"].contains(tok) { return nil }
+        // counts: 5-9 start one (1-4 are views), then any digit; j/k take it
+        let isDigit = tok.count == 1 && tok.first!.isASCII && tok.first!.isNumber
+        if buf.isEmpty, isDigit, !count.isEmpty || ("5"..."9").contains(tok) {
+            count = String((count + tok).prefix(String(Self.maxCount).count))
+            return P2KeyResult("pending", pending: count)
+        }
+        let n = count.isEmpty ? 1 : min(Self.maxCount, Int(count) ?? 1)
+        let res = step(tok, tab, ownedOnly)
+        if let res, res.command != "pending" {
+            count = ""
+            if n > 1, res.command == "cursor.down" || res.command == "cursor.up" { return P2KeyResult(res.command, ["n": .int(n)]) }
+        } else if res == nil {
+            count = ""
+        }
+        return res
+    }
+
+    private func step(_ tok: String, _ tab: P2ViewID, _ ownedOnly: Bool) -> P2KeyResult? {
+        let cs = candidates(tab, ownedOnly: ownedOnly)
+        let seq = buf + [tok]
+        if let hit = cs.first(where: { $0.seq == seq }) {
+            buf = []
+            return P2KeyResult(hit.command, hit.args)
+        }
+        if cs.contains(where: { $0.seq.count > seq.count && Array($0.seq.prefix(seq.count)) == seq }) {
+            buf = seq
+            at = now()
+            return P2KeyResult("pending", pending: Self.pendingText(seq))
+        }
+        let hadPrefix = !buf.isEmpty
+        buf = []
+        return hadPrefix ? step(tok, tab, ownedOnly) : nil
+    }
+
+    /// The keys of a chord that was held back and then broke (so a host can
+    /// replay them to the shell): the buffer before a miss.
+    public var held: [String] { buf }
+}

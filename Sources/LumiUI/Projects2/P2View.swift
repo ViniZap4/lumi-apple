@@ -1,0 +1,639 @@
+import SwiftUI
+import LumiKit
+
+// The projects v2 screen (SPEC-PROJECTS-V2 §6): a project note reads as
+// Lista, Quadro or Árvore over its issues, with a filter bar, the quick
+// capture line and pickers. The views only draw `P2ViewModel`: keys reach
+// the model through the shell's KeyRouter (`handleKey`), never through
+// `.onKeyPress` here, so a key is never handled twice (the Kanban
+// double-handling fix, 7eb6b4a). Only the two text fields (filter bar,
+// capture line) take typing, and only while the model is in that mode.
+
+public struct P2ProjectView: View {
+    @Bindable var model: P2ViewModel
+    /// Give the keyboard back to the shell once a text field is done.
+    var resign: (() -> Void)?
+    @Environment(\.theme) private var theme
+    @Environment(\.lumiMotionPolicy) private var motion
+    @Namespace private var tabs
+
+    public init(model: P2ViewModel, resign: (() -> Void)? = nil) {
+        self.model = model
+        self.resign = resign
+    }
+
+    public var body: some View {
+        let ramp = theme.ramp
+        VStack(spacing: 0) {
+            header
+            filterBar
+            Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
+            ZStack {
+                content
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    .id(model.view)
+                    .transition(motion.transition(.opacity.combined(with: .offset(y: 4))))
+            }
+            .clipped()
+            .animation(motion.animation(.snappy), value: model.view)
+            captureLine
+            legend
+        }
+        .background(theme.background)
+        .overlay { pickerOverlay }
+        .animation(motion.animation(.snappy), value: model.picker != nil)
+        .onChange(of: model.mode) { _, m in if m == .normal { resign?() } }
+    }
+
+    // MARK: header
+
+    private var header: some View {
+        let ramp = theme.ramp
+        return VStack(alignment: .leading, spacing: LumiSpace.sp2) {
+            HStack(spacing: LumiSpace.sp3) {
+                Image(systemName: model.isOverview ? "square.grid.2x2" : "square.stack.3d.up")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.accent)
+                Text(model.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
+                Text(summary).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
+                Spacer(minLength: 0)
+            }
+            HStack(spacing: LumiSpace.sp4) {
+                ForEach([P2ViewID.list, .board, .tree, .roadmap], id: \.self) { v in tab(v) }
+                Spacer(minLength: 0)
+            }
+        }
+        .padding(.horizontal, LumiSpace.sp4)
+        .padding(.top, LumiSpace.sp3)
+    }
+
+    private var summary: String {
+        var parts: [String] = []
+        if let st = model.project?.status, !model.isOverview { parts.append(st == "archived" ? L("projects2.status.archived") : st == "paused" ? L("projects2.status.paused") : L("projects2.status.active")) }
+        parts.append(L("projects2.open_count", model.openCount))
+        if let c = model.currentCycleTitle { parts.append(L("projects2.cycle_label", c)) }
+        return parts.joined(separator: " · ")
+    }
+
+    private func tab(_ v: P2ViewID) -> some View {
+        let ramp = theme.ramp
+        let on = model.view == v
+        let soon = v == .roadmap
+        return Button {
+            if soon { model.setView(.list) } else { model.setView(v) }
+        } label: {
+            VStack(spacing: 3) {
+                Text(label(v)).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
+                    .foregroundStyle(soon ? ramp.ink3.opacity(0.6) : on ? ramp.ink1 : ramp.ink2)
+                ZStack {
+                    Capsule().fill(.clear).frame(height: 2)
+                    if on { Capsule().fill(theme.accent).frame(height: 2).matchedGeometryEffect(id: "p2tab", in: tabs) }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .disabled(soon)
+        .help(soon ? L("projects2.toast.roadmap_soon") : "")
+        .accessibilityLabel(label(v))
+    }
+
+    private func label(_ v: P2ViewID) -> String {
+        switch v {
+        case .list: return L("projects2.view.list")
+        case .board: return L("projects2.view.board")
+        case .tree: return L("projects2.view.tree")
+        case .roadmap: return L("projects2.view.roadmap")
+        }
+    }
+
+    // MARK: filter bar
+
+    private var filterBar: some View {
+        let ramp = theme.ramp
+        return HStack(spacing: LumiSpace.sp2) {
+            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10, weight: .medium)).foregroundStyle(ramp.ink3)
+            if model.mode == .filter {
+                P2Field(text: $model.draft, prompt: L("projects2.filter.prompt"), onSubmit: { model.commitFilter() }, onCancel: { model.cancelFilter() })
+            } else if model.query.isEmpty {
+                Text(L("projects2.filter.hint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+            } else {
+                Text(model.query).font(.system(size: LumiType.xs, design: .monospaced)).foregroundStyle(ramp.ink1).lineLimit(1)
+                Button { model.clearFilter() } label: {
+                    Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(ramp.ink3)
+                }
+                .buttonStyle(.plain)
+                .help(L("projects2.filter.clear"))
+            }
+            Spacer(minLength: 0)
+            if model.group != .none, model.view == .list {
+                Text(L("projects2.group_by", L("projects2.group." + model.group.rawValue)))
+                    .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+            }
+            if model.selecting {
+                Text(L("projects2.selected", model.selected.count)).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.accent)
+            }
+        }
+        .padding(.horizontal, LumiSpace.sp4)
+        .frame(height: 30)
+        .contentShape(Rectangle())
+        .onTapGesture { if model.mode != .filter { model.beginFilter() } }
+    }
+
+    // MARK: content
+
+    @ViewBuilder
+    private var content: some View {
+        if model.loading && model.book == nil {
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
+        } else if let e = model.loadError, model.book == nil {
+            P2Empty(icon: "exclamationmark.triangle", text: e)
+        } else if model.showReports {
+            P2Reports(model: model)
+        } else {
+            switch model.view {
+            case .board: P2Board(model: model)
+            case .tree: P2Lines(model: model, tree: true)
+            default: P2Lines(model: model, tree: false)
+            }
+        }
+    }
+
+    // MARK: capture + legend
+
+    @ViewBuilder
+    private var captureLine: some View {
+        if case let .capture(child) = model.mode {
+            let ramp = theme.ramp
+            let c = model.capturePreview
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: LumiSpace.sp2) {
+                    Image(systemName: child ? "arrow.turn.down.right" : "plus").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.accent)
+                    P2Field(text: $model.capture, prompt: L("projects2.capture.prompt"), onSubmit: { model.submitCapture() }, onCancel: { model.cancelCapture() })
+                }
+                if !model.capture.isEmpty {
+                    HStack(spacing: 6) {
+                        if !c.type.isEmpty { P2Chip(text: c.type, tint: theme.accent) }
+                        ForEach(c.projects, id: \.self) { P2Chip(text: $0, tint: ramp.ink2) }
+                        if !c.priority.isEmpty { P2Chip(text: c.priority, tint: theme.warning) }
+                        if !c.assignee.isEmpty { P2Chip(text: "@" + c.assignee, tint: ramp.ink2) }
+                        ForEach(c.labels, id: \.self) { P2Chip(text: "#" + $0, tint: ramp.ink3) }
+                        if let e = c.est { P2Chip(text: "~" + P2Fmt.num(e), tint: ramp.ink3) }
+                        if !c.parent.isEmpty { P2Chip(text: ">" + c.parent, tint: ramp.ink3) }
+                        ForEach(c.warnings, id: \.self) { P2Chip(text: $0, tint: theme.warning) }
+                        Text(c.title).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(ramp.ink1).lineLimit(1)
+                    }
+                }
+            }
+            .padding(.horizontal, LumiSpace.sp4).padding(.vertical, LumiSpace.sp2)
+            .background(ramp.surface1)
+            .overlay(alignment: .top) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+            .lumiEnter(MotionFrom(y: 6, opacity: 0), spring: .snappy)
+        }
+    }
+
+    private var legend: some View {
+        let ramp = theme.ramp
+        return Group {
+            if case let .confirmCancel(path) = model.mode {
+                HStack(spacing: LumiSpace.sp3) {
+                    Image(systemName: "xmark.circle").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.warning)
+                    Text(L("projects2.confirm.cancel", model.row(path)?.key ?? "")).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink1)
+                    Text(L("projects2.confirm.hint")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, LumiSpace.sp4).frame(height: 24)
+                .background(theme.warning.opacity(0.12))
+            } else {
+                HStack(spacing: LumiSpace.sp3) {
+                    if !model.pendingChord.isEmpty {
+                        Text(model.pendingChord).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
+                    }
+                    ForEach(Array(legendKeys.enumerated()), id: \.offset) { _, k in
+                        HStack(spacing: 4) {
+                            Text(k.0).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(ramp.ink2)
+                            Text(k.1).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                        }
+                    }
+                    Spacer(minLength: 0)
+                }
+                .lineLimit(1)
+                .padding(.horizontal, LumiSpace.sp4).frame(height: 24)
+                .background(ramp.surface1.opacity(0.6))
+            }
+        }
+        .overlay(alignment: .top) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+    }
+
+    private var legendKeys: [(String, String)] {
+        [("j/k", L("projects2.legend.move")), ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter")),
+         ("m", L("projects2.legend.status")), ("p", L("projects2.legend.projects")), ("s g", L("projects2.legend.group")), ("?", L("projects2.legend.help"))]
+    }
+
+    // MARK: picker
+
+    @ViewBuilder
+    private var pickerOverlay: some View {
+        if let p = model.picker {
+            ZStack {
+                Color.black.opacity(theme.isDark ? 0.3 : 0.1).onTapGesture { model.cancelPicker() }
+                P2PickerCard(model: model, picker: p)
+                    .lumiEnter(.overlay(from: .top), spring: .bouncy)
+            }
+            .transition(motion.transition(.opacity))
+        }
+    }
+}
+
+// MARK: - pieces
+
+enum P2Fmt {
+    static func num(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(d) }
+}
+
+/// A one-line text field that owns the keys while it is on screen.
+struct P2Field: View {
+    @Binding var text: String
+    let prompt: String
+    var onSubmit: () -> Void
+    var onCancel: () -> Void
+    @FocusState private var focused: Bool
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        TextField("", text: $text, prompt: Text(prompt).foregroundStyle(theme.ramp.ink3))
+            .textFieldStyle(.plain)
+            .font(.system(size: LumiType.xs, design: .monospaced))
+            .foregroundStyle(theme.ramp.ink1)
+            .focused($focused)
+            .onSubmit(onSubmit)
+            .onExitCommand(perform: onCancel)
+            .onAppear { focused = true }
+    }
+}
+
+struct P2Chip: View {
+    let text: String
+    var tint: Color
+    var body: some View {
+        Text(text)
+            .font(.system(size: LumiType.xxs, weight: .medium))
+            .foregroundStyle(tint)
+            .padding(.horizontal, 6).padding(.vertical, 1)
+            .background(Capsule().fill(tint.opacity(0.13)))
+            .lineLimit(1)
+    }
+}
+
+struct P2Empty: View {
+    let icon: String
+    let text: String
+    @Environment(\.theme) private var theme
+    var body: some View {
+        VStack(spacing: LumiSpace.sp2) {
+            Image(systemName: icon).font(.system(size: 20)).foregroundStyle(theme.ramp.ink3)
+            Text(text).font(.system(size: LumiType.sm)).foregroundStyle(theme.ramp.ink3).multilineTextAlignment(.center)
+        }
+        .padding(LumiSpace.sp5)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// The glyph of a status category.
+func p2StatusSymbol(_ category: String) -> String {
+    switch category {
+    case P2Category.backlog: return "circle.dashed"
+    case P2Category.todo: return "circle"
+    case P2Category.active: return "circle.lefthalf.filled"
+    case P2Category.done: return "checkmark.circle.fill"
+    default: return "xmark.circle"
+    }
+}
+
+func p2StatusColor(_ category: String, _ theme: ThemeTokens) -> Color {
+    switch category {
+    case P2Category.active: return theme.accent
+    case P2Category.done: return theme.primary
+    case P2Category.canceled: return theme.ramp.ink3
+    case P2Category.backlog: return theme.ramp.ink3
+    default: return theme.ramp.ink2
+    }
+}
+
+func p2PriorityColor(_ p: String, _ theme: ThemeTokens) -> Color {
+    switch p {
+    case "p0": return theme.error
+    case "p1": return theme.warning
+    case "p2": return theme.info
+    default: return theme.ramp.ink3
+    }
+}
+
+// MARK: - Lista and Árvore
+
+struct P2Lines: View {
+    @Bindable var model: P2ViewModel
+    let tree: Bool
+    @Environment(\.theme) private var theme
+    @Environment(\.lumiMotionPolicy) private var motion
+
+    var body: some View {
+        if model.lines.isEmpty {
+            P2Empty(icon: "tray", text: model.query.isEmpty ? L("projects2.empty") : L("projects2.empty_filtered"))
+        } else {
+            ScrollViewReader { proxy in
+                ScrollView {
+                    LazyVStack(spacing: 0) {
+                        ForEach(model.lines) { line in
+                            switch line.kind {
+                            case let .header(title, count): header(line, title, count)
+                            default: P2LineRow(model: model, line: line, tree: tree)
+                            }
+                        }
+                    }
+                    .padding(.vertical, LumiSpace.sp2)
+                }
+                .onChange(of: model.cursorPath) { _, p in
+                    guard let p, let id = model.lines.first(where: { $0.row?.path == p && $0.selectable })?.id else { return }
+                    withAnimation(motion.animation(.snappy)) { proxy.scrollTo(id) }
+                }
+            }
+        }
+    }
+
+    private func header(_ line: P2Line, _ title: String, _ count: Int) -> some View {
+        let ramp = theme.ramp
+        let id = String(line.id.dropFirst(2))
+        return Button { model.toggleGroup(id) } label: {
+            HStack(spacing: 6) {
+                Image(systemName: line.folded ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(ramp.ink3)
+                Text(title.uppercased()).font(.system(size: LumiType.xxs, weight: .semibold)).tracking(LumiType.trackingCaps * LumiType.xxs).foregroundStyle(ramp.ink3)
+                Text("\(count)").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3.opacity(0.7))
+                Spacer()
+            }
+            .padding(.horizontal, LumiSpace.sp4).padding(.top, LumiSpace.sp3).padding(.bottom, 3)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct P2LineRow: View {
+    @Bindable var model: P2ViewModel
+    let line: P2Line
+    let tree: Bool
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        if let r = line.row {
+            let ramp = theme.ramp
+            let on = model.cursorPath == r.path && line.selectable
+            let picked = model.selected.contains(r.path)
+            let dim = line.kind == .ghost || r.broken
+            HStack(spacing: LumiSpace.sp2) {
+                if tree {
+                    Color.clear.frame(width: CGFloat(line.depth) * 18, height: 1)
+                    Image(systemName: r.hasChildren ? (line.folded ? "chevron.right" : "chevron.down") : "circle.fill")
+                        .font(.system(size: r.hasChildren ? 8 : 3, weight: .bold)).foregroundStyle(ramp.ink3).frame(width: 10)
+                }
+                Image(systemName: p2StatusSymbol(r.category)).font(.system(size: 12))
+                    .foregroundStyle(p2StatusColor(r.category, theme)).frame(width: 16)
+                Text(r.key.isEmpty ? "—" : r.key).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
+                    .frame(minWidth: 52, alignment: .leading)
+                Text(r.title).font(.system(size: LumiType.sm, weight: r.type == "epic" ? .semibold : .regular))
+                    .foregroundStyle(dim ? ramp.ink3 : ramp.ink1).lineLimit(1)
+                    .strikethrough(r.category == P2Category.canceled, color: ramp.ink3)
+                if r.incomplete { Circle().fill(theme.warning).frame(width: 5, height: 5).help(L("projects2.incomplete")) }
+                if r.brokenParent { P2Chip(text: L("projects2.broken_parent"), tint: theme.warning) }
+                if r.duplicateKey { P2Chip(text: L("projects2.duplicate_key"), tint: theme.error) }
+                if line.shared { Text("⧉").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                Spacer(minLength: LumiSpace.sp2)
+                if tree, let ru = r.rollup {
+                    HStack(spacing: 6) {
+                        Text("\(ru.done)/\(ru.leaves)").font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
+                        P2Meter(value: Double(ru.percent) / 100).frame(width: 44)
+                    }
+                }
+                if !tree || r.projects.count > 0 { chips(r) }
+                if !r.priority.isEmpty { Text(r.priority).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(p2PriorityColor(r.priority, theme)) }
+                if let e = r.est { Text(P2Fmt.num(e)).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3) }
+            }
+            .padding(.horizontal, LumiSpace.sp4)
+            .frame(height: 28)
+            .background(RoundedRectangle(cornerRadius: LumiRadius.sm, style: .continuous)
+                .fill(picked ? theme.accent.opacity(0.14) : on ? ramp.surface3 : model.flashPath == r.path ? theme.accent.opacity(0.1) : .clear)
+                .padding(.horizontal, LumiSpace.sp2))
+            .overlay(alignment: .leading) { if on { Capsule().fill(theme.accent).frame(width: 2, height: 14).padding(.leading, LumiSpace.sp2) } }
+            .contentShape(Rectangle())
+            .onTapGesture { model.click(r.path) }
+            .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
+            .opacity(line.kind == .ghost ? 0.6 : 1)
+            .id(line.id)
+        }
+    }
+
+    @ViewBuilder
+    private func chips(_ r: P2Row) -> some View {
+        let ramp = theme.ramp
+        HStack(spacing: 4) {
+            if r.type != "task" && !r.type.isEmpty { Text(r.type).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+            ForEach(r.projects.prefix(3), id: \.self) { p in
+                P2Chip(text: model.projectTitle(p), tint: ramp.ink2)
+            }
+            if r.projects.count > 3 { Text("+\(r.projects.count - 3)").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+        }
+    }
+}
+
+struct P2Meter: View {
+    let value: Double
+    @Environment(\.theme) private var theme
+    var body: some View {
+        GeometryReader { g in
+            ZStack(alignment: .leading) {
+                Capsule().fill(theme.ramp.hairline)
+                Capsule().fill(theme.primary).frame(width: max(value > 0 ? 3 : 0, g.size.width * min(1, max(0, value))))
+            }
+        }
+        .frame(height: 3)
+    }
+}
+
+// MARK: - Quadro
+
+struct P2Board: View {
+    @Bindable var model: P2ViewModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            HStack(alignment: .top, spacing: LumiSpace.sp3) {
+                ForEach(Array(model.columns.enumerated()), id: \.element.id) { i, col in
+                    column(i, col)
+                }
+            }
+            .padding(LumiSpace.sp4)
+        }
+    }
+
+    @ViewBuilder
+    private func column(_ i: Int, _ col: P2Column) -> some View {
+        let ramp = theme.ramp
+        let focused = model.boardCol == i
+        if col.collapsed {
+            Button { model.toggleBacklogColumn() } label: {
+                VStack(spacing: 6) {
+                    Text("\(col.rows.count)").font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink2)
+                    Text(col.label).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink3)
+                        .rotationEffect(.degrees(-90)).fixedSize().frame(width: 14, height: 70)
+                }
+                .padding(.vertical, LumiSpace.sp3).frame(width: 34)
+                .background(RoundedRectangle(cornerRadius: LumiRadius.lg, style: .continuous).fill(ramp.surface1))
+            }
+            .buttonStyle(.plain)
+            .help(L("projects2.board.expand_backlog"))
+        } else {
+            VStack(alignment: .leading, spacing: LumiSpace.sp2) {
+                HStack(spacing: 6) {
+                    Image(systemName: p2StatusSymbol(col.category)).font(.system(size: 11)).foregroundStyle(p2StatusColor(col.category, theme))
+                    Text(col.label).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
+                    Text("\(col.rows.count)").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                    Spacer()
+                }
+                .padding(.horizontal, 4)
+                ScrollView {
+                    LazyVStack(spacing: LumiSpace.sp2) {
+                        ForEach(col.rows) { r in card(r) }
+                    }
+                }
+            }
+            .padding(LumiSpace.sp2)
+            .frame(width: 264)
+            .frame(maxHeight: .infinity, alignment: .top)
+            .background(RoundedRectangle(cornerRadius: LumiRadius.lg, style: .continuous).fill(ramp.surface1.opacity(focused ? 1 : 0.6)))
+            .overlay(RoundedRectangle(cornerRadius: LumiRadius.lg, style: .continuous).strokeBorder(focused ? theme.accent.opacity(0.35) : ramp.hairlineSoft, lineWidth: 1))
+        }
+    }
+
+    private func card(_ r: P2Row) -> some View {
+        let ramp = theme.ramp
+        let on = model.cursorPath == r.path
+        let picked = model.selected.contains(r.path)
+        return VStack(alignment: .leading, spacing: 5) {
+            Text(r.title).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink1).lineLimit(3).multilineTextAlignment(.leading)
+            HStack(spacing: 5) {
+                Text(r.key).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
+                if r.type != "task" { Text(r.type).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                Spacer(minLength: 0)
+                if !r.priority.isEmpty { Text(r.priority).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(p2PriorityColor(r.priority, theme)) }
+                if let e = r.est { Text(P2Fmt.num(e)).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3) }
+            }
+            if !r.projects.isEmpty || !r.assignee.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(r.projects.prefix(2), id: \.self) { P2Chip(text: model.projectTitle($0), tint: ramp.ink2) }
+                    if !r.assignee.isEmpty { Text("@" + r.assignee).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                }
+            }
+        }
+        .padding(LumiSpace.sp2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).fill(picked ? theme.accent.opacity(0.14) : ramp.surface3.opacity(on ? 1 : 0.5)))
+        .overlay(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).strokeBorder(on ? theme.accent : ramp.hairlineSoft, lineWidth: on ? 1.5 : 1))
+        .contentShape(Rectangle())
+        .onTapGesture { model.click(r.path) }
+        .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
+    }
+}
+
+// MARK: - reports drawer (counts; burndown stays with the TUI/web P3 follow-up)
+
+struct P2Reports: View {
+    @Bindable var model: P2ViewModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        let rows = model.book?.list(query: "status:all", project: model.isOverview ? "" : model.scope) ?? []
+        let open = rows.filter { P2Category.isOpen($0.category) }.count
+        let done = rows.filter { $0.category == P2Category.done }.count
+        VStack(alignment: .leading, spacing: LumiSpace.sp4) {
+            Text(L("projects2.reports.title").uppercased()).font(.system(size: LumiType.xxs, weight: .semibold)).tracking(LumiType.trackingCaps * LumiType.xxs).foregroundStyle(ramp.ink3)
+            HStack(spacing: LumiSpace.sp5) {
+                stat(L("projects2.reports.open"), open)
+                stat(L("projects2.reports.done"), done)
+                stat(L("projects2.reports.total"), rows.count)
+            }
+            ForEach(model.registry.statuses, id: \.id) { s in
+                let n = rows.filter { model.registry.status($0.status)?.id == s.id }.count
+                HStack(spacing: LumiSpace.sp2) {
+                    Image(systemName: p2StatusSymbol(s.category)).font(.system(size: 11)).foregroundStyle(p2StatusColor(s.category, theme))
+                    Text(s.name).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2).frame(width: 90, alignment: .leading)
+                    P2Meter(value: rows.isEmpty ? 0 : Double(n) / Double(rows.count)).frame(width: 160)
+                    Text("\(n)").font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
+                }
+            }
+            Spacer()
+        }
+        .padding(LumiSpace.sp5)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+    }
+
+    private func stat(_ label: String, _ n: Int) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text("\(n)").font(.system(size: LumiType.xl, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
+            Text(label).font(.system(size: LumiType.xxs)).foregroundStyle(theme.ramp.ink3)
+        }
+    }
+}
+
+// MARK: - picker
+
+struct P2PickerCard: View {
+    @Bindable var model: P2ViewModel
+    let picker: P2Picker
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(picker.title).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
+                Spacer()
+                if picker.filtering || !picker.filter.isEmpty {
+                    Text("/" + picker.filter).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.accent)
+                }
+            }
+            .padding(.horizontal, 10).padding(.bottom, 4)
+            ScrollView {
+                VStack(spacing: 1) {
+                    ForEach(Array(picker.visible.enumerated()), id: \.element.id) { i, item in
+                        HStack(spacing: 8) {
+                            if picker.multi {
+                                Image(systemName: item.on ? "checkmark.square.fill" : "square").font(.system(size: 11))
+                                    .foregroundStyle(item.on ? theme.accent : ramp.ink3)
+                            } else if item.on {
+                                Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(theme.accent)
+                            }
+                            Text(item.label).font(.system(size: LumiType.sm, weight: i == picker.cursor ? .semibold : .regular)).foregroundStyle(ramp.ink1).lineLimit(1)
+                            Spacer()
+                            if !item.detail.isEmpty { Text(item.detail).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                        }
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(i == picker.cursor ? ramp.surface3 : .clear))
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            model.picker?.cursor = i
+                            if picker.multi, let k = model.picker?.items.firstIndex(where: { $0.id == item.id }) { model.picker?.items[k].on.toggle() } else { model.commitPicker() }
+                        }
+                    }
+                }
+            }
+            .frame(maxHeight: 260)
+            Text(picker.multi ? L("projects2.pick.hint_multi") : L("projects2.pick.hint")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                .padding(.horizontal, 10).padding(.top, 4)
+        }
+        .padding(10)
+        .frame(width: 360)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.overlayBackground))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
+        .shadow(color: .black.opacity(theme.isDark ? 0.45 : 0.18), radius: 20, y: 6)
+    }
+}

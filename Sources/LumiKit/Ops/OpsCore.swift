@@ -120,6 +120,9 @@ public final class OpCtx: @unchecked Sendable {
     public var rules: [FolderRule] = []
     /// The template note a single-note op names (template.insert).
     public var template: TemplateNote?
+    /// The book's projects v2 settings (SPEC-PROJECTS-V2 §9); nil on a
+    /// model-1 book.
+    public var p2: P2Config?
     /// The book's status registry (SPEC-PROJECTS §2). Empty = defaults.
     public var taskStatuses: [TaskStatus] = [] {
         didSet { statusSetCache = nil }
@@ -153,6 +156,7 @@ public final class OpCtx: @unchecked Sendable {
         c.rules = rules
         c.template = template
         c.taskStatuses = taskStatuses
+        c.p2 = p2
         c.idn = idn
         c.text = text
         return c

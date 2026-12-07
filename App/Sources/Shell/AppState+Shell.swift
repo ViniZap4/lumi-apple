@@ -256,6 +256,27 @@ extension AppState {
         return handled
     }
 
+    /// A view that held back a chord prefix (`g` of `g b`) and then saw it
+    /// break hands the keys to the shell: replayed with the pane's key
+    /// sink bypassed, so nothing is handled twice.
+    func replayKeysToShell(_ toks: [String]) {
+        shellSinkBypass = true
+        defer { shellSinkBypass = false }
+        for t in toks {
+            let k: KeyStroke
+            switch t {
+            case "<Space>": k = KeyStroke(" ")
+            case "<CR>": k = .key(.enter)
+            case "<Esc>": k = .key(.escape)
+            case "<BS>": k = .key(.backspace)
+            case let c where c.hasPrefix("<C-") && c.hasSuffix(">") && c.count == 5:
+                k = KeyStroke(String(c.dropFirst(3).prefix(1)), control: true)
+            default: k = KeyStroke(t)
+            }
+            _ = handleShellKey(k)
+        }
+    }
+
     private func routeShellKey(_ k: KeyStroke) -> Bool {
         if showPalette { return false }
         // The template picker owns its keys (fields and list).
@@ -293,7 +314,7 @@ extension AppState {
         // `⌃w` stays the shell's window prefix (⌃w f / ⏎ reach the canvas
         // through `followLinkInFocusedPane`).
         if isNoteOpen, focusedPane != .preview, !paneView(focusedLeaf).isEditing,
-           let sink = structuredKeySinks[focusedLeaf], keymap.pendingDisplay.isEmpty,
+           let sink = structuredKeySinks[focusedLeaf], keymap.pendingDisplay.isEmpty, !shellSinkBypass,
            !(k.control && k.chars?.lowercased() == "w"),
            let key = StructuredKey(stroke: k, shift: Self.shiftHeld), sink(key) {
             return true

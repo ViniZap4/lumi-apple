@@ -104,6 +104,8 @@ public final class MemoryProjectBackend: ProjectUndoable {
     public var today: String
     public var wikiLinks = false
     public var canWrite = true
+    /// Projects v2 settings (a model-2 book routes issue ops to P2Local).
+    public var p2: P2Config?
     /// Ops run, in order (tests).
     public private(set) var log: [String] = []
 
@@ -118,6 +120,7 @@ public final class MemoryProjectBackend: ProjectUndoable {
         let c = OpCtx(kind: GS(kind), frontmatter: "inline", meta: meta, today: GS(today), seed: "seed",
                       linkStyle: wikiLinks ? "wiki" : "")
         c.now = GS(today + "T09:00:00")
+        c.p2 = p2
         return c
     }
 

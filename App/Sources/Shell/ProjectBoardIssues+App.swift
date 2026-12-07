@@ -194,6 +194,14 @@ extension AppState {
             throw ProjectError(L("projects.error.changed_retry", rw.path), code: "conflict")
         }
         if !plan.creates.isEmpty { localNotesAdded(in: target) }
+        // Projects v2: raise `issues.seq` so a deleted newest key never comes back.
+        if !plan.creates.isEmpty, settings.projects2.isModel2 {
+            let seq = results.compactMap { r -> Int? in
+                guard let k = r?["key"], k.isStr else { return nil }
+                return Int(k.s.str.split(separator: "-").last ?? "")
+            }.max()
+            if let seq { P2Local.bumpSeq(root: root, to: seq) }
+        }
         return (results, recordLocalChangeset(plan, book: target))
     }
 

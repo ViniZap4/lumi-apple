@@ -64,7 +64,7 @@ let package = Package(
             dependencies: ["LumiUI"],
             path: "Tests/LumiUITests",
             // Snapshot baselines are read from disk by path, not bundled.
-            exclude: ["__Snapshots__"]
+            exclude: ["__Snapshots__", "Fixtures"]
         ),
         // XCTest performance tests + the shared bench corpus
         // (docs/PERF-BUDGETS.md). Run alone: swift test --filter LumiPerfTests

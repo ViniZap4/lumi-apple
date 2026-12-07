@@ -26,6 +26,37 @@ public struct IssueField: Identifiable, Equatable, Sendable {
         ("sprint", L("projects.field.sprint"), "arrow.triangle.2.circlepath"),
     ] }
 
+    /// The fields of a projects v2 issue (SPEC-PROJECTS-V2 §3.2).
+    public static var orderV2: [(String, String, String)] { [
+        ("status", L("projects.field.status"), "circle.dashed"),
+        ("type", L("projects2.field.type"), "square.on.square"),
+        ("priority", L("projects.field.priority"), "flag"),
+        ("assignee", L("projects.field.assignee"), "person"),
+        ("est", L("projects.field.est"), "number"),
+        ("start", L("projects.field.start"), "calendar"),
+        ("due", L("projects.field.due"), "calendar.badge.clock"),
+        ("labels", L("projects.field.labels"), "tag"),
+        ("projects", L("projects2.field.projects"), "square.stack.3d.up"),
+        ("parent", L("projects2.field.parent"), "arrow.turn.left.up"),
+        ("cycle", L("projects2.field.cycle"), "arrow.triangle.2.circlepath"),
+        ("release", L("projects2.field.release"), "shippingbox"),
+    ] }
+
+    /// The fields of a v2 issue's frontmatter; references show as names.
+    public static func fromV2(_ fm: JV) -> [IssueField] {
+        orderV2.map { key, label, icon in
+            var v = ""
+            if let x = fm[GS(key)] {
+                if x.isArr { v = x.arr.compactMap { $0.isStr ? $0.s.str : nil }.map { ["projects"].contains(key) ? linkName($0) : $0 }.joined(separator: ", ") }
+                else if x.isStr { v = x.s.str }
+                else if x.isNum { v = PMFormat.est(x.n) }
+            }
+            if key == "assignee", !v.isEmpty, !v.hasPrefix("@") { v = "@" + v }
+            if ["parent", "cycle", "release"].contains(key) { v = linkName(v) }
+            return IssueField(key: key, label: label, icon: icon, value: v)
+        }
+    }
+
     /// The fields of an issue's frontmatter (all of them, empty ones too:
     /// the header is where you set them).
     public static func from(_ fm: JV) -> [IssueField] {

@@ -378,6 +378,8 @@ final class AppState {
     /// Key handlers of the boards / canvases on screen, per pane, owned
     /// by the host that registered them: a swap (Reading ⇄ Edit, another
     /// note) mounts the new host before the old one leaves.
+    /// True while a view replays keys to the shell (its sink is skipped).
+    @ObservationIgnored var shellSinkBypass = false
     @ObservationIgnored var structuredKeySinks = OwnedSlots<PaneLeafID, (StructuredKey) -> Bool>()
     /// Session handles structured hosts hold (released with the host).
     @ObservationIgnored var noteViewHandles: [String: NoteViewSession] = [:]

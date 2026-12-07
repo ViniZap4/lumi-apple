@@ -1,0 +1,6 @@
+projects:
+  model: 2
+  overview: true
+issues:
+  prefix: LUMI
+  seq: 105

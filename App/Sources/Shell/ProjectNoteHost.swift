@@ -194,7 +194,10 @@ struct ProjectViewGate<Content: View>: View {
 
     var body: some View {
         // The pane's own book (a cross-book pane, SPEC-PARTE2 §3.1).
-        if let book = appState.projectBook(for: leaf), appState.isProjectNote(path, in: book) {
+        if let book = appState.projectBook(for: leaf), appState.isProjectV2Note(path, in: book) {
+            P2ProjectPane(leaf: leaf, path: path, revision: revision)
+                .id("p2:\(book.id ?? "")#\(path)")
+        } else if let book = appState.projectBook(for: leaf), appState.isProjectNote(path, in: book) {
             ProjectPane(leaf: leaf, path: path, revision: revision)
                 .id("\(book.id ?? "")#\(path)")
         } else {

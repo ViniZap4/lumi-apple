@@ -15,6 +15,8 @@ extension Ops {
         // SPEC-PROJECTS (milestones, epics, issues, table views)
         "milestone", "epic", "sprint", "priority", "labels", "target",
         "color", "est", "columns",
+        // SPEC-PROJECTS-V2 §3 (registry 1.7.0)
+        "type", "projects", "parent", "rank", "cycle", "release", "closed_at", "aliases", "scope", "filter", "released_at",
     ]
 
     /// Keys an op can never change.

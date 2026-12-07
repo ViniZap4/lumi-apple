@@ -226,6 +226,10 @@ public enum LocalTemplateOps {
     /// inline. Throws `OpError`.
     public static func plan(_ name: String, args: JV, texts: [String: String], paths: [String], ctx: OpCtx) throws -> LocalOpPlan {
         ctx.frontmatter = "inline"
+        // A model-2 book: the projects v2 planners own the issue writes.
+        if P2Local.ops.contains(name), let cfg = ctx.p2 {
+            return try P2Local.plan(name, args: args, texts: texts, paths: paths, ctx: ctx, config: cfg)
+        }
         var notes: [GS: NoteIn] = [:]
         for (p, t) in texts { notes[GS(p)] = NoteIn(text: GS(t)) }
         var all = Set(paths)

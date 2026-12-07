@@ -21,16 +21,29 @@ extension AppState {
     func setIssueField(_ path: String, field: String, raw: String, in target: ProjectBook? = nil) async -> Bool {
         let target = target ?? openProjectBook
         let value: JV
+        let model2 = settings(of: target).projects2.isModel2
+        if model2, field == "projects" {
+            let names = raw.split(separator: ",").map { GS($0.trimmingCharacters(in: .whitespaces)) }.filter { !$0.isEmpty }
+            guard !names.isEmpty else {
+                showToast(L("projects2.toast.keep_project"), tone: .warning)
+                return false
+            }
+            return await setIssueFieldValue(path, field: field, value: .strs(names), in: target)
+        }
         switch IssuesTable.editValue(field, raw.isEmpty ? nil : raw) {
         case let .error(m):
             showToast(m, tone: .warning)
             return false
         case let .value(v): value = v
         }
+        return await setIssueFieldValue(path, field: field, value: value, in: target)
+    }
+
+    private func setIssueFieldValue(_ path: String, field: String, value: JV, in target: ProjectBook) async -> Bool {
         do {
             let backend = AppProjectBackend(app: self, book: target)
             _ = try await backend.runMulti("issue.set", args: .obj(["issue": .str(path), "field": .str(field), "value": value]))
-            let label = IssueField.order.first { $0.0 == field }?.1 ?? field
+            let label = (IssueField.order + IssueField.orderV2).first { $0.0 == field }?.1 ?? field
             let store = target.store
             if target.isForeign {
                 // Undo through the backend (its book's folder / executor).
@@ -110,7 +123,7 @@ struct IssueHeaderGate<Content: View>: View {
             fields = nil
             return
         }
-        fields = IssueField.from(fm)
+        fields = appState.isModel2(book) ? IssueField.fromV2(fm) : IssueField.from(fm)
         key = fm.pmString("key") ?? NoteTree.stem(path).split(separator: " ").first.map(String.init)
     }
 }

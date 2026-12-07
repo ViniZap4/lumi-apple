@@ -1,0 +1,147 @@
+import SwiftUI
+import LumiKit
+import LumiUI
+
+// Projects v2 (SPEC-PROJECTS-V2 §6, P3 core): on a model-2 book a
+// `lumi: project` note reads as the v2 project view — Lista, Quadro and
+// Árvore over the book's issues — in whatever pane holds it (the overview
+// note, `scope: all`, included). v1 books keep the old sheet. Keys reach
+// `P2ViewModel` through the pane's structured key sink, once: the view
+// draws and never handles keys itself; a chord prefix the view held back
+// and that then broke (`g` of `g b`) is replayed to the shell.
+
+extension AppState {
+    /// The book runs projects model 2.
+    func isModel2(_ book: ProjectBook) -> Bool { settings(of: book).projects2.isModel2 }
+
+    /// A v2 project note: model-2 book, frontmatter `lumi: project`.
+    func isProjectV2Note(_ path: String, in book: ProjectBook) -> Bool {
+        guard isModel2(book), path.hasSuffix(".md"), let fm = tableFrontmatter(path: path, in: book) else { return false }
+        return fm.pmString("lumi") == "project"
+    }
+
+    /// The saved view of a v2 pane (`list|board|tree`, group).
+    private func p2StateKey(_ leaf: PaneLeafID) -> String { "lumi.p2view." + (openBook?.id ?? "") + "." + String(leaf.raw) }
+
+    func p2SavedState(_ leaf: PaneLeafID) -> (P2ViewID, P2Group)? {
+        guard let s = UserDefaults.standard.string(forKey: p2StateKey(leaf)) else { return nil }
+        let p = s.split(separator: "|").map(String.init)
+        guard p.count == 2, let v = P2ViewID(rawValue: p[0]), let g = P2Group(rawValue: p[1]) else { return nil }
+        return (v, g)
+    }
+
+    func p2Remember(_ leaf: PaneLeafID, view: P2ViewID, group: P2Group) {
+        UserDefaults.standard.set(view.rawValue + "|" + group.rawValue, forKey: p2StateKey(leaf))
+    }
+
+    /// The key a v2 view gets from a shell stroke (nil: not the view's).
+    static func p2KeyToken(_ k: StructuredKey, picking: Bool) -> String? {
+        if k.meta || k.alt { return nil }
+        if k.ctrl {
+            guard k.key.count == 1 else { return nil }
+            return "<C-" + k.key.lowercased() + ">"
+        }
+        switch k.key {
+        case "Enter": return "<CR>"
+        case "Escape": return "<Esc>"
+        case " ": return "<Space>"
+        case "Backspace": return "<BS>"
+        case "Tab": return nil
+        case "ArrowDown": return picking ? "<Down>" : "j"
+        case "ArrowUp": return picking ? "<Up>" : "k"
+        case "ArrowLeft": return picking ? nil : "h"
+        case "ArrowRight": return picking ? nil : "l"
+        default: return k.key.count == 1 ? k.key : nil
+        }
+    }
+}
+
+/// The v2 project view of one pane.
+struct P2ProjectPane: View {
+    let leaf: PaneLeafID
+    let path: String
+    let revision: Int
+
+    @Environment(AppState.self) private var appState
+    @State private var model: P2ViewModel?
+    private var owner: String { "project2:" + path }
+
+    var body: some View {
+        Group {
+            if let model {
+                P2ProjectView(model: model, resign: { appState.resignTextResponder() })
+            } else {
+                NoteSkeleton()
+            }
+        }
+        .onAppear(perform: mount)
+        .onDisappear {
+            appState.structuredKeySinks.set(nil, for: leaf, owner: owner)
+        }
+        .task(id: revision) {
+            guard let model, revision > 0 else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            await model.reload()
+        }
+        .onChange(of: appState.focusedLeaf) { _, _ in register() }
+    }
+
+    private func mount() {
+        if model != nil { register(); return }
+        guard let book = appState.projectBook(for: leaf) ?? Optional(appState.openProjectBook) else { return }
+        let backend = AppProjectBackend(app: appState, book: book)
+        let config = appState.settings(of: book).projects2
+        let me = appState.activeAccount?.username ?? ""
+        let loader: P2ViewModel.Loader = { [weak appState] in
+            let today = PMDate.today()
+            switch book.source {
+            case let .local(root):
+                _ = appState
+                return await P2Loader.local(root: root, config: config, today: today, me: me)
+            default:
+                return try await P2Loader.remote(backend: backend, config: config, today: today, me: me)
+            }
+        }
+        let m = P2ViewModel(backend: backend, scope: path, loader: loader)
+        if let (v, g) = appState.p2SavedState(leaf) { m.view = v == .roadmap ? .list : v; m.group = g }
+        let leaf = self.leaf
+        m.onOpen = { [weak appState] p, split in
+            appState?.openNoteIn(p, where: split ? .vsplit : .current, from: leaf, sameBook: true)
+        }
+        m.onFlash = { [weak appState, weak m] text, warn, token in
+            guard let appState else { return }
+            if !warn, let token, let m {
+                appState.showToast(text, tone: .success, action: ShellToast.Action(title: L("projects.toast.undo")) { [weak m] in
+                    Task { @MainActor in await m?.undo(token: token) }
+                })
+            } else {
+                appState.showToast(text, tone: warn ? .warning : .success)
+            }
+        }
+        m.onCopyLink = { [weak appState] p in appState?.copyProjectLink(p) }
+        m.onReplay = { [weak appState] toks in appState?.replayKeysToShell(toks) }
+        m.onWrote = { [weak appState] in
+            guard let appState else { return }
+            appState.projectIssuesChanged()
+            for other in appState.projectPanes.values { Task { await other.changed() } }
+        }
+        m.onStateChange = { [weak appState, weak m] in
+            guard let m else { return }
+            appState?.p2Remember(leaf, view: m.view, group: m.group)
+        }
+        model = m
+        register(m)
+        if appState.focusedLeaf == leaf { DispatchQueue.main.async { appState.resignTextResponder() } }
+        Task { @MainActor in await m.reload() }
+    }
+
+    private func register(_ m: P2ViewModel? = nil) {
+        guard let model = m ?? model else { return }
+        appState.structuredKeySinks.set({ k in
+            let picking = model.picker != nil
+            guard let tok = AppState.p2KeyToken(k, picking: picking) else { return false }
+            return model.handleKey(tok, text: k.key.count == 1 ? k.key : nil)
+        }, for: leaf, owner: owner)
+    }
+}
