@@ -116,3 +116,42 @@ public final class SessionPool<Key: Hashable, Session: PoolableSession> {
         }
     }
 }
+
+/// Process-wide pools of local note sessions, one per book root, so the
+/// same local note open in two windows shares ONE buffer and saves once
+/// (SPEC-NAVEGACAO §5: no window clobbers another's edits).
+@MainActor
+public final class SharedSessionPools<Session: PoolableSession> {
+    private var pools: [String: SessionPool<String, Session>] = [:]
+    private var users: [String: Int] = [:]
+
+    public init() {}
+
+    /// The pool of `root` (symlinks resolved), created on first use.
+    public func pool(forRoot root: String) -> SessionPool<String, Session> {
+        let key = Self.canonical(root)
+        if let p = pools[key] { return p }
+        let p = SessionPool<String, Session>()
+        pools[key] = p
+        return p
+    }
+
+    /// A window starts / stops using `root`'s pool.
+    public func join(root: String) { users[Self.canonical(root), default: 0] += 1 }
+
+    /// Returns true when it was the last window on that root (the caller
+    /// may then clear the pool).
+    @discardableResult
+    public func leave(root: String) -> Bool {
+        let key = Self.canonical(root)
+        let n = max(0, (users[key] ?? 0) - 1)
+        users[key] = n == 0 ? nil : n
+        return n == 0
+    }
+
+    public func sharers(root: String) -> Int { users[Self.canonical(root)] ?? 0 }
+
+    static func canonical(_ root: String) -> String {
+        URL(fileURLWithPath: root).standardizedFileURL.resolvingSymlinksInPath().path
+    }
+}

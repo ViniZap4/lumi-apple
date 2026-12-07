@@ -100,7 +100,7 @@ extension AppState {
             let book = Book(id: bookID, name: folder.lastPathComponent, kind: .local, path: folder.path, sort: 0, addedAt: Date())
             hideInicio()
             if editor.isDirty { editor.save() }
-            localDocs.clear()
+            resetLocalDocs()
             fanouts = [:]
             fanoutViews = [:]
             if showFloatingExplorer { showFloatingExplorer = false }

@@ -394,7 +394,24 @@ final class AppState {
     /// For `⌃w p` across panes.
     @ObservationIgnored var previousSlot: FocusSlot?
     /// Local notes open in panes: one `EditorState` per note, shared.
-    @ObservationIgnored let localDocs = SessionPool<String, EditorState>()
+    /// Shared across windows per book root: the same local note in two
+    /// windows is one buffer (`SharedSessionPools`).
+    @ObservationIgnored static let sharedLocalDocs = SharedSessionPools<EditorState>()
+    @ObservationIgnored private let detachedDocs = SessionPool<String, EditorState>()
+    @ObservationIgnored private var docsRoot: String?
+    var localDocs: SessionPool<String, EditorState> {
+        if let root = docsRoot { return Self.sharedLocalDocs.pool(forRoot: root) }
+        return detachedDocs
+    }
+    /// Book switch / close: this window leaves the old root's pool; only
+    /// the last window on it clears the documents.
+    func resetLocalDocs() {
+        if let root = docsRoot {
+            if Self.sharedLocalDocs.leave(root: root) { Self.sharedLocalDocs.pool(forRoot: root).clear() }
+            docsRoot = nil
+        }
+        detachedDocs.clear()
+    }
     /// Book index behind editor suggestions (`AppState+Suggest`).
     @ObservationIgnored let suggestStore = SuggestIndexStore()
     /// One fan-out per live session so several editors can share it.
@@ -630,7 +647,7 @@ final class AppState {
         selectedEntry = nil
         // Every pane's document belongs to the old book: save and drop.
         editor = EditorState()
-        localDocs.clear()
+        resetLocalDocs()
         fanouts = [:]
         fanoutViews = [:]
         hoverIntentStore?.hide()
@@ -744,6 +761,11 @@ final class AppState {
     func setSession(_ new: VaultSession?) {
         session?.close()
         session = new
+        if let root = new?.rootURL.path, root != docsRoot {
+            resetLocalDocs()
+            docsRoot = root
+            Self.sharedLocalDocs.join(root: root)
+        }
         watchLocalBook(new?.rootURL)
     }
 
