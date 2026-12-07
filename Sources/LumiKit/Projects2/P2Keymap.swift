@@ -36,6 +36,10 @@ public final class P2Keymap {
         var command: String
         var args: [String: P2Arg]
         var tabs: [P2ViewID]?
+        /// Only while the floating panel is open (true) / closed (false).
+        var panel: Bool?
+        /// Only while the keyboard is in the panel (SPEC-NAVEGACAO §4.1).
+        var inPanel: Bool?
     }
 
     public static let chordTimeoutMs = 800
@@ -45,8 +49,10 @@ public final class P2Keymap {
     static let anyButRoadmap: [P2ViewID] = [.list, .board, .tree]
     static let rm: [P2ViewID] = [.roadmap]
 
-    static func b(_ keys: String, _ command: String, _ args: [String: P2Arg] = [:], _ tabs: [P2ViewID]? = nil) -> Binding {
-        Binding(seq: keys.split(separator: " ").map(String.init), command: command, args: args, tabs: tabs)
+    static func b(_ keys: String, _ command: String, _ args: [String: P2Arg] = [:], _ tabs: [P2ViewID]? = nil,
+                  panel: Bool? = nil, inPanel: Bool? = nil) -> Binding {
+        Binding(seq: keys.split(separator: " ").map(String.init), command: command, args: args, tabs: tabs, panel: panel,
+                inPanel: inPanel)
     }
 
     // Roadmap rows first: a view-scoped binding wins over the general one.
@@ -72,7 +78,26 @@ public final class P2Keymap {
         b("<Space> z", "zen.toggle"),
         b("<C-D-z>", "zen.toggle"),
         b("f", "hints.start"),
-        b("F", "hints.start"),
+        b("F", "hints.start", ["split": .bool(true)]),
+        // navigation (SPEC-NAVEGACAO §1, §5, §7): the shell owns them
+        b("<C-o>", "nav.back"),
+        b("<C-i>", "nav.forward"),
+        b("<Space> [", "nav.back"),
+        b("<Space> ]", "nav.forward"),
+        b("<D-[>", "nav.back"),
+        b("<D-]>", "nav.forward"),
+        b("<C-w> N", "window.new"),
+        b("<Space> w N", "window.new"),
+        b("<D-S-n>", "window.new"),
+        b("<D-o>", "file.open"),
+        // the floating panel (SPEC-NAVEGACAO §4)
+        b("<Tab>", "panel.toggle", [:], nil, panel: false),
+        b("<Tab>", "panel.focus", [:], nil, panel: true),
+        b("<Esc>", "panel.close", [:], nil, panel: true, inPanel: true),
+        b("q", "panel.close", [:], nil, panel: true, inPanel: true),
+        b("<C-w> P", "panel.toggle"),
+        b("<C-w> L", "panel.dock", ["side": .str("right")], nil, panel: true),
+        b("<C-w> H", "panel.dock", ["side": .str("left")], nil, panel: true),
         b("<C-w> v", "pane.split", ["dir": .str("vertical")]),
         b("<C-w> s", "pane.split", ["dir": .str("horizontal")]),
         b("<C-w> q", "pane.close"),
@@ -115,6 +140,7 @@ public final class P2Keymap {
         b("2", "project.tab", ["view": .str("board")]),
         b("3", "project.tab", ["view": .str("tree")]),
         b("4", "project.tab", ["view": .str("roadmap")]),
+        b("v", "project.display", ["mode": .str("next")], anyButRoadmap),
         b("] v", "project.tab.next"),
         b("[ v", "project.tab.prev"),
         b("<Space> P p", "project.open", ["pick": .bool(true)]),
@@ -173,6 +199,7 @@ public final class P2Keymap {
     public static let viewCommands: Set<String> = [
         "cursor.down", "cursor.up", "cursor.top", "cursor.bottom", "scroll.half", "cursor.left", "cursor.right",
         "explorer.filter", "explorer.match.next", "explorer.match.prev",
+        "project.display", "panel.toggle", "panel.focus", "panel.dock", "panel.close",
         "project.tab", "project.tab.next", "project.tab.prev", "project.lens", "project.group",
         "board.card.move", "project.item.open", "project.item.toggle", "task.status.pick", "issue.type", "issue.projects",
         "issue.parent", "issue.cycle", "issue.release", "project.select", "project.item.delete", "project.item.yank",
@@ -200,16 +227,18 @@ public final class P2Keymap {
 
     static func pendingText(_ seq: [String]) -> String { seq.map { $0 == "<Space>" ? "Space" : $0 }.joined(separator: " ") }
 
-    private func candidates(_ tab: P2ViewID, ownedOnly: Bool) -> [Binding] {
+    private func candidates(_ tab: P2ViewID, ownedOnly: Bool, panel: Bool, inPanel: Bool) -> [Binding] {
         Self.table.filter { x in
-            (x.tabs == nil || x.tabs!.contains(tab)) && (!ownedOnly || Self.viewCommands.contains(x.command))
+            (x.tabs == nil || x.tabs!.contains(tab)) && (x.panel == nil || x.panel == panel) && (x.inPanel == nil || x.inPanel == inPanel)
+                && (!ownedOnly || Self.viewCommands.contains(x.command))
         }
     }
 
     /// Feed one key token (`j`, `J`, `<Space>`, `<CR>`, `<C-w>`, `<D-k>`).
     /// nil = unbound (the key passes through). `ownedOnly` restricts the
     /// table to the view's own commands (what the host routes).
-    public func feed(_ tok: String, tab: P2ViewID = .list, ownedOnly: Bool = false) -> P2KeyResult? {
+    public func feed(_ tok: String, tab: P2ViewID = .list, ownedOnly: Bool = false, panel: Bool = false,
+                     inPanel: Bool = false) -> P2KeyResult? {
         let t = now()
         if !buf.isEmpty, t - at >= Self.chordTimeoutMs { buf = [] }
         if ["Shift", "Control", "Alt", "Meta"].contains(tok) { return nil }
@@ -220,7 +249,7 @@ public final class P2Keymap {
             return P2KeyResult("pending", pending: count)
         }
         let n = count.isEmpty ? 1 : min(Self.maxCount, Int(count) ?? 1)
-        let res = step(tok, tab, ownedOnly)
+        let res = step(tok, tab, ownedOnly, panel, inPanel)
         if let res, res.command != "pending" {
             count = ""
             if n > 1, res.command == "cursor.down" || res.command == "cursor.up" { return P2KeyResult(res.command, ["n": .int(n)]) }
@@ -230,8 +259,8 @@ public final class P2Keymap {
         return res
     }
 
-    private func step(_ tok: String, _ tab: P2ViewID, _ ownedOnly: Bool) -> P2KeyResult? {
-        let cs = candidates(tab, ownedOnly: ownedOnly)
+    private func step(_ tok: String, _ tab: P2ViewID, _ ownedOnly: Bool, _ panel: Bool, _ inPanel: Bool) -> P2KeyResult? {
+        let cs = candidates(tab, ownedOnly: ownedOnly, panel: panel, inPanel: inPanel)
         let seq = buf + [tok]
         if let hit = cs.first(where: { $0.seq == seq }) {
             buf = []
@@ -244,7 +273,7 @@ public final class P2Keymap {
         }
         let hadPrefix = !buf.isEmpty
         buf = []
-        return hadPrefix ? step(tok, tab, ownedOnly) : nil
+        return hadPrefix ? step(tok, tab, ownedOnly, panel, inPanel) : nil
     }
 
     /// The keys of a chord that was held back and then broke (so a host can

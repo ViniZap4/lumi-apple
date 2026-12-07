@@ -93,10 +93,13 @@ public struct PaneHeaderBar: View {
     @State private var hoverClose = false
     @State private var hoverZoom = false
 
+    let history: PaneHistoryButtons?
+
     public init(title: String, folder: String, views: [NoteViewMode], selection: NoteViewMode, canEdit: Bool,
                 focused: Bool, badge: String? = nil, icon: String? = nil, zoomed: Bool = false, onZoom: (() -> Void)? = nil,
-                book: String? = nil,
+                book: String? = nil, history: PaneHistoryButtons? = nil,
                 onSelect: @escaping (NoteViewMode) -> Void, onClose: @escaping () -> Void) {
+        self.history = history
         self.book = book
         self.title = title
         self.folder = folder
@@ -129,6 +132,7 @@ public struct PaneHeaderBar: View {
                     .truncationMode(.head)
                     .layoutPriority(-1)
             }
+            if let history { PaneHistoryControl(history: history) }
             if let icon {
                 Image(systemName: icon)
                     .font(.system(size: 10))
@@ -635,11 +639,11 @@ public struct HoverCardView: View {
             HStack(alignment: .top, spacing: 8) {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
-                        if let structured {
-                            Image(systemName: structured.kind.symbol)
-                                .font(.system(size: 11))
-                                .foregroundStyle(theme.textDim)
-                        }
+                        // Per-type icon (SPEC-NAVEGACAO §6).
+                        Image(systemName: structured?.kind.symbol ?? LumiIcon.note.symbolName)
+                            .font(.system(size: 11))
+                            .foregroundStyle(theme.textDim)
+                            .accessibilityHidden(true)
                         Text(title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.text)
@@ -833,5 +837,47 @@ private struct QuietCardButton: View {
         .buttonStyle(.plain)
         .onHover { hover = $0 }
         .accessibilityLabel(label)
+    }
+}
+
+
+/// The pane header's ‹ › (SPEC-NAVEGACAO §1.4): dim at an edge, the same
+/// verbs as Ctrl-o / Ctrl-i.
+public struct PaneHistoryButtons {
+    public var canBack: Bool
+    public var canForward: Bool
+    public var back: () -> Void
+    public var forward: () -> Void
+
+    public init(canBack: Bool, canForward: Bool, back: @escaping () -> Void, forward: @escaping () -> Void) {
+        self.canBack = canBack
+        self.canForward = canForward
+        self.back = back
+        self.forward = forward
+    }
+}
+
+struct PaneHistoryControl: View {
+    let history: PaneHistoryButtons
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        HStack(spacing: 0) {
+            step("chevron.left", on: history.canBack, help: L("nav.back"), action: history.back)
+            step("chevron.right", on: history.canForward, help: L("nav.forward"), action: history.forward)
+        }
+    }
+
+    private func step(_ symbol: String, on: Bool, help: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.system(size: 9.5, weight: .semibold))
+                .foregroundStyle(on ? theme.textDim : theme.textDim.opacity(0.3))
+                .frame(width: 16, height: 18)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
     }
 }

@@ -46,7 +46,7 @@ extension AppState {
         case "Escape": return "<Esc>"
         case " ": return "<Space>"
         case "Backspace": return "<BS>"
-        case "Tab": return nil
+        case "Tab": return "<Tab>"
         case "ArrowDown": return picking ? "<Down>" : "j"
         case "ArrowUp": return picking ? "<Up>" : "k"
         case "ArrowLeft": return picking ? nil : "h"
@@ -77,6 +77,7 @@ struct P2ProjectPane: View {
         .onAppear(perform: mount)
         .onDisappear {
             appState.structuredKeySinks.set(nil, for: leaf, owner: owner)
+            appState.p2Models[leaf] = nil
         }
         .task(id: revision) {
             guard let model, revision > 0 else { return }
@@ -105,6 +106,11 @@ struct P2ProjectPane: View {
         }
         let m = P2ViewModel(backend: backend, scope: path, loader: loader)
         if let (v, g) = appState.p2SavedState(leaf) { m.view = v == .roadmap ? .list : v; m.group = g }
+        // The display is remembered per project, per device (SPEC-NAVEGACAO §2).
+        m.displayMemory = ProjectDisplayMemory(book: appState.openBook?.id ?? "", project: path)
+        m.restoreDisplay()
+        m.panelDock = appState.panelDockPreference
+        m.onDockChange = { [weak appState] side in appState?.panelDockPreference = side }
         let leaf = self.leaf
         m.onOpen = { [weak appState] p, split in
             appState?.openNoteIn(p, where: split ? .vsplit : .current, from: leaf, sameBook: true)
@@ -131,6 +137,7 @@ struct P2ProjectPane: View {
             appState?.p2Remember(leaf, view: m.view, group: m.group)
         }
         model = m
+        appState.p2Models[leaf] = m
         register(m)
         if appState.focusedLeaf == leaf { DispatchQueue.main.async { appState.resignTextResponder() } }
         Task { @MainActor in await m.reload() }

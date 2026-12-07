@@ -59,7 +59,7 @@ extension AppState {
             return
         }
         let last = bookMemory.lastNote(forBook: book.id)
-        let target = bookOpenOverride ?? preferences.onBookOpen
+        let target = bookOpenTarget
         switch BookOpenPlan.resolve(target, lastNote: last, exists: { self.noteExists($0) }).exploring {
         case let .explore(dir, select):
             if let select { explorer.revealPath(select) } else { explorer.nav.goTo(dir); explorer.nav.top() }

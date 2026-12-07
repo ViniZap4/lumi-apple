@@ -129,3 +129,10 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         return String(body[..<end.lowerBound])
     }
 }
+
+public extension BookDateSettings {
+    /// The daily-notes folder, for the `note.daily` icon rule.
+    var dailyFolderForIcons: String { daily.folder.str }
+    /// The templates folder (default `Modelos`), for `note.template`.
+    var templatesFolderForIcons: String { templatesFolder.isEmpty ? "Modelos" : templatesFolder }
+}

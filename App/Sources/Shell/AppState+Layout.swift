@@ -180,6 +180,7 @@ extension AppState {
             return
         }
         secondaryFocus = nil
+        paneHistory = [:]
         paneVim = [:]
         paneEditors = [:]
         paneReaders = [:]
@@ -188,7 +189,7 @@ extension AppState {
         // from a calm single pane.
         // Cross-book panes (SPEC-PARTE2 §3.1) stay while their book is on
         // this device; the primary is always this book's own pane.
-        if (bookOpenOverride ?? preferences.onBookOpen).restoresLayout,
+        if bookOpenTarget.restoresLayout,
            let saved = layoutStore.layout(forBook: book.id)?.restored(home: book.id, canOpen: { [books] in books.book($0) != nil }) {
             noteLayout = saved
             // Its calendar / agenda panes and their cursors come back too.
@@ -208,8 +209,9 @@ extension AppState {
     func syncLayoutContent() {
         let content: PaneContent = openNotePath.map { .note(path: $0, view: noteViewMode) } ?? .empty
         let main = noteLayout.mainLeaf
+        if let path = openNotePath { recordNav(main, path: path, view: noteViewMode) }
         if let path = openNotePath, let book = openBook {
-            bookMemory.noteOpened(path, inBook: book.id)
+            if savesLayout { bookMemory.noteOpened(path, inBook: book.id) }
             recordInicioRecent(path: path, book: book)
         }
         guard noteLayout.content(main) != content else { return }
@@ -219,7 +221,8 @@ extension AppState {
 
     func persistLayout() {
         guard let id = openBook?.id else { return }
-        layoutStore.save(noteLayout, forBook: id)
+        // Only the primary window saves the per-book layout (SPEC-NAVEGACAO §5).
+        if savesLayout { layoutStore.save(noteLayout, forBook: id) }
         // Cross-book panes' books follow the layout (lists load / drop).
         syncCrossBookPanes()
     }
@@ -243,6 +246,14 @@ extension AppState {
             resizeFocusedPane(axis, steps: steps)
         case .zoom:
             toggleZoom()
+        case .newWindow:
+            openNewWindow()
+        case .noteInNewWindow:
+            openNoteInNewWindow()
+        case .panelToggle:
+            togglePanelFromKey()
+        case let .panelDock(side):
+            dockPanel(side)
         default:
             break
         }
@@ -320,6 +331,11 @@ extension AppState {
         let target: LumiOpenURL.Target
         do {
             request = try LumiOpenURL.parse(url)
+            // `file=` / `dir=` always ask before reading anything.
+            if request.needsConfirmation {
+                confirmLooseURL(request)
+                return
+            }
             let known = Set(accounts.accounts.map(\.key))
             let signedIn = Set(known.filter { accounts.state($0).isSignedIn })
             target = try LumiOpenURL.resolve(request, books: books.books, knownAccounts: known, signedIn: signedIn)

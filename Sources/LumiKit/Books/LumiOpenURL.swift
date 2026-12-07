@@ -15,6 +15,19 @@ public enum LumiOpenURL {
     public enum Request: Equatable, Sendable {
         case server(serverURL: String, account: String, vaultID: UUID, note: String?)
         case local(path: String, note: String?)
+        /// `lumi://open?file=` / `dir=`: a loose file or folder, never a
+        /// registered book (SPEC-NAVEGACAO §7.2). Always confirmed first.
+        case file(path: String)
+        case dir(path: String)
+
+        /// A `lumi://` link can come from a web page: these never open
+        /// without the person's "Abrir arquivo local?" confirmation.
+        public var needsConfirmation: Bool {
+            switch self {
+            case .file, .dir: return true
+            default: return false
+            }
+        }
     }
 
     public enum Failure: Error, Equatable, Sendable, CustomStringConvertible {
@@ -47,7 +60,7 @@ public enum LumiOpenURL {
     }
 
     static let maxLength = 4096
-    static let allowedKeys: Set<String> = ["server", "account", "vault", "path", "note"]
+    static let allowedKeys: Set<String> = ["server", "account", "vault", "path", "note", "file", "dir"]
 
     // MARK: Parse
 
@@ -66,6 +79,8 @@ public enum LumiOpenURL {
         case let .local(path, note):
             items = [URLQueryItem(name: "path", value: path)]
             if let note { items.append(URLQueryItem(name: "note", value: note)) }
+        case let .file(path): items = [URLQueryItem(name: "file", value: path)]
+        case let .dir(path): items = [URLQueryItem(name: "dir", value: path)]
         }
         comps.queryItems = items
         // `+` would read back as a space in some parsers; encode it.
@@ -99,6 +114,11 @@ public enum LumiOpenURL {
         }
         let note = params["note"]
 
+        if let file = params["file"] ?? params["dir"] {
+            guard params.count == 1 else { throw .malformed("file/dir cannot be combined with other parameters") }
+            guard file.hasPrefix("/") || file.hasPrefix("~/") else { throw .malformed("path must be absolute") }
+            return params["file"] != nil ? .file(path: file) : .dir(path: file)
+        }
         if let path = params["path"] {
             guard params["server"] == nil, params["account"] == nil, params["vault"] == nil else {
                 throw .malformed("path cannot be combined with server/account/vault")
@@ -163,6 +183,9 @@ public enum LumiOpenURL {
                 b.kind == .local && b.path.map { canonical($0, home: home) == wanted } == true
             }) else { throw .unknownBook }
             return Target(book: book, note: note)
+        case .file, .dir:
+            // Loose targets are handled by the app after a confirmation.
+            throw .unknownBook
         }
     }
 

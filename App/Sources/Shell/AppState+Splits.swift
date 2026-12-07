@@ -250,6 +250,7 @@ extension AppState {
             id = noteLayout.split(axis, content: .note(path: path, view: v), target: t, focusNew: false, before: before,
                                   book: inBook)
         }
+        forkNavHistory(from: t, to: id, path: path, view: v)
         persistLayout()
         focusLeaf(id)
         // The editor mounts on the next pass: give it the keyboard then.
@@ -295,6 +296,7 @@ extension AppState {
     }
 
     private func forgetPane(_ id: PaneLeafID) {
+        dropNavHistory(id)
         paneVim[id] = nil
         paneEditors[id] = nil
         paneReaders[id] = nil
@@ -311,7 +313,9 @@ extension AppState {
         noteLayout.setPrimary(id)
         noteLayout.focus(id)
         secondaryFocus = nil
+        let keptHistory = paneHistory[id]
         forgetPane(id)
+        paneHistory[id] = keptHistory
         if openNotePath != path {
             _ = openNote(atPath: path, edit: view.isEditing)
         } else if isEditing != view.isEditing {
@@ -392,6 +396,7 @@ extension AppState {
             return
         }
         withMotion(.fast) { noteLayout.setContent(.note(path: path, view: view), for: id) }
+        recordNav(id, path: path, view: view)
         persistLayout()
         if view == .live || view == .source {
             preferences.editMode = view == .live ? .live : .source
@@ -413,6 +418,7 @@ extension AppState {
             if toOpenBook { noteLayout.setBook(nil, for: id) }
         }
         if wasForeign, toOpenBook { forgetPane(id) }
+        recordNav(id, path: path, view: view.isEditing ? view : .reading)
         persistLayout()
     }
 
@@ -566,6 +572,8 @@ extension AppState {
             // `:lumi nk` (`Space n k` in the editor): a leader-tree command.
             if let c = LeaderCommand(rawValue: arg) { runLeader(c) } else { openPalette(commands: true) }
         case "follow": followLinkInFocusedPane(.current)
+        case "nav.back": navBack()
+        case "nav.forward": navForward()
         case "hover": hoverFromKeyboard()
         case "links": performLinksCommand(arg)
         case "agenda": openDates(.agenda, split: arg == "o" || arg == "split")

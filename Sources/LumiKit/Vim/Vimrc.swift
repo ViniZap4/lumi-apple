@@ -583,7 +583,15 @@ public extension VimState {
         VimrcMap(mode: .normal, lhs: "<Space>ad", rhs: ":lumi ad<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>ac", rhs: ":lumi ac<CR>", noremap: true, line: 0, leader: false),
         VimrcMap(mode: .normal, lhs: "<Space>ar", rhs: ":lumi ar<CR>", noremap: true, line: 0, leader: false),
-    ] + projectMaps + tableMaps
+    ] + navigationMaps + projectMaps + tableMaps
+
+    /// `Space [` / `]` (history), `Space h` / `H` (hint mode: `f` / `F` are
+    /// vim's own) and `Space w N` / `T` (windows), SPEC-NAVEGACAO.
+    static let navigationMaps: [VimrcMap] = ["[", "]", "h", "H", "wN", "wT"].flatMap { key in
+        [VimrcMap.Mode.normal, .visual].map {
+            VimrcMap(mode: $0, lhs: "<Space>" + key, rhs: ":lumi \(key)<CR>", noremap: true, line: 0, leader: false)
+        }
+    }
 
     /// The project sheet and its create flows (SPEC-PROJECTS §4,
     /// SPEC-KEYMAP §3.1): `Space P p/b/l/s/r/i/g`, `Space n p/s/m/e/i`.

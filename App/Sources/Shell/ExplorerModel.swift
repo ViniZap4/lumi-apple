@@ -80,6 +80,14 @@ final class ExplorerModel {
         rescanLocal()
     }
 
+    /// A loose file's folder: nothing is listed (SPEC-NAVEGACAO §7.1).
+    func openLoose(root: URL) {
+        source = .local(root: root)
+        nav = MillerNav()
+        prompt = nil
+        isLoading = false
+    }
+
     func rescanLocal(reveal path: String? = nil) {
         guard case let .local(root) = source else { return }
         let token = UUID()

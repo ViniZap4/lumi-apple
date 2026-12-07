@@ -12,15 +12,16 @@ import AppKit
 /// keyboard: an editable `NSText` first responder (the vim editor, the
 /// palette / prompt fields, sign-in forms) and every sheet or popover get
 /// their keys untouched. What a key does is decided by `ShellKeymap` via
-/// `AppState.handleShellKey`.
+/// `AppState.handleShellKey`. One router for the process: it resolves the
+/// AppState of the event's window (`AppWindows`), so every window routes
+/// its own keys (SPEC-NAVEGACAO §5).
 @MainActor
 final class KeyRouter {
-    private weak var appState: AppState?
     nonisolated(unsafe) private var token: Any?
     nonisolated(unsafe) private var mouseToken: Any?
+    nonisolated(unsafe) private var otherMouseToken: Any?
 
-    init(appState: AppState) {
-        self.appState = appState
+    init() {
         token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             self?.handle(event) ?? event
         }
@@ -31,11 +32,26 @@ final class KeyRouter {
             self?.mouseDown(event)
             return event
         }
+        // Mouse buttons 4 / 5: back / forward in the pane under the pointer
+        // (else the focused one), SPEC-NAVEGACAO §1.4.
+        otherMouseToken = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak self] event in
+            self?.otherMouseDown(event) ?? event
+        }
     }
 
     deinit {
         if let token { NSEvent.removeMonitor(token) }
         if let mouseToken { NSEvent.removeMonitor(mouseToken) }
+        if let otherMouseToken { NSEvent.removeMonitor(otherMouseToken) }
+    }
+
+    private func otherMouseDown(_ event: NSEvent) -> NSEvent? {
+        guard let window = event.window, window.sheetParent == nil, !(window is NSPanel),
+              let appState = AppWindows.shared.state(for: window), event.buttonNumber == 3 || event.buttonNumber == 4
+        else { return event }
+        let leaf = appState.paneUnderClick(event.locationInWindow, in: window) ?? appState.navLeaf
+        appState.navMove(event.buttonNumber == 3 ? -1 : 1, leaf: leaf)
+        return nil
     }
 
     /// Click-to-focus (SPEC-PARTE2 §3). The pane under the click (exact
@@ -44,7 +60,8 @@ final class KeyRouter {
     /// follows the link / selects the card. Once the click was handled,
     /// the keyboard is moved into the pane if nothing there took it.
     private func mouseDown(_ event: NSEvent) {
-        guard let appState, let window = event.window, window.sheetParent == nil, !(window is NSPanel),
+        guard let window = event.window, window.sheetParent == nil, !(window is NSPanel),
+              let appState = AppWindows.shared.state(for: window),
               let leaf = appState.paneUnderClick(event.locationInWindow, in: window) else { return }
         appState.paneMouseDown(leaf)
         // After the event is dispatched (a text view's mouse-down runs its
@@ -56,10 +73,10 @@ final class KeyRouter {
     }
 
     private func handle(_ event: NSEvent) -> NSEvent? {
-        guard let appState else { return event }
         guard let window = event.window, window.isKeyWindow, window.sheetParent == nil,
               window.attachedSheet == nil, !(window is NSPanel),
-              window.className.contains("Popover") == false
+              window.className.contains("Popover") == false,
+              let appState = AppWindows.shared.state(for: window)
         else { return event }
         // An AI confirmation on screen (SPEC-AI §6.3): no key approves.
         // Return / Enter / Space are swallowed everywhere (editor
@@ -85,6 +102,14 @@ final class KeyRouter {
         if (ai.menuTarget != nil || ai.suggestion != nil || ai.consentAsk != nil), !ai.editingInstruction,
            !event.modifierFlags.contains(.command), let stroke = KeyStroke(event: event) {
             return appState.handleInAppAIKey(stroke) ? nil : event
+        }
+        // ⌘⇧H: hint mode from anywhere, the editor in insert included
+        // (SPEC-NAVEGACAO §3.1), so typing never locks the chrome out.
+        let early = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if early.contains(.command), early.contains(.shift), !early.contains(.option), !early.contains(.control),
+           event.charactersIgnoringModifiers?.lowercased() == "h" {
+            appState.startHints()
+            return nil
         }
         if let text = window.firstResponder as? NSText, text.isEditable { return event }
 

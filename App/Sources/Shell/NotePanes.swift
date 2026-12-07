@@ -246,14 +246,27 @@ struct SecondaryNotePane: View {
 
     var body: some View {
         let resolution = AppState.noteViews.resolve(kind, view)
+        let headerIcon: String = {
+            switch kind {
+            case .markdown: return LumiIcon.forPath(path, dailyFolder: appState.bookSettings.dailyFolderForIcons).symbolName
+            case .kanban: return LumiIcon.board.symbolName
+            case .canvas: return LumiIcon.canvas.symbolName
+            }
+        }()
+        let history = PaneHistoryButtons(
+            canBack: appState.paneHistory[leaf]?.canGoBack ?? false,
+            canForward: appState.paneHistory[leaf]?.canGoForward ?? false,
+            back: { appState.navMove(-1, leaf: leaf) },
+            forward: { appState.navMove(1, leaf: leaf) })
         VStack(spacing: 0) {
             PaneHeaderBar(title: title, folder: NoteTree.dirOf(path), views: AppState.noteViews.views(for: kind),
                           selection: resolution?.view ?? view, canEdit: canEdit, focused: focused,
                           badge: local?.isDirty == true ? L("shell.status.modified") : nil,
-                          icon: kind == .markdown ? nil : kind.symbol,
+                          icon: headerIcon,
                           zoomed: appState.zoomedLeaf == leaf,
                           onZoom: { appState.toggleZoom(leaf) },
                           book: crossBook?.name,
+                          history: history,
                           onSelect: { appState.setPaneView(leaf, $0) },
                           onClose: { appState.closeLeaf(leaf) })
                 .overlay(alignment: .top) {
@@ -626,6 +639,8 @@ extension AppState {
         case .books: openBookSwitcher()
         case .hover: hoverFromKeyboard()
         case .follow, .open: followLinkInFocusedPane(.current)
+        case .historyBack: navBack()
+        case .historyForward: navForward()
         case .yank:
             if !MarkdownReading.copySelection(in: view) { showToast(L("panes.select_to_copy")) }
         default: return false

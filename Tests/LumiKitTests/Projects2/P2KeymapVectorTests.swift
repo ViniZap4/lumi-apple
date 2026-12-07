@@ -19,7 +19,7 @@ struct P2KeymapVectorTests {
     func cases() throws {
         let url = try #require(SettingsSpecDir.url).appendingPathComponent("vectors/keymap/keymap.cases.json")
         let doc = try JV.parse(data: Data(contentsOf: url))
-        let cases = (doc["cases"]?.arr ?? []).filter { $0["context"]?.strOr("").str == "projects2" }
+        let cases = (doc["cases"]?.arr ?? []).filter { ["projects2", "panel"].contains($0["context"]?.strOr("").str ?? "") }
         #expect(cases.count >= 100)
         var ran = 0
         for c in cases {
@@ -30,6 +30,10 @@ struct P2KeymapVectorTests {
             let vm = P2ViewModel(memory: memory, scope: "", config: P2Config())
             vm.view = P2ViewID(rawValue: c["state"]?["tab"]?.strOr("list").str ?? "list") ?? .list
             let keys = (c["keys"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
+            let state = c["state"]
+            let inPanel = c["context"]?.strOr("").str == "panel"
+            vm.panelOpen = inPanel || (state?["panel"]?.kind == .bool && state?["panel"]?.b == true)
+            vm.panelFocused = inPanel
             var got: P2KeyResult?
             for k in keys { got = vm.resolve(k) }
             let want = c["expect"]

@@ -112,7 +112,13 @@ struct P2ProjectRenderTests {
         #expect(vm.view == .tree)
         // A shell chord is never consumed: Space leader, panes, palette.
         #expect(!vm.handleKey("<Space>"))
-        #expect(!vm.handleKey("<C-w>"))
+        // `<C-w>` is held for `<C-w> P`; a key that is not the view's is
+        // replayed whole to the shell.
+        var replayed: [String] = []
+        vm.onReplay = { replayed = $0 }
+        #expect(vm.handleKey("<C-w>"))
+        #expect(vm.handleKey("="))
+        #expect(replayed == ["<C-w>", "="], "got \(replayed)")
     }
 }
 #endif

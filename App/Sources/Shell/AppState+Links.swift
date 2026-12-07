@@ -179,6 +179,18 @@ extension AppState {
     @discardableResult
     func openLink(_ href: String, where target: LinkOpenWhere, from leaf: PaneLeafID?, wiki: Bool? = nil,
                   context: LinkContext? = nil) -> Bool {
+        // A loose file follows a relative link to a sibling .md / .txt as
+        // another loose file; the rest is inert (SPEC-NAVEGACAO §7.1).
+        if let loose = looseFile {
+            if let url = LooseFile.follow(href: href, from: loose.url) {
+                openLooseFile(url)
+                return true
+            }
+            if !href.contains("://") {
+                showToast(L("nav.file.inert_link"), tone: .info)
+                return true
+            }
+        }
         switch classifyLink(href, from: leaf, wiki: wiki, context: context) {
         case let .note(n):
             let path = n.path.isEmpty ? n.id : n.path

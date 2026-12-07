@@ -133,6 +133,12 @@ struct SettingsSheet: View {
             leave { appState.openPalette(commands: true) }
         case .help:
             leave { appState.showHelp = true }
+        case .navBack:
+            leave { appState.navBack() }
+        case .navForward:
+            leave { appState.navForward() }
+        case let .hints(split):
+            leave { appState.startHints(openElsewhere: split) }
         case let .runAction(id):
             run(action: id, model)
         }

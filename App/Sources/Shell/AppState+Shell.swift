@@ -386,6 +386,8 @@ extension AppState {
         case .nextBook: cycleBook(1)
         case .settings: showSettings = true
         case .hints: startHints()
+        case .navBack: navBack()
+        case .navForward: navForward()
         case .books: openBookSwitcher()
         case .zen: zen.toggle()
         case .aiSelection: aiFromReader()
@@ -456,6 +458,8 @@ extension AppState {
         case .explore: openFloatingExplorer()
         case .hover: hoverFromKeyboard()
         case .follow, .open: followLinkInFocusedPane(.current)
+        case .historyBack: navBack()
+        case .historyForward: navForward()
         case .edit: setEditing(true)
         case .yank: performYank()
         case .refresh: refreshBook()

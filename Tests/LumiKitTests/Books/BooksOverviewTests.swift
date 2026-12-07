@@ -106,7 +106,12 @@ struct BooksOverviewKeymapVectorTests {
             let m = try #require(c.mapValue)
             var model = BooksOverviewModel(rows: [BooksOverviewTests.row(BooksOverviewTests.bound("b"))])
             for k in (m["keys"]?.listValue ?? []).compactMap(\.stringValue) {
-                model.press(.char(try #require(k.first)))
+                switch k {
+                case "<Space>": model.press(.char(" "))
+                case let s where s.hasPrefix("<C-") && s.count == 5: model.press(.ctrl(s[s.index(s.startIndex, offsetBy: 3)]))
+                case let s where s.hasPrefix("<D-") && s.count == 5: model.press(.command(s[s.index(s.startIndex, offsetBy: 3)]))
+                default: model.press(.char(try #require(k.first)))
+                }
             }
             #expect(model.lastCommand == m["expect"]?.mapValue?["command"]?.stringValue, "\(m["id"]?.stringValue ?? "?")")
         }

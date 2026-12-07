@@ -16,6 +16,9 @@ struct HintTarget {
     let id: String
     var frame: CGRect
     let action: @MainActor () -> Void
+    /// `F` (SPEC-NAVEGACAO §3.5): open in a vertical split; nil = the
+    /// target has no "other place" and behaves like `f`.
+    var elsewhere: (@MainActor () -> Void)?
 }
 
 /// Frames of hintable views, kept up to date by `.hintTarget(...)`.
@@ -33,8 +36,8 @@ final class HintRegistry {
     /// Sidebar frame in window coordinates (clicks focus it).
     var sidebarGlobalFrame: CGRect = .zero
 
-    func set(_ id: String, frame: CGRect, action: @escaping @MainActor () -> Void) {
-        targets[id] = HintTarget(id: id, frame: frame, action: action)
+    func set(_ id: String, frame: CGRect, action: @escaping @MainActor () -> Void, elsewhere: (@MainActor () -> Void)? = nil) {
+        targets[id] = HintTarget(id: id, frame: frame, action: action, elsewhere: elsewhere)
     }
 
     func remove(_ id: String) { targets.removeValue(forKey: id) }
@@ -61,6 +64,8 @@ struct HintSession {
     var targets: [HintTarget]
     var labels: [String]
     var typed = ""
+    /// `F` / `Space H`: open elsewhere (a split) instead of activating.
+    var elsewhere = false
 
     var live: [Int] { HintLabels.filter(labels, typed: typed).live }
 }
@@ -90,7 +95,7 @@ private struct HintTargetModifier: ViewModifier {
 }
 
 extension AppState {
-    func startHints() {
+    func startHints(openElsewhere: Bool = false) {
         var targets: [HintTarget]
         if bookSwitcher != nil {
             // The switcher is modal: its rows and footer actions only.
@@ -118,8 +123,30 @@ extension AppState {
             showToast(L("editor.hints.nothing"))
             return
         }
-        hintSession = HintSession(targets: targets, labels: HintLabels.make(targets.count))
+        // At most 196 labels; beyond that the farthest from the focus drop.
+        if targets.count > HintLabels.maxTargets {
+            let focus = hintFocusPoint
+            targets = Array(targets.sorted { Self.distance($0.frame, focus) < Self.distance($1.frame, focus) }
+                .prefix(HintLabels.maxTargets))
+            targets = hintRegistry.onScreen(targets)
+        }
+        var session = HintSession(targets: targets, labels: HintLabels.make(targets.count))
+        session.elsewhere = openElsewhere
+        hintSession = session
         keymap.reset()
+    }
+
+    /// Where the focus is, for dropping the farthest targets beyond 196.
+    var hintFocusPoint: CGPoint {
+        if let f = paneGlobalFrames[focusedLeaf] {
+            return CGPoint(x: f.midX - hintRegistry.globalOrigin.x, y: f.midY - hintRegistry.globalOrigin.y)
+        }
+        return CGPoint(x: hintRegistry.bounds.midX, y: hintRegistry.bounds.midY)
+    }
+
+    static func distance(_ r: CGRect, _ p: CGPoint) -> CGFloat {
+        let dx = r.midX - p.x, dy = r.midY - p.y
+        return dx * dx + dy * dy
     }
 
     /// Keys while hint labels show. Always consumes the key (Esc / an
@@ -139,7 +166,8 @@ extension AppState {
         let (live, hit) = HintLabels.filter(session.labels, typed: session.typed)
         if let hit {
             hintSession = nil
-            session.targets[hit].action()
+            let t = session.targets[hit]
+            if session.elsewhere, let other = t.elsewhere { other() } else { t.action() }
         } else if live.isEmpty {
             hintSession = nil
         } else {

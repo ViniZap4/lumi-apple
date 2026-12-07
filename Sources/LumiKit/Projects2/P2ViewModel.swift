@@ -137,6 +137,26 @@ public final class P2ViewModel {
     public private(set) var showReports = false
     public var canWrite: Bool { backend.canWrite }
 
+    // MARK: panel (SPEC-NAVEGACAO §4)
+
+    /// The floating issue panel is open.
+    public internal(set) var panelOpen = false
+    /// The keyboard is in the panel (`Tab` toggles it back to the list).
+    public internal(set) var panelFocused = false
+    public var panelDock: PanelDock = .right
+    /// The issue the panel shows (it follows the cursor while the board has focus).
+    public internal(set) var panelPath: String?
+    public internal(set) var panelBody = ""
+    /// The highlighted property row inside the panel (`j`/`k`).
+    public internal(set) var panelField = 0
+    @ObservationIgnored public var onDockChange: ((PanelDock) -> Void)?
+    /// `Enter` / `o` / `e` in the panel: open the issue note fullscreen.
+    @ObservationIgnored var panelLoad: Task<Void, Never>?
+
+    /// Where the Issues display is remembered (per project, per device;
+    /// SPEC-NAVEGACAO §2). nil = not remembered (tests).
+    @ObservationIgnored public var displayMemory: ProjectDisplayMemory?
+
     @ObservationIgnored private var undoStack: [(token: String, calls: [ProjectVerbCall])] = []
     @ObservationIgnored private var redoStack: [[ProjectVerbCall]] = []
     @ObservationIgnored private var matchRows: [String] = []
@@ -414,7 +434,7 @@ public final class P2ViewModel {
     /// keymap vectors run this) and remember it as the last command.
     @discardableResult
     public func resolve(_ tok: String) -> P2KeyResult? {
-        let r = keymap.feed(tok, tab: view)
+        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused)
         lastCommand = P2LastCommand(id: r?.command, args: r?.args ?? [:], pending: r?.pending ?? "")
         return r
     }
@@ -443,7 +463,7 @@ public final class P2ViewModel {
             return true
         }
         let held = keymap.held
-        let res = keymap.feed(tok, tab: view, ownedOnly: true)
+        let res = keymap.feed(tok, tab: view, ownedOnly: true, panel: panelOpen, inPanel: panelFocused)
         lastCommand = P2LastCommand(id: res?.command, args: res?.args ?? [:], pending: res?.pending ?? "")
         guard let res else {
             if tok == "<Esc>" { return clearTransient() }
@@ -451,7 +471,9 @@ public final class P2ViewModel {
             return false
         }
         if res.command == "pending" { return true }
-        return run(res)
+        let handled = run(res)
+        syncPanel()   // an open panel follows the cursor
+        return handled
     }
 
     func clearTransient() -> Bool {
@@ -473,8 +495,8 @@ public final class P2ViewModel {
 
     func run(_ r: P2KeyResult) -> Bool {
         switch r.command {
-        case "cursor.down": moveCursor(max(1, argInt(r, "n")))
-        case "cursor.up": moveCursor(-max(1, argInt(r, "n")))
+        case "cursor.down": if panelFocused { moveField(1) } else { moveCursor(max(1, argInt(r, "n"))) }
+        case "cursor.up": if panelFocused { moveField(-1) } else { moveCursor(-max(1, argInt(r, "n"))) }
         case "cursor.top": cursorTo(top: true)
         case "cursor.bottom": cursorTo(top: false)
         case "scroll.half": moveCursor(argInt(r, "n") * 10)
@@ -490,6 +512,11 @@ public final class P2ViewModel {
             case "tree": setView(.tree)
             default: onFlash?(L("projects2.toast.roadmap_soon"), false, nil)
             }
+        case "project.display": cycleView(1)
+        case "panel.toggle": togglePanel()
+        case "panel.focus": panelOpen ? (panelFocused.toggle()) : togglePanel()
+        case "panel.close": closePanel()
+        case "panel.dock": setDock(argStr(r, "side") == "left" ? .left : .right)
         case "project.tab.next": cycleView(1)
         case "project.tab.prev": cycleView(-1)
         case "project.lens": lens(argStr(r, "lens"))
@@ -526,7 +553,15 @@ public final class P2ViewModel {
         guard v != view else { return }
         view = v
         rebuild()
+        if v != .roadmap { displayMemory?.save(v) }
         onStateChange?()
+    }
+
+    /// The remembered display for this project (Lista by default).
+    public func restoreDisplay() {
+        guard let saved = displayMemory?.load(), saved != view else { return }
+        view = saved
+        rebuild()
     }
 
     func cycleView(_ d: Int) {

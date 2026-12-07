@@ -389,7 +389,7 @@ public enum VimEngine {
                 r = resolveMotion(m, count: count, doc: doc, cursor: cursor, state: &st, context: .op(op))
             }
             guard let r else { break }
-            if r.jump { st.marks["'"] = cursor }
+            if r.jump { st.marks["'"] = cursor; pushJump(&st, cursor) }
             applyMotionOperator(op, r, m, cursor: cursor, register: cmd.register, doc: doc, &st, &b)
 
         case let .operatorObject(op, spec):
@@ -474,6 +474,28 @@ public enum VimEngine {
         case .redo:
             for _ in 0..<n { redo(&st, &b) }
 
+        case .jumpOlder:
+            // At the end of the list the current spot is saved first, so
+            // `Ctrl-i` can come back to it.
+            if st.jumpIndex >= st.jumpList.count {
+                st.jumpList.removeAll { $0 == cursor }
+                st.jumpList.append(cursor)
+                st.jumpIndex = st.jumpList.count - 1
+            }
+            if st.jumpIndex > 0 {
+                st.jumpIndex -= 1
+                b.cursor = min(st.jumpList[st.jumpIndex], max(0, doc.count - 1))
+            } else {
+                fx = .host("nav.back")
+            }
+        case .jumpNewer:
+            if st.jumpIndex < st.jumpList.count - 1 {
+                st.jumpIndex += 1
+                b.cursor = min(st.jumpList[st.jumpIndex], max(0, doc.count - 1))
+            } else {
+                fx = .host("nav.forward")
+            }
+
         case .dot:
             replayDot(count: count, &st, &b, &fx)
 
@@ -549,8 +571,16 @@ public enum VimEngine {
         clamp(st, &b)
     }
 
+    /// A jump started at `from`: it joins the jumplist (newest last).
+    static func pushJump(_ st: inout VimState, _ from: Int) {
+        st.jumpList.removeAll { $0 == from }
+        st.jumpList.append(from)
+        if st.jumpList.count > 100 { st.jumpList.removeFirst() }
+        st.jumpIndex = st.jumpList.count
+    }
+
     static func moveCursor(_ r: MotionResult, _ m: MotionSpec, from: Int, doc: Doc, _ st: inout VimState, _ b: inout TextBuffer, _ fx: inout VimEffect?) {
-        if r.jump { st.marks["'"] = from }
+        if r.jump { st.marks["'"] = from; pushJump(&st, from) }
         if r.vertical {
             if st.desiredColumn == nil { st.desiredColumn = doc.column(of: from) }
         } else if m == .lineEnd {

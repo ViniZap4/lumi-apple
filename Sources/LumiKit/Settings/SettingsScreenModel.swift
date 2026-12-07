@@ -15,6 +15,8 @@ public enum SettingsKey: Equatable, Sendable {
     case char(Character)
     case ctrl(Character)
     case down, up, left, right, enter, tab, shiftTab, escape
+    /// `⌘` + a key (`⌘[`, `⌘]`).
+    case command(Character)
 }
 
 /// What the view must do after a key.
@@ -35,6 +37,11 @@ public enum SettingsEffect: Equatable, Sendable {
     case palette
     case cmdline
     case help
+    /// `Ctrl-o` / `Space [` / `⌘[` and the forward keys (SPEC-NAVEGACAO §1).
+    case navBack
+    case navForward
+    /// `f` / `F`: hint mode (`split` = `F`).
+    case hints(split: Bool)
 }
 
 /// The keymap command a key resolved to (the ids of `spec/vectors/keymap`).
@@ -433,6 +440,8 @@ public final class SettingsScreenModel {
             switch key {
             case .char(" "): lastCommand = .cmd("palette.open"); return .palette
             case .char(";"): lastCommand = .cmd("cmdline.open"); return .cmdline
+            case .char("["): lastCommand = .cmd("nav.back"); return .navBack
+            case .char("]"): lastCommand = .cmd("nav.forward"); return .navForward
             default: return .none
             }
         }
@@ -494,6 +503,10 @@ public final class SettingsScreenModel {
         case .ctrl("r"): count = ""; lastCommand = .cmd("settings.redo"); redo()
         case .char("R"): count = ""; lastCommand = .cmd("settings.reset"); requestReset()
         case .char("?"): count = ""; lastCommand = .cmd("help.open"); return .help
+        case .ctrl("o"), .command("["): count = ""; lastCommand = .cmd("nav.back"); return .navBack
+        case .ctrl("i"), .command("]"): count = ""; lastCommand = .cmd("nav.forward"); return .navForward
+        case .char("f"): count = ""; lastCommand = .cmd("hints.start"); return .hints(split: false)
+        case .char("F"): count = ""; lastCommand = .cmd("hints.start"); return .hints(split: true)
         case .tab, .shiftTab:
             // Scopes beyond the device arrive with S3/S4: nothing to cycle yet.
             count = ""

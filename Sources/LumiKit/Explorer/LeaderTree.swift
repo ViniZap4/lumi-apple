@@ -75,6 +75,17 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case aiCards = "ak"
     case aiReview = "ar"
 
+    /// `Space [` / `Space ]`: back / forward in the pane's history
+    /// (SPEC-NAVEGACAO §1.4).
+    case navBack = "["
+    case navForward = "]"
+    /// `Space h` / `Space H` (the editor's hint mode; `f`/`F` are vim's).
+    case hints = "h"
+    case hintsSplit = "H"
+    /// `Space w N` / `Space w T`: a new window, the pane's note in one.
+    case windowNew = "wN"
+    case windowNote = "wT"
+
     public var isAI: Bool { [.aiAsk, .aiSummarize, .aiDocument, .aiCanvas, .aiCards, .aiReview].contains(self) }
 
     /// The project sheet's view, for `Space P …`.
@@ -114,8 +125,13 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
 
     /// Commands that only read (no note.create needed to run them).
     public var readOnly: Bool {
-        self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
+        isNavigation || self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
             || projectView != nil || self == .aiAsk || self == .aiSummarize || self == .aiReview
+    }
+
+    /// Navigation, hints and windows: no note.create, no book needed.
+    public var isNavigation: Bool {
+        [.navBack, .navForward, .hints, .hintsSplit, .windowNew, .windowNote].contains(self)
     }
 
     /// Needs the focused editor's caret (`Space i t`, `t n`, `t t`).
@@ -128,13 +144,18 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     }
 
     /// Runs with no book open (Início is not a book's).
-    public var needsBook: Bool { self != .goHome }
+    public var needsBook: Bool { self != .goHome && !isNavigation }
 
     /// Key hint for palette rows and menus.
     public var hint: String { "␣" + rawValue }
 
     /// The command a fresh palette query names, if any.
     public static func forPaletteQuery(_ query: String) -> LeaderCommand? {
-        query.count >= 2 ? LeaderCommand(rawValue: query) : nil
+        // `[` / `]` are one key: the palette runs them on the first letter.
+        // `h` / `H` stay searches (they are the editor's leader maps only).
+        if query == "[" || query == "]" { return LeaderCommand(rawValue: query) }
+        guard query.count >= 2, let c = LeaderCommand(rawValue: query) else { return nil }
+        return c
+
     }
 }

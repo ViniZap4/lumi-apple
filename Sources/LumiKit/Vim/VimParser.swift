@@ -53,6 +53,8 @@ enum NormalAction: Hashable {
     case replaceMode
     case insert(InsertEntry)
     case undo, redo, undoLine
+    /// `Ctrl-o` / `Ctrl-i` (Tab): the jumplist (SPEC-NAVEGACAO §1.4).
+    case jumpOlder, jumpNewer
     case dot
     case record(Character)
     case stopRecord
@@ -316,13 +318,15 @@ extension VimEngine {
         switch k {
         case .escape: return single(.escape)
         case .delete: return single(.deleteChar(forward: true))
-        case .tab: return single(.nop)
+        case .tab: return single(.jumpNewer)
         default: break
         }
 
         if let c = k.ctrl {
             switch c {
             case "r": return single(.redo)
+            case "o": return single(.jumpOlder)
+            case "i": return single(.jumpNewer)
             case "a": return single(.increment(1))
             case "x": return single(.increment(-1))
             case "d": return single(.scroll(.halfDown))

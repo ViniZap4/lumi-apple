@@ -45,6 +45,14 @@ public enum PaneCommand: Sendable, Hashable {
     /// `⌃w z` / `:zoom`: zoom the focused pane to the whole note area, or
     /// back (tmux `prefix z`).
     case zoom
+    /// `⌃w N` (`window.new`) and `⌃w T` (`window.open.note`): another
+    /// window, calm, or with this pane's note (SPEC-NAVEGACAO §5).
+    case newWindow
+    case noteInNewWindow
+    /// `⌃w P`: the floating issue / card panel; `⌃w L` / `⌃w H` dock it
+    /// right / left (only while one is open).
+    case panelToggle
+    case panelDock(PanelDock)
 
     /// Commands that change the layout rather than move focus.
     public var isLayout: Bool {
@@ -139,7 +147,7 @@ public enum PaneGraph {
             guard visible.count > 1, let i = visible.firstIndex(of: from) else { return nil }
             let step = command == .next ? 1 : -1
             return PaneTarget(visible[(i + step + visible.count) % visible.count])
-        case .close, .only, .equalize, .split, .follow, .resize, .zoom:
+        case .close, .only, .equalize, .split, .follow, .resize, .zoom, .newWindow, .noteInNewWindow, .panelToggle, .panelDock:
             // Layout commands: the pane tree handles them, not focus.
             return nil
         case .last:
@@ -307,6 +315,11 @@ extension PaneCommand {
         case "+": return .resize(.horizontal, 1)
         case "-": return .resize(.horizontal, -1)
         case "z": return .zoom
+        case "N": return .newWindow
+        case "T": return .noteInNewWindow
+        case "P": return .panelToggle
+        case "L": return .panelDock(.right)
+        case "H": return .panelDock(.left)
         default: return nil
         }
     }

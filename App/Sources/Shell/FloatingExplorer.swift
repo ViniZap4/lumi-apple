@@ -52,6 +52,12 @@ extension AppState {
     /// Starts at the current note's folder. No book open: the book
     /// switcher (the explorer only walks a book's notes).
     func openFloatingExplorer() {
+        // A loose file has no explorer: say so, offer a book (§7.1).
+        if looseFile != nil {
+            showToast(L("nav.file.no_book"), tone: .info,
+                      action: ShellToast.Action(title: L("nav.file.add_to_book")) { [weak self] in self?.registerLooseAsBook() })
+            return
+        }
         if openBook == nil || explorer.source == .none {
             openBookSwitcher()
             return
@@ -168,7 +174,7 @@ extension AppState {
         let last = bookMemory.lastNote(forBook: book.id)
         let known = explorer.source != .none && !(book.kind == .bound && remoteVaultsStore.notes.isEmpty)
         if let last, known, !noteExists(last) { bookMemory.forget(last, inBook: book.id) }
-        let target = bookOpenOverride ?? preferences.onBookOpen
+        let target = bookOpenTarget
         switch BookOpenPlan.resolve(target, lastNote: last, exists: { self.noteExists($0) }) {
         case let .note(path):
             if openNote(atPath: path, edit: false) { return }

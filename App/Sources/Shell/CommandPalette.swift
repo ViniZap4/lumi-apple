@@ -196,7 +196,8 @@ struct CommandPalette: View {
         let names = NoteKind.disambiguated(zip(all, kinds).map { (title: $0.name, kind: $1) })
         return zip(all, zip(kinds, names)).map { entry, kn in
             PaletteItem(id: "n:" + entry.key, kind: .note, title: kn.1,
-                        subtitle: NoteTree.dirOf(entry.path), aliases: kn.0.suffix, symbol: kn.0.symbol) {
+                        subtitle: NoteTree.dirOf(entry.path), aliases: kn.0.suffix,
+                        symbol: appState.entryIcon(entry).symbolName) {
                 appState.explorer.nav.reveal(noteID: entry.note?.id ?? entry.path)
                 if appState.isNoteOpen {
                     // Into the focused pane (⌘↩ would be a split: use :vsplit).
@@ -213,7 +214,8 @@ struct CommandPalette: View {
         return flat.enumerated().map { i, book in
             let host = book.serverURL.map(ServerURL.displayHost) ?? L("palette.this_device")
             return PaletteItem(id: "b:" + book.id, kind: .book, title: book.name,
-                               subtitle: host, shortcut: i < 9 ? "⌃\(i + 1)" : "", aliases: "book switch") {
+                               subtitle: host, shortcut: i < 9 ? "⌃\(i + 1)" : "", aliases: "book switch",
+                               symbol: (book.kind == .bound ? LumiIcon.bookBound : LumiIcon.book).symbolName) {
                 Task { await appState.selectBook(book) }
             }
         }

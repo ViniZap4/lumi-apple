@@ -64,6 +64,12 @@ public struct VimState: Sendable, Hashable {
     /// (last visual), `.` (last change), `^` (last insert exit).
     public var marks: [Character: Int]
 
+    /// The jumplist (`Ctrl-o` / `Ctrl-i`): character offsets of where big
+    /// motions started. When nothing older / newer is left the keys fall
+    /// through to the note history (`nav.back` / `nav.forward`).
+    public var jumpList: [Int] = []
+    public var jumpIndex = 0
+
     /// Macros keyed by register name (typed inputs).
     public var macros: [Character: [VimInput]]
     /// Register being recorded into (after `q<reg>`).

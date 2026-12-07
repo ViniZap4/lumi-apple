@@ -16,6 +16,17 @@ extension AppState {
         return .markdown
     }
 
+    /// The per-type icon of an explorer / palette row (SPEC-NAVEGACAO §6).
+    func entryIcon(_ entry: ExplorerEntry) -> LumiIcon {
+        if entry.kind == .folder { return .folder }
+        let path = entry.path.isEmpty ? (entry.note?.id ?? entry.path) : entry.path
+        switch entryKind(entry) {
+        case .canvas: return .canvas
+        case .kanban: return .board
+        case .markdown: return LumiIcon.forPath(path, dailyFolder: bookSettings.dailyFolderForIcons)
+        }
+    }
+
     /// Read a local note's head once to learn whether it is a board.
     func learnKind(_ entry: ExplorerEntry) {
         guard entry.kind == .note, explorer.isLocal else { return }

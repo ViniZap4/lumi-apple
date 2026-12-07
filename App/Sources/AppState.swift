@@ -3,6 +3,9 @@ import Observation
 import SwiftUI
 import LumiKit
 import LumiUI
+#if canImport(AppKit)
+import AppKit
+#endif
 
 /// What the user is doing with the active note — previewing or editing.
 public enum NoteDisplayMode: Hashable, Sendable {
@@ -81,7 +84,7 @@ final class AppState {
     /// `GET /api/vaults/:vault/settings`. Mirrored into
     /// `OpsLive.activeBook` for planners and renderers.
     var bookSettings = BookDateSettings() {
-        didSet { OpsLive.activeBook = bookSettings }
+        didSet { if ownsGlobals { OpsLive.activeBook = bookSettings } }
     }
     /// Bumped when the open book's status registry changes (views that
     /// draw statuses re-render).
@@ -162,7 +165,18 @@ final class AppState {
 
     /// Persisted user preferences (vim nav, jj/jk mappings, etc.). Read by
     /// views that gate features on user opt-in.
-    let preferences = LumiPreferences()
+    let preferences: LumiPreferences
+
+    /// This window's slice of the app (SPEC-NAVEGACAO §5): the first
+    /// window is the primary (it saves the layout, runs the watchers and
+    /// the reminders); later ones share the process-wide services but own
+    /// their layout, histories, panel, explorer and open note.
+    @ObservationIgnored var isPrimaryWindow = true
+    /// Where this window started (calm start, a note, a loose file).
+    @ObservationIgnored var windowSeed: WindowSeed = .calm
+    #if canImport(AppKit)
+    @ObservationIgnored weak var hostWindow: NSWindow?
+    #endif
 
     /// Whether the Settings sheet is presented. Lives on AppState so the
     /// Cmd+, keyboard shortcut (defined on the App-level Scene) and the
@@ -204,7 +218,6 @@ final class AppState {
     /// NSEvent dispatch order. Marked private; only its lifetime
     /// matters here.
     #if canImport(AppKit)
-    private var keyRouter: KeyRouter?
     #endif
 
     // MARK: Shell (explorer, palette, help, book settings)
@@ -328,6 +341,20 @@ final class AppState {
     /// The note area's pane tree (one note pane, optionally with its
     /// split preview). Remembered per book on this device.
     var noteLayout = PaneTree()
+    /// Pane-local back / forward history (SPEC-NAVEGACAO §1), memory only.
+    var paneHistory: [PaneLeafID: NavHistory] = [:]
+    @ObservationIgnored var navApplying = false
+    /// A loose folder / file's book: never in `books.yaml`, never saved
+    /// (SPEC-NAVEGACAO §7).
+    var ephemeralBook: Book?
+    /// The loose file this bookless window shows (nil: a book or a loose folder).
+    var looseFile: LooseFile.Info?
+    @ObservationIgnored var looseFormat = LooseFile.Format(bom: false, crlf: false)
+    /// The v2 project views mounted in panes (the panel's keys and docking).
+    @ObservationIgnored var p2Models: [PaneLeafID: P2ViewModel] = [:]
+    /// "início do histórico" / "fim do histórico" for 1.2 s.
+    var navNotice: String?
+    @ObservationIgnored var navNoticeToken = 0
     @ObservationIgnored let layoutStore = PaneLayoutStore.shared
 
     // MARK: Splits (SPEC-PARTE2 §2–§4)
@@ -451,16 +478,21 @@ final class AppState {
     var aiPolicies: [String: AIPolicyView] = [:]
     @ObservationIgnored var aiTicker: Task<Void, Never>?
 
-    init() {
-        let accounts = AccountsStore()
-        let books = BooksRegistry(bookmarks: SwiftDataBookmarkStore(context: LumiApp.sharedContainer.mainContext))
+    /// `parent`: another window's state whose accounts, books, sync engine,
+    /// preferences and AI queue this window shares (a new window never
+    /// mirrors it: layout, histories, panel and the open note are its own).
+    init(sharing parent: AppState? = nil) {
+        let accounts = parent?.accounts ?? AccountsStore()
+        let books = parent?.books ?? BooksRegistry(bookmarks: SwiftDataBookmarkStore(context: LumiApp.sharedContainer.mainContext))
         self.accounts = accounts
-        self.linkBroker = DeviceLinkBroker(store: accounts)
+        self.linkBroker = parent?.linkBroker ?? DeviceLinkBroker(store: accounts)
         self.books = books
-        self.sync = BooksSyncEngine(accounts: accounts, registry: books)
+        self.sync = parent?.sync ?? BooksSyncEngine(accounts: accounts, registry: books)
+        self.preferences = parent?.preferences ?? LumiPreferences()
+        self.isPrimaryWindow = parent == nil
         // Decisions go out with the account's own session (client kind
         // apple), never with an agent token.
-        self.aiConfirmations = AIConfirmationQueue { key, id, approve in
+        self.aiConfirmations = parent?.aiConfirmations ?? AIConfirmationQueue { key, id, approve in
             guard let client = accounts.client(for: key) else { throw LumiAPIError.unauthorized }
             return try await client.decideAIConfirmation(id: id, approve: approve)
         }
@@ -476,9 +508,9 @@ final class AppState {
         // attempts (NSEvent monitor returning nil) were racing
         // SwiftUI's internal monitors that beeped *before* yielding.
         BeepSilencer.install()
-        keyRouter = KeyRouter(appState: self)
+        AppWindows.shared.installKeyRouter()
         #endif
-        startSettingsWatcher()
+        if parent == nil { startSettingsWatcher() }
         NoteViewHooks.registerBuiltIns()
         // Kick the math/diagram render service awake at launch so the
         // hidden KaTeX/Mermaid WebView finishes loading scripts in
@@ -494,6 +526,10 @@ final class AppState {
     /// Load accounts, import legacy vaults once, reconcile and start feeds.
     /// Called once at launch from RootView.
     func bootstrapBooks(legacyRecords: [LegacyVaultSnapshot]) async {
+        guard isPrimaryWindow else {
+            await bootstrapSecondaryWindow()
+            return
+        }
         accounts.load()
         startSharedLogin()
         books.importIfNeeded(records: legacyRecords)
@@ -501,29 +537,62 @@ final class AppState {
         books.startWatching()
         wireOfflineHooks()
         wireAI()
-        installTransclusionSource()
-        installAttachmentSource()
-        sync.onNotesChanged = { [weak self] bookID, outcome in
-            guard let self, let book = self.books.book(bookID), let vault = book.vaultUUID else { return }
-            // A cross-book pane of that book refreshes its list (§3.1).
-            self.crossBookNotesChanged(bookID)
-            if bookID == self.openBook?.id {
-                self.remotePulse &+= 1
-                self.transclusionsMayHaveChanged()
-            }
-            Task { await self.remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
-            // Dates: the open agenda and the reminder plan follow the feed.
-            if bookID == self.openBook?.id, self.dates.isOpen { self.reloadAgenda(soon: true) }
-            if self.inicioVisible {
-                let cache = self.inicio.cache
-                Task { await cache.invalidate(bookID) }
-                self.loadInicioToday(soon: true)
-            }
-            self.reminders.replanSoon()
+        installGlobalHooks()
+        // The feed's catch-up reaches every window (each has its own stores).
+        sync.onNotesChanged = { bookID, outcome in
+            for window in AppWindows.shared.all { window.notesChanged(bookID, outcome) }
         }
         reminders.start()
-        DatesHooks.onReminderSet = { [weak self] in self?.reminders.requestPermissionIfNeeded() }
-        TemplateHooks.onPromoteCard = { [weak self] in self?.promoteCardFromBoard($0) }
+        await finishLaunch()
+    }
+
+    /// One book's notes changed on the feed: this window's stores follow.
+    func notesChanged(_ bookID: String, _ outcome: CatchUpOutcome?) {
+        guard let book = books.book(bookID), let vault = book.vaultUUID else { return }
+        // A cross-book pane of that book refreshes its list (§3.1).
+        crossBookNotesChanged(bookID)
+        if bookID == openBook?.id {
+            remotePulse &+= 1
+            transclusionsMayHaveChanged()
+        }
+        Task { await remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
+        // Dates: the open agenda and the reminder plan follow the feed.
+        if bookID == openBook?.id, dates.isOpen { reloadAgenda(soon: true) }
+        if inicioVisible {
+            let cache = inicio.cache
+            Task { await cache.invalidate(bookID) }
+            loadInicioToday(soon: true)
+        }
+        if isPrimaryWindow { reminders.replanSoon() }
+    }
+
+    /// A window other than the first (SPEC-NAVEGACAO §5): the services are
+    /// running already; this one only starts where its seed says.
+    func bootstrapSecondaryWindow() async {
+        wireOfflineHooks()
+        wireAI()
+        installGlobalHooks()
+        switch windowSeed {
+        case .calm:
+            showInicio()
+        case let .book(id):
+            if let book = books.book(id) { await selectBook(book, markOpened: false) } else { showInicio() }
+        case let .note(id, path):
+            if let book = books.book(id) {
+                await selectBook(book, markOpened: false, explore: false)
+                if !openNote(atPath: path, edit: false) { openFloatingExplorer() }
+            } else {
+                showInicio()
+            }
+        case let .looseFile(url):
+            openLooseFile(url)
+        case let .looseFolder(url):
+            openLooseFolder(url)
+        }
+    }
+
+    /// First window: where the app opens.
+    private func finishLaunch() async {
         // "Ao abrir o lumi" (HOME.md): Início by default; a deep link that
         // arrived first keeps its target.
         if launchedByLink {
@@ -574,7 +643,11 @@ final class AppState {
         keymap.reset()
         explorer.prompt = nil
         explorer.pendingDelete = nil
-        if markOpened { books.setActive(book.id) } else if books.activeBookID == nil { books.setActive(book.id) }
+        if book.id != ephemeralBook?.id {
+            ephemeralBook = nil
+            looseFile = nil
+            if markOpened { books.setActive(book.id) } else if books.activeBookID == nil { books.setActive(book.id) }
+        }
         restoreLayout(for: book)
 
         switch book.kind {
@@ -650,7 +723,7 @@ final class AppState {
 
     /// The registry row for whatever is open now.
     var openBook: Book? {
-        if let id = selectedVaultID { return books.book(id) }
+        if let id = selectedVaultID { return books.book(id) ?? (ephemeralBook?.id == id ? ephemeralBook : nil) }
         if let remote = selectedRemoteVaultID { return books.book(vaultID: remote.uuidString.lowercased()) }
         return nil
     }

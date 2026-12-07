@@ -77,6 +77,18 @@ extension AppState {
             aiCanvasFromSelection()
         case .aiReview:
             aiReviewNote()
+        case .navBack:
+            navBack()
+        case .navForward:
+            navForward()
+        case .hints:
+            startHints()
+        case .hintsSplit:
+            startHints(openElsewhere: true)
+        case .windowNew:
+            openNewWindow()
+        case .windowNote:
+            openNoteInNewWindow()
         }
     }
 

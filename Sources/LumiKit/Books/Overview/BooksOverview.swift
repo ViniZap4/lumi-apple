@@ -128,6 +128,8 @@ public struct BooksOverviewRow: Identifiable, Equatable, Sendable {
 
 public enum BooksOverviewKey: Equatable, Sendable {
     case char(Character)
+    case ctrl(Character)
+    case command(Character)
     case enter, escape, up, down
 }
 
@@ -135,6 +137,11 @@ public enum BooksOverviewEffect: Equatable, Sendable {
     case none
     case close
     case run(BooksOverviewAction, bookID: String)
+    /// `Ctrl-o` / `Space [` / `⌘[` and forward (SPEC-NAVEGACAO §1).
+    case navBack
+    case navForward
+    /// `f` / `F` (`split`): hint mode.
+    case hints(split: Bool)
 }
 
 /// Cursor, menu and inline confirm of the overview. Keys (context
@@ -150,6 +157,7 @@ public struct BooksOverviewModel: Sendable {
     /// The keymap command of the last key, for the shared vectors.
     public private(set) var lastCommand: String?
     public private(set) var notice: String?
+    private var leader = false
 
     public init(rows: [BooksOverviewRow]) { self.rows = rows }
 
@@ -183,9 +191,23 @@ public struct BooksOverviewModel: Sendable {
             case .char(let c):
                 if let item = items.first(where: { $0.action.key == c }) { return choose(item, row) }
                 return .none
+            case .ctrl, .command: return .none
+            }
+        }
+        if leader {
+            leader = false
+            switch key {
+            case .char("["): lastCommand = "nav.back"; return .navBack
+            case .char("]"): lastCommand = "nav.forward"; return .navForward
+            default: return .none
             }
         }
         switch key {
+        case .char(" "): leader = true; lastCommand = "pending"; return .none
+        case .ctrl("o"), .command("["): lastCommand = "nav.back"; return .navBack
+        case .ctrl("i"), .command("]"): lastCommand = "nav.forward"; return .navForward
+        case .char("f"): lastCommand = "hints.start"; return .hints(split: false)
+        case .char("F"): lastCommand = "hints.start"; return .hints(split: true)
         case .escape: return .close
         case .down, .char("j"): cursor = min(rows.count - 1, cursor + 1); return .none
         case .up, .char("k"): cursor = max(0, cursor - 1); return .none

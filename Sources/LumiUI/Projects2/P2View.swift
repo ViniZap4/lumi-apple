@@ -41,6 +41,7 @@ public struct P2ProjectView: View {
         }
         .background(theme.background)
         .overlay { pickerOverlay }
+        .overlay { P2PanelOverlay(model: model) }
         .animation(motion.animation(.snappy), value: model.picker != nil)
         .onChange(of: model.mode) { _, m in if m == .normal { resign?() } }
     }
@@ -58,7 +59,9 @@ public struct P2ProjectView: View {
                 Spacer(minLength: 0)
             }
             HStack(spacing: LumiSpace.sp4) {
-                ForEach([P2ViewID.list, .board, .tree, .roadmap], id: \.self) { v in tab(v) }
+                // "Issues | Roadmap" (SPEC-NAVEGACAO §2): the display is chosen below.
+                issuesTab
+                tab(.roadmap)
                 Spacer(minLength: 0)
             }
         }
@@ -72,6 +75,43 @@ public struct P2ProjectView: View {
         parts.append(L("projects2.open_count", model.openCount))
         if let c = model.currentCycleTitle { parts.append(L("projects2.cycle_label", c)) }
         return parts.joined(separator: " · ")
+    }
+
+    private var issuesTab: some View {
+        let ramp = theme.ramp
+        let on = model.view != .roadmap
+        return Button { if !on { model.setView(.list) } } label: {
+            VStack(spacing: 3) {
+                Text(L("nav.issues")).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
+                    .foregroundStyle(on ? ramp.ink1 : ramp.ink2)
+                ZStack {
+                    Capsule().fill(.clear).frame(height: 2)
+                    if on { Capsule().fill(theme.accent).frame(height: 2).matchedGeometryEffect(id: "p2tab", in: tabs) }
+                }
+            }
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(L("nav.issues"))
+    }
+
+    /// Lista · Quadro · Árvore (`v` cycles), remembered per project.
+    private var displayControl: some View {
+        let ramp = theme.ramp
+        return HStack(spacing: 2) {
+            ForEach([P2ViewID.list, .board, .tree], id: \.self) { v in
+                let on = model.view == v
+                Button { model.setView(v) } label: {
+                    Text(label(v)).font(.system(size: LumiType.xxs, weight: on ? .semibold : .regular))
+                        .foregroundStyle(on ? ramp.ink1 : ramp.ink3)
+                        .padding(.horizontal, 7).frame(height: 18)
+                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(on ? theme.text.opacity(0.08) : .clear))
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(L("nav.display.named", label(v)))
+            }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("nav.display.label"))
     }
 
     private func tab(_ v: P2ViewID) -> some View {
@@ -124,6 +164,7 @@ public struct P2ProjectView: View {
                 .help(L("projects2.filter.clear"))
             }
             Spacer(minLength: 0)
+            if model.view != .roadmap { displayControl }
             if model.group != .none, model.view == .list {
                 Text(L("projects2.group_by", L("projects2.group." + model.group.rawValue)))
                     .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)

@@ -225,7 +225,7 @@ public struct BookSwitcherView: View {
         let ramp = theme.ramp
         let item = BookSwitcher.Item.book(e.id)
         return HStack(spacing: 8) {
-            Image(systemName: info?.isLocal == true ? "folder" : e.isOpen ? "book" : "book.closed")
+            Image(systemName: (info?.isLocal == true ? LumiIcon.book : LumiIcon.bookBound).symbolName)
                 .font(.system(size: 11))
                 .foregroundStyle(selected || e.isOpen ? theme.primary : ramp.ink3)
                 .frame(width: 15)

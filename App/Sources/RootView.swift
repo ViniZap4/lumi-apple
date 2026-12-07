@@ -63,14 +63,19 @@ struct RootView: View {
         .onChange(of: scenePhase) { _, phase in
             // Pick up books.yaml edits made by the TUI while we were away.
             if phase == .active {
-                appState.books.reload()
-                appState.accounts.reload()
+                // The books and accounts files are shared: one window reloads them.
+                if appState.isPrimaryWindow {
+                    appState.books.reload()
+                    appState.accounts.reload()
+                }
                 if appState.inicioVisible { appState.reloadInicio() }
             }
         }
         .onChange(of: appState.accounts.revision) { _, _ in
             // accounts.yaml changed (here or in the TUI): feeds + links.
-            Task { await appState.sharedAccountsChanged() }
+            // Every window re-checks its cross-book panes; the primary
+            // also restarts the feeds.
+            if appState.isPrimaryWindow { Task { await appState.sharedAccountsChanged() } } else { appState.syncCrossBookPanes() }
         }
         .modifier(DeviceLinkPrompts())
         .onChange(of: appState.preferences.ctrlHJKLPanes) { _, on in

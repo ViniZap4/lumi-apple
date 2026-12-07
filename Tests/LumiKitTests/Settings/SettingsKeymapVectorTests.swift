@@ -18,6 +18,7 @@ struct SettingsKeymapVectorTests {
         case "<Tab>": return .tab
         case "<S-Tab>": return .shiftTab
         case "<Space>": return .char(" ")
+        case let s where s.hasPrefix("<D-") && s.hasSuffix(">") && s.count == 5: return .command(s[s.index(s.startIndex, offsetBy: 3)])
         case let s where s.hasPrefix("<C-") && s.hasSuffix(">") && s.count == 5: return .ctrl(s[s.index(s.startIndex, offsetBy: 3)])
         case let s where s.count == 1: return .char(s.first!)
         default: return nil
@@ -33,6 +34,7 @@ struct SettingsKeymapVectorTests {
         for c in cases {
             let m = try #require(c.mapValue)
             let id = m["id"]?.stringValue ?? "?"
+            if let only = m["clients"]?.listValue?.compactMap(\.stringValue), !only.isEmpty, !only.contains("apple") { continue }
             let model = SettingsScreenModel(access: MemAccess(), lang: { "pt-BR" })
             // A number row for the stepper cases, else the sections list.
             if m["state"]?.mapValue?["stepper"]?.boolValue == true {

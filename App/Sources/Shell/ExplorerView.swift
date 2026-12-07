@@ -281,7 +281,7 @@ struct ExplorerColumn: View {
                     return ExplorerDrag.provider(entry)
                 } preview: {
                     HStack(spacing: 6) {
-                        Image(systemName: appState.entryKind(entry).symbol)
+                        Image(systemName: appState.entryIcon(entry).symbolName)
                         Text(entry.name).lineLimit(1)
                     }
                     .font(ShellFont.row)
@@ -313,7 +313,7 @@ struct ExplorerColumn: View {
                          isFolder: entry.kind == .folder, count: entry.count,
                          isCursor: index == cursor, active: active,
                          isOpen: openKey != nil && entry.key == openKey, hidden: entry.isHidden,
-                         icon: isNote ? appState.entryKind(entry).symbol : nil)
+                         icon: isNote ? appState.entryIcon(entry).symbolName : nil)
             .task(id: entry.key) { if isNote { appState.learnKind(entry) } }
             .staggerIn(index, active: appState.motionEnabled)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(shellHintSpace)) } action: { frame in

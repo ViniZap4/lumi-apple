@@ -262,9 +262,9 @@ public struct InicioView: View {
 
     private static func symbol(_ k: NoteKind) -> String {
         switch k {
-        case .markdown: return "doc.text"
-        case .kanban: return "rectangle.split.3x1"
-        case .canvas: return "square.on.square.dashed"
+        case .markdown: return LumiIcon.note.symbolName
+        case .kanban: return LumiIcon.board.symbolName
+        case .canvas: return LumiIcon.canvas.symbolName
         }
     }
 

@@ -44,6 +44,10 @@ public enum ShellAction: Sendable, Equatable {
     case open            // l → ⏎   : descend / open note
     case historyBack     // H
     case historyForward  // L
+    /// `Ctrl-o` / `Space [` / `⌘[` and `Ctrl-i` / `Space ]` / `⌘]`: the
+    /// pane's back / forward history (SPEC-NAVEGACAO §1).
+    case navBack
+    case navForward
     case home            // ~ gh zh
     // Filter
     case filter          // /
@@ -172,6 +176,8 @@ public struct ShellKeymap: Sendable {
 
         if k.control {
             reset()
+            // Ctrl-i is Tab: forward in the pane's history.
+            if k.special == .tab { return .navForward }
             guard let c = k.chars?.lowercased() else { return nil }
             if let n = Int(c), (1...9).contains(n) { return .book(n) }
             if c == "w" {
@@ -181,6 +187,7 @@ public struct ShellKeymap: Sendable {
             }
             if ctrlHJKLPanes, let d = Self.direction(c) { return .paneKey(d) }
             switch c {
+            case "o": return .navBack
             case "d": return .halfPage(1)
             case "u": return .halfPage(-1)
             case "f": return .page(1)
