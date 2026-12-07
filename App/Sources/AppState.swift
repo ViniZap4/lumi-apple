@@ -383,6 +383,9 @@ final class AppState {
     #endif
     /// Learned note kinds (kanban frontmatter) by book path.
     var noteKindCache: [String: NoteKind] = [:]
+    /// Learned per-type icons (project, issue by type, cycle, release…)
+    /// by book path, read from the same cached head as the kind.
+    var noteIconCache: [String: LumiIcon] = [:]
     @ObservationIgnored var noteKindPending: Set<String> = []
     /// The open board / canvas is in Edit (not Reading) — SPEC-PARTE2 §5a.
     var structuredEditing = false

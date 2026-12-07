@@ -114,18 +114,42 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         if let text {
             if NoteKind.isKanban(text) { return .board }
             if let fm = frontmatter(text) {
-                if fm.contains("lumi-view: table") { return .viewTable }
-                if fm.contains("lumi: project") { return .project }
-                if fm.contains("lumi-view: calendar") { return .viewCalendar }
+                let kv = frontmatterScalars(fm)
+                switch kv["lumi"] {
+                case "project": return kv["scope"] == "all" ? .projectOverview : .project
+                case "issue": return issue(type: kv["type"])
+                case "cycle": return .cycle
+                case "release": return .release
+                case "sheet": return .sheet
+                case "slides": return .slides
+                default: break
+                }
+                if kv["lumi-view"] == "table" { return .viewTable }
+                if kv["lumi-view"] == "calendar" { return .viewCalendar }
             }
         }
         return .note
     }
 
+    /// Top-level `key: value` pairs of a frontmatter block (scalars only,
+    /// quotes stripped). Cheap: one pass over the lines, no YAML parse.
+    static func frontmatterScalars(_ fm: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for line in fm.split(separator: "\n", omittingEmptySubsequences: true) {
+            guard let c = line.firstIndex(of: ":"), let f = line.first, f != " ", f != "-", f != "\t" else { continue }
+            let key = String(line[..<c])
+            var v = line[line.index(after: c)...].trimmingCharacters(in: .whitespaces)
+            if v.count >= 2, let q = v.first, q == "\"" || q == "'", v.last == q { v = String(v.dropFirst().dropLast()) }
+            if !v.isEmpty, out[key] == nil { out[key] = v }
+        }
+        return out
+    }
+
     private static func frontmatter(_ text: String) -> String? {
         guard text.hasPrefix("---\n") else { return nil }
         let body = text.dropFirst(4)
-        guard let end = body.range(of: "\n---") else { return nil }
+        // A head read cut mid-frontmatter still yields its leading keys.
+        guard let end = body.range(of: "\n---") else { return String(body) }
         return String(body[..<end.lowerBound])
     }
 }

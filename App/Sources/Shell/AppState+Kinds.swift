@@ -23,7 +23,9 @@ extension AppState {
         switch entryKind(entry) {
         case .canvas: return .canvas
         case .kanban: return .board
-        case .markdown: return LumiIcon.forPath(path, dailyFolder: bookSettings.dailyFolderForIcons)
+        case .markdown:
+            if let learned = noteIconCache[path] { return learned }
+            return LumiIcon.forPath(path, dailyFolder: bookSettings.dailyFolderForIcons)
         }
     }
 
@@ -38,18 +40,29 @@ extension AppState {
             let head: String? = await Task.detached(priority: .utility) {
                 guard let h = try? FileHandle(forReadingFrom: url) else { return nil }
                 defer { try? h.close() }
-                return (try? h.read(upToCount: 4096)).map { String(decoding: $0, as: UTF8.self) }
+                return (try? h.read(upToCount: 8192)).map { String(decoding: $0, as: UTF8.self) }
             }.value
             guard let self else { return }
             self.noteKindPending.remove(path)
             let kind: NoteKind = head.map { NoteKind.resolve(path: path, text: $0) } ?? .markdown
             if self.noteKindCache[path] != kind { self.noteKindCache[path] = kind }
+            self.learnIcon(path, text: head)
         }
+    }
+
+    /// Cache the per-type icon of `path` from (the head of) its text.
+    func learnIcon(_ path: String, text: String?) {
+        guard let text else { return }
+        let icon = LumiIcon.forPath(path, text: text, dailyFolder: bookSettings.dailyFolderForIcons,
+                                    templatesFolder: bookSettings.templatesFolderForIcons)
+        if icon == .note { if noteIconCache[path] != nil { noteIconCache[path] = nil } }
+        else if noteIconCache[path] != icon { noteIconCache[path] = icon }
     }
 
     /// Remember a kind learned from a full read (previews, hover cards).
     func noteKindLearned(_ path: String, text: String) {
         let k = NoteKind.resolve(path: path, text: text)
         if noteKindCache[path] != k { noteKindCache[path] = k }
+        learnIcon(path, text: text)
     }
 }
