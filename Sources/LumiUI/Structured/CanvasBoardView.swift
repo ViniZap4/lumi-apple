@@ -182,6 +182,15 @@ public struct CanvasBoardView: View {
             // opens, and on their own when created.
             .lumiEnter(.pop, spring: .bouncy, delay: policy.stagger(order))
             .offset(x: s.minX, y: s.minY)
+            // Hint mode (`f` / `F`): select the node and open it (a file
+            // or link; a text node starts editing when it may).
+            .lumiHintTarget("canvas.\(ObjectIdentifier(model).hashValue).\(n.id)", action: { [model] in
+                model.select([n.id])
+                if n.type == .file || n.type == .link { model.open(n) } else if model.isEditable { model.activate() }
+            }, elsewhere: { [model] in
+                model.select([n.id])
+                model.open(n, split: true)
+            })
     }
 
     private func editingBinding(_ n: CanvasNode) -> Binding<String>? {

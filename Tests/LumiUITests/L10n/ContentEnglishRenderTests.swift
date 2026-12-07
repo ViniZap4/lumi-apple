@@ -58,7 +58,7 @@ struct ContentEnglishRenderTests {
         let m = CanvasBoardModel(doc: MemoryLiveText("{\"nodes\":[],\"edges\":[]}"))
         try L10n.$override.withValue(.en) {
             #expect(CanvasEmptyState.title == "Empty canvas")
-            #expect(CanvasEmptyState.editing.hint?.map(\.0).joined() == "a or double-click creates a card · f adds a note")
+            #expect(CanvasEmptyState.editing.hint?.map(\.0).joined() == "at or double-click creates a card · af adds a note")
             let h = StructuredRenderTests.host(CanvasBoardView(model: m, title: "", motion: false, onSource: {}),
                                                theme: .tokyoDay, size: NSSize(width: 800, height: 480))
             StructuredRenderTests.settle(h)

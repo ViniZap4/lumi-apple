@@ -178,13 +178,36 @@ struct ShellPaneKeymapTests {
         #expect(feed(chars("qhie"), context: .preview) == [.close, .parent, .edit, .edit])
         #expect(feed([.key(.escape), .key(.enter)], context: .preview) == [.clearOrBack, .open])
         #expect(feed(chars("?: ;"), context: .preview) == [.help, nil, .page(1), .command])
-        // The reader keeps [ ] for books and f for page.
-        #expect(feed(chars("[f/"), context: .reader) == [.prevBook, .page(1), .find])
+        // The reader keeps [ ] for books; f is hint mode (km.reader.f), ⌃f pages.
+        #expect(feed(chars("[f/"), context: .reader) == [.prevBook, .hints, .find])
     }
 
     @Test("sidebar: moves and opens, no file ops")
     func sidebar() {
         #expect(feed(chars("jkl"), context: .sidebar) == [.move(1), .move(-1), .open])
         #expect(feed(chars("adr"), context: .sidebar) == [nil, nil, nil])
+    }
+}
+
+@Suite("Explorer — f is hint mode wherever a note is only read")
+struct HintKeyTests {
+    private func press(_ k: KeyStroke, _ ctx: ShellKeymap.Context) -> ShellAction? {
+        var map = ShellKeymap()
+        return map.feed(k, context: ctx, now: 0)
+    }
+
+    @Test("f and F start hints in the reader, preview, explorer (km.*.f)")
+    func hintsEverywhere() {
+        for ctx: ShellKeymap.Context in [.reader, .preview, .explorer] {
+            #expect(press(.char("f"), ctx) == .hints, "\(ctx) f")
+            #expect(press(.char("F"), ctx) == .hints, "\(ctx) F")
+        }
+    }
+
+    @Test("⌃f still pages down in the reader (the page move that f gave up)")
+    func ctrlFPages() {
+        #expect(press(.char("f", control: true), .reader) == .page(1))
+        #expect(press(.char("b", control: true), .reader) == .page(-1))
+        #expect(press(.char(" "), .reader) != .hints)
     }
 }

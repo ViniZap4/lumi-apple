@@ -546,6 +546,10 @@ public struct KanbanBoardView: View {
                     focused = true
                 }
                 .id(vm.id)
+                .lumiHintTarget("kanban.\(ObjectIdentifier(model).hashValue).\(vm.id)", action: { [model] in
+                    model.setCursor(KanbanCursor(lane: li, card: ci))
+                    model.cardClicked(vm)
+                })
                 .lumiHoverLift(1)
                 // Cards pop in on open (a ripple) and bounce when they land.
                 .lumiEnter(MotionFrom(scale: 1.04, y: -3, opacity: landed[vm.id] == nil ? 0 : 1), spring: .bouncy,

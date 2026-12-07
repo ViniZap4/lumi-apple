@@ -63,11 +63,18 @@ final class HintRegistry {
 struct HintSession {
     var targets: [HintTarget]
     var labels: [String]
-    var typed = ""
+    var picker: HintPicker
     /// `F` / `Space H`: open elsewhere (a split) instead of activating.
     var elsewhere = false
 
-    var live: [Int] { HintLabels.filter(labels, typed: typed).live }
+    init(targets: [HintTarget], labels: [String]) {
+        self.targets = targets
+        self.labels = labels
+        picker = HintPicker(labels: labels)
+    }
+
+    var typed: String { picker.typed }
+    var live: [Int] { picker.live }
 }
 
 /// Coordinate space every hint frame is measured in.
@@ -95,6 +102,14 @@ private struct HintTargetModifier: ViewModifier {
 }
 
 extension AppState {
+    /// What LumiUI views (cards, rows, nodes, Início) register with.
+    var lumiHintRegistrar: LumiHintRegistrar {
+        let registry = hintRegistry
+        return LumiHintRegistrar(space: shellHintSpace, set: { id, frame, action, elsewhere in
+            registry.set(id, frame: frame, action: action, elsewhere: elsewhere)
+        }, remove: { registry.remove($0) })
+    }
+
     func startHints(openElsewhere: Bool = false) {
         var targets: [HintTarget]
         if bookSwitcher != nil {
@@ -155,23 +170,18 @@ extension AppState {
         guard var session = hintSession else { return false }
         if k.command { hintSession = nil; return false }
         if k.special == .backspace {
-            if session.typed.isEmpty { hintSession = nil } else { session.typed.removeLast(); hintSession = session }
+            if session.picker.backspace() { hintSession = session } else { hintSession = nil }
             return true
         }
-        guard k.special == nil, let c = k.chars?.lowercased(), c.count == 1, c.first?.isLetter == true else {
+        switch session.picker.type(k.special == nil ? k.chars : nil) {
+        case .cancelled:
             hintSession = nil
-            return true
-        }
-        session.typed += c
-        let (live, hit) = HintLabels.filter(session.labels, typed: session.typed)
-        if let hit {
-            hintSession = nil
-            let t = session.targets[hit]
-            if session.elsewhere, let other = t.elsewhere { other() } else { t.action() }
-        } else if live.isEmpty {
-            hintSession = nil
-        } else {
+        case .pending:
             hintSession = session
+        case let .hit(i):
+            hintSession = nil
+            let t = session.targets[i]
+            if session.elsewhere, let other = t.elsewhere { other() } else { t.action() }
         }
         return true
     }

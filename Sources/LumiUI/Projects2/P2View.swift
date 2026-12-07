@@ -466,6 +466,10 @@ struct P2LineRow: View {
             .contentShape(Rectangle())
             .onTapGesture { model.click(r.path) }
             .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
+            .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).\(line.id)", action: { [model] in
+                model.click(r.path)
+                model.handleKey("<CR>")
+            })
             .opacity(line.kind == .ghost ? 0.6 : 1)
             .id(line.id)
         }
@@ -590,6 +594,10 @@ struct P2Board: View {
         .contentShape(Rectangle())
         .onTapGesture { model.click(r.path) }
         .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
+        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).card.\(r.path)", action: { [model] in
+            model.click(r.path)
+            model.handleKey("<CR>")
+        })
     }
 }
 

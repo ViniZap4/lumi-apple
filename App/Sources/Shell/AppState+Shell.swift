@@ -250,6 +250,7 @@ extension AppState {
     /// Route one key press. Returns false to let it through (text fields,
     /// the vim editor, sheets).
     func handleShellKey(_ k: KeyStroke) -> Bool {
+        hintElsewhereKey = k.chars == "F"
         let handled = routeShellKey(k)
         let pending = keymap.pendingDisplay
         if shellPending != pending { shellPending = pending }
@@ -385,7 +386,7 @@ extension AppState {
         case .prevBook: cycleBook(-1)
         case .nextBook: cycleBook(1)
         case .settings: showSettings = true
-        case .hints: startHints()
+        case .hints: startHints(openElsewhere: hintElsewhereKey)
         case .navBack: navBack()
         case .navForward: navForward()
         case .books: openBookSwitcher()

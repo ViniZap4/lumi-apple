@@ -150,6 +150,13 @@ struct ProjectIssuesView: View {
         .background(isRow ? theme.selectedBackground : .clear)
         .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
         .opacity(i.done && model.query.state != .closed ? 0.62 : 1)
+        .lumiHintTarget("issues.\(ObjectIdentifier(model).hashValue).\(i.path)", action: { [model] in
+            model.issueRow = index
+            model.onOpen(i.path, false)
+        }, elsewhere: { [model] in
+            model.issueRow = index
+            model.onOpen(i.path, true)
+        })
         .contextMenu {
             Button(L("projects.action.open")) { model.onOpen(i.path, false) }
             Button(L("projects.action.open_beside")) { model.onOpen(i.path, true) }

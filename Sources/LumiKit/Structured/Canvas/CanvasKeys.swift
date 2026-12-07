@@ -70,6 +70,13 @@ public struct CanvasKeys: Sendable {
 
         if p == "C-w" { return k == "f" || k == "Enter" ? .openFile(split: true) : nil }
         if p == "g" { return k == "f" ? .openFile(split: false) : nil }
+        if p == "a" {
+            switch k {
+            case "t": return .addText
+            case "f": return .addFile
+            default: return nil
+            }
+        }
         if p == "c" {
             if k.count == 1, let n = Int(k), (1...6).contains(n) { return .color(k) }
             if k == "0" { return .color(nil) }
@@ -121,8 +128,11 @@ public struct CanvasKeys: Sendable {
         case "z":
             pending = "z"
             return nil
-        case "a": return .addText
-        case "f": return .addFile
+        // `a` is a prefix (SPEC-KEYMAP canvas.edit): `at` text, `af` file.
+        // A bare `f` is hint mode (the shell's), never a canvas key.
+        case "a":
+            pending = "a"
+            return nil
         case "d", "x", "Backspace", "Delete": return hasSelection ? .delete : nil
         case "u": return .undo
         case "Escape": return .escape

@@ -131,3 +131,39 @@ public enum HintLabels {
         return (live, hit)
     }
 }
+
+/// The typing half of hint mode: letters narrow the labels until one
+/// matches exactly (that target is activated), anything else cancels.
+public struct HintPicker: Sendable, Equatable {
+    public enum Outcome: Sendable, Equatable {
+        /// Labels still match: keep the overlay up.
+        case pending
+        /// Nothing matches or the key was not a letter: close.
+        case cancelled
+        /// The label of target `index` is complete.
+        case hit(Int)
+    }
+
+    public let labels: [String]
+    public private(set) var typed = ""
+
+    public init(labels: [String]) { self.labels = labels }
+
+    public var live: [Int] { HintLabels.filter(labels, typed: typed).live }
+
+    /// A typed key (`nil` = not a single letter).
+    public mutating func type(_ letter: String?) -> Outcome {
+        guard let c = letter?.lowercased(), c.count == 1, c.first?.isLetter == true else { return .cancelled }
+        typed += c
+        let (live, hit) = HintLabels.filter(labels, typed: typed)
+        if let hit { return .hit(hit) }
+        return live.isEmpty ? .cancelled : .pending
+    }
+
+    /// Backspace: false when nothing was typed (the overlay closes).
+    public mutating func backspace() -> Bool {
+        if typed.isEmpty { return false }
+        typed.removeLast()
+        return true
+    }
+}

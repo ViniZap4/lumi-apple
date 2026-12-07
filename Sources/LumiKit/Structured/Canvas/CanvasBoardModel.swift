@@ -1085,7 +1085,7 @@ public enum CanvasEmptyState: Sendable, Equatable {
     public var hint: [(String, Bool)]? {
         switch self {
         case .readingWritable: return [(L("canvas.empty.press"), false), ("e", true), (L("canvas.empty.to_edit"), false)]
-        case .editing: return [("a", true), (L("canvas.empty.creates_card"), false), ("f", true), (L("canvas.empty.adds_note"), false)]
+        case .editing: return [("at", true), (L("canvas.empty.creates_card"), false), ("af", true), (L("canvas.empty.adds_note"), false)]
         case .readOnly: return nil
         }
     }

@@ -331,7 +331,7 @@ public struct ShellKeymap: Sendable {
             case "q": return .close
             case "d": return .halfPage(1)
             case "u": return .halfPage(-1)
-            case "f": return .page(1)
+            case "f": return .hints
             case "b": return .page(-1)
             case "y": return .yank
             case "/": return .find

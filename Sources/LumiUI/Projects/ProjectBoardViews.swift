@@ -137,6 +137,11 @@ struct ProjectBacklogView: View {
             if let i = model.backlogCards.firstIndex(where: { $0.key == c.key }) { model.cursor = i }
             model.togglePick(c.key)
         }
+        .lumiHintTarget("backlog.\(ObjectIdentifier(model).hashValue).\(c.key)", action: { [model] in
+            model.onOpen(c.issue?.path ?? model.backlogPath, false)
+        }, elsewhere: { [model] in
+            model.onOpen(c.issue?.path ?? model.backlogPath, true)
+        })
         .animation(motion.animation(.snappy), value: picked)
     }
 }

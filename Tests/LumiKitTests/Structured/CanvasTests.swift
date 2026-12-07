@@ -333,8 +333,13 @@ struct CanvasKeysTests {
     @Test("creates, deletes, colors")
     func create() {
         var keys = CanvasKeys()
-        #expect(keys.feed(k("a"), hasSelection: false) == .addText)
+        #expect(keys.feed(k("a"), hasSelection: false) == nil)
+        #expect(keys.feed(k("t"), hasSelection: false) == .addText)
+        #expect(keys.feed(k("a"), hasSelection: false) == nil)
         #expect(keys.feed(k("f"), hasSelection: false) == .addFile)
+        // A bare `f` is not a canvas key: it falls to the shell's hint mode.
+        #expect(keys.feed(k("f"), hasSelection: false) == nil)
+        #expect(keys.feed(k("f"), hasSelection: true) == nil)
         #expect(keys.feed(k("Backspace"), hasSelection: true) == .delete)
         #expect(keys.feed(k("d"), hasSelection: false) == nil)
         #expect(keys.feed(k("c"), hasSelection: true) == nil)

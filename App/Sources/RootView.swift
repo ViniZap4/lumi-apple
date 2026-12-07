@@ -191,6 +191,8 @@ struct ShellMain: View {
         .environment(\.lumiOverlayCovering, appState.overlayCovering)
         .background(theme.background)
         .coordinateSpace(.named(shellHintSpace))
+        // Cards, rows and nodes in LumiUI offer themselves to hint mode.
+        .environment(\.lumiHints, appState.lumiHintRegistrar)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(shellHintSpace)) } action: { frame in
             appState.hintRegistry.bounds = frame
         }

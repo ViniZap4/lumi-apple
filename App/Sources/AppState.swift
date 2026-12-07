@@ -315,6 +315,8 @@ final class AppState {
     @ObservationIgnored weak var activeEditor: VimController?
     /// Frames of everything hint mode can label (rows, note bar buttons).
     @ObservationIgnored let hintRegistry = HintRegistry()
+    /// The key that started hint mode was `F` (open in a split).
+    @ObservationIgnored var hintElsewhereKey = false
     /// Hint mode (`f` explorer / `F` anywhere): labels on screen.
     var hintSession: HintSession?
     /// Note bar: the title is being renamed inline.
