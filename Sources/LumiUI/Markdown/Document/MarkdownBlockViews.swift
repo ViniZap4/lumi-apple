@@ -187,6 +187,7 @@ struct MarkdownTableView: View {
     @Environment(\.markdownScale) private var scale
     @Environment(\.markdownFontFamily) private var family
     @Environment(\.markdownAttachmentWidth) private var width
+    @Environment(\.openURL) private var openURL
 
     private var em: CGFloat {
         MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: family).em
@@ -217,6 +218,9 @@ struct MarkdownTableView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.automatic)
+        #if canImport(AppKit)
+        .background(TableWheelRouter())
+        #endif
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(palette.rule), lineWidth: 1))
         .accessibilityElement(children: .contain)
@@ -234,7 +238,7 @@ struct MarkdownTableView: View {
     private func cellView(_ cell: [InlineNode], col: Int, header: Bool, palette: MarkdownPalette, widths: [CGFloat]) -> some View {
         let (frameAlign, textAlign) = alignment(col)
         let size = 0.92 * em
-        return Text(InlineRenderer.render(cell, theme: theme))
+        return TableCellText(cell: cell, theme: theme) { url in if let url { openURL(url) } }
             .font(.system(size: size, weight: header ? .semibold : .regular).monospacedDigit())
             .foregroundStyle(header ? Color(palette.heading(1)) : theme.text)
             .multilineTextAlignment(textAlign)
@@ -426,6 +430,37 @@ struct MarkdownZoomOverlay: View {
                     ProgressView()
                 }
             }
+        }
+    }
+}
+
+
+/// A table cell's text. A cell with links follows them itself (LUMI-145):
+/// the link runs are tagged and located by a text renderer, and a tap on
+/// one opens it. A SwiftUI `Text` link under the cell gestures (the grid's
+/// click-to-edit, the document's own click handling) never fired.
+struct TableCellText: View {
+    let attributed: AttributedString
+    let hasLink: Bool
+    /// The link under the tap, or nil for a tap elsewhere in the text.
+    let onTap: (URL?) -> Void
+    @State private var box: LinkRunBox
+
+    init(cell: [InlineNode], theme: ThemeTokens, box: LinkRunBox = LinkRunBox(), onTap: @escaping (URL?) -> Void) {
+        attributed = InlineRenderer.render(cell, theme: theme)
+        hasLink = InlineRenderer.containsLink(cell)
+        self.onTap = onTap
+        _box = State(initialValue: box)
+    }
+
+    var body: some View {
+        if hasLink {
+            LinkTrackingText.segmented(attributed)
+                .textRenderer(LinkRunRecorder(box: box))
+                .contentShape(Rectangle())
+                .onTapGesture(count: 1, coordinateSpace: .local) { p in onTap(box.link(at: p)?.url) }
+        } else {
+            Text(attributed)
         }
     }
 }

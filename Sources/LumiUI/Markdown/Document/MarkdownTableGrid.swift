@@ -83,6 +83,7 @@ struct MarkdownTableGridView: View {
     @Environment(\.markdownScale) private var scale
     @Environment(\.markdownFontFamily) private var family
     @Environment(\.markdownAttachmentWidth) private var width
+    @Environment(\.openURL) private var openURL
     @State private var hovered: TablePosition?
     @State private var hovering = false
 
@@ -123,6 +124,9 @@ struct MarkdownTableGridView: View {
             .fixedSize(horizontal: false, vertical: true)
         }
         .scrollIndicators(.automatic)
+        #if canImport(AppKit)
+        .background(TableWheelRouter())
+        #endif
         .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color(palette.rule), lineWidth: 1))
         .overlay(alignment: .topTrailing) {
@@ -169,7 +173,11 @@ struct MarkdownTableGridView: View {
         let editing = active?.anchor == anchor && active?.cell == pos
         let color = isHeader ? Color(palette.heading(1)) : theme.text
         ZStack(alignment: frameAlign) {
-            Text(InlineRenderer.render(cell, theme: theme))
+            TableCellText(cell: cell, theme: theme) { url in
+                // In Live Preview a plain click edits; ⌘-click follows a link.
+                let follow = host.revealSource == nil || (NSApp.currentEvent?.modifierFlags.contains(.command) ?? false)
+                if let url, follow { openURL(url) } else if !editing { host.begin(anchor, pos) }
+            }
                 .font(.system(size: size, weight: isHeader ? .semibold : .regular).monospacedDigit())
                 .foregroundStyle(color)
                 .multilineTextAlignment(textAlign)
