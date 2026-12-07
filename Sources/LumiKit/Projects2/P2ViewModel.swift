@@ -343,8 +343,21 @@ public final class P2ViewModel {
             if let s, let i = cols.firstIndex(where: { $0.id == s.id }) { cols[i].rows.append(r) } else { other.rows.append(r) }
         }
         if !other.rows.isEmpty { cols.append(other) }
+        // A `/` filter must find backlog issues too: a collapsed column
+        // with matches opens while the filter lasts (LUMI-166).
+        if !query.isEmpty {
+            for i in cols.indices where cols[i].collapsed && !cols[i].rows.isEmpty { cols[i].collapsed = false }
+        }
         return cols
     }
+
+    /// The row the user last chose on purpose (j/k/gg/G/click): h/l land
+    /// on the same height in the next column, clamped to its length, and
+    /// coming back restores it (LUMI-221).
+    @ObservationIgnored var desiredRow: Int?
+
+    /// Where h/l land: the card at the desired height, clamped.
+    static func landingRow(desired: Int, count: Int) -> Int { max(0, min(desired, count - 1)) }
 
     @ObservationIgnored var expandedBacklog = false
 
@@ -390,7 +403,9 @@ public final class P2ViewModel {
             let col = columns[boardCol]
             guard !col.rows.isEmpty, !col.collapsed else { return }
             let i = cursorPath.flatMap { p in col.rows.firstIndex { $0.path == p } } ?? 0
-            cursorPath = col.rows[min(max(0, i + n), col.rows.count - 1)].path
+            let j = min(max(0, i + n), col.rows.count - 1)
+            cursorPath = col.rows[j].path
+            desiredRow = j
             return
         }
         let rows = selectableRows()
@@ -403,7 +418,9 @@ public final class P2ViewModel {
     func cursorTo(top: Bool) {
         if view == .board {
             guard columns.indices.contains(boardCol) else { return }
-            cursorPath = (top ? columns[boardCol].rows.first : columns[boardCol].rows.last)?.path ?? cursorPath
+            let rows = columns[boardCol].rows
+            cursorPath = (top ? rows.first : rows.last)?.path ?? cursorPath
+            if !rows.isEmpty { desiredRow = top ? 0 : rows.count - 1 }
             return
         }
         let rows = selectableRows()
@@ -413,6 +430,7 @@ public final class P2ViewModel {
     func moveColumn(_ d: Int) {
         guard view == .board, !columns.isEmpty else { return }
         var c = boardCol
+        let desired = desiredRow ?? cursorPath.flatMap { locate($0)?.row } ?? 0
         for _ in 0..<columns.count {
             c = min(max(0, c + d), columns.count - 1)
             if c == boardCol { break }
@@ -425,7 +443,9 @@ public final class P2ViewModel {
             if c == 0 || c == columns.count - 1 { break }
         }
         boardCol = c
-        cursorPath = columns[c].rows.first?.path
+        let rows = columns[c].rows
+        cursorPath = rows.isEmpty ? nil : rows[Self.landingRow(desired: desired, count: rows.count)].path
+        desiredRow = desired
     }
 
     // MARK: keys
@@ -1004,7 +1024,7 @@ public final class P2ViewModel {
 
     public func click(_ path: String) {
         cursorPath = path
-        if view == .board, let (c, _) = locate(path) { boardCol = c }
+        if view == .board, let (c, r) = locate(path) { boardCol = c; desiredRow = r }
     }
 
     public func toggleGroup(_ id: String) {

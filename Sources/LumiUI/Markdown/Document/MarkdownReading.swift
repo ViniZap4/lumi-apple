@@ -279,10 +279,17 @@ extension MarkdownDocumentController {
               let tlm = textView.textLayoutManager, let content = tlm.textContentManager else { return [] }
         let visible = textView.visibleRect
         let origin = textView.textContainerOrigin
-        let lo = textView.characterIndexForInsertion(at: CGPoint(x: visible.minX, y: visible.minY))
-        let hi = textView.characterIndexForInsertion(at: CGPoint(x: visible.maxX, y: visible.maxY))
-        let start = max(0, min(lo, hi) - 1)
-        let end = min(storage.length, max(lo, hi) + 1)
+        // Scan the laid-out viewport (plus a margin), else the whole text.
+        // `characterIndexForInsertion(at:)` is not usable here: on a TextKit 2
+        // view it answers the end of the text for a point it has not laid out,
+        // so a note full of links reported no target (LUMI-139 / LUMI-204).
+        var start = 0
+        var end = storage.length
+        if let vp = tlm.textViewportLayoutController.viewportRange {
+            let s0 = content.offset(from: content.documentRange.location, to: vp.location)
+            let e0 = content.offset(from: content.documentRange.location, to: vp.endLocation)
+            if s0 >= 0, e0 > s0, e0 <= storage.length { start = max(0, s0 - 200); end = min(storage.length, e0 + 200) }
+        }
         var out: [MarkdownHintTarget] = []
         if end > start {
             storage.enumerateAttribute(.link, in: NSRange(location: start, length: end - start), options: []) { value, range, _ in
@@ -304,6 +311,25 @@ extension MarkdownDocumentController {
             }
         }
         for (attachment, frame) in overlays.mountedViews {
+            // A table's cells are a hosted SwiftUI view with no text range, so
+            // their links come from the table itself, placed on the cell's
+            // share of the table frame.
+            if case let .table(table) = attachment.payload, visible.intersects(frame) {
+                let rows = [table.header] + table.rows
+                let cols = max(1, table.header.count)
+                let cellH = frame.height / CGFloat(max(1, rows.count)), cellW = frame.width / CGFloat(cols)
+                for (r, row) in rows.enumerated() {
+                    for (c, cell) in row.enumerated() {
+                        for destination in Self.linkDestinations(in: cell) {
+                            guard let url = URL(string: destination) else { continue }
+                            let cellRect = CGRect(x: frame.minX + CGFloat(c) * cellW, y: frame.minY + CGFloat(r) * cellH, width: min(cellW, 120), height: min(cellH, 24))
+                            guard visible.intersects(cellRect), let win = toWindow(cellRect) else { continue }
+                            out.append(MarkdownHintTarget(kind: .link, rect: win) { [weak self] in self?.click(url, at: 0) })
+                        }
+                    }
+                }
+                continue
+            }
             guard case let .code(_, code) = attachment.payload, visible.intersects(frame) else { continue }
             // The copy button sits at the right end of the code header.
             let button = CGRect(x: frame.maxX - 64, y: max(frame.minY, visible.minY), width: 56, height: 22)
@@ -314,6 +340,17 @@ extension MarkdownDocumentController {
             })
         }
         return out
+    }
+
+    /// Destinations of the links in an inline run, in order.
+    static func linkDestinations(in nodes: [InlineNode]) -> [String] {
+        nodes.flatMap { n -> [String] in
+            switch n {
+            case let .link(destination, children): return [destination] + linkDestinations(in: children)
+            case let .strong(c), let .emphasis(c), let .strikethrough(c), let .mark(c): return linkDestinations(in: c)
+            default: return []
+            }
+        }
     }
 
     /// Text-view rect → window content coordinates, top-left origin.

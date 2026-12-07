@@ -398,8 +398,24 @@ public final class KanbanBoardModel {
     @ObservationIgnored public var todayProvider: () -> String = { KanbanCardMeta.today() }
     var readOnlyNotice: String { readOnly ? L("board.notice.reading") : L("board.notice.read_only") }
 
+    /// The card height the user chose (j/k/click): h/l land on it in the
+    /// next lane, clamped, and coming back restores it (LUMI-221).
+    @ObservationIgnored var desiredCard = 0
+
+    /// A cursor move from the keyboard: h/l keep the height the user chose
+    /// (not the clamped one of the lane just left).
+    func keyCursor(_ c: KanbanCursor) {
+        var c = c
+        let moved = c.lane != cur.lane
+        if moved { c.card = desiredCard }
+        let keep = desiredCard
+        setCursor(c)
+        if moved { desiredCard = keep }
+    }
+
     public func setCursor(_ c: KanbanCursor) {
         let cl = clampKanbanCursor(c, shape)
+        if cl.card >= 0 { desiredCard = cl.card }
         cursor = cl
         focusKey = cl.card >= 0 ? lanes[cl.lane].cards[cl.card].id : nil
         // An open detail panel follows the keyboard cursor.
@@ -983,7 +999,7 @@ public final class KanbanBoardModel {
         guard let action else { return keys.pending != nil || had != nil }
         let vm = focusedCard
         switch action {
-        case let .cursor(c): setCursor(c)
+        case let .cursor(c): keyCursor(c)
         case let .moveCard(toLane, toIndex):
             if let vm { moveCard(key: vm.id, toLane: toLane, toIndex: toIndex) }
         case let .newCard(lane, index): startNew(lane: lane, index: index)
