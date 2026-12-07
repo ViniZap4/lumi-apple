@@ -364,7 +364,7 @@ struct RowActionButton: View {
 
 /// One explorer row (yazi look): icon, name, folder count, cursor bar.
 /// Shared by the full-screen explorer and the floating one.
-public struct ExplorerRowLabel: View {
+public struct ExplorerRowLabel: View, Equatable {
     let name: String
     let isFolder: Bool
     let count: Int
@@ -389,6 +389,13 @@ public struct ExplorerRowLabel: View {
         self.hidden = hidden
     }
 
+    /// Rows whose inputs did not change skip their body when the cursor
+    /// moves (`.equatable()`): only the two rows that change redraw.
+    nonisolated public static func == (a: Self, b: Self) -> Bool {
+        a.name == b.name && a.isFolder == b.isFolder && a.count == b.count && a.isCursor == b.isCursor
+            && a.active == b.active && a.isOpen == b.isOpen && a.hidden == b.hidden && a.icon == b.icon
+    }
+
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon ?? (isFolder ? "folder" : "doc.text"))
@@ -399,7 +406,7 @@ public struct ExplorerRowLabel: View {
                 .font(.system(size: density.rowFont - 0.5, weight: isFolder ? .medium : .regular, design: .monospaced))
                 .foregroundStyle(nameColor)
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .truncationMode(.tail)
             Spacer(minLength: 4)
             if isFolder, count > 0 || icon == nil {
                 Text("\(count)")

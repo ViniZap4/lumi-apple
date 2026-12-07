@@ -198,9 +198,11 @@ struct ExplorerColumn: View {
         } else {
             ScrollViewReader { proxy in
                 ScrollView {
+                    // Names are derived once per body (O(n)), then passed down.
+                    let names = ExplorerDisplayNames.make(entries) { appState.entryKind($0) }
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(entries.enumerated()), id: \.element.key) { i, entry in
-                            interactiveRow(entry, index: i)
+                            interactiveRow(entry, index: i, names: names)
                         }
                     }
                     .padding(.vertical, 4)
@@ -229,8 +231,8 @@ struct ExplorerColumn: View {
     /// opens, right-click (⌃-click, ⇧F10) shows the key-labelled menu, a
     /// note drags onto a folder to move it, hint mode can click it.
     @ViewBuilder
-    private func interactiveRow(_ entry: ExplorerEntry, index i: Int) -> some View {
-        let base = row(entry, index: i)
+    private func interactiveRow(_ entry: ExplorerEntry, index i: Int, names: [String: String]) -> some View {
+        let base = row(entry, index: i, names: names)
             .id(entry.key)
             .contentShape(Rectangle())
             .onTapGesture(count: 2) { onOpen(i, entry) }
@@ -301,22 +303,15 @@ struct ExplorerColumn: View {
         proxy.scrollTo(entries[cursor].key, anchor: nil)
     }
 
-    /// Note names with a kind suffix where two share a title
-    /// ("test · canvas").
-    private var displayNames: [String: String] {
-        let notes = entries.filter { $0.kind == .note }
-        let names = NoteKind.disambiguated(notes.map { (title: $0.name, kind: appState.entryKind($0)) })
-        return Dictionary(zip(notes.map(\.key), names), uniquingKeysWith: { a, _ in a })
-    }
-
     @ViewBuilder
-    private func row(_ entry: ExplorerEntry, index: Int) -> some View {
+    private func row(_ entry: ExplorerEntry, index: Int, names: [String: String]) -> some View {
         let isNote = entry.kind == .note
-        ExplorerRowLabel(name: isNote ? (displayNames[entry.key] ?? entry.name) : entry.name,
+        ExplorerRowLabel(name: isNote ? (names[entry.key] ?? entry.name) : entry.name,
                          isFolder: entry.kind == .folder, count: entry.count,
                          isCursor: index == cursor, active: active,
                          isOpen: openKey != nil && entry.key == openKey, hidden: entry.isHidden,
                          icon: isNote ? appState.entryIcon(entry).symbolName : nil)
+            .equatable()
             .task(id: entry.key) { if isNote { appState.learnKind(entry) } }
             .staggerIn(index, active: appState.motionEnabled)
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(shellHintSpace)) } action: { frame in
@@ -455,7 +450,7 @@ struct PreviewColumn: View {
 
     @ViewBuilder
     private func notePreview(_ entry: ExplorerEntry) -> some View {
-        if loader.key == entry.key, let mini = loader.structured {
+        if let mini = loader.structured {
             // Boards and canvases: a picture, not their raw text.
             VStack(alignment: .leading, spacing: 0) {
                 HStack(spacing: 6) {
@@ -470,7 +465,7 @@ struct PreviewColumn: View {
                 StructuredMiniView(mini)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
-        } else if let doc = loader.text, loader.key == entry.key {
+        } else if let doc = loader.text {
             MarkdownReader(
                 title: loader.title ?? entry.name,
                 tags: loader.tags,

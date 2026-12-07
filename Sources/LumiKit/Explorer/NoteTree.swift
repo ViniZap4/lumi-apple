@@ -36,7 +36,9 @@ public struct ExplorerEntry: Sendable, Hashable, Identifiable {
     public var key: String
     public var name: String
     /// Folder path, or the normalised note path.
-    public var path: String
+    public var path: String {
+        didSet { isHidden = Self.hidden(path) }
+    }
     /// Direct children (folders only).
     public var count: Int
     /// The note (notes only).
@@ -47,6 +49,7 @@ public struct ExplorerEntry: Sendable, Hashable, Identifiable {
         self.key = key
         self.name = name
         self.path = path
+        self.isHidden = Self.hidden(path)
         self.count = count
         self.note = note
     }
@@ -54,7 +57,10 @@ public struct ExplorerEntry: Sendable, Hashable, Identifiable {
     public var id: String { key }
     public var isFolder: Bool { kind == .folder }
     /// Dot-files / dot-folders, hidden unless the user toggles `.`.
-    public var isHidden: Bool { NoteTree.baseName(path).hasPrefix(".") }
+    /// Cached: the column derivation reads it for every entry on every
+    /// cursor move (LUMI-214).
+    public private(set) var isHidden: Bool
+    private static func hidden(_ path: String) -> Bool { NoteTree.baseName(path).hasPrefix(".") }
 }
 
 public struct NoteTree: Sendable, Equatable {
