@@ -90,6 +90,29 @@ struct FrontmatterParserTests {
         #expect(fm.unknownLines.contains("  - two"))
     }
 
+    @Test("unknown list items keep their quotes: projects of an issue survive a save (LUMI-246)")
+    func unknownListQuotes() {
+        let source = """
+        ---
+        title: "Teste LUMI-221: Kanban"
+        lumi: issue
+        projects:
+          - "[[Meus testes]]"
+        labels:
+          - teste
+        ---
+        body
+        """
+        let (fm, body) = FrontmatterParser.split(source)
+        let out = FrontmatterParser.serialize(fm) + body
+        #expect(out.contains("  - \"[[Meus testes]]\"\n"))
+        #expect(!out.contains("  - [[Meus testes]]"))
+        #expect(out.contains("  - teste\n"))
+        // A title starting with a YAML indicator is quoted.
+        var t = Frontmatter(); t.title = "[[x]] y"
+        #expect(FrontmatterParser.serialize(t).contains("title: \"[[x]] y\""))
+    }
+
     @Test("serialize emits known + unknown in stable order")
     func serializeOrder() {
         let fm = Frontmatter(

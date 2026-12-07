@@ -91,7 +91,7 @@ public enum FrontmatterParser {
             }
             if let key = pendingUnknownKey {
                 fm.unknownLines.append("\(key):")
-                fm.unknownLines.append(contentsOf: pendingUnknownItems.map { "  - \($0)" })
+                fm.unknownLines.append(contentsOf: pendingUnknownItems)
                 pendingUnknownKey = nil
                 pendingUnknownItems = []
             }
@@ -107,7 +107,10 @@ public enum FrontmatterParser {
                 if pendingListKey != nil {
                     pendingList.append(value)
                 } else if pendingUnknownKey != nil {
-                    pendingUnknownItems.append(value)
+                    // Keys lumi does not model round-trip byte-for-byte: an
+                    // unquoted `- [[x]]` is a nested YAML list, so dropping
+                    // the quotes of `- "[[x]]"` broke `projects` (LUMI-246).
+                    pendingUnknownItems.append(line)
                 } else {
                     fm.unknownLines.append(line)
                 }
@@ -189,7 +192,9 @@ public enum FrontmatterParser {
     }
 
     private static func escapeIfNeeded(_ s: String) -> String {
-        if s.contains(":") || s.contains("#") || s.hasPrefix(" ") || s.hasSuffix(" ") {
+        let indicators: Set<Character> = ["[", "{", "*", "&", "!", "|", ">", "'", "\"", "%", "@", "`", "-", "?", ","]
+        if s.contains(":") || s.contains("#") || s.hasPrefix(" ") || s.hasSuffix(" ")
+            || s.first.map(indicators.contains) == true {
             return "\"\(s.replacingOccurrences(of: "\"", with: "\\\""))\""
         }
         return s
