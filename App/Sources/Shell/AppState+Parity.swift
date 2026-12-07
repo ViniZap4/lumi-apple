@@ -112,6 +112,18 @@ extension AppState {
 
     func startHints(openElsewhere: Bool = false) {
         var targets: [HintTarget]
+        // The floating issue panel (SPEC-NAVEGACAO §3.3): its fields, buttons,
+        // body links and checkboxes. Its own layer while it has the focus;
+        // otherwise they join the window layer.
+        let panelModel = focusedP2Model.flatMap { $0.panelOpen ? $0 : nil }
+        var panelLayer = false
+        func panelTargets(_ m: P2ViewModel) -> [HintTarget] {
+            let prefix = P2PanelHints.prefix(m)
+            let items = MarkdownReading.hintTargets(in: m.panelScrollView as? MarkdownPlatformScrollView)
+            let body = hintRegistry.markdownTargets(items, prefix: P2PanelHints.bodyPrefix(prefix))
+            let own = hintRegistry.targets.values.filter { $0.id.hasPrefix(prefix + ".") }
+            return hintRegistry.onScreen(own + body)
+        }
         if bookSwitcher != nil {
             // The switcher is modal: its rows and footer actions only.
             targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("switcher.") })
@@ -119,6 +131,9 @@ extension AppState {
             // Início covers the panes: only its own rows, actions and links
             // (a reader behind it must not lend stale targets).
             targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("inicio.") })
+        } else if let m = panelModel, m.hintLayer == .panel {
+            panelLayer = true
+            targets = panelTargets(m)
         } else if focusedPane == .preview {
             // Reading the split preview: its links, checkboxes and copy
             // buttons only.
@@ -130,8 +145,12 @@ extension AppState {
         } else {
             targets = hintRegistry.visible
         }
+        if let m = panelModel, !panelLayer {
+            let have = Set(targets.map(\.id))
+            targets += panelTargets(m).filter { !have.contains($0.id) }
+        }
         // The book chip (in the window toolbar on the Mac) is always one.
-        if !zen.isOn, let chip = chipHintTarget, !targets.contains(where: { $0.id == chip.id }) {
+        if !zen.isOn, !panelLayer, let chip = chipHintTarget, !targets.contains(where: { $0.id == chip.id }) {
             targets.insert(chip, at: 0)
         }
         guard !targets.isEmpty else {

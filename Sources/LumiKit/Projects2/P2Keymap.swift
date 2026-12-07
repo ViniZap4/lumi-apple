@@ -95,6 +95,10 @@ public final class P2Keymap {
         b("<Tab>", "panel.focus", [:], nil, panel: true),
         b("<Esc>", "panel.close", [:], nil, panel: true, inPanel: true),
         b("q", "panel.close", [:], nil, panel: true, inPanel: true),
+        // inside the panel `J` / `K` hop between the properties and the body
+        // (j past the last property enters the body as well)
+        b("J", "panel.body", [:], nil, panel: true, inPanel: true),
+        b("K", "panel.fields", [:], nil, panel: true, inPanel: true),
         b("<C-w> P", "panel.toggle"),
         b("<C-w> L", "panel.dock", ["side": .str("right")], nil, panel: true),
         b("<C-w> H", "panel.dock", ["side": .str("left")], nil, panel: true),
@@ -199,7 +203,7 @@ public final class P2Keymap {
     public static let viewCommands: Set<String> = [
         "cursor.down", "cursor.up", "cursor.top", "cursor.bottom", "scroll.half", "cursor.left", "cursor.right",
         "explorer.filter", "explorer.match.next", "explorer.match.prev",
-        "project.display", "panel.toggle", "panel.focus", "panel.dock", "panel.close",
+        "project.display", "panel.toggle", "panel.focus", "panel.dock", "panel.close", "panel.body", "panel.fields",
         "project.tab", "project.tab.next", "project.tab.prev", "project.lens", "project.group",
         "board.card.move", "project.item.open", "project.item.toggle", "task.status.pick", "issue.type", "issue.projects",
         "issue.parent", "issue.cycle", "issue.release", "project.select", "project.item.delete", "project.item.yank",

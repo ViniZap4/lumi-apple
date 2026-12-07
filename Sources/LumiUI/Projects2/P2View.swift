@@ -265,7 +265,12 @@ public struct P2ProjectView: View {
     }
 
     private var legendKeys: [(String, String)] {
-        [("j/k", L("projects2.legend.move")), ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter")),
+        if model.panelOpen, model.panelFocused {
+            return [("j/k", L("projects2.legend.move")), ("J/K", L("projects2.legend.panel_fields") + "/" + L("projects2.legend.panel_body")),
+                    ("^d/^u", L("projects2.legend.panel_scroll")), ("f", L("projects2.legend.panel_hints")),
+                    ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close")), ("?", L("projects2.legend.help"))]
+        }
+        return [("j/k", L("projects2.legend.move")), ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter")),
          ("m", L("projects2.legend.status")), ("p", L("projects2.legend.projects")), ("s g", L("projects2.legend.group")), ("?", L("projects2.legend.help"))]
     }
 

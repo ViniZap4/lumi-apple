@@ -14,8 +14,15 @@ struct HintOverlay: View {
             Color.black.opacity(0.06).allowsHitTesting(false)
             ForEach(session.live, id: \.self) { i in
                 let frame = session.targets[i].frame
-                label(session.labels[i])
-                    .position(x: frame.minX + 14, y: frame.midY)
+                if HintPlacement.atCorner(frame) {
+                    // A card / block: the tag sits on its top-left corner,
+                    // above the text, never over its first characters.
+                    label(session.labels[i])
+                        .offset(x: frame.minX - 2, y: frame.minY - 9)
+                } else {
+                    label(session.labels[i])
+                        .position(x: frame.minX + 14, y: frame.midY)
+                }
             }
         }
         .allowsHitTesting(false)
@@ -37,4 +44,11 @@ struct HintOverlay: View {
         .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
         .fixedSize()
     }
+}
+
+/// Where a hint tag goes (SPEC-NAVEGACAO §3.6: never over the target's text).
+enum HintPlacement {
+    /// Inline targets (links, buttons, rows) take the tag at their left edge;
+    /// tall blocks (cards, canvas nodes) at the top-left corner.
+    static func atCorner(_ frame: CGRect) -> Bool { frame.height >= 36 && frame.width >= 60 }
 }

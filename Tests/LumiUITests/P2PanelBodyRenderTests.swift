@@ -44,4 +44,44 @@ struct P2PanelBodyRenderTests {
         #expect(Self.textViews(in: h).isEmpty)
     }
 }
+
+/// LUMI-242: the panel's body is hintable (links + task checkboxes) and the
+/// layer is the panel alone while it has the focus.
+@Suite("Issue panel hints (offscreen)", .serialized)
+@MainActor
+struct P2PanelHintsTests {
+    final class Box { var scroll: NSScrollView? }
+
+    @Test("body links and task checkboxes are hint targets; activating a checkbox runs its toggle path")
+    func bodyTargets() async throws {
+        _ = NSApplication.shared
+        let md = "# O que conferir\n\n- [ ] primeiro\n- [ ] segundo\n\nVeja [[Outra Nota]] e [externo](https://example.com).\n"
+        let box = Box()
+        var toggled: [Int] = []
+        let size = NSSize(width: 420, height: 400)
+        let h = StructuredRenderTests.host(P2PanelBody(text: md, onToggleTask: { toggled.append($0) }, onScrollView: { box.scroll = $0 }), theme: .tokyoNight, size: size)
+        let win = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        win.contentView = h
+        var found: [MarkdownHintTarget] = []
+        let deadline = Date().addingTimeInterval(20)
+        while Date() < deadline {
+            try await Task.sleep(nanoseconds: 100_000_000)
+            StructuredRenderTests.settle(h, 0.1)
+            found = MarkdownReading.hintTargets(in: box.scroll)
+            if found.count >= 4 { break }
+        }
+        #expect(found.filter { $0.kind == .task }.count == 2, "tasks: \(found.map(\.kind))")
+        #expect(found.filter { $0.kind == .link }.count == 2, "links: \(found.map(\.kind))")
+        found.first { $0.kind == .task }?.action()
+        #expect(toggled == [0], "hint on the first checkbox toggles task 0")
+    }
+
+    @Test("panel layer keeps only the panel's ids; the window layer keeps all")
+    func layerSelection() {
+        let ids = ["p2.1.card.a", "p2panel.9.field.0", "p2panel.9.close", "p2panel.9.body.0", "p2panel.77.field.0", "chip"]
+        let panel = P2PanelHints.select(ids, id: { $0 }, layer: .panel, panelPrefix: "p2panel.9")
+        #expect(panel == ["p2panel.9.field.0", "p2panel.9.close", "p2panel.9.body.0"])
+        #expect(P2PanelHints.select(ids, id: { $0 }, layer: .window, panelPrefix: "p2panel.9") == ids)
+    }
+}
 #endif

@@ -149,6 +149,13 @@ public final class P2ViewModel {
     public internal(set) var panelBody = ""
     /// The highlighted property row inside the panel (`j`/`k`).
     public internal(set) var panelField = 0
+    /// The keyboard is in the panel's body (j/k/Ctrl-d/Ctrl-u scroll it);
+    /// false = on the property rows. `J`/`K` hop, `j` past the last row enters.
+    public internal(set) var panelInBody = false
+    /// Set by the panel view: scrolls the rendered body.
+    @ObservationIgnored public var panelScroller: ((P2PanelScroll) -> Void)?
+    /// The panel body's scroll view (an `NSScrollView`), for hint targets.
+    @ObservationIgnored public weak var panelScrollView: AnyObject?
     @ObservationIgnored public var onDockChange: ((PanelDock) -> Void)?
     /// `Enter` / `o` / `e` in the panel: open the issue note fullscreen.
     @ObservationIgnored var panelLoad: Task<Void, Never>?
@@ -515,11 +522,13 @@ public final class P2ViewModel {
 
     func run(_ r: P2KeyResult) -> Bool {
         switch r.command {
-        case "cursor.down": if panelFocused { moveField(1) } else { moveCursor(max(1, argInt(r, "n"))) }
-        case "cursor.up": if panelFocused { moveField(-1) } else { moveCursor(-max(1, argInt(r, "n"))) }
-        case "cursor.top": cursorTo(top: true)
-        case "cursor.bottom": cursorTo(top: false)
-        case "scroll.half": moveCursor(argInt(r, "n") * 10)
+        case "cursor.down": if panelFocused { panelMove(max(1, argInt(r, "n"))) } else { moveCursor(max(1, argInt(r, "n"))) }
+        case "cursor.up": if panelFocused { panelMove(-max(1, argInt(r, "n"))) } else { moveCursor(-max(1, argInt(r, "n"))) }
+        case "cursor.top": if panelFocused { panelEdge(top: true) } else { cursorTo(top: true) }
+        case "cursor.bottom": if panelFocused { panelEdge(top: false) } else { cursorTo(top: false) }
+        case "scroll.half": if panelFocused { panelScroller?(.half(argInt(r, "n"))) } else { moveCursor(argInt(r, "n") * 10) }
+        case "panel.body": panelInBody = true
+        case "panel.fields": panelInBody = false
         case "cursor.left": left()
         case "cursor.right": right()
         case "explorer.filter": beginFilter()
