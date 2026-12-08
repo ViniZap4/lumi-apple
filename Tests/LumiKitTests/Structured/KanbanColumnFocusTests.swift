@@ -86,4 +86,51 @@ struct KanbanColumnFocusTests {
         _ = m.handleKey(StructuredKey("l"))
         #expect(m.cur == KanbanCursor(lane: 1, card: 0), "b2 is gone: clamp index 2 to the single card")
     }
+
+    /// h/l until the cursor sits in `lane`.
+    func go(_ m: KanbanBoardModel, to lane: Int) {
+        for _ in 0..<8 where m.cur.lane != lane { _ = m.handleKey(StructuredKey(m.cur.lane < lane ? "l" : "h")) }
+    }
+
+    func title(_ m: KanbanBoardModel) -> String? { m.focusedCard?.card.text }
+
+    @Test("every lane returns to its last focused card over several lanes")
+    func severalLanes() {
+        let m = KanbanBoardModel(doc: MemoryLiveText(Self.md))
+        m.setCursor(KanbanCursor(lane: 0, card: 2))           // a3
+        go(m, to: 1); _ = m.handleKey(StructuredKey("j"))      // b2 (from index 2 clamped to b2)
+        go(m, to: 2); _ = m.handleKey(StructuredKey("G"))      // c4
+        let want = ["a3", "b2", "c4"]
+        for lane in [1, 0, 2, 0, 1, 2] {
+            go(m, to: lane)
+            #expect(title(m) == want[lane], "lane \(lane)")
+        }
+    }
+
+    @Test("a reordered card (J/K) keeps its lane's memory at its new index")
+    func afterReorder() {
+        let lt = MemoryLiveText(Self.md)
+        let m = KanbanBoardModel(doc: lt)
+        m.setCursor(KanbanCursor(lane: 0, card: 1))           // a2
+        _ = m.handleKey(StructuredKey("J"))                    // a2 moves below a3
+        #expect(title(m) == "a2")
+        #expect(m.cur == KanbanCursor(lane: 0, card: 2))
+        go(m, to: 2); go(m, to: 0)
+        #expect(title(m) == "a2", "back on a2 at its new index")
+        #expect(m.cur.card == 2)
+    }
+
+    @Test("a card moved to another lane (L) is that lane's last focused card")
+    func afterLaneMove() {
+        let lt = MemoryLiveText(Self.md)
+        let m = KanbanBoardModel(doc: lt)
+        m.setCursor(KanbanCursor(lane: 2, card: 3))           // c4 remembered in C
+        m.setCursor(KanbanCursor(lane: 1, card: 0))           // b1
+        _ = m.handleKey(StructuredKey("L"))                    // b1 -> C
+        #expect(title(m) == "b1")
+        #expect(m.cur.lane == 2)
+        go(m, to: 0)
+        go(m, to: 2)
+        #expect(title(m) == "b1", "C returns to the card that moved in, not c4")
+    }
 }

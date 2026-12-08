@@ -417,6 +417,13 @@ public final class KanbanBoardModel {
         setCursor(c)
     }
 
+    /// The focused card is its lane's last focused card: after a move
+    /// (H/L/J/K, drag) the cursor follows the card without `setCursor`.
+    private func rememberFocus() {
+        guard let k = focusKey, lanes.indices.contains(cursor.lane) else { return }
+        laneMemory[lanes[cursor.lane].id] = k
+    }
+
     public func setCursor(_ c: KanbanCursor) {
         let cl = clampKanbanCursor(c, shape)
         if cl.card >= 0 { laneMemory[lanes[cl.lane].id] = lanes[cl.lane].cards[cl.card].id }
@@ -478,6 +485,7 @@ public final class KanbanBoardModel {
     private func focusAfter(_ lane: Int, _ index: Int) {
         cursor = KanbanCursor(lane: lane, card: index)
         focusKey = keyAt(lane, index)
+        rememberFocus()
     }
 
     private func needsNoFilter() -> Bool {
@@ -492,6 +500,7 @@ public final class KanbanBoardModel {
            project.move(c.text, board.lanes[toLane].title, toIndex) {
             focusKey = key
             cursor = KanbanCursor(lane: toLane, card: toIndex)
+            rememberFocus()
             return
         }
         exec(reading: true) { b in
@@ -500,6 +509,7 @@ public final class KanbanBoardModel {
         }
         focusKey = key
         cursor = KanbanCursor(lane: toLane, card: toIndex)
+        rememberFocus()
     }
 
     public func moveLane(from: Int, toIndex: Int) {
