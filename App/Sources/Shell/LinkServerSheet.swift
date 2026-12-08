@@ -185,7 +185,10 @@ struct LinkServerSheet: View {
     private func finish() {
         model.flow?.dismissJob()
         appState.books.reload()
-        Task { await appState.sync.refreshListings() }
+        Task {
+            await appState.sync.refreshListings()
+            await appState.bookBecameBound()
+        }
         dismiss()
     }
 

@@ -513,6 +513,10 @@ struct P2Board: View {
     @Bindable var model: P2ViewModel
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
+    /// The focus ring is one shared element: it glides from card to card,
+    /// across columns, on the glide spring (DESIGN-LANGUAGE §6.1); nil
+    /// animation under Reduce Motion.
+    @Namespace private var cursorSpace
 
     var body: some View {
         ScrollViewReader { proxy in
@@ -526,6 +530,9 @@ struct P2Board: View {
             }
             .onChange(of: model.cursorPath) { _, _ in scrollToFocus(proxy) }
             .onChange(of: model.boardCol) { _, _ in scrollToFocus(proxy) }
+            // a moved card (H/L between columns, J/K rerank) glides to its
+            // new place instead of jumping
+            .animation(motion.animation(.glide), value: model.columns.map { $0.rows.map(\.path) })
         }
     }
 
@@ -534,7 +541,7 @@ struct P2Board: View {
     /// jumps without animation.
     private func scrollToFocus(_ proxy: ScrollViewProxy) {
         guard let t = model.boardScrollTarget else { return }
-        withAnimation(motion.animation(.snappy)) { proxy.scrollTo("col-" + t.column) }
+        withAnimation(motion.animation(.glide)) { proxy.scrollTo("col-" + t.column) }
     }
 
     @ViewBuilder
@@ -595,7 +602,16 @@ struct P2Board: View {
         .padding(LumiSpace.sp2)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).fill(picked ? theme.accent.opacity(0.14) : ramp.surface3.opacity(on ? 1 : 0.5)))
-        .overlay(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).strokeBorder(on ? theme.accent : ramp.hairlineSoft, lineWidth: on ? 1.5 : 1))
+        .overlay(RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).strokeBorder(ramp.hairlineSoft, lineWidth: 1))
+        .overlay {
+            if on {
+                RoundedRectangle(cornerRadius: LumiRadius.md, style: .continuous).strokeBorder(theme.accent, lineWidth: 1.5)
+                    .matchedGeometryEffect(id: "p2cursor", in: cursorSpace)
+                    .transition(.opacity)
+            }
+        }
+        .animation(motion.animation(.glide), value: on)
+        .animation(motion.animation(.glide), value: picked)
         .contentShape(Rectangle())
         .onTapGesture { model.click(r.path) }
         .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
@@ -647,7 +663,7 @@ struct P2ColumnScroller<Card: View>: View {
         else { return }
         if abs(target - offset) < 0.5 { return }
         offset = target
-        withAnimation(motion.animation(.snappy)) { position.scrollTo(y: target) }
+        withAnimation(motion.animation(.glide)) { position.scrollTo(y: target) }
     }
 }
 

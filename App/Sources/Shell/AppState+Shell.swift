@@ -106,6 +106,15 @@ extension AppState {
         return NoteCapability.grants(caps, capability)
     }
 
+    /// The open book just became server-bound (books L1 link flow): reopen
+    /// it through the account so the vault's members and capabilities load
+    /// and `can(...)` allows writes at once (LUMI-249).
+    func bookBecameBound() async {
+        guard let book = openBook, book.kind == .bound, let vault = book.vaultUUID,
+              remoteVaultsStore.selectedVaultID != vault || selectedRemoteVaultID == nil else { return }
+        await selectBook(book, markOpened: false, explore: false)
+    }
+
     /// True when Book settings has anything to show beyond the basics.
     var bookSettingsAvailable: Bool { openBook != nil }
 
