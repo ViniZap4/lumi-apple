@@ -995,8 +995,11 @@ public final class KanbanBoardModel {
                 return true
             }
         }
-        // Reading: `K` is the hover card (SPEC-KEYMAP), not a card move.
-        if readOnly, e.key == "K", keys.pending == nil { return false }
+        // `K` moves the focused card up, like `J` moves it down and like the
+        // project Quadro; it is the hover card only on a board with no card
+        // to move (a Reading board sent K to the hover card while J moved,
+        // LUMI-259).
+        if readOnly, e.key == "K", keys.pending == nil, focusedCard == nil || !canMoveCards { return false }
         let had = keys.pending
         let action = keys.feed(e, cur, shape)
         pending = keys.pending
