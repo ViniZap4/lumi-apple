@@ -101,9 +101,9 @@ struct AIAgentsSettingsView: View {
 
     private var accountPicker: some View {
         box {
-            HStack {
+            SettingsRowLayout {
                 label(L("ai.agents.account"), L("ai.agents.account.detail"))
-                Spacer(minLength: 12)
+            } control: {
                 Picker("", selection: $account) {
                     ForEach(signedIn) { a in Text(a.key.description).tag(Optional(a.key)) }
                 }
@@ -158,16 +158,16 @@ struct AIAgentsSettingsView: View {
     private var createForm: some View {
         box {
             VStack(alignment: .leading, spacing: 12) {
-                HStack {
+                SettingsRowLayout {
                     label(L("ai.agents.name"), L("ai.agents.name.detail"))
-                    Spacer(minLength: 12)
+                } control: {
                     TextField(L("ai.token.default_name"), text: $draft.name)
                         .textFieldStyle(.roundedBorder)
-                        .frame(maxWidth: 240)
+                        .frame(minWidth: 160, maxWidth: 240)
                 }
-                HStack(alignment: .top) {
+                SettingsRowLayout {
                     label(L("ai.agents.use"), L("ai.agents.use.detail"))
-                    Spacer(minLength: 12)
+                } control: {
                     Text("mcp").font(.system(.body, design: .monospaced)).foregroundStyle(theme.text.opacity(0.8))
                 }
                 VStack(alignment: .leading, spacing: 6) {
@@ -195,9 +195,9 @@ struct AIAgentsSettingsView: View {
                     .frame(maxWidth: 360)
                     Text(draft.scope.explanation).font(.caption).foregroundStyle(theme.text.opacity(0.7))
                 }
-                HStack {
+                SettingsRowLayout {
                     label(L("ai.agents.validity"), L("ai.agents.validity.detail"))
-                    Spacer(minLength: 12)
+                } control: {
                     Picker("", selection: $draft.expiresInDays) {
                         ForEach(AgentTokenDraft.validityOptions, id: \.self) { d in Text(L("ai.agents.days", d)).tag(d) }
                     }
@@ -321,6 +321,7 @@ struct AIAgentsSettingsView: View {
         VStack(alignment: .leading, spacing: 3) {
             Text(title).font(.system(.body, design: .monospaced).weight(.semibold)).foregroundStyle(theme.text)
             Text(detail).font(.caption).foregroundStyle(theme.text.opacity(0.7))
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 

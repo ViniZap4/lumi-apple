@@ -64,7 +64,9 @@ struct TaskStatusSettingsView: View {
                 Toggle(L("tasks.settings.custom"), isOn: $custom)
                     .disabled(!canManage)
                     .onChange(of: custom) { _, on in if !on { rows = TaskStatus.defaults.map(Row.init) } }
-                table
+                // Seven fixed columns: scroll sideways in a narrow sheet
+                // instead of widening the settings column (LUMI-198).
+                ScrollView(.horizontal) { table.padding(.bottom, 4) }
                     .disabled(!custom || !canManage)
                     .opacity(custom ? 1 : 0.7)
                 HStack(spacing: 10) {

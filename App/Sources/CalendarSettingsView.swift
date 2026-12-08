@@ -71,13 +71,13 @@ struct CalendarSettingsView: View {
             GridRow {
                 Text(L("settings.calendar.folder")).foregroundStyle(theme.textDim)
                 TextField(L("settings.calendar.folder.placeholder"), text: Binding(get: { settings.daily.folder.str }, set: { settings.daily.folder = GS($0) }))
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 240)
             }
             GridRow {
                 Text(L("settings.calendar.format")).foregroundStyle(theme.textDim)
                 HStack {
                     TextField("YYYY-MM-DD", text: Binding(get: { settings.daily.format.str }, set: { settings.daily.format = GS($0) }))
-                        .textFieldStyle(.roundedBorder).frame(width: 160)
+                        .textFieldStyle(.roundedBorder).frame(maxWidth: 160)
                     Text(L("settings.calendar.today_preview", Ops.dailyPath(GS(AgendaCalendar.today()), settings.daily).str))
                         .font(.caption).foregroundStyle(theme.textDim)
                 }
@@ -85,14 +85,14 @@ struct CalendarSettingsView: View {
             GridRow {
                 Text(L("settings.calendar.template")).foregroundStyle(theme.textDim)
                 TextField(L("settings.calendar.template.placeholder"), text: Binding(get: { settings.daily.template.str }, set: { settings.daily.template = GS($0) }))
-                    .textFieldStyle(.roundedBorder).frame(width: 240)
+                    .textFieldStyle(.roundedBorder).frame(maxWidth: 240)
             }
             GridRow {
                 Text(L("settings.calendar.timezone")).foregroundStyle(theme.textDim)
                 Picker("", selection: $settings.timezone) {
                     ForEach(Self.zones(including: settings.timezone), id: \.self) { Text($0).tag($0) }
                 }
-                .labelsHidden().frame(width: 240)
+                .labelsHidden().frame(maxWidth: 240)
             }
         }
         .disabled(!canManage || !loaded)
@@ -111,7 +111,7 @@ struct CalendarSettingsView: View {
         Text(L("settings.calendar.ics_help"))
             .font(.caption).foregroundStyle(theme.textDim)
         HStack(spacing: 8) {
-            TextField(L("settings.calendar.name.placeholder"), text: $newName).textFieldStyle(.roundedBorder).frame(width: 220)
+            TextField(L("settings.calendar.name.placeholder"), text: $newName).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
             Button(L("settings.calendar.create")) { Task { await createToken() } }
         }
         if let created {

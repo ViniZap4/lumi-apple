@@ -9,6 +9,8 @@ struct RootView: View {
     @Environment(\.theme) private var theme
     @Environment(\.modelContext) private var modelContext
     @Environment(\.scenePhase) private var scenePhase
+    /// The window's size, so Settings opens in proportion to it (LUMI-198).
+    @State private var windowSize = CGSize(width: 1200, height: 800)
 
     var body: some View {
         @Bindable var bound = appState
@@ -22,8 +24,11 @@ struct RootView: View {
         .ignoresSafeArea(.container, edges: appState.zen.isOn ? .top : [])
         #endif
         .background(theme.background)
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
         .sheet(isPresented: $bound.showSettings) {
             SettingsSheet()
+                .frame(idealWidth: SettingsMetrics.sheetWidth(forWindow: windowSize.width),
+                       idealHeight: SettingsMetrics.sheetHeight(forWindow: windowSize.height))
                 .environment(appState)
                 .environment(\.theme, theme)
         }

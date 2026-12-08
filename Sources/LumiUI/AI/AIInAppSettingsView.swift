@@ -72,8 +72,8 @@ public struct AIInAppSettingsView: View {
                 EmptyView()
             case .ollama:
                 HStack(spacing: 8) {
-                    TextField("http://127.0.0.1:11434", text: $settings.ollamaURL).textFieldStyle(.roundedBorder).frame(width: 220)
-                    TextField(L("ai.settings.model_placeholder"), text: $settings.ollamaModel).textFieldStyle(.roundedBorder).frame(width: 140)
+                    TextField("http://127.0.0.1:11434", text: $settings.ollamaURL).textFieldStyle(.roundedBorder).frame(maxWidth: 220)
+                    TextField(L("ai.settings.model_placeholder"), text: $settings.ollamaModel).textFieldStyle(.roundedBorder).frame(maxWidth: 140)
                     Button(L("ai.settings.check"), action: onRefresh)
                 }
                 if AIInAppSettings.ollamaBase(settings.ollamaURL) == nil {
@@ -108,7 +108,7 @@ public struct AIInAppSettingsView: View {
                 }
             } else {
                 HStack(spacing: 8) {
-                    SecureField("sk-ant-…", text: $keyDraft).textFieldStyle(.roundedBorder).frame(width: 300)
+                    SecureField("sk-ant-…", text: $keyDraft).textFieldStyle(.roundedBorder).frame(maxWidth: 300)
                     Button(L("ai.settings.save")) {
                         keyProblem = onSaveKey(keyDraft)
                         if keyProblem == nil { keyDraft = "" }

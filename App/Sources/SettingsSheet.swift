@@ -325,7 +325,7 @@ struct SettingsSheet: View {
     private func contentPane(_ model: SettingsScreenModel) -> some View {
         ScrollViewReader { proxy in
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
+                SettingsContentStack {
                     header(model)
                     if let n = model.notice {
                         Text(n == "unknown-setting" ? L("settings.screen.unknown") : n)
@@ -352,8 +352,6 @@ struct SettingsSheet: View {
                         }
                     }
                 }
-                .padding(28)
-                .frame(maxWidth: .infinity, alignment: .leading)
             }
             .onChange(of: model.optionIndex) { _, _ in scroll(proxy, model) }
             .onChange(of: model.focus) { _, _ in scroll(proxy, model) }
@@ -453,8 +451,6 @@ private struct SettingRowCard: View {
     @State private var flash = false
 
     private var focused: Bool { model.focus == .options && model.optionIndex == index }
-    private var writable: Bool { row.hasScope("device") }
-
     var body: some View {
         Group {
             switch row.id {
@@ -482,57 +478,9 @@ private struct SettingRowCard: View {
     }
 
     private var standard: some View {
-        SettingsRowLayout {
-            labelColumn
-        } control: {
-            if writable || row.type == "action" { control } else { bookNote }
+        SettingsStandardRow(model: model, row: row, index: index, showSection: showSection, runAction: runAction) {
+            bookNote
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.overlayBackground))
-    }
-
-    private var labelColumn: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            HStack(spacing: 6) {
-                if model.isNonDefault(row) {
-                    Circle().fill(theme.accent).frame(width: 7, height: 7)
-                        .accessibilityLabel(L("settings.screen.changed"))
-                }
-                highlighted(model.label(row))
-                    .font(.system(.body, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(theme.text)
-                badge
-            }
-            Text(model.help(row))
-                .font(.caption)
-                .foregroundStyle(theme.text.opacity(0.7))
-                .fixedSize(horizontal: false, vertical: true)
-            if showSection {
-                Text(model.sectionLabel(row.section))
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(theme.text.opacity(0.55))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var badge: some View {
-        if row.type != "action" {
-            Text(writable ? L("settings.screen.source.device") : L("settings.screen.source.book"))
-                .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(theme.text.opacity(0.65))
-                .padding(.horizontal, 5)
-                .padding(.vertical, 1)
-                .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.border, lineWidth: 0.5))
-        }
-    }
-
-    /// The match highlight of a search.
-    private func highlighted(_ text: String) -> Text {
-        let q = model.query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty, let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) else { return Text(text) }
-        return Text(text[..<r.lowerBound]) + Text(text[r]).foregroundColor(theme.accent).underline() + Text(text[r.upperBound...])
     }
 
     private var bookNote: some View {
@@ -547,77 +495,6 @@ private struct SettingRowCard: View {
                     appState.showSettings = false
                     Task { @MainActor in appState.showBookSettings = true }
                 }
-            }
-        }
-    }
-
-    // MARK: Controls
-
-    @ViewBuilder
-    private var control: some View {
-        switch row.type {
-        case "bool":
-            Toggle("", isOn: Binding(
-                get: { model.value(row.id).boolValue ?? false },
-                set: { model.set(row.id, .bool($0)) }
-            ))
-            .labelsHidden()
-            .toggleStyle(.switch)
-            .accessibilityLabel(model.label(row))
-        case "enum":
-            let vals = row.values.listValue ?? []
-            Picker("", selection: Binding<Int>(
-                get: { vals.firstIndex(of: model.value(row.id)) ?? 0 },
-                set: { if vals.indices.contains($0) { model.set(row.id, vals[$0]) } }
-            )) {
-                ForEach(Array(vals.enumerated()), id: \.offset) { i, v in
-                    Text(SettingsLabels.label(row, v)).tag(i)
-                }
-            }
-            .labelsHidden()
-            .pickerStyle(.menu)
-            .frame(maxWidth: 220)
-            .accessibilityLabel(model.label(row))
-        case "int", "float":
-            numberControl
-        case "action":
-            Button(L("settings.screen.run")) { model.focusOption(index); runAction(row.id) }
-        case "string":
-            Text(model.value(row.id).stringValue ?? "")
-                .font(.system(.body, design: .monospaced))
-                .foregroundStyle(theme.text)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        default:
-            EmptyView()
-        }
-    }
-
-    private var numberControl: some View {
-        let range = row.values.mapValue
-        let lo = range?["min"]?.doubleValue ?? -.greatestFiniteMagnitude
-        let hi = range?["max"]?.doubleValue ?? .greatestFiniteMagnitude
-        let step = range?["step"]?.doubleValue ?? 1
-        let value = Binding<Double>(
-            get: { model.value(row.id).doubleValue ?? 0 },
-            set: { model.set(row.id, .number($0), coalesce: true) }
-        )
-        return VStack(alignment: .trailing, spacing: 4) {
-            Stepper(value: value, in: lo...hi, step: step) {
-                Text(SettingsLabels.number(row, value.wrappedValue))
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(theme.text)
-                    .frame(minWidth: 90, alignment: .trailing)
-            }
-            .labelsHidden()
-            if focused && model.stepperOpen {
-                Text(L("settings.screen.stepper"))
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(theme.accent)
-            } else {
-                Text(SettingsLabels.number(row, value.wrappedValue))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.text.opacity(0.8))
             }
         }
     }
@@ -790,26 +667,16 @@ private struct ThemeRow: View {
 
     var body: some View {
         @Bindable var bound = appState
-        HStack(alignment: .top) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(L("settings.appearance.theme"))
-                    .font(.system(.body, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(theme.text)
-                Text(L("settings.appearance.theme.detail"))
-                    .font(.caption)
-                    .foregroundStyle(theme.text.opacity(0.7))
-            }
-            Spacer(minLength: 12)
+        SettingsRowLayout {
+            SettingsRowLabel(title: Text(L("settings.appearance.theme")), help: L("settings.appearance.theme.detail"), badge: nil)
+        } control: {
             Picker("", selection: $bound.theme) {
                 ForEach(LumiTheme.allCases) { t in Text(t.label).tag(t) }
             }
             .labelsHidden()
             .pickerStyle(.menu)
-            .frame(maxWidth: 220)
         }
-        .padding(14)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.overlayBackground))
+        .settingsCard()
     }
 }
 
