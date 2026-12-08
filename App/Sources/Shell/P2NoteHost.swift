@@ -64,7 +64,13 @@ struct P2ProjectPane: View {
 
     @Environment(AppState.self) private var appState
     @State private var model: P2ViewModel?
-    private var owner: String { "project2:" + path }
+    /// One owner per view instance: when the pane remounts (a server book
+    /// reopening its session, a revision change) the new instance appears
+    /// before the old one disappears, and a path-only owner let the old
+    /// `onDisappear` wipe the new key sink, so hjkl fell through to the
+    /// reader ("no link here") while the mouse still worked (LUMI-251).
+    @State private var instance = UUID().uuidString
+    private var owner: String { "project2:" + path + "#" + instance }
 
     var body: some View {
         Group {
@@ -77,7 +83,7 @@ struct P2ProjectPane: View {
         .onAppear(perform: mount)
         .onDisappear {
             appState.structuredKeySinks.set(nil, for: leaf, owner: owner)
-            appState.p2Models[leaf] = nil
+            if let model, appState.p2Models[leaf] === model { appState.p2Models[leaf] = nil }
         }
         .task(id: revision) {
             guard let model, revision > 0 else { return }

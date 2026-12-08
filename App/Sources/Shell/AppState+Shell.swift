@@ -1,4 +1,5 @@
 import Foundation
+import os
 import SwiftUI
 import LumiKit
 import LumiUI
@@ -287,7 +288,16 @@ extension AppState {
         }
     }
 
+    private static let keyLog = Logger(subsystem: "app.lumi.keys", category: "route")
+
     private func routeShellKey(_ k: KeyStroke) -> Bool {
+        // Diagnostics for LUMI-251 (hjkl intermittently dead on the Quadro):
+        // which overlay or state is up when a plain h/j/k/l arrives. Only
+        // flags, never note content. Read with
+        // `log show --last 10m --predicate 'subsystem == "app.lumi.keys"'`.
+        if let c = k.chars, ["h", "j", "k", "l", "H", "J", "K", "L"].contains(c), !k.command, !k.control {
+            Self.keyLog.notice("key=\(c, privacy: .public) palette=\(self.showPalette) sheet=\(self.projectSheet != nil) hint=\(self.hintSession != nil) switcher=\(self.bookSwitcher != nil) hover=\(self.hoverCard != nil) floatExp=\(self.showFloatingExplorer) zoom=\(MarkdownZoom.shared.item != nil) help=\(self.showHelp) prompt=\(self.explorer.prompt != nil) inicio=\(self.inicioVisible) surface=\(self.paneSurface(self.focusedLeaf) != nil) noteOpen=\(self.isNoteOpen) pane=\(String(describing: self.focusedPane), privacy: .public) editing=\(self.paneView(self.focusedLeaf).isEditing) sink=\(self.structuredKeySinks[self.focusedLeaf] != nil) pending=\(self.keymap.pendingDisplay, privacy: .public) bypass=\(self.shellSinkBypass)")
+        }
         if showPalette { return false }
         // The template picker owns its keys (fields and list).
         if templatePicker != nil { return false }
