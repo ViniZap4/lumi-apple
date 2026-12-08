@@ -224,7 +224,7 @@ extension AppState {
     }
 
     func openExternal(_ href: String) {
-        guard let safe = LivePreview.safeHref(href), let url = URL(string: safe) else {
+        guard let safe = LivePreview.safeHref(href), let url = URL(string: safe), !url.isFileURL else {
             showToast(L("links.toast.not_followed"), tone: .warning)
             return
         }
@@ -270,7 +270,21 @@ extension AppState {
     /// rendered note of pane `leaf`. True = handled (no system fallback).
     func routeReaderURL(_ url: URL, where target: LinkOpenWhere? = nil, from leaf: PaneLeafID?,
                         context: LinkContext? = nil) -> Bool {
-        guard let href = readerHref(url, leaf: leaf) else { return false }
+        guard let href = readerHref(url, leaf: leaf) else {
+            // A note link with no local book root to resolve against (a
+            // server book renders without one): resolve it by name inside
+            // the book instead of handing a file:// URL to Finder, which
+            // answered "The application can't be opened. -50" (LUMI-258).
+            if url.isFileURL {
+                let ext = url.pathExtension.lowercased()
+                guard ext == "md" || ext == "canvas" || ext.isEmpty else { return false }
+                let name = url.deletingPathExtension().lastPathComponent
+                guard !name.isEmpty else { return false }
+                return openLink(name + (url.fragment(percentEncoded: true).map { "#" + $0 } ?? ""),
+                                where: target ?? clickWhere, from: leaf, wiki: true, context: context)
+            }
+            return false
+        }
         if url.scheme == nil || url.isFileURL {
             return openLink(href, where: target ?? clickWhere, from: leaf, context: context)
         }
