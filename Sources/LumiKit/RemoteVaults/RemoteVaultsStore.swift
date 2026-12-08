@@ -205,10 +205,15 @@ public final class RemoteVaultsStore {
         }
         guard selectedVaultID == vaultID else { return }
         guard let outcome else {
-            if let resp = try? await client.listNotes(vaultID: vaultID, limit: notesPageSize, offset: 0) {
-                notes = resp.notes
-                notesHasMore = resp.notes.count >= notesPageSize
+            var all: [RemoteNote] = []
+            for _ in 0..<500 {
+                guard let resp = try? await client.listNotes(vaultID: vaultID, limit: notesPageSize, offset: all.count) else { return }
+                all.append(contentsOf: resp.notes)
+                if resp.notes.count < notesPageSize { break }
             }
+            guard selectedVaultID == vaultID else { return }
+            notes = all
+            notesHasMore = false
             return
         }
         notes = CatchUp.apply(outcome, to: notes)
@@ -284,9 +289,17 @@ public final class RemoteVaultsStore {
                 _ = error
             }
             do {
-                let resp = try await client.listNotes(vaultID: id, limit: notesPageSize, offset: 0)
-                notes = resp.notes
-                notesHasMore = resp.notes.count >= notesPageSize
+                // Every page: the explorer builds the book's tree from this
+                // list, so a first page alone hid whole folders (Projetos,
+                // the root notes) once a book passed 100 notes (LUMI-255).
+                var all: [RemoteNote] = []
+                for _ in 0..<500 {
+                    let resp = try await client.listNotes(vaultID: id, limit: notesPageSize, offset: all.count)
+                    all.append(contentsOf: resp.notes)
+                    if resp.notes.count < notesPageSize { break }
+                }
+                notes = all
+                notesHasMore = false
             } catch let error where isForbidden(error) {
                 notes = []
                 notesHasMore = false
