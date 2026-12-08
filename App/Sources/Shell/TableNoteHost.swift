@@ -87,6 +87,11 @@ struct TableViewGate<Content: View>: View {
     @Environment(\.theme) private var theme
     @State private var model: TableNoteModel?
     @State private var showNote = false
+    /// Per-instance sink owner: a remount shows the new host before the old
+    /// one disappears, so a per-path owner let the old onDisappear clear the
+    /// new sink (same fix as P2NoteHost).
+    @State private var instance = UUID().uuidString
+    private var sinkOwner: String { "table:" + path + "#" + instance }
 
     /// The pane's book (a cross-book pane: its own, SPEC-PARTE2 §3.1);
     /// nil while that book cannot be reached — just the note.
@@ -104,7 +109,7 @@ struct TableViewGate<Content: View>: View {
                         switchButton(L("projects.table.show_note"), "doc.text") { showNote = true }
                     }
                     .onAppear { register(model) }
-                    .onDisappear { appState.structuredKeySinks.set(nil, for: leaf, owner: "table:" + path) }
+                    .onDisappear { appState.structuredKeySinks.set(nil, for: leaf, owner: sinkOwner) }
             } else {
                 ProjectViewGate(leaf: leaf, path: path, revision: revision) { content }
                     .overlay(alignment: .topTrailing) {
@@ -130,7 +135,7 @@ struct TableViewGate<Content: View>: View {
             guard !k.ctrl, !k.meta else { return false }
             let name = k.key == "ArrowDown" ? "Down" : k.key == "ArrowUp" ? "Up" : k.key
             return m.handleKey(name)
-        }, for: leaf, owner: "table:" + path)
+        }, for: leaf, owner: sinkOwner)
     }
 
     private func load() async {
