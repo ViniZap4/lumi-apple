@@ -560,8 +560,16 @@ struct P2Board: View {
                     Text(col.label).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
                     Text("\(col.rows.count)").font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
                     Spacer()
+                    if col.collapsible {
+                        Image(systemName: "chevron.left.to.line").font(.system(size: 10, weight: .semibold)).foregroundStyle(ramp.ink3)
+                    }
                 }
                 .padding(.horizontal, 4)
+                .contentShape(Rectangle())
+                // The open backlog folds back from its header (web parity).
+                .onTapGesture { if col.collapsible { model.toggleBacklogColumn() } }
+                .help(col.collapsible ? L("projects2.board.collapse_backlog") : "")
+                .accessibilityAddTraits(col.collapsible ? .isButton : [])
                 P2ColumnScroller(model: model, rows: col.rows, focusedHere: focused, motion: motion) { card($0) }
             }
             .padding(LumiSpace.sp2)

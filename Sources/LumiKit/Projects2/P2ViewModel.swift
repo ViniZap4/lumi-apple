@@ -43,6 +43,9 @@ public struct P2Column: Identifiable, Equatable, Sendable {
     public var rows: [P2Row]
     public var collapsed: Bool
     public var other = false
+    /// Backlog columns start collapsed and fold back from their header
+    /// or their strip (web parity, LUMI-166).
+    public var collapsible: Bool { category == P2Category.backlog && !other }
 }
 
 public struct P2PickItem: Identifiable, Equatable, Sendable {
@@ -381,8 +384,12 @@ public final class P2ViewModel {
     func settleCursor() {
         if view == .board {
             if boardCol >= columns.count { boardCol = max(0, columns.count - 1) }
-            if let p = cursorPath, let (c, _) = locate(p) {
+            // A card in a column that just folded is hidden: move on.
+            if let p = cursorPath, let (c, _) = locate(p), !columns[c].collapsed {
                 boardCol = c
+                // The focused card may have changed column (H/L moved its
+                // status, a reload): it is that column's last focused card.
+                remember()
                 return
             }
             // first non-empty column from the current one
@@ -1051,6 +1058,11 @@ public final class P2ViewModel {
         rebuild()
     }
 
+    /// Opens a folded backlog column, folds an open one (a click on the
+    /// strip or on the open column's header, like the web). While a `/`
+    /// filter lasts, a backlog column with matches stays open whatever the
+    /// toggle says (LUMI-166). A cursor inside the folded column moves to
+    /// the first open column with cards.
     public func toggleBacklogColumn() {
         expandedBacklog.toggle()
         rebuild()

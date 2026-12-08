@@ -1,6 +1,23 @@
 {
   "sourceLanguage": "en",
   "strings": {
+    "projects2.board.collapse_backlog": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide the backlog"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ocultar o backlog"
+          }
+        }
+      }
+    },
     "projects2.board.expand_backlog": {
       "extractionState": "manual",
       "localizations": {
