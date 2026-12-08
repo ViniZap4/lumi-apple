@@ -56,29 +56,42 @@ struct P2BoardNavTests {
         return vm
     }
 
-    @Test("landing row is the desired height clamped to the column")
-    func landing() {
-        #expect(P2ViewModel.landingRow(desired: 2, count: 5) == 2)
-        #expect(P2ViewModel.landingRow(desired: 4, count: 2) == 1)
-        #expect(P2ViewModel.landingRow(desired: 0, count: 3) == 0)
+    @Test("landing: the remembered card if still there, else the index clamped")
+    func landing() async throws {
+        let vm = try await Self.board()
+        let rows = try #require(vm.columns.first { $0.rows.count >= 2 }).rows
+        #expect(P2ViewModel.landingPath(remembered: rows[0].path, rows: rows, fromIndex: 1) == rows[0].path)
+        #expect(P2ViewModel.landingPath(remembered: "gone.md", rows: rows, fromIndex: 99) == rows[rows.count - 1].path)
+        #expect(P2ViewModel.landingPath(remembered: nil, rows: rows, fromIndex: 0) == rows[0].path)
+        #expect(P2ViewModel.landingPath(remembered: nil, rows: [], fromIndex: 0) == nil)
     }
 
-    @Test("h/l land on the same height, not the first card, and coming back restores it")
-    func sameHeight() async throws {
+    @Test("each column remembers its last focused card across h/l")
+    func perColumnMemory() async throws {
         let vm = try await Self.board()
-        let cols = vm.columns.enumerated().filter { !$0.element.collapsed && $0.element.rows.count >= 2 }.map(\.offset)
-        let first = try #require(cols.first)
-        let next = try #require(vm.columns.indices.first { $0 > first && !vm.columns[$0].collapsed && vm.columns[$0].rows.count >= 2 })
-        // every column between must be non-empty for a single l to reach it; walk there with l
-        vm.click(vm.columns[first].rows[0].path)
+        func id(_ n: String) -> Int { vm.columns.firstIndex { $0.id == n }! }
+        let todo = id("todo"), done = id("done")
+        let rt = vm.columns[todo].rows, rd = vm.columns[done].rows
+        vm.click(rd[1].path)                                  // done: 2nd card
+        for _ in 0..<3 { _ = vm.handleKey("h") }
+        #expect(vm.boardCol == todo)
+        #expect(vm.cursorPath == rt[0].path, "todo unvisited: index of the 1-card review column, not the sticky row")
         _ = vm.handleKey("j")
-        #expect(vm.cursorPath == vm.columns[first].rows[1].path)
-        var guardN = 0
-        while vm.boardCol != next, guardN < 12 { _ = vm.handleKey("l"); guardN += 1 }
-        #expect(vm.boardCol == next)
-        #expect(vm.cursorPath == vm.columns[next].rows[1].path, "second card, not the first")
-        while vm.boardCol != first, guardN < 24 { _ = vm.handleKey("h"); guardN += 1 }
-        #expect(vm.cursorPath == vm.columns[first].rows[1].path)
+        #expect(vm.cursorPath == rt[1].path)
+        for _ in 0..<3 { _ = vm.handleKey("l") }
+        #expect(vm.cursorPath == rd[1].path, "done returns to the card last focused there")
+        _ = vm.handleKey("k")                                 // done[0]
+        for _ in 0..<3 { _ = vm.handleKey("h") }
+        #expect(vm.cursorPath == rt[1].path, "todo returns to its last card")
+        _ = vm.handleKey("g"); _ = vm.handleKey("g")          // todo[0] remembered
+        for _ in 0..<3 { _ = vm.handleKey("l") }
+        for _ in 0..<3 { _ = vm.handleKey("h") }
+        #expect(vm.cursorPath == rt[0].path, "gg updates the memory")
+        // the remembered card leaves the column: fall back to the index
+        vm.columnMemory[vm.columns[done].id] = "gone.md"
+        vm.click(rt[1].path)
+        for _ in 0..<3 { _ = vm.handleKey("l") }
+        #expect(vm.cursorPath == rd[0].path)
     }
 
     @Test("a / filter opens the collapsed backlog column and the cursor reaches its matches")
@@ -98,3 +111,4 @@ struct P2BoardNavTests {
         #expect(vm.columns[b].collapsed)
     }
 }
+

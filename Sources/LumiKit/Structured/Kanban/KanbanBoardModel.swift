@@ -398,24 +398,28 @@ public final class KanbanBoardModel {
     @ObservationIgnored public var todayProvider: () -> String = { KanbanCardMeta.today() }
     var readOnlyNotice: String { readOnly ? L("board.notice.reading") : L("board.notice.read_only") }
 
-    /// The card height the user chose (j/k/click): h/l land on it in the
-    /// next lane, clamped, and coming back restores it (LUMI-221).
-    @ObservationIgnored var desiredCard = 0
+    /// Per-lane focus memory (lane id -> card id), for the board view's
+    /// lifetime: h/l return to the card last focused in a visited lane,
+    /// else land on the same index, clamped (LUMI-221).
+    @ObservationIgnored var laneMemory: [String: String] = [:]
 
-    /// A cursor move from the keyboard: h/l keep the height the user chose
-    /// (not the clamped one of the lane just left).
+    /// A cursor move from the keyboard: h/l restore the remembered card.
     func keyCursor(_ c: KanbanCursor) {
         var c = c
-        let moved = c.lane != cur.lane
-        if moved { c.card = desiredCard }
-        let keep = desiredCard
+        if c.lane != cur.lane, lanes.indices.contains(c.lane) {
+            let cards = lanes[c.lane].cards
+            if let id = laneMemory[lanes[c.lane].id], let i = cards.firstIndex(where: { $0.id == id }) {
+                c.card = i
+            } else {
+                c.card = max(0, cur.card)
+            }
+        }
         setCursor(c)
-        if moved { desiredCard = keep }
     }
 
     public func setCursor(_ c: KanbanCursor) {
         let cl = clampKanbanCursor(c, shape)
-        if cl.card >= 0 { desiredCard = cl.card }
+        if cl.card >= 0 { laneMemory[lanes[cl.lane].id] = lanes[cl.lane].cards[cl.card].id }
         cursor = cl
         focusKey = cl.card >= 0 ? lanes[cl.lane].cards[cl.card].id : nil
         // An open detail panel follows the keyboard cursor.

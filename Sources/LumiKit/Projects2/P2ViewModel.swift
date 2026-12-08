@@ -358,13 +358,22 @@ public final class P2ViewModel {
         return cols
     }
 
-    /// The row the user last chose on purpose (j/k/gg/G/click): h/l land
-    /// on the same height in the next column, clamped to its length, and
-    /// coming back restores it (LUMI-221).
-    @ObservationIgnored var desiredRow: Int?
+    /// Per-column focus memory (column id -> card path), for the board
+    /// view's lifetime: h/l return to the card last focused in a visited
+    /// column, else land on the same index, clamped (LUMI-221).
+    @ObservationIgnored var columnMemory: [String: String] = [:]
 
-    /// Where h/l land: the card at the desired height, clamped.
-    static func landingRow(desired: Int, count: Int) -> Int { max(0, min(desired, count - 1)) }
+    /// Where h/l land: the remembered card if it is still in the column,
+    /// else the card at the current index, clamped.
+    static func landingPath(remembered: String?, rows: [P2Row], fromIndex: Int) -> String? {
+        if let r = remembered, rows.contains(where: { $0.path == r }) { return r }
+        guard !rows.isEmpty else { return nil }
+        return rows[max(0, min(fromIndex, rows.count - 1))].path
+    }
+
+    private func remember() {
+        if view == .board, let p = cursorPath, let (c, _) = locate(p) { columnMemory[columns[c].id] = p }
+    }
 
     @ObservationIgnored var expandedBacklog = false
 
@@ -412,7 +421,7 @@ public final class P2ViewModel {
             let i = cursorPath.flatMap { p in col.rows.firstIndex { $0.path == p } } ?? 0
             let j = min(max(0, i + n), col.rows.count - 1)
             cursorPath = col.rows[j].path
-            desiredRow = j
+            remember()
             return
         }
         let rows = selectableRows()
@@ -427,7 +436,7 @@ public final class P2ViewModel {
             guard columns.indices.contains(boardCol) else { return }
             let rows = columns[boardCol].rows
             cursorPath = (top ? rows.first : rows.last)?.path ?? cursorPath
-            if !rows.isEmpty { desiredRow = top ? 0 : rows.count - 1 }
+            remember()
             return
         }
         let rows = selectableRows()
@@ -437,7 +446,8 @@ public final class P2ViewModel {
     func moveColumn(_ d: Int) {
         guard view == .board, !columns.isEmpty else { return }
         var c = boardCol
-        let desired = desiredRow ?? cursorPath.flatMap { locate($0)?.row } ?? 0
+        remember()
+        let fromIndex = cursorPath.flatMap { locate($0)?.row } ?? 0
         for _ in 0..<columns.count {
             c = min(max(0, c + d), columns.count - 1)
             if c == boardCol { break }
@@ -451,8 +461,8 @@ public final class P2ViewModel {
         }
         boardCol = c
         let rows = columns[c].rows
-        cursorPath = rows.isEmpty ? nil : rows[Self.landingRow(desired: desired, count: rows.count)].path
-        desiredRow = desired
+        cursorPath = Self.landingPath(remembered: columnMemory[columns[c].id], rows: rows, fromIndex: fromIndex)
+        remember()
     }
 
     // MARK: keys
@@ -1033,7 +1043,7 @@ public final class P2ViewModel {
 
     public func click(_ path: String) {
         cursorPath = path
-        if view == .board, let (c, r) = locate(path) { boardCol = c; desiredRow = r }
+        if view == .board, let (c, _) = locate(path) { boardCol = c; remember() }
     }
 
     public func toggleGroup(_ id: String) {
