@@ -111,6 +111,7 @@ struct P2ProjectPane: View {
             }
         }
         let m = P2ViewModel(backend: backend, scope: path, loader: loader)
+        if case .local = book.source { m.commentAuthor = QVLocalAuthor.name() } else { m.commentAuthor = me }
         if let (v, g) = appState.p2SavedState(leaf) { m.view = v == .roadmap ? .list : v; m.group = g }
         // The display is remembered per project, per device (SPEC-NAVEGACAO §2).
         m.displayMemory = ProjectDisplayMemory(book: appState.openBook?.id ?? "", project: path)
@@ -132,6 +133,11 @@ struct P2ProjectPane: View {
             }
         }
         m.onCopyLink = { [weak appState] p in appState?.copyProjectLink(p) }
+        // Bound books: projects, the overview and issues get their kind
+        // icons from the index the view already loaded (LUMI-273).
+        if case .remote = book.source, !book.isForeign {
+            m.onLoaded = { [weak appState] b in appState?.learnKindMetas(KindLearning.metas(book: b)) }
+        }
         m.onReplay = { [weak appState] toks in appState?.replayKeysToShell(toks) }
         m.onWrote = { [weak appState] in
             guard let appState else { return }

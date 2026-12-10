@@ -70,27 +70,29 @@ extension Ops {
     }
 
     static func planTaskSetStatus(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {
-        let a = try OpArgs(raw, ["task"] + StatusArgs.keys)
+        let a = try OpArgs(raw, ["task", "follow"] + StatusArgs.keys)
         let task = try LineAddr.decode(try a.obj("task", ["id", "h", "n"]))
         let sa = try StatusArgs(a)
+        let follow = try followArg(a)
         try needMarkdown(ctx)
         let ls = scanMarkdown(text)
         let i = try resolveLine(text, ls, task, isTask, ctx)
         let (sym, mod) = try sa.target(ctx.statuses, ls[i].status)
-        return try planTaskStatusChange(text, ls, i, sym, mod, ctx)
+        return try withTaskFollow(text, ls, i, ctx, follow, try planTaskStatusChange(text, ls, i, sym, mod, ctx))
     }
 
     static func planCardSetStatus(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {
-        let a = try OpArgs(raw, ["card"] + StatusArgs.keys)
+        let a = try OpArgs(raw, ["card", "follow"] + StatusArgs.keys)
         let addr = try CardAddr.decode(a.raw("card"), "card")
         let sa = try StatusArgs(a)
+        let follow = try followArg(a)
         let b = try needBoard(text, ctx)
         let c = try resolveCard(b, ctx, addr)
         let set = ctx.statuses
         var cur: GS = " "
         if c.hasCheckbox { cur = c.status }
         let (sym, mod) = try sa.target(set, cur)
-        return planCardStatusChange(b, c, sym, mod, ctx)
+        return withCardFollow(text, b, c, ctx, follow, planCardStatusChange(b, c, sym, mod, ctx))
     }
 
     /// Set a card's status (a card without a checkbox gets

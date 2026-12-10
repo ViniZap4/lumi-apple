@@ -300,7 +300,7 @@ public struct StructuredNoteView: View {
         .onChange(of: readOnly) { _, r in state.readOnly = r }
         // Switch preview → live when the first SyncStep2 lands.
         .onChange(of: state.isLive) { _, _ in state.adopt() }
-        .onChange(of: notes) { _, n in state.canvas?.notes = n }
+        .onChange(of: notes) { _, n in state.canvas?.notes = n; state.kanban?.notes = n }
         .onChange(of: meta) { _, m in state.kanban?.externalMeta = m?.jv }
         .onChange(of: projectRevision) { _, _ in state.kanban?.project = project }
     }
@@ -331,6 +331,9 @@ public struct StructuredNoteView: View {
         if let k = state.kanban {
             k.externalMeta = meta?.jv
             k.onMetaPatch = onMetaPatch
+            // the card panel's supporting notes (SPEC-QUADRO-VIVO §11)
+            k.notes = notes
+            k.onOpenNote = { path, split in openLink(path, split ? .split : .current) }
         }
         guard let c = state.canvas else { return }
         c.notes = notes

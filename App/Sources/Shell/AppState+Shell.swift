@@ -452,6 +452,7 @@ extension AppState {
             ex.setShowHidden(preferences.explorerShowHidden)
             showToast(preferences.explorerShowHidden ? L("explorer.toast.showing_hidden") : L("explorer.toast.hiding_hidden"))
         case .togglePreview: preferences.explorerShowPreview.toggle()
+        case .folderStyle: openFolderStyle()
         case .refresh: refreshBook()
         case .edit:
             if let cur = ex.nav.current, cur.kind == .note { open(cur, edit: true) }

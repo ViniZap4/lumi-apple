@@ -369,6 +369,29 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
             self, selector: #selector(faviconsChanged),
             name: FaviconCenter.didLoad, object: nil
         )
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(linkKindsChanged),
+            name: MarkdownLinkKinds.didChange, object: nil
+        )
+    }
+
+    /// The kind index learned kinds (SPEC-CORES-TIPOS §8.3): redraw the
+    /// kind icons in place. Fixed boxes: a few characters re-lay out.
+    @objc private func linkKindsChanged(_ note: Notification) {
+        guard let storage = textView.textStorage, storage.length > 0,
+              let tlm = textView.textLayoutManager, let content = tlm.textContentManager else { return }
+        var hit = false
+        storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard value is LinkKindAttachment,
+                  let start = content.location(content.documentRange.location, offsetBy: range.location),
+                  let end = content.location(start, offsetBy: range.length),
+                  let r = NSTextRange(location: start, end: end) else { return }
+            tlm.invalidateLayout(for: r)
+            hit = true
+        }
+        guard hit else { return }
+        tlm.textViewportLayoutController.layoutViewport()
+        textView.needsDisplay = true
     }
 
     /// A site icon arrived (or the source / setting changed): redraw the

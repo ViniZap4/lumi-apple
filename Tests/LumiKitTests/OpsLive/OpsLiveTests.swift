@@ -123,12 +123,12 @@ struct OpsLiveAddressTests {
     func readerToggle() throws {
         let src = "# T\n\n- [ ] a\n- [ ] b\n"
         let edits = try #require(MarkdownTasks.toggleEdits(in: src, index: 1))
-        #expect(TextEdit.apply(edits, to: src) == "# T\n\n- [ ] a\n- [x] b\n")
+        #expect(TextEdit.apply(edits, to: src) == "# T\n\n- [ ] a\n- [/] b\n") // the click cycle (SPEC-QUADRO-VIVO §9.1)
     }
 
     @Test("sprint notes stamp ✅ today (inline frontmatter)")
     func sprintStamp() throws {
-        let src = "---\nlumi: sprint\n---\n- [ ] a\n"
+        let src = "---\nlumi: sprint\n---\n- [/] a\n"
         let edits = try #require(MarkdownTasks.toggleEdits(in: src, index: 0))
         let out = TextEdit.apply(edits, to: src)
         #expect(out.hasPrefix("---\nlumi: sprint\n---\n- [x] a ✅ "))
@@ -138,7 +138,7 @@ struct OpsLiveAddressTests {
     func blockquoteFallback() throws {
         let src = "> - [ ] citado\n"
         let edits = try #require(MarkdownTasks.toggleEdits(in: src, index: 0))
-        #expect(TextEdit.apply(edits, to: src) == "> - [x] citado\n")
+        #expect(TextEdit.apply(edits, to: src) == "> - [/] citado\n")
     }
 
     @Test("Live Preview task boxes use the planner too")

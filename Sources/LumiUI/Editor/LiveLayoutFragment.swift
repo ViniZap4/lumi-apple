@@ -202,6 +202,7 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
             let attributed = line.attributedString
             let range = line.characterRange
             guard range.length > 0, NSMaxRange(range) <= attributed.length else { continue }
+            drawLinkKinds(line, attributed: attributed, range: range, at: point, in: context)
             var seen = Set<Int>()
             attributed.enumerateAttribute(.lumiLiveMarker, in: range, options: []) { value, sub, _ in
                 guard let m = value as? LiveMarkerBox, !seen.contains(sub.location) else { return }
@@ -269,6 +270,30 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
         }
     }
 
+    /// Kind icons before internal links (SPEC-CORES-TIPOS §8.3), in the
+    /// kern their hidden opening bracket reserves, centred on the text's
+    /// cap height.
+    private func drawLinkKinds(_ line: NSTextLineFragment, attributed: NSAttributedString, range: NSRange,
+                               at point: CGPoint, in context: CGContext) {
+        attributed.enumerateAttribute(.lumiLinkKind, in: range, options: []) { value, sub, _ in
+            guard let box = value as? LiveLinkKindBox else { return }
+            let b = line.typographicBounds
+            let x = point.x + b.minX + line.locationForCharacter(at: sub.location).x
+            let next = NSMaxRange(sub) < attributed.length ? NSMaxRange(sub) : sub.location
+            let font = attributed.attribute(.font, at: next, effectiveRange: nil) as? MarkdownPlatformFont
+            let capHeight = font?.capHeight ?? 0.7 * box.side
+            let baseline = point.y + b.minY + line.glyphOrigin.y
+            let rect = CGRect(x: x, y: baseline - capHeight / 2 - box.side / 2, width: box.side, height: box.side)
+            #if canImport(AppKit)
+            let image = LinkKindIcon.image(box.icon, side: box.side, color: box.color)
+            NSGraphicsContext.saveGraphicsState()
+            NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+            image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            #endif
+        }
+    }
+
     /// Rect (view-local) of the task box drawn for the marker starting at
     /// `location`, for click handling.
     func taskBoxRect(forLocation location: Int, fragmentLocation: Int) -> CGRect? {
@@ -291,6 +316,7 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
 
     static func calloutSymbol(_ kind: String) -> String {
         switch kind {
+        case "comment": return "bubble.left"
         case "warning", "danger": return "exclamationmark.triangle"
         case "tip", "success": return "checkmark"
         case "question": return "questionmark.circle"

@@ -80,6 +80,8 @@ public struct PaneHeaderBar: View {
     var badge: String?
     /// Kind glyph before the title (doc / board / canvas).
     var icon: String?
+    /// The kind tone of `icon` (SPEC-CORES-TIPOS §6).
+    var iconTone: String?
     /// tmux-style zoom: the pane fills the note area.
     var zoomed: Bool
     /// Zoom / unzoom (button, double-click); nil hides the button.
@@ -90,13 +92,14 @@ public struct PaneHeaderBar: View {
     let onSelect: (NoteViewMode) -> Void
     let onClose: () -> Void
     @Environment(\.theme) private var theme
+    @Environment(\.kindTones) private var kindTones
     @State private var hoverClose = false
     @State private var hoverZoom = false
 
     let history: PaneHistoryButtons?
 
     public init(title: String, folder: String, views: [NoteViewMode], selection: NoteViewMode, canEdit: Bool,
-                focused: Bool, badge: String? = nil, icon: String? = nil, zoomed: Bool = false, onZoom: (() -> Void)? = nil,
+                focused: Bool, badge: String? = nil, icon: String? = nil, iconTone: String? = nil, zoomed: Bool = false, onZoom: (() -> Void)? = nil,
                 book: String? = nil, history: PaneHistoryButtons? = nil,
                 onSelect: @escaping (NoteViewMode) -> Void, onClose: @escaping () -> Void) {
         self.history = history
@@ -109,6 +112,7 @@ public struct PaneHeaderBar: View {
         self.focused = focused
         self.badge = badge
         self.icon = icon
+        self.iconTone = iconTone
         self.zoomed = zoomed
         self.onZoom = onZoom
         self.onSelect = onSelect
@@ -135,8 +139,8 @@ public struct PaneHeaderBar: View {
             if let history { PaneHistoryControl(history: history) }
             if let icon {
                 Image(systemName: icon)
-                    .font(.system(size: 10))
-                    .foregroundStyle(theme.textDim)
+                    .font(.system(size: 10, weight: iconTone.map { KindStyle.split($0).strong } == true ? .bold : .regular))
+                    .foregroundStyle(iconTone.map { $0 == "ink" || !kindTones ? theme.textDim : theme.toneIcon($0) } ?? theme.textDim)
             }
             Text(title)
                 .font(ShellFont.chromeBold)
@@ -373,13 +377,17 @@ public struct ExplorerRowLabel: View, Equatable {
     let isOpen: Bool
     let hidden: Bool
     var icon: String?
+    /// The kind tone of the icon (SPEC-CORES-TIPOS §6); nil = untoned.
+    var tone: String?
     @Environment(\.theme) private var theme
+    @Environment(\.kindTones) private var kindTones
     @Environment(\.lumiSlab) private var slab
     @Environment(\.lumiDensity) private var density
 
     public init(name: String, isFolder: Bool, count: Int, isCursor: Bool, active: Bool, isOpen: Bool, hidden: Bool,
-                icon: String? = nil) {
+                icon: String? = nil, tone: String? = nil) {
         self.icon = icon
+        self.tone = tone
         self.name = name
         self.isFolder = isFolder
         self.count = count
@@ -394,13 +402,14 @@ public struct ExplorerRowLabel: View, Equatable {
     nonisolated public static func == (a: Self, b: Self) -> Bool {
         a.name == b.name && a.isFolder == b.isFolder && a.count == b.count && a.isCursor == b.isCursor
             && a.active == b.active && a.isOpen == b.isOpen && a.hidden == b.hidden && a.icon == b.icon
+            && a.tone == b.tone
     }
 
     public var body: some View {
         HStack(spacing: 8) {
             Image(systemName: icon ?? (isFolder ? "folder" : "doc.text"))
-                .font(.system(size: 10.5))
-                .foregroundStyle(isCursor && active ? theme.primary : isFolder ? theme.secondary.opacity(0.9) : theme.ramp.ink3)
+                .font(.system(size: 10.5, weight: tone.map { KindStyle.split($0).strong } == true ? .bold : .regular))
+                .foregroundStyle(iconColor)
                 .frame(width: 14)
             Text(name)
                 .font(.system(size: density.rowFont - 0.5, weight: isFolder ? .medium : .regular, design: .monospaced))
@@ -425,6 +434,14 @@ public struct ExplorerRowLabel: View, Equatable {
                 cursorSlab
             }
         }
+    }
+
+    /// Only the icon is toned; an untoned (ink) icon keeps the quiet
+    /// row ink, lit by the cursor.
+    private var iconColor: Color {
+        if let tone, kindTones, tone != "ink" { return theme.toneIcon(tone) }
+        if isCursor && active { return theme.primary }
+        return isFolder && tone == nil ? theme.secondary.opacity(0.9) : theme.ramp.ink3
     }
 
     @ViewBuilder
@@ -590,6 +607,8 @@ public struct HoverCardView: View {
     public var notice: String?
     /// "Converter em link markdown" for the hovered wikilink (§3).
     public var onConvert: (() -> Void)?
+    /// The target's kind icon and tone (SPEC-CORES-TIPOS §6).
+    public var kindIcon: (icon: LumiIcon, tone: String)?
     @Environment(\.theme) private var theme
 
     public static let size = HoverPreview.cardSize
@@ -647,10 +666,14 @@ public struct HoverCardView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 5) {
                         // Per-type icon (SPEC-NAVEGACAO §6).
-                        Image(systemName: structured?.kind.symbol ?? LumiIcon.note.symbolName)
-                            .font(.system(size: 11))
-                            .foregroundStyle(theme.textDim)
-                            .accessibilityHidden(true)
+                        if let structured {
+                            Image(systemName: structured.kind.symbol)
+                                .font(.system(size: 11))
+                                .foregroundStyle(theme.textDim)
+                                .accessibilityHidden(true)
+                        } else {
+                            KindIconView(kindIcon?.icon ?? .note, tone: kindIcon?.tone, size: 11, ink: theme.textDim)
+                        }
                         Text(title)
                             .font(.system(size: 13, weight: .semibold))
                             .foregroundStyle(theme.text)

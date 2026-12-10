@@ -43,9 +43,24 @@ public struct P2Column: Identifiable, Equatable, Sendable {
     public var rows: [P2Row]
     public var collapsed: Bool
     public var other = false
+    /// The stage's tone (registry `tone`, else the category default; §2.3).
+    public var tone = "muted"
+    /// The status icon token (registry `icon`; "" = the category default).
+    public var icon = ""
+    /// The step (column of the flow board) this stage sits in.
+    public var step = 0
+    /// More than one stage shares the step (stacked sections).
+    public var stacked = false
     /// Backlog columns start collapsed and fold back from their header
     /// or their strip (web parity, LUMI-166).
-    public var collapsible: Bool { category == P2Category.backlog && !other }
+    public var collapsible: Bool { category == P2Category.backlog && !other && !stacked }
+}
+
+/// A step of the flow board (SPEC-QUADRO-VIVO §3): one column of stacked stages.
+public struct P2FlowStep: Identifiable, Equatable, Sendable {
+    public var id: String
+    /// Indices into `P2ViewModel.columns`, top to bottom.
+    public var stages: [Int]
 }
 
 public struct P2PickItem: Identifiable, Equatable, Sendable {
@@ -57,6 +72,8 @@ public struct P2PickItem: Identifiable, Equatable, Sendable {
 
 public struct P2Picker: Equatable, Sendable {
     public enum Kind: Equatable, Sendable { case status, type, projects, parent, cycle, release }
+    /// The flow-aware move picker (§4.3): `1`–`9` pick at once.
+    public var flow = false
     public var kind: Kind
     public var title: String
     public var items: [P2PickItem]
@@ -80,6 +97,10 @@ public enum P2Mode: Equatable, Sendable {
     case capture(child: Bool)
     case picker
     case confirmCancel(String)
+    /// The flow policy `confirm` (§4.1): "A → B não está no fluxo. Mover? y/n".
+    case confirmFlow(path: String, to: String)
+    /// The panel's comment composer owns the keys (§12).
+    case composer
 }
 
 /// The last command a key resolved to (tests, the legend).
@@ -125,12 +146,16 @@ public final class P2ViewModel {
     /// The filter bar's text while typing (committed on Enter).
     public var draft = ""
     public var capture = ""
-    public private(set) var mode: P2Mode = .normal
+    public internal(set) var mode: P2Mode = .normal
     public var picker: P2Picker?
     public private(set) var lines: [P2Line] = []
     public private(set) var columns: [P2Column] = []
-    public private(set) var cursorPath: String?
-    public private(set) var boardCol = 0
+    /// The flow board's steps (Quadro), each over `columns` indices.
+    public private(set) var steps: [P2FlowStep] = []
+    /// A return just happened in flow: the board runs its pulse once (§13).
+    public internal(set) var returnPulse: P2ReturnPulse?
+    public internal(set) var cursorPath: String?
+    public internal(set) var boardCol = 0
     public private(set) var selected: Set<String> = []
     public private(set) var selecting = false
     public private(set) var folded: Set<String> = []
@@ -155,6 +180,25 @@ public final class P2ViewModel {
     /// The keyboard is in the panel's body (j/k/Ctrl-d/Ctrl-u scroll it);
     /// false = on the property rows. `J`/`K` hop, `j` past the last row enters.
     public internal(set) var panelInBody = false
+    /// The panel's whole note text (tasks, comments) and what it derives.
+    public internal(set) var panelText = ""
+    public internal(set) var panelInfo = P2PanelInfo()
+    /// The secondary properties of the panel are shown (`z a`, "+N").
+    public internal(set) var panelPropsExpanded = false
+    /// Expanded resolved threads (by root id) and the raw-callout toggle.
+    public internal(set) var expandedThreads: Set<String> = []
+    public internal(set) var showRawComments = false
+    /// The comment composer: open, its draft, the reply target.
+    public var composerText = ""
+    public internal(set) var composerOpen = false
+    public internal(set) var replyTo: String?
+    /// The composer's text view has the keyboard.
+    public var composerFocused = false
+    @ObservationIgnored var drafts: [String: String] = [:]
+    /// Tests: the panel row kind the keymap sees (`state.row`).
+    @ObservationIgnored var keyRowOverride: String?
+    /// The local comment author (local books; bound books use the session).
+    @ObservationIgnored public var commentAuthor = ""
     /// Set by the panel view: scrolls the rendered body.
     @ObservationIgnored public var panelScroller: ((P2PanelScroll) -> Void)?
     /// The panel body's scroll view (an `NSScrollView`), for hint targets.
@@ -162,6 +206,8 @@ public final class P2ViewModel {
     @ObservationIgnored public var onDockChange: ((PanelDock) -> Void)?
     /// `Enter` / `o` / `e` in the panel: open the issue note fullscreen.
     @ObservationIgnored var panelLoad: Task<Void, Never>?
+    /// The projects index loaded (the host's kind index learns from it, LUMI-273).
+    @ObservationIgnored public var onLoaded: ((P2Book) -> Void)?
 
     /// Where the Issues display is remembered (per project, per device;
     /// SPEC-NAVEGACAO §2). nil = not remembered (tests).
@@ -239,6 +285,7 @@ public final class P2ViewModel {
         do {
             book = try await loader()
             loadError = nil
+            if let book { onLoaded?(book) }
         } catch {
             loadError = ProjectError.message(error, fallback: L("projects2.error.load"))
         }
@@ -343,8 +390,25 @@ public final class P2ViewModel {
 
     func buildColumns(_ rows: [P2Row]) -> [P2Column] {
         let reg = registry
-        var cols = reg.statuses.filter { $0.category != P2Category.canceled }.map {
-            P2Column(id: $0.id, label: $0.name, category: $0.category, rows: [], collapsed: $0.category == P2Category.backlog && !expandedBacklog)
+        // One column per step, stacked stages inside (SPEC-QUADRO-VIVO §2.1,
+        // §3); a registry without `step` is today's one column per status.
+        let flow = QVFlow.columns(reg.statuses)
+        var cols: [P2Column] = []
+        var stepList: [P2FlowStep] = []
+        for (si, ids) in flow.enumerated() {
+            var idx: [Int] = []
+            for id in ids {
+                guard let st = reg.statuses.first(where: { $0.id == id }) else { continue }
+                var c = P2Column(id: st.id, label: st.name, category: st.category, rows: [], collapsed: false)
+                c.tone = Self.stageTone(st)
+                c.icon = st.icon
+                c.step = si
+                c.stacked = ids.count > 1
+                c.collapsed = c.collapsible && !expandedBacklog
+                idx.append(cols.count)
+                cols.append(c)
+            }
+            if !idx.isEmpty { stepList.append(P2FlowStep(id: cols[idx[0]].id, stages: idx)) }
         }
         var other = P2Column(id: "~other", label: L("projects2.group.other"), category: P2Category.todo, rows: [], collapsed: false, other: true)
         for r in rows {
@@ -352,13 +416,30 @@ public final class P2ViewModel {
             if s?.category == P2Category.canceled { continue }
             if let s, let i = cols.firstIndex(where: { $0.id == s.id }) { cols[i].rows.append(r) } else { other.rows.append(r) }
         }
-        if !other.rows.isEmpty { cols.append(other) }
+        if !other.rows.isEmpty {
+            other.step = stepList.count
+            stepList.append(P2FlowStep(id: other.id, stages: [cols.count]))
+            cols.append(other)
+        }
         // A `/` filter must find backlog issues too: a collapsed column
         // with matches opens while the filter lasts (LUMI-166).
         if !query.isEmpty {
             for i in cols.indices where cols[i].collapsed && !cols[i].rows.isEmpty { cols[i].collapsed = false }
         }
+        steps = stepList
         return cols
+    }
+
+    /// A stage's tone: the registry's stored tone (never hex), else the
+    /// category default (§2.3).
+    public static func stageTone(_ s: P2Status) -> String {
+        let t = s.tone.trimmingCharacters(in: .whitespaces)
+        if !t.isEmpty, !t.hasPrefix("#"), KindStyle.validTone(t) { return t }
+        switch s.category {
+        case P2Category.active: return "accent"
+        case P2Category.done: return "success"
+        default: return "muted"
+        }
     }
 
     /// Per-column focus memory (column id -> card path), for the board
@@ -375,7 +456,21 @@ public final class P2ViewModel {
     }
 
     private func remember() {
-        if view == .board, let p = cursorPath, let (c, _) = locate(p) { columnMemory[columns[c].id] = p }
+        if view == .board, let p = cursorPath, let (c, _) = locate(p), let st = stepIndex(ofColumn: c) { columnMemory[steps[st].id] = p }
+    }
+
+    /// The step holding column `c`.
+    public func stepIndex(ofColumn c: Int) -> Int? { steps.firstIndex { $0.stages.contains(c) } }
+
+    /// The stops of a step for j/k (§12): its cards top to bottom through
+    /// the stacked stages; an empty stage is one stop (no card).
+    func stops(step st: Int) -> [(col: Int, path: String?)] {
+        guard steps.indices.contains(st) else { return [] }
+        var out: [(Int, String?)] = []
+        for c in steps[st].stages where columns.indices.contains(c) && !columns[c].collapsed {
+            if columns[c].rows.isEmpty { out.append((c, nil)) } else { out += columns[c].rows.map { (c, $0.path) } }
+        }
+        return out
     }
 
     @ObservationIgnored var expandedBacklog = false
@@ -385,6 +480,8 @@ public final class P2ViewModel {
         if view == .board {
             if boardCol >= columns.count { boardCol = max(0, columns.count - 1) }
             // A card in a column that just folded is hidden: move on.
+            if cursorPath == nil, columns.indices.contains(boardCol), columns[boardCol].rows.isEmpty, !columns[boardCol].collapsed,
+               columns[boardCol].stacked { return }   // resting on an empty stacked stage
             if let p = cursorPath, let (c, _) = locate(p), !columns[c].collapsed {
                 boardCol = c
                 // The focused card may have changed column (H/L moved its
@@ -422,12 +519,13 @@ public final class P2ViewModel {
 
     public func moveCursor(_ n: Int) {
         if view == .board {
-            guard columns.indices.contains(boardCol) else { return }
-            let col = columns[boardCol]
-            guard !col.rows.isEmpty, !col.collapsed else { return }
-            let i = cursorPath.flatMap { p in col.rows.firstIndex { $0.path == p } } ?? 0
-            let j = min(max(0, i + n), col.rows.count - 1)
-            cursorPath = col.rows[j].path
+            guard let st = stepIndex(ofColumn: boardCol) else { return }
+            let all = stops(step: st)
+            guard !all.isEmpty else { return }
+            let i = all.firstIndex { cursorPath != nil ? $0.path == cursorPath : $0.col == boardCol } ?? 0
+            let j = min(max(0, i + n), all.count - 1)
+            boardCol = all[j].col
+            cursorPath = all[j].path
             remember()
             return
         }
@@ -440,9 +538,11 @@ public final class P2ViewModel {
 
     func cursorTo(top: Bool) {
         if view == .board {
-            guard columns.indices.contains(boardCol) else { return }
-            let rows = columns[boardCol].rows
-            cursorPath = (top ? rows.first : rows.last)?.path ?? cursorPath
+            guard let st = stepIndex(ofColumn: boardCol) else { return }
+            let all = stops(step: st)
+            guard let s = top ? all.first : all.last else { return }
+            boardCol = s.col
+            cursorPath = s.path
             remember()
             return
         }
@@ -451,24 +551,30 @@ public final class P2ViewModel {
     }
 
     func moveColumn(_ d: Int) {
-        guard view == .board, !columns.isEmpty else { return }
-        var c = boardCol
+        guard view == .board, !steps.isEmpty else { return }
+        let from = stepIndex(ofColumn: boardCol) ?? 0
         remember()
-        let fromIndex = cursorPath.flatMap { locate($0)?.row } ?? 0
-        for _ in 0..<columns.count {
-            c = min(max(0, c + d), columns.count - 1)
-            if c == boardCol { break }
-            if columns[c].collapsed {
+        var st = from
+        for _ in 0..<steps.count {
+            st = min(max(0, st + d), steps.count - 1)
+            if st == from { break }
+            if steps[st].stages.contains(where: { columns[$0].collapsed }) {
                 // the backlog column opens on arrival
                 expandedBacklog = true
                 rebuild()
             }
-            if !columns[c].rows.isEmpty { break }
-            if c == 0 || c == columns.count - 1 { break }
+            if steps[st].stages.contains(where: { !columns[$0].rows.isEmpty }) { break }
+            if st == 0 || st == steps.count - 1 { break }
         }
-        boardCol = c
-        let rows = columns[c].rows
-        cursorPath = Self.landingPath(remembered: columnMemory[columns[c].id], rows: rows, fromIndex: fromIndex)
+        guard st != from || d == 0 else { return }
+        // per-step memory by card id, else the first stage with a card, its
+        // first card, else the step's first stage (an empty stop) (§12)
+        let all = stops(step: st)
+        if let m = columnMemory[steps[st].id], let hit = all.first(where: { $0.path == m }) {
+            boardCol = hit.col; cursorPath = hit.path
+        } else if let hit = all.first(where: { $0.path != nil }) ?? all.first {
+            boardCol = hit.col; cursorPath = hit.path
+        }
         remember()
     }
 
@@ -478,7 +584,7 @@ public final class P2ViewModel {
     /// keymap vectors run this) and remember it as the last command.
     @discardableResult
     public func resolve(_ tok: String) -> P2KeyResult? {
-        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused)
+        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, composer: mode == .composer)
         lastCommand = P2LastCommand(id: r?.command, args: r?.args ?? [:], pending: r?.pending ?? "")
         return r
     }
@@ -500,6 +606,16 @@ public final class P2ViewModel {
             if tok == "y" || tok == "<CR>" { runCancel(path) }
             mode = .normal
             return true
+        case let .confirmFlow(path, to):
+            mode = .normal
+            if tok == "y" || tok == "<CR>" { confirmFlowMove(path, to) }
+            return true
+        case .composer:
+            // every key is text while the composer has the keyboard (§12);
+            // only comment.send and Esc act
+            if tok == "<D-CR>" { sendComment(); return true }
+            if tok == "<Esc>" { leaveComposer(); return true }
+            return false
         case .normal: break
         }
         if showReports {
@@ -507,14 +623,29 @@ public final class P2ViewModel {
             return true
         }
         let held = keymap.held
-        let res = keymap.feed(tok, tab: view, ownedOnly: true, panel: panelOpen, inPanel: panelFocused)
+        let res = keymap.feed(tok, tab: view, ownedOnly: true, panel: panelOpen, inPanel: panelFocused, row: panelRowKind)
         lastCommand = P2LastCommand(id: res?.command, args: res?.args ?? [:], pending: res?.pending ?? "")
         guard let res else {
             if tok == "<Esc>" { return clearTransient() }
             if !held.isEmpty { onReplay?(held + [tok]); return true }
             return false
         }
-        if res.command == "pending" { return true }
+        if res.command == "pending" {
+            if !keymap.tabDigit.isEmpty {
+                let d = keymap.tabDigit
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(P2Keymap.chordTimeoutMs))
+                    guard let self, self.keymap.tabDigit == d, let r = self.keymap.takeTab() else { return }
+                    _ = self.run(r)
+                }
+            }
+            return true
+        }
+        if res.command == "cursor.left" || res.command == "cursor.right", argInt(res, "n") > 1, view == .board {
+            moveColumn((res.command == "cursor.left" ? -1 : 1) * argInt(res, "n"))
+            syncPanel()
+            return true
+        }
         let handled = run(res)
         syncPanel()   // an open panel follows the cursor
         return handled
@@ -543,9 +674,11 @@ public final class P2ViewModel {
         case "cursor.up": if panelFocused { panelMove(-max(1, argInt(r, "n"))) } else { moveCursor(-max(1, argInt(r, "n"))) }
         case "cursor.top": if panelFocused { panelEdge(top: true) } else { cursorTo(top: true) }
         case "cursor.bottom": if panelFocused { panelEdge(top: false) } else { cursorTo(top: false) }
-        case "scroll.half": if panelFocused { panelScroller?(.half(argInt(r, "n"))) } else { moveCursor(argInt(r, "n") * 10) }
-        case "panel.body": panelInBody = true
-        case "panel.fields": panelInBody = false
+        case "scroll.half": if panelFocused { panelMove(argInt(r, "n") * 5) } else { moveCursor(argInt(r, "n") * 10) }
+        case "panel.body": panelJump(body: true)
+        case "panel.fields": panelJump(body: false)
+        case "panel.props.toggle": togglePanelProps()
+        case "panel.flow.go": panelFlowGo()
         case "cursor.left": left()
         case "cursor.right": right()
         case "explorer.filter": beginFilter()
@@ -570,7 +703,16 @@ public final class P2ViewModel {
         case "board.card.move": cardMove(argStr(r, "dir"))
         case "project.item.open": openRow(split: argStr(r, "split") != "none")
         case "project.item.toggle": toggleDone()
-        case "task.status.pick": openPicker(.status)
+        case "card.advance": cardAdvance()
+        case "task.cancel": if panelFocused, panelRowKind == "task" { panelTaskCancel() } else { cardCancelTask() }
+        case "task.cycle": panelTaskCycle()
+        case "task.recurrence.edit": onFlash?(L("projects2.flow.recurrence_soon"), false, nil)
+        case "comment.new": commentNew()
+        case "comment.reply": commentReply()
+        case "comment.resolve.toggle": commentResolveToggle()
+        case "comment.expand": commentExpand()
+        case "comment.send": sendComment()
+        case "task.status.pick": openFlowPicker()
         case "issue.type": openPicker(.type)
         case "issue.projects": openPicker(.projects)
         case "issue.parent":
@@ -789,6 +931,12 @@ public final class P2ViewModel {
         let rows = targets
         guard !rows.isEmpty else { return }
         let reg = registry
+        if rows.count == 1, let r = rows.first,
+           let to = P2Category.isClosed(r.category) ? reg.first(of: P2Category.todo) : reg.first(of: P2Category.done) {
+            // a status change a gesture makes obeys the flow policy (§4.1)
+            flowStatusChange(r, to: to.id)
+            return
+        }
         var calls: [ProjectVerbCall] = []
         for r in rows {
             let to = P2Category.isClosed(r.category) ? reg.first(of: P2Category.todo) : reg.first(of: P2Category.done)
@@ -797,37 +945,6 @@ public final class P2ViewModel {
         finishSelection()
         let closing = rows.first.map { !P2Category.isClosed($0.category) } ?? true
         Task { await write(calls, L(closing ? "projects2.toast.done" : "projects2.toast.reopened", rows.count == 1 ? rows[0].key : "\(rows.count)")) }
-    }
-
-    func cardMove(_ dir: String) {
-        guard let r = selectedRow else { return }
-        let reg = registry
-        switch dir {
-        case "left", "right":
-            // change status: the neighbouring column (Quadro) or registry status (Lista)
-            let order: [P2Status]
-            if view == .board { order = columns.compactMap { c in reg.statuses.first { $0.id == c.id } } } else { order = reg.statuses.filter { $0.category != P2Category.canceled } }
-            guard let i = order.firstIndex(where: { $0.id == reg.status(r.status)?.id }) else { return }
-            let j = dir == "left" ? i - 1 : i + 1
-            guard order.indices.contains(j) else { return }
-            let rows = targets
-            let calls = moveStatusCalls(rows, status: order[j].id)
-            finishSelection()
-            Task { await write(calls, L("projects2.toast.moved", order[j].name)) }
-        default:
-            // reorder one place: before the previous / after the next neighbour of the same group
-            let sibs = siblings(of: r)
-            guard let i = sibs.firstIndex(where: { $0.path == r.path }) else { return }
-            if dir == "up" {
-                guard i > 0 else { return }
-                let c = call("issue.move", [("issue", .str(GS(r.path))), ("before", .str(GS(sibs[i - 1].path)))])
-                Task { await write([c], L("projects2.toast.reordered"), select: r.path) }
-            } else {
-                guard i + 1 < sibs.count else { return }
-                let c = call("issue.move", [("issue", .str(GS(r.path))), ("after", .str(GS(sibs[i + 1].path)))])
-                Task { await write([c], L("projects2.toast.reordered"), select: r.path) }
-            }
-        }
     }
 
     /// The rows next to `r` in its group (Lista) or column (Quadro).
@@ -961,6 +1078,13 @@ public final class P2ViewModel {
             picker = p
             return true
         }
+        if p.flow, tok.count == 1, let d = Int(tok), (1...9).contains(d) {
+            guard d <= n else { return true }
+            p.cursor = d - 1
+            picker = p
+            commitPicker()
+            return true
+        }
         switch tok {
         case "j", "<Down>": p.cursor = min(max(0, n - 1), p.cursor + 1)
         case "k", "<Up>": p.cursor = max(0, p.cursor - 1)
@@ -995,6 +1119,11 @@ public final class P2ViewModel {
         switch p.kind {
         case .status:
             let s = p.visible[p.cursor]
+            if p.flow, rows.count == 1 {
+                finishSelection()
+                flowStatusChange(rows[0], to: s.id)
+                return
+            }
             calls = moveStatusCalls(rows, status: s.id)
             text = L("projects2.toast.moved", s.label)
         case .type:

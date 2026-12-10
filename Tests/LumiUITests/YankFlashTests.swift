@@ -76,8 +76,9 @@ struct YankFlashTests {
         let sync = SplitScrollSync()
         sync.attach(editor: c)
         #expect(sync.toggleTask(1))
-        #expect(doc.localOps.last == [TextEdit(location: 13, length: 1, replacement: "x")])
-        #expect(doc.text == "- [ ] one\n- [x] two")
+        // Default click cycle `[ ] → [/] → [x]` (SPEC-QUADRO-VIVO §9.1, spec/vectors/taskstatus).
+        #expect(doc.localOps.last == [TextEdit(location: 13, length: 1, replacement: "/")])
+        #expect(doc.text == "- [ ] one\n- [/] two")
         #expect(s.storage as String == doc.text)
         #expect(c.buffer.cursor == before)
     }

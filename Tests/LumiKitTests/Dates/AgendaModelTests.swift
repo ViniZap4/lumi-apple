@@ -143,9 +143,15 @@ struct BoardReadingKeysTests {
         let m = KanbanBoardModel(doc: MemoryLiveText(Self.board))
         m.readOnly = true
         m.setCursor(KanbanCursor(lane: 0, card: 1))
-        #expect(!m.handleKey(StructuredKey("K", shift: true)))
+        // SPEC-KEYMAP E17 (LUMI-259): `K` moves a focused writable card up;
+        // with no card focused it stays with the shell (hover card).
+        #expect(m.handleKey(StructuredKey("K", shift: true)))
+        #expect(m.lanes[0].cards.map(\.meta.title) == ["dois", "um"])
         #expect(m.handleKey(StructuredKey("L", shift: true)))
         #expect(m.lanes[1].cards.count == 2)
+        let empty = KanbanBoardModel(doc: MemoryLiveText("---\nkanban-plugin: board\n---\n\n## A\n"))
+        empty.readOnly = true
+        #expect(!empty.handleKey(StructuredKey("K", shift: true)))
     }
 
     @Test("card titles hide reminders and rules; the meta carries them")

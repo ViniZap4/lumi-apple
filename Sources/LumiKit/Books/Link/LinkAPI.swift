@@ -151,6 +151,8 @@ public protocol LinkAPI: Sendable {
     func uploadFile(vaultID: String, path: String, data: Data, createOnly: Bool) async throws(LinkAPIError)
     /// `max_file_mb` of `GET /api/info`; 0 when unknown.
     func maxFileMB() async -> Int
+    /// `PATCH /api/vaults/:vault/settings` with a JSON map (`vault.manage`).
+    func patchSettings(vaultID: String, body: Data) async throws(LinkAPIError)
 }
 
 /// `LinkAPI` over the account's `LumiAPIClient` (REST + attachments).
@@ -214,6 +216,22 @@ public struct LumiLinkAPI: LinkAPI {
         let c = try await attachments(vaultID)
         guard let mime = AttachmentKind.mime(for: path) else { throw .http(status: 415, retryAfter: nil, code: nil) }
         do { _ = try await c.put(path, data: data, mime: mime, create: createOnly) } catch { throw Self.map(error) }
+    }
+
+    public func patchSettings(vaultID: String, body: Data) async throws(LinkAPIError) {
+        let raw: RawJSONResponse
+        do {
+            raw = try await client.rawJSON(method: "PATCH", path: "/api/vaults/\(vaultID.lowercased())/settings", body: body)
+        } catch {
+            switch error {
+            case .unauthorized: throw .unauthorized
+            default: throw .network(error.localizedDescription)
+            }
+        }
+        guard (200..<300).contains(raw.status) else {
+            let code = (try? JSONDecoder().decode([String: String].self, from: raw.body))?["error"]
+            throw .http(status: raw.status, retryAfter: nil, code: code)
+        }
     }
 
     public func maxFileMB() async -> Int {

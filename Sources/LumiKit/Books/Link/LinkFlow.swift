@@ -118,7 +118,20 @@ public final class LinkFlow {
     public private(set) var job: LinkJob?
     public private(set) var idsWritten = 0
     public private(set) var bindNote: BindNote = .none
+    /// What happened to the folder's `.lumi/book.yaml` (LUMI-248).
+    public private(set) var settingsNote: SettingsNote = .none
     public private(set) var error: String?
+
+    public enum SettingsNote: Equatable, Sendable {
+        /// No `.lumi/book.yaml`, or nothing in it the server takes.
+        case none
+        /// Sent to the new vault: these top-level keys.
+        case sent([String])
+        /// A merge: the server book keeps its own settings; the file stays.
+        case keptServer
+        /// Not sent (unreadable file, refused patch); the link stands.
+        case failed(String)
+    }
 
     public enum BindNote: Equatable, Sendable {
         case none
@@ -342,8 +355,39 @@ public final class LinkFlow {
         }
         job = j
         try? j.save()
+        await sendSettings(j)
         report = LinkReport.build(j)
         phase = .report
+    }
+
+    /// Take the folder's book settings to the vault this job CREATED
+    /// (`PATCH .../settings`, the TUI's `sendSettings`). A merge keeps the
+    /// server's settings and says so. Best effort: a failure is reported,
+    /// the link itself stands. Sent once per job (a resume does not repeat).
+    private func sendSettings(_ j: LinkJob) async {
+        guard settingsNote == .none else { return }
+        let patch: LinkSettings.Patch?
+        do { patch = try LinkSettings.patch(root: root) } catch {
+            settingsNote = .failed(error.description)
+            return
+        }
+        guard let patch else { return }
+        guard j.mode == .create else {
+            settingsNote = .keptServer
+            return
+        }
+        guard let vault = j.vault, !vault.isEmpty else { return }
+        do {
+            try await api.patchSettings(vaultID: vault, body: patch.json)
+            settingsNote = .sent(patch.keys)
+        } catch {
+            switch error {
+            case let .http(status, _, code): settingsNote = .failed(code.map { "\(status) \($0)" } ?? "HTTP \(status)")
+            case .unauthorized: settingsNote = .failed("401")
+            case let .network(m): settingsNote = .failed(m)
+            default: settingsNote = .failed("\(error)")
+            }
+        }
     }
 
     /// Remove the job file once its report was seen and nothing is left.

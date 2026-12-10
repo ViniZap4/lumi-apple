@@ -217,6 +217,11 @@ public struct NoteTree: Sendable, Equatable {
         folders.values.flatMap { $0.filter { $0.kind == .note } }
     }
 
+    /// Every folder in the tree (palette folder results), unsorted.
+    public var allFolders: [ExplorerEntry] {
+        folders.values.flatMap { $0.filter { $0.kind == .folder } }
+    }
+
     /// Case-insensitive substring filter on the entry name (and, for
     /// notes, the file name). Empty query = identity.
     public static func filter(_ entries: [ExplorerEntry], query: String) -> [ExplorerEntry] {

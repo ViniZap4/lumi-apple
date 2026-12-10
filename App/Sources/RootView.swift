@@ -101,7 +101,12 @@ struct RootView: View {
         .onChange(of: appState.selectedRemoteNoteID) { _, _ in appState.publishEditorPhase() }
         .onChange(of: appState.remoteVaultsStore.notes) { _, notes in
             appState.explorer.updateRemote(notes: notes, loading: appState.remoteVaultsStore.isLoading)
+            appState.learnRemoteMeta(notes)
         }
+        // Frontmatter fetched with `/content` and board flags teach the
+        // kind index of a bound book (LUMI-273).
+        .onChange(of: appState.remoteVaultsStore.frontmatters) { _, _ in appState.learnRemoteFrontmatters() }
+        .onChange(of: appState.remoteVaultsStore.kanbanFormats) { _, _ in appState.learnRemoteFrontmatters() }
         .onChange(of: appState.remoteVaultsStore.isLoading) { _, loading in
             appState.explorer.updateRemote(notes: appState.remoteVaultsStore.notes, loading: loading)
         }

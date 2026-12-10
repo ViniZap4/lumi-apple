@@ -37,9 +37,21 @@ public struct P2Context: Sendable {
     public var me = ""
     /// `ctx.neighbors`: the ranks around the target place.
     public var neighbors: (before: String, after: String)?
-    public init(today: String, me: String = "") {
+    // Quadro vivo (SPEC-QUADRO-VIVO §4.1, §5, §14): `now` is ctx.now (an
+    // instant or a wall clock in `tz`; "" = no clock, no trail written),
+    // `tz` the book zone, `flowPolicy` ctx.flow_policy ("" = the book's
+    // issues.flow_policy) and `trail` ctx.trail (nil = issues.trail).
+    public var now = ""
+    public var tz = ""
+    public var flowPolicy = ""
+    public var trail: Bool?
+    public init(today: String, me: String = "", now: String = "", tz: String = "", flowPolicy: String = "", trail: Bool? = nil) {
         self.today = today
         self.me = me
+        self.now = now
+        self.tz = tz
+        self.flowPolicy = flowPolicy
+        self.trail = trail
     }
 }
 
@@ -444,13 +456,21 @@ extension P2Book {
         }
         let prefix = try prefixOrThrow()
         let (key, seq) = nextKey(prefix: prefix, seq: config.seq)
-        let folder = config.folder("issue")
+        // the default shard `<issues>/YYYY/MM` of the creation instant (§3.5)
+        let zone = QVTime.zone(ctx.tz)
+        let instant = ctx.now.trimmingCharacters(in: .whitespaces).isEmpty ? nil : QVTime.parseInstant(ctx.now, tz: ctx.tz)
+        let wall = instant ?? QVTime.parseInstant(ctx.today, tz: ctx.tz) ?? Date()
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = zone
+        let ym = cal.dateComponents([.year, .month], from: wall)
+        let folder = config.folder("issue") + String(format: "/%04d/%02d", ym.year ?? 0, ym.month ?? 0)
         let np = try Ops.cleanPath(Ops.pathJoin(GS(folder), GS(key + " " + ft)), ".md").str
         if allIndex.has(GS(np)) || byPath[np] != nil { throw err("conflict", "\(np) exists") }
         var meta: [(String, JV)] = [("lumi", .str("issue")), ("title", .str(GS(title))), ("key", .str(GS(key))),
                                     ("type", .str(GS(typ.id))), ("status", .str(GS(st.id)))]
-        meta.append(("projects", Self.jsonList(projects.map { wikiLink(from: np, to: $0.path, extra: [np]) })))
-        if let parent { meta.append(("parent", .str(GS(wikiLink(from: np, to: parent.path, extra: [np]))))) }
+        if let instant { meta.append(("created_at", .str(GS(QVTime.rfc3339(instant, zone))))) }
+        meta.append(("projects", Self.jsonList(projects.map { Self.refPath($0.path) }))) // §3.4: paths, never wikilinks
+        if let parent { meta.append(("parent", .str(GS(Self.refPath(parent.path))))) }
         if !prio.isEmpty { meta.append(("priority", .str(GS(prio)))) }
         if let e = a["est"], !e.isNull {
             guard let f = Self.numberArg(e) else { throw err("invalid_args", "est is a number ≥ 0") }
@@ -463,7 +483,7 @@ extension P2Book {
         if !s("due").isEmpty { meta.append(("due", .str(GS(s("due"))))) }
         for (field, kind) in [("cycle", "cycle"), ("release", "release")] where !s(field).isEmpty {
             let n = try findNote(kind, s(field))
-            meta.append((field, .str(GS(wikiLink(from: np, to: n.path, extra: [np])))))
+            meta.append((field, .str(GS(Self.refPath(n.path)))))
         }
         if let ls = Self.strList(a["labels"]) {
             let norm = Self.normLabels(ls)
@@ -472,7 +492,7 @@ extension P2Book {
         if P2Category.isClosed(st.category) { meta.append(("closed_at", .str(GS(ctx.today)))) }
         let first = projects[0].path
         let cat = st.category
-        let (rank, extra) = try placeRank(nil, jk: key + "|" + np, before: s("before"), after: s("after"), ctx: ctx) { ord in
+        let (rank, extra) = try placeRank(nil, jk: key, before: s("before"), after: s("after"), ctx: ctx) { ord in
             Self.endOfView(ord, project: first, category: cat)
         }
         meta.append(("rank", .str(GS(rank))))
@@ -506,6 +526,27 @@ extension P2Book {
         return P2Plan(steps: steps, result: res)
     }
 
+    // MARK: references as paths (refpaths.go, SPEC-PROJECTS-V2 §3.4)
+
+    /// The canonical written form of a reference: the full book-relative path.
+    static func refPath(_ target: String) -> String { target }
+
+    /// Whether the written reference already resolves to want.
+    func sameRef(_ kind: String, from: String, _ raw: String, _ want: String) -> Bool {
+        !raw.isEmpty && resolve(kind, from: from, raw).path == want
+    }
+
+    /// Writes reference field as the canonical path to target, unless its
+    /// current value already resolves there (a legacy form naming the same
+    /// note is left as written; the migration converts it).
+    func putRef(_ pt: P2Patch, kind: String, from: String, field: String, target: String) {
+        if let cur = pt.cur?[GS(field)], cur.isStr, sameRef(kind, from: from, cur.s.str, target) {
+            pt.put(field, cur)
+            return
+        }
+        pt.str(field, Self.refPath(target))
+    }
+
     func setField(_ r: IRow, _ field: String, _ v: JV?, _ pt: P2Patch, _ res: JV, ctx: P2Context) throws {
         let isNull = v == nil || v?.isNull == true
         func str() -> String? { v?.isStr == true ? Ops.oneLine(v!.s).str : nil }
@@ -521,8 +562,8 @@ extension P2Book {
         case "status":
             guard let s = str(), !s.isEmpty else { throw err("invalid_args", "status is required (it cannot be unset)") }
             guard let st = registry.status(s) else { throw err("invalid_args", "unknown status \"\(s)\"") }
-            pt.str("status", st.id)
-            closedAtPatch(pt, category: st.category, today: ctx.today)
+            // SPEC-QUADRO-VIVO §4.1/§5: flow_policy block and the trail
+            try statusWrite(r, st, pt, ctx: ctx)
             res.set("status", .str(GS(st.id)))
         case "priority":
             if isNull { pt.put("priority", nil); return }
@@ -559,13 +600,13 @@ extension P2Book {
             if isNull { pt.put(field, nil); return }
             guard let s = str(), !s.isEmpty else { throw err("invalid_args", "\(field) is a note reference") }
             let n = try findNote(field, s)
-            pt.str(field, wikiLink(from: r.path, to: n.path))
+            putRef(pt, kind: field, from: r.path, field: field, target: n.path)
         case "parent":
             if isNull { pt.put("parent", nil); return }
             guard let s = str(), !s.isEmpty else { throw err("invalid_args", "parent is an issue reference") }
             let p = try findIssue(s)
             try checkParent(child: r, childLevel: r.level, parent: p)
-            pt.str("parent", wikiLink(from: r.path, to: p.path))
+            putRef(pt, kind: "issue", from: r.path, field: "parent", target: p.path)
         case "projects":
             let lv = Self.listValue(v)
             guard lv.ok else { throw err("invalid_args", "projects is a list or {add, remove}") }
@@ -579,17 +620,22 @@ extension P2Book {
                 }
                 for e in cur where !(!e.path.isEmpty && removeAt.contains(e.path)) { next.append(e) }
                 for n in try projectTargets(lv.add) where !next.contains(where: { $0.path == n.path }) {
-                    next.append(Ent(raw: wikiLink(from: r.path, to: n.path), path: n.path))
+                    next.append(Ent(raw: Self.refPath(n.path), path: n.path))
                 }
             } else {
                 for n in try projectTargets(lv.full ?? []) {
-                    var raw = wikiLink(from: r.path, to: n.path)
+                    var raw = Self.refPath(n.path)
                     if let e = cur.first(where: { $0.path == n.path }) { raw = e.raw }
                     next.append(Ent(raw: raw, path: n.path))
                 }
             }
             if next.isEmpty { throw err("invalid_args", "an issue keeps at least one project") }
-            pt.put("projects", Self.jsonList(next.map(\.raw)))
+            // the list is one value: when its membership changes, every
+            // resolvable entry is written as the canonical path (§3.4);
+            // unresolvable ones stay as written
+            var changed = next.count != cur.count
+            for i in next.indices where !changed { changed = next[i].path != cur[i].path || next[i].raw != cur[i].raw }
+            pt.put("projects", Self.jsonList(changed ? next.map { $0.path.isEmpty ? $0.raw : Self.refPath($0.path) } : cur.map(\.raw)))
         case "key":
             if !isNull { throw err("invalid_args", "key can only be unset (null) to get a fresh key") }
             let prefix = try prefixOrThrow()
@@ -600,6 +646,16 @@ extension P2Book {
         default:
             throw err("invalid_args", "field \"\(field)\" cannot be set on an issue")
         }
+    }
+
+    /// An issue's status change with closed_at, the trail and the block
+    /// policy (quadro_ops.go `statusWrite`).
+    func statusWrite(_ r: IRow, _ st: P2Status, _ pt: P2Patch, ctx: P2Context) throws {
+        let policy = ctx.flowPolicy.isEmpty ? config.flowPolicy : ctx.flowPolicy
+        let now = ctx.now.trimmingCharacters(in: .whitespaces).isEmpty ? nil : QVTime.parseInstant(ctx.now, tz: ctx.tz)
+        try QVStatusWrite.apply(statuses: registry.statuses, policy: policy, trailOn: ctx.trail ?? config.trail, now: now,
+                                tz: QVTime.zone(ctx.tz), meta: r.meta, pt: pt, cur: r.status, to: st,
+                                registry: registry, today: ctx.today)
     }
 
     // MARK: issue.move
@@ -618,8 +674,8 @@ extension P2Book {
         var steps: [P2Step] = []
         if !s("status").isEmpty {
             guard let st = registry.status(s("status")) else { throw err("invalid_args", "unknown status \"\(s("status"))\"") }
-            pt.str("status", st.id)
-            closedAtPatch(pt, category: st.category, today: ctx.today)
+            // SPEC-QUADRO-VIVO §4.1/§5: flow_policy block and the trail
+            try statusWrite(r, st, pt, ctx: ctx)
             res.set("status", .str(GS(st.id)))
         }
         if !s("before").isEmpty || !s("after").isEmpty || ctx.neighbors != nil {

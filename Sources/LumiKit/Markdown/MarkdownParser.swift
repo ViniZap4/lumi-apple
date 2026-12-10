@@ -853,6 +853,14 @@ public enum MarkdownParser {
             let trimmed = String(t.drop(while: { $0 == " " || $0 == "\t" }))
             if trimmed.isEmpty { title.removeFirst() } else { title[0] = .text(trimmed) }
         }
+        // LFM 1.4: a block id ending the title line names the callout.
+        var calloutID: String?
+        if case let .text(t)? = title.last, t.contains("^"),
+           let r = t.range(of: "(^|[ \\t])\\^[A-Za-z0-9-]+[ \\t]*$", options: .regularExpression) {
+            let tail = t[r.lowerBound...].trimmingCharacters(in: .whitespaces)
+            calloutID = String(tail.dropFirst())
+            title = stripBlockID(title)
+        }
         var blocks: [MarkdownBlock] = []
         if !bodyInline.isEmpty { blocks.append(.paragraph(inline: bodyInline)) }
         for child in quote.children.dropFirst() {
@@ -863,7 +871,8 @@ public enum MarkdownParser {
             rawKind: marker.rawKind,
             title: title,
             fold: marker.fold,
-            blocks: blocks
+            blocks: blocks,
+            id: calloutID
         )
     }
 

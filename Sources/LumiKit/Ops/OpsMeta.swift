@@ -17,6 +17,12 @@ extension Ops {
         "color", "est", "columns",
         // SPEC-PROJECTS-V2 §3 (registry 1.7.0)
         "type", "projects", "parent", "rank", "cycle", "release", "closed_at", "aliases", "scope", "filter", "released_at",
+        // 1.8.0: project rules (§3.6) and the retired key of a released issue (§7.1)
+        "rules", "released_key",
+        // 1.9.0: the stage history and the note-board flow (SPEC-QUADRO-VIVO §5, §2.2)
+        "trail", "lumi-flow",
+        // written only by project.migrate (SPEC-PROJECTS-V2 §9)
+        "legacy", "legacy_key", "legacy_workflow",
     ]
 
     /// Keys an op can never change.
@@ -108,17 +114,89 @@ extension Ops {
         if GoStr.hasPrefix(s, "[") && GoStr.hasSuffix(s, "]") {
             let inner = GoStr.trimSpace(s.s(1, s.count - 1))
             if inner.isEmpty { return .arr([]) }
-            return .arr(GoStr.split(inner, ",").map { parseYAMLScalar(GoStr.trimSpace($0)) })
+            return .arr(splitFlowItems(inner).map { parseYAMLScalar(GoStr.trimSpace($0)) })
+        }
+        if GoStr.hasPrefix(s, "{") && GoStr.hasSuffix(s, "}") && !GoStr.hasPrefix(s, "{{") {
+            // a flow map (`{Revisão: [Concluído, Reprovado]}`); anything that
+            // is not `key: value` pairs stays the plain string it was
+            let inner = GoStr.trimSpace(s.s(1, s.count - 1))
+            let out = JV.emptyObj()
+            if inner.isEmpty { return out }
+            for p in splitFlowItems(inner) {
+                guard let (k, v) = splitFlowPair(GoStr.trimSpace(p)) else { return .str(s) }
+                out.set(k, parseYAMLScalar(v))
+            }
+            return out
         }
         if let f = GoStr.parseFloat(s), reYAMLNum.matches(s) { return .num(f) }
         return .str(s)
+    }
+
+    /// The inside of a flow collection split at its top-level commas:
+    /// commas inside nested [..] / {..} and quoted scalars stay
+    /// (`[ [A], [B, C] ]` is two items; port of spec go/ops splitFlowItems).
+    static func splitFlowItems(_ s: GS) -> [GS] {
+        var out: [GS] = []
+        var depth = 0, start = 0
+        var quote: UInt8 = 0
+        var i = 0
+        while i < s.count {
+            let c = s[i]
+            if quote != 0 {
+                if c == UInt8(ascii: "\\") && quote == UInt8(ascii: "\"") && i + 1 < s.count {
+                    i += 1
+                } else if c == quote {
+                    quote = 0
+                }
+            } else if c == UInt8(ascii: "\"") || c == UInt8(ascii: "'") {
+                if GoStr.trimSpace(s.s(start, i)).isEmpty { quote = c }
+            } else if c == UInt8(ascii: "[") || c == UInt8(ascii: "{") {
+                depth += 1
+            } else if c == UInt8(ascii: "]") || c == UInt8(ascii: "}") {
+                if depth > 0 { depth -= 1 }
+            } else if c == UInt8(ascii: ","), depth == 0 {
+                out.append(s.s(start, i))
+                start = i + 1
+            }
+            i += 1
+        }
+        out.append(s.s(start, s.count))
+        return out
+    }
+
+    /// A flow-map entry `key: value` split at its first top-level `: ` (or
+    /// a trailing `:`); the key may be quoted.
+    static func splitFlowPair(_ s: GS) -> (GS, GS)? {
+        var quote: UInt8 = 0
+        var i = 0
+        while i < s.count {
+            let c = s[i]
+            if quote != 0 {
+                if c == quote { quote = 0 }
+            } else if (c == UInt8(ascii: "\"") || c == UInt8(ascii: "'")) && i == 0 {
+                quote = c
+            } else if c == UInt8(ascii: "[") || c == UInt8(ascii: "{") {
+                return nil
+            } else if c == UInt8(ascii: ":") && (i + 1 == s.count || s[i + 1] == UInt8(ascii: " ") || s[i + 1] == UInt8(ascii: "\t")) {
+                var k = GoStr.trimSpace(s.upTo(i))
+                if k.isEmpty { return nil }
+                let kv = parseYAMLScalar(k)
+                if kv.isStr { k = kv.s }
+                return (k, GoStr.trimSpace(s.s(i + 1, s.count)))
+            }
+            i += 1
+        }
+        return nil
     }
 
     static let reYAMLNum = GoRegexp(#"^-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?$"#)
     static let reYAMLPlain = GoRegexp(#"^[\p{L}\p{N}_][\p{L}\p{N}_ ./()+-]*$"#)
 
     static func yamlString(_ s: GS) -> GS {
-        if reYAMLPlain.matches(s) && !GoStr.hasSuffix(s, " ") && !reYAMLNum.matches(s) && !isYAMLKeyword(s) && !isoDate(s) {
+        // a note path (`Projetos/Web.md`, the written form of a reference,
+        // SPEC-PROJECTS-V2 §3.4) is always double-quoted
+        if reYAMLPlain.matches(s) && !GoStr.hasSuffix(s, " ") && !reYAMLNum.matches(s) && !isYAMLKeyword(s) && !isoDate(s)
+            && !GoStr.hasSuffix(GoStr.toLower(s), ".md") {
             return s
         }
         if isoDate(s) { return s }

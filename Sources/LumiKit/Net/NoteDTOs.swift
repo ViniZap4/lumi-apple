@@ -21,9 +21,13 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// `"markdown"` or `"canvas"` (CRDT-CLIENT-PROTOCOL §13). Nil on
     /// servers predating it — `NoteKind.resolve` falls back to the path.
     public let kind: String?
+    /// The kind-index frontmatter subset (SPEC-CORES-TIPOS §3.1, CT3):
+    /// nil when the server does not send `meta`; an empty `Meta` when it
+    /// sends `{}`.
+    public var meta: KindStyle.Meta?
 
     enum CodingKeys: String, CodingKey {
-        case id, path, title, kind
+        case id, path, title, kind, meta
         case vaultID = "vault_id"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
@@ -38,8 +42,10 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
         createdAt: Date?,
         updatedAt: Date?,
         crdtEpoch: String? = nil,
-        kind: String? = nil
+        kind: String? = nil,
+        meta: KindStyle.Meta? = nil
     ) {
+        self.meta = meta
         self.id = id
         self.vaultID = vaultID
         self.path = path
@@ -68,6 +74,36 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
         }
         self.crdtEpoch = Self.nonEmpty(try c.decodeIfPresent(String.self, forKey: .crdtEpoch))
         self.kind = Self.nonEmpty(try c.decodeIfPresent(String.self, forKey: .kind))
+        self.meta = (try? c.decodeIfPresent(MetaWire.self, forKey: .meta))?.meta
+    }
+
+    /// `meta` on the wire: string values (≤ 64 bytes), `overview` a bool
+    /// or a string.
+    struct MetaWire: Codable {
+        var meta: KindStyle.Meta
+        struct Key: CodingKey {
+            var stringValue: String
+            var intValue: Int? { nil }
+            init(stringValue: String) { self.stringValue = stringValue }
+            init?(intValue: Int) { nil }
+        }
+        init(_ m: KindStyle.Meta) { meta = m }
+        init(from decoder: Decoder) throws {
+            let c = try decoder.container(keyedBy: Key.self)
+            var kv: [String: String] = [:]
+            for k in c.allKeys {
+                if let s = try? c.decode(String.self, forKey: k) { kv[k.stringValue] = s.trimmingCharacters(in: .whitespaces) }
+                else if let b = try? c.decode(Bool.self, forKey: k) { kv[k.stringValue] = b ? "true" : "false" }
+            }
+            meta = KindStyle.Meta(scalars: kv)
+        }
+        func encode(to encoder: Encoder) throws {
+            var c = encoder.container(keyedBy: Key.self)
+            let pairs: [(String, String?)] = [("lumi", meta.lumi), ("type", meta.type), ("scope", meta.scope),
+                                              ("lumi-view", meta.lumiView), ("kanban-plugin", meta.kanbanPlugin)]
+            for (k, v) in pairs { if let v { try c.encode(v, forKey: Key(stringValue: k)) } }
+            if meta.overview { try c.encode(true, forKey: Key(stringValue: "overview")) }
+        }
     }
 
     static func nonEmpty(_ s: String?) -> String? {
@@ -91,6 +127,7 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
         }
         try c.encodeIfPresent(crdtEpoch, forKey: .crdtEpoch)
         try c.encodeIfPresent(kind, forKey: .kind)
+        try c.encodeIfPresent(meta.map(MetaWire.init), forKey: .meta)
     }
 }
 

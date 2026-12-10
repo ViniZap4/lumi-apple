@@ -51,7 +51,7 @@ public enum P2Loader {
                 o.append((GS(k), link(s(v, GS(k)))))
                 if k != "parent" { extra[s(v, GS(k))] = k }
             }
-            notes.append(P2NoteIn(path: path, meta: .obj(pairs: o)))
+            notes.append(P2NoteIn(path: path, meta: .obj(pairs: o), extras: P2CardExtras.from(row: v)))
         }
         for v in projects {
             let path = s(v, "path")

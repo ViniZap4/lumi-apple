@@ -279,6 +279,10 @@ public struct BookDateSettings: Equatable, Sendable {
     /// SPEC-PROJECTS-V2 §9). Read-only here: those sections are also kept
     /// verbatim in `otherYAML`, so a rewrite never drops them.
     public var projects2 = P2Config()
+    /// Folder styles (`explorer.folders`, SPEC-CORES-TIPOS §7). Read-only
+    /// here: a local book's `explorer` section is kept verbatim in
+    /// `otherYAML`; writes go through `FolderStyles`.
+    public var folderStyles: [KindStyle.FolderEntry] = []
     /// Top-level `.lumi/book.yaml` sections this type does not model,
     /// kept verbatim when the file is rewritten.
     public var otherYAML: [String] = []
@@ -324,6 +328,7 @@ public struct BookDateSettings: Equatable, Sendable {
         let st = TaskStatus.list(v?["task_statuses"])
         s.taskStatuses = s.taskStatusesCustom ? st : []
         s.projects2 = P2Config.from(json: v)
+        s.folderStyles = FolderStyles.from(json: v)
         return s
     }
 
@@ -362,6 +367,7 @@ public struct BookDateSettings: Equatable, Sendable {
         s.taskStatusesCustom = !s.taskStatuses.isEmpty
         s.otherYAML = doc.unknown(known: ["timezone", "daily", "templates", "rules", "task_statuses"])
         s.projects2 = P2Config.parseYAML(text)
+        s.folderStyles = FolderStyles.parseYAML(text)
         return s
     }
 

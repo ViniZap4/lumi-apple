@@ -88,8 +88,10 @@ struct DatesRenderTests {
         try PanesRenderTests.render(KanbanCardDetail(model: m, vm: vm, today: Self.today), size: CGSize(width: 360, height: 760),
                                     theme: .tokyoNight, name: "mac-card-detail")
         m.closeDetail()
-        m.dueFilter = .soon
+        // The fixed "today" first: setting the filter rebuilds the lanes,
+        // and a real clock made the "soon" set drift with the date.
         m.todayProvider = { Self.today }
+        m.dueFilter = .soon
         #expect(m.lanes.flatMap(\.cards).map(\.meta.title) == ["Roteiro do vídeo"])
         m.dueFilter = .all
         m.showCalendar = true

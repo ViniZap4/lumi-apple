@@ -246,11 +246,11 @@ struct SecondaryNotePane: View {
 
     var body: some View {
         let resolution = AppState.noteViews.resolve(kind, view)
-        let headerIcon: String = {
+        let headerStyle: (icon: LumiIcon, tone: String) = {
             switch kind {
-            case .markdown: return LumiIcon.forPath(path, dailyFolder: appState.bookSettings.dailyFolderForIcons).symbolName
-            case .kanban: return LumiIcon.board.symbolName
-            case .canvas: return LumiIcon.canvas.symbolName
+            case .markdown: return appState.pathStyle(path)
+            case .kanban: return (.board, LumiIcon.board.tone)
+            case .canvas: return (.canvas, LumiIcon.canvas.tone)
             }
         }()
         let history = PaneHistoryButtons(
@@ -262,7 +262,7 @@ struct SecondaryNotePane: View {
             PaneHeaderBar(title: title, folder: NoteTree.dirOf(path), views: AppState.noteViews.views(for: kind),
                           selection: resolution?.view ?? view, canEdit: canEdit, focused: focused,
                           badge: local?.isDirty == true ? L("shell.status.modified") : nil,
-                          icon: headerIcon,
+                          icon: headerStyle.icon.symbolName, iconTone: headerStyle.tone,
                           zoomed: appState.zoomedLeaf == leaf,
                           onZoom: { appState.toggleZoom(leaf) },
                           book: crossBook?.name,
@@ -368,6 +368,7 @@ struct SecondaryNotePane: View {
                 }))
                 .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
+                .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
                 .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })
                 }
                 // A cross-book pane draws and cycles statuses with its own
@@ -402,6 +403,7 @@ struct SecondaryNotePane: View {
                               onOpenLink: { appState.openLiveLink($0, from: leaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
+                .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
                 .readableEditorWidth(!live)
                 .environment(\.vimControllerSink) { appState.adoptPaneEditor($0, leaf: leaf) }
                 // Paste / drop uploads into the pane's own book (§3.1).
@@ -429,6 +431,7 @@ struct SecondaryNotePane: View {
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })
             .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
             .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
+            .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
             .readableEditorWidth(!live)
             .environment(\.vimControllerSink) { appState.adoptPaneEditor($0, leaf: leaf) }
             .environment(\.lumiAttachmentUploader, appState.attachmentUploader(for: leaf))

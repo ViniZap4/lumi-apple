@@ -51,7 +51,9 @@ struct ReaderHintTargetsTests {
         window.contentView = host
         defer { window.close() }
         var found: [MarkdownHintTarget] = []
-        let deadline = Date().addingTimeInterval(20)
+        // Generous: the full parallel run starves the main actor; the loop
+        // still exits as soon as the targets are there.
+        let deadline = Date().addingTimeInterval(90)
         while Date() < deadline {
             try await Task.sleep(nanoseconds: 50_000_000)
             host.layoutSubtreeIfNeeded()

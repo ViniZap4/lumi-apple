@@ -157,7 +157,8 @@ struct LivePreviewTests {
         #expect(styled(p, .taskBox(checked: false), in: text, line: 0) == ["[ ]"])
         #expect(plan(text, line: 1).taskDone)
         let ns = text as NSString
-        #expect(LivePreview.taskToggle(ns, at: 2) == TextEdit(location: 3, length: 1, replacement: "x"))
+        // the click cycle [ ] → [/] → [x] (SPEC-QUADRO-VIVO §9.1)
+        #expect(LivePreview.taskToggle(ns, at: 2) == TextEdit(location: 3, length: 1, replacement: "/"))
         #expect(LivePreview.taskToggle(ns, at: 13) == TextEdit(location: 14, length: 1, replacement: " "))
         #expect(LivePreview.taskToggle(ns, at: 0) == nil)
         #expect(LivePreview.taskToggle(ns, at: 99) == nil)

@@ -51,12 +51,24 @@ extension Ops {
         // SPEC-PROJECTS
         "task.setStatus": planTaskSetStatus,
         "card.setStatus": planCardSetStatus,
+        // SPEC-QUADRO-VIVO §6, §2.2, §14 (Quadro/QV*.swift)
+        "task.progress": planTaskProgress,
+        "card.task.setStatus": planCardTaskSetStatus,
+        "board.flow.set": planBoardFlowSet,
+        // SPEC-QUADRO-VIVO §10: comments (QVComments.swift)
+        "comment.list": QVComments.planList,
+        "comment.add": QVComments.planAdd,
+        "comment.reply": QVComments.planReply,
+        "comment.resolve": { t, r, c in try QVComments.planFold(t, r, c, true) },
+        "comment.reopen": { t, r, c in try QVComments.planFold(t, r, c, false) },
+        "comment.edit": QVComments.planEdit,
+        "comment.delete": QVComments.planDelete,
     ]
 
     /// Multi-note planners, by registry name.
     static let multiPlanners: [String: MultiPlanner] = [
         "note.create": planNoteCreate,
-        "note.move": planNoteMove,
+        "note.move": planNoteMoveAliased,
         "links.convert": planLinksConvert,
         "board.create": planBoardCreate,
         "canvas.create": planCanvasCreate,
@@ -128,7 +140,7 @@ extension Ops {
 
     /// Plan a multi-note op.
     public static func runMulti(_ name: String, _ input: MultiIn, _ args: JV?, _ ctxIn: OpCtx) throws -> MultiOutput {
-        guard let p = multiPlanners[name] else { throw errf(errUnknownOp, "unknown op \"\(name)\"") }
+        guard let p = p2Planner(name, ctxIn) ?? multiPlanners[name] else { throw errf(errUnknownOp, "unknown op \"\(name)\"") }
         let ctx = ctxIn.copy()
         if ctx.frontmatter.isEmpty { ctx.frontmatter = frontmatterExternal }
         try checkLinkStyle(ctx)

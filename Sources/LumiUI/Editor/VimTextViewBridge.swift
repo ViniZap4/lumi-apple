@@ -148,6 +148,7 @@ struct VimTextViewBridge: NSViewRepresentable {
         textView.onOpenLink = onOpenLink
         textView.onHoverLink = onHoverLink
         textView.linkNotice = context.environment.markdownLinkNotice?.href
+        textView.linkKinds = context.environment.markdownLinkKinds
         textView.headingAffordance.action = context.environment.markdownHeadingLink
         textView.applyPresentation(presentation, theme: theme)
         textView.applyWrapping(lineWrapping, in: scrollView)
@@ -238,6 +239,28 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     var linkNotice: (@MainActor (String) -> String?)? {
         didSet { live?.linkNotice = linkNotice }
     }
+    /// Internal link kind icons (SPEC-CORES-TIPOS §8): a new key (book,
+    /// note, path list, settings) restyles the note; learned kinds only
+    /// the lines with icons.
+    var linkKinds: MarkdownLinkKinds? {
+        didSet {
+            guard linkKinds != oldValue else { return }
+            if linkKindsObserver == nil {
+                linkKindsObserver = NotificationCenter.default.addObserver(
+                    forName: MarkdownLinkKinds.didChange, object: nil, queue: .main
+                ) { [weak self] _ in
+                    MainActor.assumeIsolated {
+                        guard let self, let live = self.live, let storage = self.textStorage else { return }
+                        live.refreshLinkKinds(storage)
+                    }
+                }
+            }
+            guard let live, let storage = textStorage else { return }
+            live.linkKinds = linkKinds
+            live.restyleAll(storage, selection: liveSelection)
+        }
+    }
+    private var linkKindsObserver: NSObjectProtocol?
     private var liveHoverArea: NSTrackingArea?
     private var lastHoverLinkRange: NSRange?
 
@@ -373,6 +396,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         case let .live(options):
             let styler = LivePreviewStyler(theme: theme, options: options)
             styler.linkNotice = linkNotice
+            styler.linkKinds = linkKinds
             styler.containerWidth = max(1, (textContainer?.size.width ?? bounds.width) - 2 * (textContainer?.lineFragmentPadding ?? 5))
             live = styler
             tlm.delegate = liveDelegate

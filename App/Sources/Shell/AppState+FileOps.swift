@@ -285,6 +285,8 @@ extension AppState {
                 let dir = NoteTree.dirOf(entry.path)
                 let newRel = (dir.isEmpty ? "" : dir + "/") + newURL.lastPathComponent
                 if selectedEntry?.relativePath == entry.path { closePrimaryNoteForRemoval() }
+                // The folder's styles follow it (SPEC-CORES-TIPOS §7.4).
+                if entry.kind == .folder { followFolderMove(from: entry.path, to: newRel) }
                 explorer.rescanLocal(reveal: newRel)
                 pruneDeletedPanes()
             } catch {
@@ -335,6 +337,7 @@ extension AppState {
                     closePrimaryNoteForRemoval()
                 }
                 try FileOperations.delete(at: url)
+                if entry.kind == .folder { followFolderMove(from: entry.path, to: nil) }
                 explorer.rescanLocal()
                 pruneDeletedPanes()
                 if let book = openBook { bookMemory.forget(entry.path, inBook: book.id); inicioRecents.forget(path: entry.path, book: book.id) }

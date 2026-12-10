@@ -116,6 +116,20 @@ public final class LumiPreferences {
         didSet { store.set(Keys.showLinkFavicons, showLinkFavicons) }
     }
 
+    /// `appearance.kind-tones` "Cores por tipo" (SPEC-CORES-TIPOS §11):
+    /// kind icons take their kind's tone; off, the row's colour.
+    /// Registry-only row: stored in `settings.yaml` under its id.
+    public var kindTones: Bool {
+        didSet { store.settings.set(Keys.kindTonesID, .bool(kindTones)) }
+    }
+
+    /// `appearance.link-kind-icons` "Ícones nos links internos" (§8, §11):
+    /// internal links lead with the kind icon of their target.
+    /// Registry-only row: stored in `settings.yaml` under its id.
+    public var linkKindIcons: Bool {
+        didSet { store.settings.set(Keys.linkKindIconsID, .bool(linkKindIcons)) }
+    }
+
     /// Show gutter line numbers in the vim editor.
     public var showLineNumbers: Bool {
         didSet { store.set(Keys.showLineNumbers, showLineNumbers) }
@@ -455,6 +469,8 @@ public final class LumiPreferences {
         self.density = ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable
         self.hrStyle = MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line
         self.showLinkFavicons = store.bool(Keys.showLinkFavicons) ?? true
+        self.kindTones = store.settings.value(Keys.kindTonesID) != .bool(false)
+        self.linkKindIcons = store.settings.value(Keys.linkKindIconsID) != .bool(false)
         var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
         if (store.bool(Keys.reduceMotion) ?? false) && level == .full { level = .reduced }
         self.motionLevel = level
@@ -519,6 +535,8 @@ public final class LumiPreferences {
         adopt(\.density, ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable)
         adopt(\.hrStyle, MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line)
         adopt(\.showLinkFavicons, store.bool(Keys.showLinkFavicons) ?? true)
+        adopt(\.kindTones, store.settings.value(Keys.kindTonesID) != .bool(false))
+        adopt(\.linkKindIcons, store.settings.value(Keys.linkKindIconsID) != .bool(false))
         var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
         let reduce = store.bool(Keys.reduceMotion) ?? false
         if reduce && level == .full { level = .reduced }
@@ -617,6 +635,9 @@ public final class LumiPreferences {
         static let density = "density"
         static let hrStyle = "hr_style"
         static let showLinkFavicons = "link_favicons"
+        /// SPEC-CORES-TIPOS §11 registry rows with no `apple.yaml` key.
+        static let kindTonesID = "appearance.kind-tones"
+        static let linkKindIconsID = "appearance.link-kind-icons"
         static let linkFormat = "link_format"
         static let onLaunch = "on_launch"
         static let onBookOpen = "on_book_open"

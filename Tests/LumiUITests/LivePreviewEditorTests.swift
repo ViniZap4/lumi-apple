@@ -143,8 +143,9 @@ struct LivePreviewEditorTests {
         let before = c.buffer.cursor
         let edit = try #require(LivePreview.taskToggle(view.string as NSString, at: ("intro\n- [ ] one\n- " as NSString).length))
         c.applyProgrammaticEdit(edit)
-        #expect(doc.localOps.last == [TextEdit(location: 19, length: 1, replacement: "x")])
-        #expect(doc.text == "intro\n- [ ] one\n- [x] two")
+        // Default click cycle `[ ] → [/] → [x]` (SPEC-QUADRO-VIVO §9.1, spec/vectors/taskstatus).
+        #expect(doc.localOps.last == [TextEdit(location: 19, length: 1, replacement: "/")])
+        #expect(doc.text == "intro\n- [ ] one\n- [/] two")
         #expect(view.string == doc.text)
         #expect(c.buffer.cursor == before)
     }

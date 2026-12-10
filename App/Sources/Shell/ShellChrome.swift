@@ -43,12 +43,16 @@ struct ShellBreadcrumb: View {
                         .font(ShellFont.chrome)
                         .foregroundStyle(theme.textDim.opacity(0.6))
                 }
-                Text(seg)
-                    .font(i == crumbs.count - 1 && !noteInline ? ShellFont.chromeBold : ShellFont.chrome)
-                    .foregroundStyle(i == crumbs.count - 1 && !noteInline ? theme.text : theme.textDim)
-                    .lineLimit(1)
-                    .truncationMode(.middle)
-                    .layoutPriority(i == crumbs.count - 1 ? 1 : 0)
+                HStack(spacing: 4) {
+                    // A styled folder segment leads with its icon (§7.5).
+                    if let st = seg.style { KindIconView(st.icon, tone: st.tone, size: 10) }
+                    Text(seg.name)
+                        .font(i == crumbs.count - 1 && !noteInline ? ShellFont.chromeBold : ShellFont.chrome)
+                        .foregroundStyle(i == crumbs.count - 1 && !noteInline ? theme.text : theme.textDim)
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                }
+                .layoutPriority(i == crumbs.count - 1 ? 1 : 0)
             }
             if noteInline {
                 if !crumbs.isEmpty {
@@ -65,15 +69,17 @@ struct ShellBreadcrumb: View {
         .fixedSize(horizontal: false, vertical: true)
     }
 
-    private var segments: [String] {
-        guard let book = appState.openBook else { return omitBook ? [] : ["lumi"] }
-        var out = omitBook ? [] : [book.name]
+    private var segments: [(name: String, style: KindIconStyle?)] {
+        guard let book = appState.openBook else { return omitBook ? [] : [("lumi", nil)] }
+        var out: [(name: String, style: KindIconStyle?)] = omitBook ? [] : [(book.name, nil)]
         if appState.isNoteOpen {
             // The note bar shows the folder and the title.
             return out
         } else {
             let dir = appState.explorer.nav.dir
-            if !dir.isEmpty { out += dir.split(separator: "/").map(String.init) }
+            if !dir.isEmpty {
+                out += appState.folderCrumbs(dir).map { c in (c.name, c.icon.map { KindIconStyle(icon: $0, tone: c.tone) }) }
+            }
         }
         return out
     }

@@ -1,0 +1,508 @@
+import SwiftUI
+import LumiKit
+
+// The flow Quadro (SPEC-QUADRO-VIVO §3, §13): one column per step, the
+// stages of a step stacked as sections, only the branch arrow inside a
+// step and the dashed return arrows under the board (no lines between
+// columns: left to right is the flow). Cards glide to their new place
+// (FLIP on the glide spring), one focus ring glides to the focused card's
+// resting rect, a return pulses its arrow once. Every frame is measured in
+// the scrolled content's space, so scrolling never animates anything and
+// nothing runs at rest. Reduce Motion: positions and the ring jump.
+
+struct P2FlowBoard: View {
+    @Bindable var model: P2ViewModel
+    /// Width the open panel takes (the board's viewport insets by it, LUMI-250).
+    var panelInset: CGFloat = 0
+    @Environment(\.theme) private var theme
+    @Environment(\.lumiMotionPolicy) private var motion
+
+    @State private var cardFrames: [String: CGRect] = [:]
+    @State private var stageFrames: [String: CGRect] = [:]
+    @State private var stepFrames: [String: CGRect] = [:]
+    @State private var flip: [String: CGSize] = [:]
+    @State private var dealt = false
+    @State private var drawn = false
+    @State private var pulse: P2ReturnPulse?
+    @State private var pulseAt: CGFloat = 0
+    @State private var scroll = ScrollPosition()
+    @State private var viewport = CGRect.zero
+    @State private var contentSize = CGSize.zero
+
+    static let space = "p2flow"
+    static let stepWidth: CGFloat = 264
+    static let trackGap: CGFloat = 24
+    static let trackFirst: CGFloat = 40
+
+    var body: some View {
+        let returns = model.flowArrows.filter { $0.kind == "return" }
+        ScrollViewReader { proxy in
+            ScrollView([.horizontal, .vertical]) {
+                ZStack(alignment: .topLeading) {
+                    arrows
+                    HStack(alignment: .top, spacing: 14) {
+                        ForEach(Array(model.steps.enumerated()), id: \.element.id) { si, st in
+                            step(si, st).id("step-" + st.id)
+                        }
+                    }
+                    .padding(.bottom, returns.isEmpty ? 0 : Self.trackFirst + CGFloat(returns.count - 1) * Self.trackGap + 28)
+                    ring
+                }
+                .coordinateSpace(.named(Self.space))
+                .padding(LumiSpace.sp4)
+            }
+            .scrollIndicators(.automatic)
+            .scrollPosition($scroll)
+            .onScrollGeometryChange(for: CGRect.self) { g in
+                CGRect(origin: g.contentOffset, size: g.containerSize)
+            } action: { old, new in
+                viewport = new
+                // the viewport shrank or grew (panel, window): the focused
+                // card and its arrow targets come back into view
+                if old.size.width != new.size.width, old.size.width > 0 || model.panelOpen {
+                    // first layout with the panel already open: no glide
+                    let first = old.size.width == 0
+                    Task { @MainActor in reveal(proxy, glide: !first) }
+                }
+            }
+            .onScrollGeometryChange(for: CGSize.self) { $0.contentSize } action: { _, n in contentSize = n }
+            // the viewport (not the content) insets, so columns keep their width
+            // (LUMI-250, the prototype's `.layout.with-panel`)
+            .padding(model.panelDock == .left ? .leading : .trailing, panelInset)
+            .task {
+                // opened with the panel already up: once the frames are
+                // measured, the focused card and its targets come into view
+                guard model.panelOpen else { return }
+                // (the scroller takes a position only once it is installed)
+                for ms in [60, 200] {
+                    try? await Task.sleep(for: .milliseconds(ms))
+                    reveal(proxy)
+                }
+            }
+            .onChange(of: model.cursorPath) { _, _ in reveal(proxy) }
+            .onChange(of: model.boardCol) { _, _ in reveal(proxy) }
+            .onChange(of: model.panelOpen) { _, _ in
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(motion.allowed ? 260 : 0))
+                    reveal(proxy, glide: true)
+                }
+            }
+        }
+        .animation(motion.animation(.glide), value: panelInset)
+        .onAppear {
+            if motion.allowed {
+                withAnimation(motion.animation(.glide)) { dealt = true }
+                withAnimation(.easeOut(duration: 0.52)) { drawn = true }
+            } else {
+                dealt = true
+                drawn = true
+            }
+        }
+        .onChange(of: model.returnPulse) { _, p in runPulse(p) }
+    }
+
+    /// The focused card (or empty stage) scrolls into view, minimally.
+    /// Horizontally the focused card's step, plus its arrow targets when
+    /// they fit, is made fully visible (nearest edge); vertically the card.
+    private func reveal(_ proxy: ScrollViewProxy, glide: Bool = false) {
+        let pad = LumiSpace.sp4
+        let focusRect: CGRect? = model.cursorPath.flatMap { cardFrames[$0] }
+            ?? (model.columns.indices.contains(model.boardCol) ? stageFrames[model.columns[model.boardCol].id] : nil)
+        guard let f = focusRect, viewport.width > 0 else {
+            let id = model.cursorPath.map { "card-" + $0 } ?? (model.columns.indices.contains(model.boardCol) ? "stage-" + model.columns[model.boardCol].id : nil)
+            if let id { withAnimation(motion.animation(.snappy)) { proxy.scrollTo(id) } }
+            return
+        }
+        let step = stepFrames.values.first { $0.minX <= f.midX && $0.maxX >= f.midX } ?? f
+        var want = step
+        if let t = model.panelOpen ? model.panelTargets : nil {
+            for id in t.forward + t.branch + t.ret {
+                guard let r = stageFrames[id] else { continue }
+                let u = want.union(r)
+                if u.width + 2 * pad <= viewport.width { want = u }
+            }
+        }
+        want = want.offsetBy(dx: pad, dy: pad)
+        var x = viewport.minX
+        if want.maxX + pad > x + viewport.width { x = want.maxX + pad - viewport.width }
+        if want.minX - pad < x { x = want.minX - pad }
+        x = max(0, min(x, max(0, contentSize.width - viewport.width)))
+        let card = f.offsetBy(dx: pad, dy: pad)
+        var y = viewport.minY
+        if card.maxY + pad > y + viewport.height { y = card.maxY + pad - viewport.height }
+        if card.minY - pad < y { y = card.minY - pad }
+        y = max(0, min(y, max(0, contentSize.height - viewport.height)))
+        guard abs(x - viewport.minX) > 0.5 || abs(y - viewport.minY) > 0.5 else { return }
+        withAnimation(motion.animation(glide ? .glide : .snappy)) { scroll.scrollTo(point: CGPoint(x: x, y: y)) }
+    }
+
+    // MARK: steps and stages
+
+    private func step(_ si: Int, _ st: P2FlowStep) -> some View {
+        let only = st.stages.count == 1 ? model.columns[st.stages[0]] : nil
+        return Group {
+            if let only, only.collapsed {
+                collapsedStrip(only)
+            } else {
+                VStack(alignment: .leading, spacing: 12) {
+                    ForEach(Array(st.stages.enumerated()), id: \.element) { k, ci in
+                        stage(ci, model.columns[ci], last: k == st.stages.count - 1, stacked: st.stages.count > 1)
+                    }
+                }
+                .frame(width: Self.stepWidth)
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stepFrames[st.id] = $0 }
+    }
+
+    private func collapsedStrip(_ col: P2Column) -> some View {
+        let ramp = theme.ramp
+        return Button { model.toggleBacklogColumn() } label: {
+            VStack(spacing: 6) {
+                Text("\(col.rows.count)").font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink2)
+                Text(col.label).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink3)
+                    .rotationEffect(.degrees(-90)).fixedSize().frame(width: 14, height: 70)
+            }
+            .padding(.vertical, LumiSpace.sp3).frame(width: 34)
+            .background(RoundedRectangle(cornerRadius: LumiRadius.lg, style: .continuous).fill(ramp.surface1))
+        }
+        .buttonStyle(.plain)
+        .help(L("projects2.board.expand_backlog"))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stageFrames[col.id] = $0 }
+    }
+
+    private func stage(_ ci: Int, _ col: P2Column, last: Bool, stacked: Bool) -> some View {
+        let ramp = theme.ramp
+        let tone = theme.toneIcon(col.tone)
+        let focusedStage = model.boardCol == ci
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 7) {
+                Image(systemName: P2StatusIcon.symbol(col.icon, category: col.category))
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(tone)
+                Text(col.label).font(.system(size: LumiType.sm, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
+                Text("\(col.rows.count)").font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
+                Spacer(minLength: 0)
+                if col.collapsible {
+                    Image(systemName: "chevron.left.to.line").font(.system(size: 10, weight: .semibold)).foregroundStyle(ramp.ink3)
+                }
+            }
+            .padding(.horizontal, 4)
+            .contentShape(Rectangle())
+            .onTapGesture { if col.collapsible { model.toggleBacklogColumn() } }
+            .help(col.collapsible ? L("projects2.board.collapse_backlog") : "")
+            if col.rows.isEmpty {
+                Text(L("projects2.flow.empty"))
+                    .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3.opacity(0.7))
+                    .frame(maxWidth: .infinity).padding(.vertical, 14)
+                    .background(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(ramp.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
+                    .id("stage-" + col.id)
+                    .contentShape(Rectangle())
+                    .onTapGesture { model.focusStage(ci) }
+            }
+            VStack(spacing: 8) {
+                ForEach(Array(col.rows.enumerated()), id: \.element.path) { i, r in
+                    card(r, index: i)
+                }
+            }
+        }
+        .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
+        .frame(maxWidth: .infinity, minHeight: stacked ? 110 : 150, alignment: .top)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ramp.surface1))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+            .strokeBorder(focusedStage ? theme.accent.opacity(0.32) : ramp.hairlineSoft, lineWidth: 1))
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stageFrames[col.id] = $0 }
+    }
+
+    // MARK: cards (FLIP)
+
+    private func card(_ r: P2Row, index: Int) -> some View {
+        P2FlowCard(model: model, row: r)
+            .opacity(dealt ? 1 : 0)
+            .offset(y: dealt ? 0 : 10)
+            .animation(motion.allowed ? motion.animation(.glide)?.delay(Double(index) * 0.032) : nil, value: dealt)
+            .offset(flip[r.path] ?? .zero)
+            .id("card-" + r.path)
+            // measured outside the FLIP offset: the resting rect
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { landed(r.path, $0) }
+    }
+
+    /// A card's resting rect changed: it glides from where it was (§13).
+    private func landed(_ path: String, _ new: CGRect) {
+        let old = cardFrames[path]
+        cardFrames[path] = new
+        guard dealt, motion.allowed, let old, old.origin != new.origin else { return }
+        var t = Transaction()
+        t.disablesAnimations = true
+        withTransaction(t) { flip[path] = CGSize(width: old.minX - new.minX, height: old.minY - new.minY) }
+        withAnimation(motion.animation(.glide)) { flip[path] = .zero }
+    }
+
+    // MARK: the focus ring
+
+    @ViewBuilder
+    private var ring: some View {
+        let target: CGRect? = {
+            if let p = model.cursorPath { return cardFrames[p] }
+            guard model.columns.indices.contains(model.boardCol) else { return nil }
+            return nil
+        }()
+        if let f = target, model.view == .board {
+            RoundedRectangle(cornerRadius: 10, style: .continuous)
+                .strokeBorder(theme.accent, lineWidth: 1.5)
+                .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.accent.opacity(0.14), lineWidth: 5).padding(-2))
+                .shadow(color: theme.accent.opacity(0.35), radius: 10, y: 6)
+                .frame(width: f.width, height: f.height)
+                .offset(x: f.minX, y: f.minY)
+                .allowsHitTesting(false)
+                .animation(motion.animation(.glide), value: f)
+        }
+    }
+
+    // MARK: arrows
+
+    private var arrows: some View {
+        let list = model.flowArrows
+        let hot = model.focusedStage
+        let bottom = stageFrames.values.map(\.maxY).max() ?? 0
+        var returnIndex = 0
+        var shapes: [(P2FlowArrowPath, QVFlowArrow, Int)] = []
+        for a in list {
+            guard let f = stageFrames[a.from], let t = stageFrames[a.to] else { continue }
+            if a.kind == "branch" {
+                let upper = f.minY < t.minY ? f : t, lower = f.minY < t.minY ? t : f
+                let x = max(f.maxX, t.maxX) - 12
+                let down = f.minY < t.minY
+                let p = P2FlowArrowPath(points: down ? [CGPoint(x: x, y: upper.maxY + 1), CGPoint(x: x, y: lower.minY - 1)]
+                                                    : [CGPoint(x: x, y: lower.minY - 1), CGPoint(x: x, y: upper.maxY + 1)])
+                shapes.append((p, a, 0))
+            } else {
+                let y = bottom + Self.trackFirst + CGFloat(returnIndex) * Self.trackGap
+                let sx = f.midX + 14, tx = t.midX - 14
+                let p = P2FlowArrowPath(points: [CGPoint(x: sx, y: f.maxY), CGPoint(x: sx, y: y), CGPoint(x: tx, y: y), CGPoint(x: tx, y: t.maxY + 1)])
+                shapes.append((p, a, returnIndex))
+                returnIndex += 1
+            }
+        }
+        return ZStack(alignment: .topLeading) {
+            ForEach(Array(shapes.enumerated()), id: \.offset) { i, item in
+                let (path, a, ri) = item
+                let isReturn = a.kind == "return"
+                let tone = isReturn ? theme.toneIcon("warning") : theme.toneIcon(model.tone(ofStatus: a.to))
+                let base = isReturn ? 0.75 : 0.5
+                let dim = hot == nil || hot == a.from ? 1.0 : 0.28
+                path.trim(from: 0, to: drawn ? 1 : 0)
+                    .stroke(tone.opacity(base * dim), style: StrokeStyle(lineWidth: hot == a.from ? 2.2 : 1.5, lineCap: .round, lineJoin: .round,
+                                                                        dash: isReturn ? [5, 5] : []))
+                    .animation(motion.allowed ? .easeOut(duration: 0.52).delay(Double(i) * 0.09) : nil, value: drawn)
+                P2ArrowHead(path: path).fill(tone.opacity(base * dim)).opacity(drawn ? 1 : 0)
+                if isReturn, let mid = path.labelPoint {
+                    Text(L("projects2.flow.return_label", model.statusLabel(a.from), model.statusLabel(a.to)))
+                        .font(.system(size: 10, design: .monospaced))
+                        .foregroundStyle(tone.opacity(0.75 * dim))
+                        .padding(.horizontal, 5)
+                        .background(theme.background.opacity(0.9))
+                        .fixedSize()
+                        .position(x: mid.x, y: mid.y)
+                        .opacity(drawn ? 1 : 0)
+                        .accessibilityHidden(ri < 0)
+                }
+                if isReturn, let p = pulse, p.from == a.from, p.to == a.to {
+                    let frac = min(0.5, 28 / max(1, path.length))
+                    path.trim(from: max(0, pulseAt - frac), to: pulseAt)
+                        .stroke(tone, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                }
+            }
+        }
+        .allowsHitTesting(false)
+    }
+
+    /// The return pulse: a short bright dash runs once along the arrow (≈ 720 ms).
+    private func runPulse(_ p: P2ReturnPulse?) {
+        guard let p, motion.ambient || motion.allowed, motion.level == .full else { return }
+        pulse = p
+        pulseAt = 0
+        withAnimation(.easeInOut(duration: 0.72)) { pulseAt = 1 } completion: {
+            if pulse == p { pulse = nil }
+        }
+    }
+}
+
+/// The stage header's status icon token (dashed circle, circle, half,
+/// cross, check); an unknown token draws the category default (§3).
+enum P2StatusIcon {
+    static func symbol(_ token: String, category: String) -> String {
+        switch token {
+        case "dashed", "circle-dashed", "backlog": return "circle.dashed"
+        case "circle", "todo": return "circle"
+        case "half", "doing", "progress": return "circle.lefthalf.filled"
+        case "cross", "x", "rejected": return "xmark.circle"
+        case "check", "done": return "checkmark.circle.fill"
+        default: return p2StatusSymbol(category)
+        }
+    }
+}
+
+/// A polyline arrow path (branch or return).
+struct P2FlowArrowPath: Shape {
+    var points: [CGPoint]
+
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        guard let f = points.first else { return p }
+        p.move(to: f)
+        for q in points.dropFirst() { p.addLine(to: q) }
+        return p
+    }
+
+    var length: CGFloat {
+        zip(points, points.dropFirst()).reduce(0) { $0 + hypot($1.1.x - $1.0.x, $1.1.y - $1.0.y) }
+    }
+
+    /// Where a return's label sits: the middle of its track.
+    var labelPoint: CGPoint? {
+        guard points.count == 4 else { return nil }
+        return CGPoint(x: (points[1].x + points[2].x) / 2, y: points[1].y)
+    }
+}
+
+/// The arrow's head at its last point.
+struct P2ArrowHead: Shape {
+    var path: P2FlowArrowPath
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let pts = path.points
+        guard pts.count >= 2 else { return p }
+        let a = pts[pts.count - 2], b = pts[pts.count - 1]
+        let ang = atan2(b.y - a.y, b.x - a.x)
+        let s: CGFloat = 6
+        p.move(to: b)
+        p.addLine(to: CGPoint(x: b.x - s * cos(ang - .pi / 7), y: b.y - s * sin(ang - .pi / 7)))
+        p.addLine(to: CGPoint(x: b.x - s * cos(ang + .pi / 7), y: b.y - s * sin(ang + .pi / 7)))
+        p.closeSubpath()
+        return p
+    }
+}
+
+// MARK: - the card
+
+struct P2FlowCard: View {
+    @Bindable var model: P2ViewModel
+    let row: P2Row
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        let r = row
+        let picked = model.selected.contains(r.path)
+        let x = r.extras
+        VStack(alignment: .leading, spacing: 6) {
+            Text(r.title).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink1).lineLimit(3).multilineTextAlignment(.leading)
+            HStack(spacing: 6) {
+                P2TypeIcon(type: r.type, registry: model.registry, size: 10)
+                Text(r.key).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
+                if r.type != "task" { Text(r.type).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                Spacer(minLength: 0)
+                if !r.priority.isEmpty { Text(r.priority).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(p2PriorityColor(r.priority, theme)) }
+                if let e = r.est { Text(P2Fmt.num(e)).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3) }
+            }
+            if !r.projects.isEmpty || !r.assignee.isEmpty {
+                HStack(spacing: 4) {
+                    ForEach(r.projects.prefix(2), id: \.self) { P2Chip(text: model.projectTitle($0), tint: ramp.ink2) }
+                    if !r.assignee.isEmpty { Text("@" + r.assignee).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                }
+            }
+            if x.late > 0 || x.returns > 0 || x.comments > 0 {
+                HStack(spacing: 6) {
+                    if x.late > 0 { P2FlowChip(text: "⚠ " + P2FlowText.late(x.late), tone: "warning") }
+                    if x.returns > 0 { P2FlowChip(text: "↺ " + P2FlowText.returns(x.returns), tone: "warning") }
+                    if x.comments > 0 {
+                        P2FlowChip(symbol: "bubble.left", text: "\(x.comments)", tone: x.openComments > 0 ? "ink" : "muted")
+                    }
+                }
+            }
+            if let t = x.tasks, t.total > 0 {
+                P2ProgressBar(counts: t)
+            }
+        }
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(picked ? theme.accent.opacity(0.14) : ramp.surface3))
+        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(ramp.hairlineSoft, lineWidth: 1))
+        .contentShape(Rectangle())
+        .onTapGesture { model.click(r.path) }
+        .onTapGesture(count: 2) { model.click(r.path); model.handleKey("<CR>") }
+        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).card.\(r.path)", action: { [model] in
+            model.click(r.path)
+            model.handleKey("<CR>")
+        })
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A small chip in a tone (overdue, returns, comments).
+struct P2FlowChip: View {
+    var symbol: String?
+    let text: String
+    let tone: String
+    @Environment(\.theme) private var theme
+
+    init(symbol: String? = nil, text: String, tone: String) {
+        self.symbol = symbol
+        self.text = text
+        self.tone = tone
+    }
+
+    var body: some View {
+        let c = tone == "ink" ? theme.ramp.ink2 : tone == "muted" ? theme.ramp.ink3 : theme.toneIcon(tone)
+        HStack(spacing: 3) {
+            if let symbol { Image(systemName: symbol).font(.system(size: 9)) }
+            Text(text).font(.system(size: 10.5, design: .monospaced))
+        }
+        .foregroundStyle(c)
+        .padding(.horizontal, 5).frame(height: 16)
+        .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(tone == "ink" || tone == "muted" ? .clear : c.opacity(0.08)))
+        .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(tone == "ink" || tone == "muted" ? theme.ramp.hairline : c.opacity(0.45), lineWidth: 1))
+        .lineLimit(1)
+    }
+}
+
+/// The segmented progress bar and its text (§6.2): done `success`, doing
+/// `accent`, to-do `muted`, widths proportional; the text always says it.
+struct P2ProgressBar: View {
+    let counts: QVTaskCounts
+    var canceled = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let c = counts
+        VStack(alignment: .leading, spacing: 5) {
+            GeometryReader { g in
+                let total = max(1, CGFloat(c.total))
+                let gaps = CGFloat([c.done, c.doing, c.todo].filter { $0 > 0 }.count - 1) * 2
+                let w = max(0, g.size.width - max(0, gaps))
+                HStack(spacing: 2) {
+                    if c.done > 0 { Capsule().fill(theme.toneSlot("success")).frame(width: w * CGFloat(c.done) / total) }
+                    if c.doing > 0 { Capsule().fill(theme.toneSlot("accent")).frame(width: w * CGFloat(c.doing) / total) }
+                    if c.todo > 0 { Capsule().fill(theme.ramp.ink3.opacity(0.45)).frame(width: w * CGFloat(c.todo) / total) }
+                }
+            }
+            .frame(height: 4)
+            HStack(spacing: 8) {
+                Text("\(c.done)/\(c.total)").foregroundStyle(theme.toneIcon("success"))
+                if c.doing > 0 { Text(L("projects2.flow.doing", c.doing)).foregroundStyle(theme.toneIcon("accent")) }
+                if canceled, c.canceled > 0 { Text(L("projects2.flow.canceled_n", c.canceled)).foregroundStyle(theme.ramp.ink3) }
+            }
+            .font(.system(size: 10.5, design: .monospaced))
+        }
+        .padding(.top, 3)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(L("projects2.flow.progress_a11y", c.done, c.total))
+    }
+}
+
+/// Plural copy of the chips (pt-BR via the catalogs).
+enum P2FlowText {
+    static func late(_ n: Int) -> String { L(n == 1 ? "projects2.flow.late.one" : "projects2.flow.late.other", n) }
+    static func returns(_ n: Int) -> String { L(n == 1 ? "projects2.flow.returns.one" : "projects2.flow.returns.other", n) }
+}

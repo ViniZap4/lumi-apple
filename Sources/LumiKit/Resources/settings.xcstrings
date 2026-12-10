@@ -137,6 +137,74 @@
         }
       }
     },
+    "settings.appearance.kind_tones" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Colours by kind"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cores por tipo"
+          }
+        }
+      }
+    },
+    "settings.appearance.kind_tones.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Note, issue and folder icons in the colour of their kind."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ícones de notas, issues e pastas com a cor do tipo."
+          }
+        }
+      }
+    },
+    "settings.appearance.link_kind_icons" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icons on internal links"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ícones nos links internos"
+          }
+        }
+      }
+    },
+    "settings.appearance.link_kind_icons.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Shows the kind of the target before the link."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostra o tipo do destino antes do link."
+          }
+        }
+      }
+    },
     "settings.appearance.mode" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3674,6 +3742,108 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "não salvo"
+          }
+        }
+      }
+    },
+    "settings.book.refs.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convert references to paths"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converter referências em caminhos"
+          }
+        }
+      }
+    },
+    "settings.book.refs.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Frontmatter references (projects, parent, cycle, release, sprint…) become book paths, which do not break when a title changes. A preview comes first; nothing changes until you confirm."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "As referências do frontmatter (projects, parent, cycle, release, sprint…) passam a ser caminhos do livro, que não quebram quando um título muda. Primeiro uma prévia; nada muda até você confirmar."
+          }
+        }
+      }
+    },
+    "settings.book.refs.convert" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convert references to paths…"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Converter referências em caminhos…"
+          }
+        }
+      }
+    },
+    "settings.book.refs.none" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No references to convert"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nenhuma referência para converter"
+          }
+        }
+      }
+    },
+    "settings.book.refs.summary" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld references in %@ become paths."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld referências em %@ viram caminhos."
+          }
+        }
+      }
+    },
+    "settings.book.refs.done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld references converted"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld referências convertidas"
           }
         }
       }

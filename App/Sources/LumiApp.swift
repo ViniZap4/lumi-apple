@@ -54,6 +54,8 @@ struct LumiWindowRoot: View {
             .environment(appState)
             .environment(\.theme, appState.theme.tokens)
             .environment(\.markdownHrStyle, appState.preferences.hrStyle)
+            // "Cores por tipo" (SPEC-CORES-TIPOS §11).
+            .environment(\.kindTones, appState.preferences.kindTones)
             // Dates, numbers and plurals follow the "Idioma / Language"
             // setting (L10n); reading it here keeps the scene live.
             .environment(\.locale, L10n.locale)

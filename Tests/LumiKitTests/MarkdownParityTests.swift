@@ -97,10 +97,11 @@ struct MarkdownTasksTests {
     func toggle() throws {
         let src = "😀 intro\n- [ ] one\n- [x] two"
         let e = try #require(MarkdownTasks.toggle(in: src, index: 0))
-        #expect(e.length == 1 && e.replacement == "x")
+        // the click cycle [ ] → [/] → [x] (SPEC-QUADRO-VIVO §9.1)
+        #expect(e.length == 1 && e.replacement == "/")
         let ns = NSMutableString(string: src)
         #expect(e.apply(to: ns))
-        #expect(ns as String == "😀 intro\n- [x] one\n- [x] two")
+        #expect(ns as String == "😀 intro\n- [/] one\n- [x] two")
         let off = try #require(MarkdownTasks.toggle(in: src, index: 1))
         #expect(off.replacement == " ")
         #expect(MarkdownTasks.toggle(in: src, index: 2) == nil)

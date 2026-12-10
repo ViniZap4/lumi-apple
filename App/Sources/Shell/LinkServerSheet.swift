@@ -504,6 +504,15 @@ private struct ReportStep: View {
                         if flow.idsWritten > 0 {
                             Text(L("books.link.report.ids", flow.idsWritten)).font(ShellFont.small).foregroundStyle(theme.textDim)
                         }
+                        switch flow.settingsNote {
+                        case .none: EmptyView()
+                        case let .sent(keys):
+                            Text(L("books.link.report.settings_sent", keys.joined(separator: ", "))).font(ShellFont.small).foregroundStyle(theme.textDim)
+                        case .keptServer:
+                            Text(L("books.link.report.settings_kept")).font(ShellFont.small).foregroundStyle(theme.textDim)
+                        case let .failed(why):
+                            Text(L("books.link.report.settings_failed", why)).font(ShellFont.chrome).foregroundStyle(theme.warning)
+                        }
                         if flow.bindNote == .vaultAlreadyListed {
                             Text(L("books.link.report.vault_listed")).font(ShellFont.chrome).foregroundStyle(theme.warning)
                         }

@@ -231,6 +231,8 @@ final class LivePreviewStyler {
     private(set) var lastRestyled: [Int] = []
     /// Ambiguous-link notice for a note href (CONTRACT links §1).
     var linkNotice: (@MainActor (String) -> String?)?
+    /// Internal link kind icons (SPEC-CORES-TIPOS §8); nil = none.
+    var linkKinds: MarkdownLinkKinds?
 
     struct HeightKey: Hashable {
         let payload: MarkdownBlockAttachment.Payload
@@ -650,9 +652,11 @@ final class LivePreviewStyler {
         }
 
         let hasPills = flags.contains { ($0.code || $0.mark) && !$0.hide }
+        // Kind icons before internal links: off the cursor line only.
+        let kindIcons = (isActive || collapsed) ? [] : linkKindIcons(line: line, flags: flags, text: text, ctx: ctx)
         let decoration = LiveLineDecoration(
             kind: decoKind, quoteDepth: (plan.quote?.callout == nil && !collapsed) ? (plan.quote?.depth ?? 0) : 0,
-            callout: collapsed ? nil : calloutDeco, hasPills: hasPills, hasMarkers: listMarker != nil,
+            callout: collapsed ? nil : calloutDeco, hasPills: hasPills, hasMarkers: listMarker != nil || !kindIcons.isEmpty,
             palette: colors(calloutKind: calloutDeco?.kind)
         )
 
@@ -693,6 +697,19 @@ final class LivePreviewStyler {
             }
             k = e
         }
+        for icon in kindIcons {
+            let at = NSRange(location: line.start + icon.anchor, length: 1)
+            storage.addAttributes([.lumiLinkKind: icon.box, .kern: icon.box.side + LinkKindIcon.gap(fontSize: ctx.size)], range: at)
+            if icon.box.icon.style == .unresolved {
+                let r = NSRange(location: line.start + icon.text.location, length: icon.text.length)
+                storage.addAttributes([
+                    .foregroundColor: palette.ink3,
+                    .underlineStyle: NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDash.rawValue,
+                    .underlineColor: palette.unresolvedLine,
+                    .lumiLinkUnresolved: true,
+                ], range: r)
+            }
+        }
         if let look = statusLook, look.isCancelled, let item = plan.list, let t = item.taskOffset, t + item.taskLength < n {
             let r = NSRange(location: line.start + t + item.taskLength, length: n - t - item.taskLength)
             storage.addAttribute(.strikethroughStyle, value: NSUnderlineStyle.single.rawValue, range: r)
@@ -710,6 +727,64 @@ final class LivePreviewStyler {
                 storage.addAttribute(.kern, value: 0.5 * style.em, range: lead)
             }
         }
+    }
+
+    struct KindIconPlacement {
+        /// Line-relative index of the hidden character carrying the icon.
+        var anchor: Int
+        /// Line-relative range of the link text.
+        var text: NSRange
+        var box: LiveLinkKindBox
+    }
+
+    /// The kind icon of every internal link on a (non-cursor) line: on
+    /// the hidden opening bracket before its text, whose kern reserves the
+    /// icon's box. Embeds (`![[…]]`) and links inside code get none.
+    private func linkKindIcons(line: LiveLine, flags: [Flags], text: NSString, ctx: LineContext) -> [KindIconPlacement] {
+        guard let hook = linkKinds else { return [] }
+        let n = flags.count
+        var out: [KindIconPlacement] = []
+        var k = 0
+        while k < n {
+            guard case let .note(href)? = flags[k].link, k == 0 || flags[k - 1].link != flags[k].link else { k += 1; continue }
+            var e = k + 1
+            while e < n, flags[e].link == flags[k].link { e += 1 }
+            defer { k = e }
+            // The hidden opening run right before the text.
+            guard k > 0, flags[k - 1].hide, !flags[k].code else { continue }
+            var m = k - 1
+            while m > 0, flags[m - 1].hide, flags[m - 1].link == nil { m -= 1 }
+            let opening = text.substring(with: NSRange(location: line.start + m, length: k - m)) as NSString
+            let wikiAt = opening.range(of: "[[", options: .backwards)
+            let wiki = wikiAt.location != NSNotFound
+            let bracket = wiki ? m + wikiAt.location : m + max(0, opening.range(of: "[", options: .backwards).location)
+            // `![[…]]` / `![…](…)`: an embed, untouched.
+            if bracket > 0, text.character(at: line.start + bracket - 1) == 33 { continue }
+            let raw: String
+            if wiki {
+                let inner = opening.substring(from: wikiAt.location + 2)
+                raw = inner.hasSuffix("|") ? String(inner.dropLast())
+                    : text.substring(with: NSRange(location: line.start + k, length: e - k))
+            } else {
+                raw = href
+            }
+            guard let icon = hook.href(raw, wiki) else { continue }
+            let color = LinkKindIcon.color(icon, theme: theme, palette: palette)
+            out.append(KindIconPlacement(anchor: k - 1, text: NSRange(location: k, length: e - k),
+                                         box: LiveLinkKindBox(icon: icon, color: color, side: LinkKindIcon.side(fontSize: ctx.size))))
+        }
+        return out
+    }
+
+    /// The kind index learned kinds: restyle the lines that carry icons.
+    func refreshLinkKinds(_ storage: NSTextStorage) {
+        guard storage.length > 0, !lines.isEmpty else { return }
+        var dirty = Set<Int>()
+        storage.enumerateAttribute(.lumiLinkKind, in: NSRange(location: 0, length: storage.length)) { value, r, _ in
+            guard value != nil else { return }
+            dirty.insert(LivePreview.lineIndex(of: r.location, in: lines))
+        }
+        restyle(dirty.sorted(), storage: storage, text: storage.string as NSString)
     }
 
     private func font(for f: Flags, ctx: LineContext) -> MarkdownPlatformFont {

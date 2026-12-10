@@ -34,7 +34,9 @@ enum P2SpecDir {
             if cfg.prefix.isEmpty, let x = p["prefix"], x.isStr { cfg.prefix = x.s.str }
         }
         if let a = v?["issue_statuses"], a.isArr || (v?["issue_types"]?.isArr ?? false) { cfg = P2Config.from(json: v) }
-        var c = P2Context(today: v?["today"]?.strOr("").str ?? "2026-12-08", me: v?["me"]?.strOr("").str ?? "")
+        var c = P2Context(today: v?["today"]?.strOr("").str ?? "2026-12-08", me: v?["me"]?.strOr("").str ?? "",
+                          now: v?["now"]?.strOr("").str ?? "", tz: v?["tz"]?.strOr("").str ?? "",
+                          flowPolicy: v?["flow_policy"]?.strOr("").str ?? "", trail: v?["trail"].flatMap { $0.isBool ? $0.b : nil })
         if let n = v?["neighbors"], n.isObj {
             c.neighbors = (n["before_rank"]?.strOr("").str ?? "", n["after_rank"]?.strOr("").str ?? "")
         }
@@ -86,7 +88,7 @@ struct P2VectorTests {
     func registry() throws {
         let d = try P2SpecDir.json("registry.json")
         func statuses(_ v: JV?) -> [P2Status] {
-            (v?.arr ?? []).map { P2Status(id: $0["id"]?.strOr("").str ?? "", name: $0["name"]?.strOr("").str ?? "", category: $0["category"]?.strOr("").str ?? "", isDefault: $0["default"]?.b == true, icon: $0["icon"]?.strOr("").str ?? "", tone: $0["tone"]?.strOr("").str ?? "") }
+            (v?.arr ?? []).map(P2Status.from(json:))
         }
         func types(_ v: JV?) -> [P2Type] {
             (v?.arr ?? []).map { P2Type(id: $0["id"]?.strOr("").str ?? "", name: $0["name"]?.strOr("").str ?? "", level: Int($0["level"]?.n ?? 0), isDefault: $0["default"]?.b == true, icon: $0["icon"]?.strOr("").str ?? "", tone: $0["tone"]?.strOr("").str ?? "") }
@@ -162,7 +164,8 @@ struct P2VectorTests {
             for t in c["types"]?.arr ?? [] {
                 types.append(P2Type(id: t["id"]?.s.str ?? "", name: t["name"]?.s.str ?? "", level: Int(t["level"]?.n ?? 2), isDefault: t["default"]?.b == true))
             }
-            let got = P2Capture.parse(c["line"]?.s.str ?? "", types: types)
+            let reg = (c["labels_registry"]?.arr ?? []).map { $0["id"]?.s.str ?? "" }
+            let got = P2Capture.parse(c["line"]?.s.str ?? "", types: types, labels: reg)
             let w = c["expect"]
             let name = "capture \(c["name"]?.s.str ?? "?")"
             #expect(got.title == (w?["title"]?.strOr("").str ?? ""), "\(name) title: \(got.title)")

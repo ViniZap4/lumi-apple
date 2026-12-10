@@ -349,6 +349,11 @@ public final class BooksSyncEngine {
         lastSyncedAt[bookID] = Date()
     }
 
+    /// A folder mirror problem (LUMI-254), shown with the book's errors.
+    public func logMirrorProblem(_ bookID: String, _ message: String) {
+        logError(bookID, "mirror: " + message)
+    }
+
     private func logError(_ bookID: String, _ message: String) {
         var list = recentErrors[bookID] ?? []
         list.append("\(Date().formatted(date: .omitted, time: .standard)) \(message)")

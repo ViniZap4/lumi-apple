@@ -20,6 +20,9 @@ public struct ThemeTokens: Sendable, Hashable {
     public let warning: Color
     public let info: Color
     public let logoColors: [Color]
+    /// The `success` tone (SPEC-CORES-TIPOS §2, C3): the theme's own green;
+    /// a theme without one falls back to the system green, never primary.
+    public let success: Color
 
     public init(
         name: String,
@@ -38,7 +41,8 @@ public struct ThemeTokens: Sendable, Hashable {
         error: Color,
         warning: Color,
         info: Color,
-        logoColors: [Color]
+        logoColors: [Color],
+        success: Color? = nil
     ) {
         self.name = name
         self.isDark = isDark
@@ -57,6 +61,7 @@ public struct ThemeTokens: Sendable, Hashable {
         self.warning = warning
         self.info = info
         self.logoColors = logoColors
+        self.success = success ?? .green
     }
 }
 

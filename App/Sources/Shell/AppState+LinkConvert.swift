@@ -305,6 +305,90 @@ extension AppState {
         }
     }
 
+    // MARK: Frontmatter references as paths (SPEC-PROJECTS-V2 §3.4)
+
+    /// Book settings "Converter referências em caminhos": `links.convert
+    /// {part: frontmatter}`; a dry run for the preview, then the apply.
+    func convertRefsInBook() {
+        switch explorer.source {
+        case let .local(root):
+            flushLocalDocs()
+            let scan = LinkOps.scanLocalBook(root: root)
+            var texts = scan.texts.filter { $0.key.hasSuffix(".md") }
+            for p in texts.keys { if let live = liveNoteText(p) { texts[p] = live } }
+            let ctx = OpsLive.context(kind: "markdown", frontmatter: "inline")
+            let plan: (preview: QVRefPaths.Preview, texts: [String: String])
+            do { plan = try QVRefPaths.convert(notes: texts, dryRun: true, ctx: ctx) } catch {
+                showToast((error as? OpError)?.localizedMessage ?? L("links.convert.cant_plan"), tone: .warning)
+                return
+            }
+            guard plan.preview.converted > 0 || !plan.preview.changes.isEmpty else {
+                showToast(L("settings.book.refs.none"), tone: .info)
+                return
+            }
+            let p = plan.preview
+            let skipped = p.skipped.map { LinkSkip(note: $0.note, line: 0, text: $0.key + ": " + $0.value, reason: $0.reason) }
+            linksPrompt = LinksPrompt(
+                title: L("settings.book.refs.title"),
+                summary: L("settings.book.refs.summary", max(p.converted, p.changes.count), Self.noteCount(p.notesChanged))
+                    + (skipped.isEmpty ? "" : " " + L("links.convert.stay", skipped.count)),
+                skipped: skipped, confirm: L("links.convert.confirm_all")
+            ) { [weak self] _ in self?.applyLocalRefConvert(root: root) }
+        case let .remote(vault):
+            guard can(NoteCapability.edit) else {
+                showToast(L("panes.read_only_role"), tone: .warning)
+                return
+            }
+            let args = JV.obj(pairs: [("to", .str("markdown")), ("scope", .str("book")), ("part", .str("frontmatter"))])
+            let call = OpCall(op: "links.convert", args: args)
+            let executor = opsExecutor
+            Task { @MainActor [weak self] in
+                let dry: OpsResponse
+                do { dry = try await executor.run(vaultID: vault, ops: [call], dryRun: true) } catch {
+                    self?.showToast(Self.opsTransportMessage(error), tone: .warning)
+                    return
+                }
+                guard let self else { return }
+                if let e = dry.firstError { self.showToast(e.localizedMessage, tone: .warning); return }
+                let r = dry.results.first?.result
+                let converted = Int(r?["converted"]?.n ?? 0), changed = Int(r?["notes_changed"]?.n ?? 0)
+                let skipped = (r?["skipped"]?.arr ?? []).map {
+                    LinkSkip(note: $0["note"]?.s.str ?? "", line: Int($0["line"]?.n ?? 0), text: $0["text"]?.s.str ?? "",
+                             reason: $0["reason"]?.s.str ?? "")
+                }
+                guard converted > 0 else { self.showToast(L("settings.book.refs.none"), tone: .info); return }
+                self.linksPrompt = LinksPrompt(
+                    title: L("settings.book.refs.title"),
+                    summary: L("settings.book.refs.summary", converted, Self.noteCount(changed))
+                        + (skipped.isEmpty ? "" : " " + L("links.convert.stay", skipped.count)),
+                    skipped: skipped, confirm: L("links.convert.confirm_all")
+                ) { [weak self] _ in self?.runHeadlessOps(vaultID: vault, [call], done: L("settings.book.refs.done", converted)) }
+            }
+        case .none:
+            showToast(L("links.convert.open_book_first"), tone: .warning)
+        }
+    }
+
+    private func applyLocalRefConvert(root: URL) {
+        flushLocalDocs()
+        let scan = LinkOps.scanLocalBook(root: root)
+        var texts = scan.texts.filter { $0.key.hasSuffix(".md") }
+        for p in texts.keys { if let live = liveNoteText(p) { texts[p] = live } }
+        let ctx = OpsLive.context(kind: "markdown", frontmatter: "inline")
+        guard let plan = try? QVRefPaths.convert(notes: texts, dryRun: false, ctx: ctx) else { return }
+        var done: [LinkPlan.NoteEdits] = []
+        for (path, after) in plan.texts.sorted(by: { $0.key < $1.key }) {
+            guard let before = texts[path], before != after else { continue }
+            let edits = TextDiff.edit(from: before, to: after).map { [$0] } ?? []
+            let inverse = TextDiff.edit(from: after, to: before).map { [$0] } ?? []
+            if applyNoteEdits(path, edits, before: before) {
+                done.append(LinkPlan.NoteEdits(path: path, moveTo: nil, edits: edits, inverse: inverse, before: before, after: after))
+            }
+        }
+        showToast(L("settings.book.refs.done", max(plan.preview.converted, done.count)), tone: .success,
+                  action: ShellToast.Action(title: L("shell.undo")) { [weak self] in self?.undoLocalLinkEdits(done) })
+    }
+
     // MARK: One link (hover card)
 
     /// The hover card's "converter em link markdown" for a wikilink

@@ -70,7 +70,7 @@ public struct TaskStatus: Equatable, Hashable, Sendable {
     /// The registry of a book that never chose one (Obsidian Tasks custom
     /// statuses + the Minimal/ITS alternate checkboxes).
     public static let defaults: [TaskStatus] = [
-        TaskStatus(symbol: " ", name: "A fazer", type: todo, next: "x", icon: "circle", tone: "muted"),
+        TaskStatus(symbol: " ", name: "A fazer", type: todo, next: "/", icon: "circle", tone: "muted"), // [ ] → [/] → [x] (SPEC-QUADRO-VIVO §9.1)
         TaskStatus(symbol: "x", name: "Feito", type: done, next: " ", icon: "check", tone: "success"),
         TaskStatus(symbol: "/", name: "Em andamento", type: inProgress, next: "x", icon: "half", tone: "accent"),
         TaskStatus(symbol: "-", name: "Cancelado", type: cancelled, next: " ", icon: "cancel", tone: "muted"),

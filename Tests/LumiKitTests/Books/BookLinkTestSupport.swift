@@ -136,6 +136,16 @@ actor FakeImportServer: LinkAPI {
         return maxMB
     }
 
+    var settingsPatches: [String] = []
+    var settingsFailure: LinkAPIError?
+    func setSettingsFailure(_ e: LinkAPIError?) { settingsFailure = e }
+
+    func patchSettings(vaultID: String, body: Data) async throws(LinkAPIError) {
+        calls.append("settings")
+        if let e = settingsFailure { throw e }
+        settingsPatches.append(String(decoding: body, as: UTF8.self))
+    }
+
     var noteCount: Int { notes.count }
     var batchSizes: [Int] { batches.map(\.count).filter { $0 > 0 } }
     var callLog: [String] { calls }

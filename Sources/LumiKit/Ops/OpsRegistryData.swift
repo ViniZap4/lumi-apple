@@ -7,7 +7,7 @@ extension OpsRegistry {
 {
   "$schema": "./registry.schema.json",
   "contract": "lumi-ops/1",
-  "version": "1.7.0",
+  "version": "1.9.0",
   "spec": "docs/SPEC-OPS.md",
   "$defs": {
     "date": {
@@ -363,7 +363,9 @@ extension OpsRegistry {
         "target",
         "color",
         "est",
-        "columns"
+        "columns",
+        "trail",
+        "lumi-flow"
       ]
     },
     "dateTarget": {
@@ -1071,12 +1073,12 @@ extension OpsRegistry {
           "to"
         ]
       },
-      "notes": "Steps: the moved note first (move_to + its own link rewrites), then one step per note whose links were rewritten. Attachments are never moved. Heading renames are out of scope."
+      "notes": "Steps: the moved note first (move_to + its own link rewrites), then one step per note whose links were rewritten. Attachments are never moved. Heading renames are out of scope. Frontmatter reference keys follow the move too (1.9.0, SPEC-PROJECTS-V2 §3.4): a value that resolved to the moved note and would not after becomes its new book-relative path (one hunk inline, one meta key external), counted in rewritten."
     },
     {
       "name": "links.convert",
       "version": 1,
-      "summary": "Convert wikilinks to explicit markdown links (or markdown links to wikilinks) in one note or the whole book; ambiguous and missing targets are skipped and reported.",
+      "summary": "Convert wikilinks to explicit markdown links (or markdown links to wikilinks) in one note or the whole book; ambiguous and missing targets are skipped and reported. With part frontmatter, rewrite the reference keys as book-relative paths (the one-shot reference migration).",
       "summary_pt": "Converter links",
       "caps": [
         "note.edit"
@@ -1155,6 +1157,17 @@ extension OpsRegistry {
           "include_embeds": {
             "type": "boolean",
             "description": "also rewrite ![[…]] embeds to the full-path form (they have no markdown equivalent)"
+          },
+          "part": {
+            "enum": [
+              "body",
+              "frontmatter"
+            ],
+            "description": "default body. frontmatter (1.9.0, owner decision 2026-12-08): rewrite only the reference keys (projects, parent, cycle, release; model 1: epic, milestone) to the canonical book-relative path; to must be markdown, targets and include_embeds are refused"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "part frontmatter: also list every planned rewrite as result.changes [{note, key, from, to}] (the executor forwards its request-level dry_run and writes nothing)"
           }
         },
         "additionalProperties": false,
@@ -1162,7 +1175,7 @@ extension OpsRegistry {
           "scope"
         ]
       },
-      "notes": "result: {converted, skipped: [{note, line, text, reason: missing|ambiguous|unsupported}], notes_changed}. One hunk per link."
+      "notes": "result: {converted, skipped: [{note, line, text, reason: missing|ambiguous|unsupported}], notes_changed}. One hunk per link. part frontmatter (1.9.0, SPEC-OPS §7.8, SPEC-PROJECTS-V2 §3.4): skipped entries carry key (and line in inline mode only); inline, one hunk per changed value; external, one meta patch per note with the changed keys; scope book is one changeset, a re-run plans nothing; from an lpk_ token with scope book it always needs confirmation."
     },
     {
       "name": "task.toggle",
@@ -1194,13 +1207,18 @@ extension OpsRegistry {
           },
           "checked": {
             "type": "boolean"
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "apply the follow rule in the same plan (default true; SPEC-QUADRO-VIVO §8.3). CLI and agents that must not move issues pass false"
           }
         },
         "additionalProperties": false,
         "required": [
           "task"
         ]
-      }
+      },
+      "notes": "Follow (1.9.0, SPEC-QUADRO-VIVO §8.3): on a `lumi: issue` note of a projects.model 2 book (ctx.follow, default {started: doing, all_done: done}) or a card of a note board with lumi-flow.follow, the plan also moves the issue (status + closed_at + trail meta patch) or the card (card.move), forward only; result.follow = {from, to, trigger}. A caller that omits follow gets the step."
     },
     {
       "name": "task.add",
@@ -1436,13 +1454,18 @@ extension OpsRegistry {
           },
           "checked": {
             "type": "boolean"
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "apply the follow rule in the same plan (default true; SPEC-QUADRO-VIVO §8.3). CLI and agents that must not move issues pass false"
           }
         },
         "additionalProperties": false,
         "required": [
           "card"
         ]
-      }
+      },
+      "notes": "Follow (1.9.0, SPEC-QUADRO-VIVO §8.3): on a `lumi: issue` note of a projects.model 2 book (ctx.follow, default {started: doing, all_done: done}) or a card of a note board with lumi-flow.follow, the plan also moves the issue (status + closed_at + trail meta patch) or the card (card.move), forward only; result.follow = {from, to, trigger}. A caller that omits follow gets the step."
     },
     {
       "name": "card.move",
@@ -1598,8 +1621,8 @@ extension OpsRegistry {
     },
     {
       "name": "card.promote",
-      "version": 1,
-      "summary": "Promote a card to a note (`<KEY>-<n> <title>.md` in a project; else the promote-target rule's folder or the board's, named by the folder rule); `template` (else the folder rule's) renders the note; the card becomes a link (ctx.link_style: markdown by default, or wiki) with a ^id. In a project the note is an issue: `lumi: issue`, and the template's {{key}} / {{project}} are filled as in issue.create.",
+      "version": 2,
+      "summary": "Promote a card to a note (`<KEY>-<n> <title>.md` in a project; else the promote-target rule's folder or the board's, named by the folder rule); `template` (else the folder rule's) renders the note; the card becomes a link (ctx.link_style: markdown by default, or wiki) with a ^id. In a project the note is an issue: `lumi: issue`, and the template's {{key}} / {{project}} are filled as in issue.create. Model 2: the note is a v2 issue (`lumi: issue`, type, status from the lane, `projects`, rank, sharded path or the project rule's folder); `projects` (or `project`) names its projects, `type` its type.",
       "summary_pt": "Promover a nota",
       "caps": [
         "note.create",
@@ -1639,6 +1662,24 @@ extension OpsRegistry {
           },
           "template": {
             "$ref": "#/$defs/path"
+          },
+          "projects": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "description": "model 2: the issue's projects (names, paths or wikilinks); required unless project is given"
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "description": "model 2: the project context, the default of projects"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1,
+            "description": "model 2: an issue_types id"
           }
         },
         "additionalProperties": false,
@@ -2955,13 +2996,18 @@ extension OpsRegistry {
           },
           "modifier": {
             "$ref": "#/$defs/statusModifier"
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "apply the follow rule in the same plan (default true; SPEC-QUADRO-VIVO §8.3). CLI and agents that must not move issues pass false"
           }
         },
         "additionalProperties": false,
         "required": [
           "task"
         ]
-      }
+      },
+      "notes": "Follow (1.9.0, SPEC-QUADRO-VIVO §8.3): on a `lumi: issue` note of a projects.model 2 book (ctx.follow, default {started: doing, all_done: done}) or a card of a note board with lumi-flow.follow, the plan also moves the issue (status + closed_at + trail meta patch) or the card (card.move), forward only; result.follow = {from, to, trigger}. A caller that omits follow gets the step."
     },
     {
       "name": "card.setStatus",
@@ -2998,13 +3044,473 @@ extension OpsRegistry {
           },
           "modifier": {
             "$ref": "#/$defs/statusModifier"
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "apply the follow rule in the same plan (default true; SPEC-QUADRO-VIVO §8.3). CLI and agents that must not move issues pass false"
           }
         },
         "additionalProperties": false,
         "required": [
           "card"
         ]
-      }
+      },
+      "notes": "Follow (1.9.0, SPEC-QUADRO-VIVO §8.3): on a `lumi: issue` note of a projects.model 2 book (ctx.follow, default {started: doing, all_done: done}) or a card of a note board with lumi-flow.follow, the plan also moves the issue (status + closed_at + trail meta patch) or the card (card.move), forward only; result.follow = {from, to, trigger}. A caller that omits follow gets the step."
+    },
+    {
+      "name": "task.progress",
+      "version": 1,
+      "summary": "Task progress of a note: done / doing / to-do / cancelled counts (cancelled outside the total, NON_TASK ignored, every depth, outside fenced code and [!comment] callouts), overdue open tasks against ctx.today, the open tasks' due dates and the next open task with the symbol its click leads to.",
+      "summary_pt": "Progresso das tarefas",
+      "caps": [
+        "note.read"
+      ],
+      "read": true,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_task_progress",
+        "cli": "task progress",
+        "ex": "task progress"
+      },
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": "Result: {done, doing, todo, canceled, total, late, due_open: [date] (sorted, ≤ 32), next?: {line, from, to, task: lineAddr}} (SPEC-QUADRO-VIVO §6.3)."
+    },
+    {
+      "name": "card.task.setStatus",
+      "version": 1,
+      "summary": "Set the status of the n-th task line inside a card (0-based, the card's first line excluded) from the book's task_statuses, or advance it to its `next` (cycle); same rules as task.setStatus. On a board with lumi-flow.follow the card follows its tasks in the same plan.",
+      "summary_pt": "Mudar status de tarefa do cartão",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "board"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_card_task_set_status",
+        "cli": "card task status",
+        "ex": "card task status"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "card": {
+            "$ref": "#/$defs/cardAddr"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "symbol": {
+            "$ref": "#/$defs/statusSymbol"
+          },
+          "cycle": {
+            "type": "boolean"
+          },
+          "modifier": {
+            "$ref": "#/$defs/statusModifier"
+          },
+          "follow": {
+            "type": "boolean",
+            "description": "apply the follow rule in the same plan (default true; SPEC-QUADRO-VIVO §8.3). CLI and agents that must not move issues pass false"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "card",
+          "n"
+        ]
+      },
+      "notes": "Result: {checked, card, n, status?, follow?: {from, to, trigger}} (SPEC-QUADRO-VIVO §8.3, §14)."
+    },
+    {
+      "name": "board.flow.set",
+      "version": 1,
+      "summary": "Set the board's flow (`lumi-flow` frontmatter: steps of lanes, transitions, policy, follow rules, lane tones) as a whole object; null removes it. Validated against the board's lanes (≤ 2 KiB); written in the canonical form, which never contains `[[` or `]]`. The file's lane order never changes.",
+      "summary_pt": "Definir fluxo do quadro",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "board"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_board_flow_set",
+        "cli": "board flow set",
+        "ex": "board flow"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "type": "object",
+                "properties": {
+                  "steps": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 12,
+                    "items": {
+                      "type": "array",
+                      "minItems": 1,
+                      "maxItems": 4,
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "to": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "type": "array",
+                      "items": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    }
+                  },
+                  "policy": {
+                    "enum": [
+                      "free",
+                      "confirm",
+                      "block"
+                    ]
+                  },
+                  "follow": {
+                    "type": "object",
+                    "properties": {
+                      "started": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "all_done": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      },
+                      "reopened": {
+                        "type": [
+                          "string",
+                          "null"
+                        ]
+                      }
+                    },
+                    "additionalProperties": false
+                  },
+                  "tones": {
+                    "type": "object",
+                    "additionalProperties": {
+                      "$ref": "#/$defs/color"
+                    }
+                  }
+                },
+                "required": [
+                  "steps"
+                ],
+                "additionalProperties": false
+              }
+            ]
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "flow"
+        ]
+      },
+      "notes": "Result: {flow, columns}. lane.rename and lane.delete keep lumi-flow in step (SPEC-QUADRO-VIVO §2.2)."
+    },
+    {
+      "name": "comment.list",
+      "version": 1,
+      "summary": "Comments of a note ([!comment] callouts): threads with their root and replies, resolved state and the open thread count.",
+      "summary_pt": "Listar comentários",
+      "caps": [
+        "note.read"
+      ],
+      "read": true,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_list",
+        "cli": "comment list",
+        "ex": "comentar list"
+      },
+      "args": {
+        "type": "object",
+        "properties": {},
+        "additionalProperties": false
+      },
+      "notes": "Result: {threads: [{root, replies, resolved}], open}; each comment {id, author, agent, at, edited, re?, resolved, body, line, verified?} (verified is the executor's, from the ledger)."
+    },
+    {
+      "name": "comment.add",
+      "version": 1,
+      "summary": "Add a comment (a new thread) at the end of the note's comments section, creating the `## Comentários` heading when absent. The author and time come from the session (ctx.author, ctx.agent, ctx.now).",
+      "summary_pt": "Comentar",
+      "caps": [
+        "note.comment"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_add",
+        "cli": "comment add",
+        "ex": "comentar"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "markdown; the author comes from the session (ctx.author), never from args"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "body"
+        ]
+      },
+      "notes": "Result: {id}. Edits only append to the comments section (SPEC-QUADRO-VIVO §10.2)."
+    },
+    {
+      "name": "comment.reply",
+      "version": 1,
+      "summary": "Reply to a comment: the reply goes after the thread's last comment and names the thread's root (a reply id resolves to its root); replying to a resolved thread reopens it in the same plan.",
+      "summary_pt": "Responder comentário",
+      "caps": [
+        "note.comment"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": false,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_reply",
+        "cli": "comment reply",
+        "ex": "comentar reply"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "re": {
+            "type": "string",
+            "pattern": "^\\^?c[1-9][0-9]{0,8}$",
+            "description": "a comment id (c + a positive integer)"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "markdown; the author comes from the session (ctx.author), never from args"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "re",
+          "body"
+        ]
+      },
+      "notes": "Result: {id}."
+    },
+    {
+      "name": "comment.resolve",
+      "version": 1,
+      "summary": "Resolve a thread: fold every comment of it (`[!comment]-`), one character each. Idempotent.",
+      "summary_pt": "Resolver conversa",
+      "caps": [
+        "note.comment"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_resolve",
+        "cli": "comment resolve",
+        "ex": "comentar resolve"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^\\^?c[1-9][0-9]{0,8}$",
+            "description": "a comment id (c + a positive integer)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": "Result: {}. The id may name the root or any reply."
+    },
+    {
+      "name": "comment.reopen",
+      "version": 1,
+      "summary": "Reopen a thread: remove the fold sign from every comment of it, one character each. Idempotent.",
+      "summary_pt": "Reabrir conversa",
+      "caps": [
+        "note.comment"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_reopen",
+        "cli": "comment reopen",
+        "ex": "comentar reopen"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^\\^?c[1-9][0-9]{0,8}$",
+            "description": "a comment id (c + a positive integer)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": "Result: {}."
+    },
+    {
+      "name": "comment.edit",
+      "version": 1,
+      "summary": "Replace a comment's body and mark its header `· editado`. Author only: the executor checks the ledger's user for the comment (never the header text); a comment without a ledger row needs note.edit.",
+      "summary_pt": "Editar comentário",
+      "caps": [
+        "note.comment"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_edit",
+        "cli": "comment edit",
+        "ex": "comentar edit"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^\\^?c[1-9][0-9]{0,8}$",
+            "description": "a comment id (c + a positive integer)"
+          },
+          "body": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 65536,
+            "description": "markdown; the author comes from the session (ctx.author), never from args"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "body"
+        ]
+      },
+      "notes": "Result: {id}."
+    },
+    {
+      "name": "comment.delete",
+      "version": 1,
+      "summary": "Delete a comment's callout (and one blank line beside it). Replies of a deleted root stay. The author (ledger) with note.comment, or note.edit.",
+      "summary_pt": "Apagar comentário",
+      "caps": [
+        "note.comment"
+      ],
+      "read": false,
+      "destructive": true,
+      "idempotent": false,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "note",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_comment_delete",
+        "cli": "comment delete",
+        "ex": "comentar delete"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^\\^?c[1-9][0-9]{0,8}$",
+            "description": "a comment id (c + a positive integer)"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "id"
+        ]
+      },
+      "notes": "Result: {id, deleted}. Destructive: agents need the destructive scope and a person's confirmation (SPEC-AI §6.3)."
     },
     {
       "name": "milestone.create",
@@ -3116,8 +3622,8 @@ extension OpsRegistry {
     },
     {
       "name": "issue.create",
-      "version": 2,
-      "summary": "Create an issue `<project>/notas/<KEY>-<n> <title>.md` (lumi: issue and its fields) and, unless card is false, a card linking to it at `index` (default the end) of `lane` (default the first lane) of `board` / `sprint` (default the backlog). With a template, `body` goes at the template's {{cursor}}, else at the end of its \"Descrição\" section, else after it. Model 2 (SPEC-PROJECTS-V2): one note `<Issues folder>/<KEY> <title>.md` with type, status, projects (wikilinks), parent, rank, cycle, release; the key never repeats (issues.seq); returns {path, key, rank, seq}.",
+      "version": 3,
+      "summary": "Create an issue `<project>/notas/<KEY>-<n> <title>.md` (lumi: issue and its fields) and, unless card is false, a card linking to it at `index` (default the end) of `lane` (default the first lane) of `board` / `sprint` (default the backlog). With a template, `body` goes at the template's {{cursor}}, else at the end of its \"Descrição\" section, else after it. Model 2 (SPEC-PROJECTS-V2): one note `<folder>/<KEY> <title>.md` (folder: the explicit `folder`, else the creation project's rule folder, else the month shard `Issues/YYYY/MM` from ctx.now in ctx.tz; the project's `rules` supply defaults and a template unless `rules` is false) with type, status, projects (wikilinks), parent, rank, cycle, release; the key never repeats (issues.seq); returns {path, key, rank, seq, rule?, rule_warnings?}.",
       "summary_pt": "Nova issue",
       "caps": [
         "note.create",
@@ -3214,10 +3720,12 @@ extension OpsRegistry {
             "type": "boolean"
           },
           "template": {
-            "$ref": "#/$defs/path"
+            "$ref": "#/$defs/path",
+            "description": "a template note; model 2: explicit > the project's rule template > the folder rule's"
           },
           "folder": {
-            "$ref": "#/$defs/path"
+            "$ref": "#/$defs/path",
+            "description": "model 2: an explicit book folder (may use YYYY, MM and {{project}}); invalid is invalid_args"
           },
           "projects": {
             "type": "array",
@@ -3256,6 +3764,10 @@ extension OpsRegistry {
             "type": "string",
             "minLength": 1,
             "description": "model 2: place the issue after this issue"
+          },
+          "rules": {
+            "type": "boolean",
+            "description": "model 2: false skips the creation project's rules (folder, defaults, template)"
           }
         },
         "additionalProperties": false,
@@ -3322,7 +3834,8 @@ extension OpsRegistry {
           "field",
           "value"
         ]
-      }
+      },
+      "notes": "1.9.0 (SPEC-QUADRO-VIVO §4.1, §5): every status change also writes the issue's `trail` (ctx.now, unless ctx.trail is false) and, under ctx.flow_policy block, refuses a move that is not a transition with invalid_args, details.reason out_of_flow (moves into or out of a canceled status are never refused)."
     },
     {
       "name": "issue.move",
@@ -3384,12 +3897,13 @@ extension OpsRegistry {
           }
         },
         "additionalProperties": false
-      }
+      },
+      "notes": "1.9.0 (SPEC-QUADRO-VIVO §4.1, §5): every status change also writes the issue's `trail` (ctx.now, unless ctx.trail is false) and, under ctx.flow_policy block, refuses a move that is not a transition with invalid_args, details.reason out_of_flow (moves into or out of a canceled status are never refused)."
     },
     {
       "name": "issue.list",
-      "version": 2,
-      "summary": "The issues of a project (key order) with their status, done-ness, estimate, assignee, epic, milestone and the board/lane of their card; filters: open, sprint, assignee, epic, milestone, label. Model 2: rows {path, key, title, type, status, category, rank, projects, parent, …} in rank order, filtered by `query`, as a tree with `tree`, paginated by limit and cursor.",
+      "version": 3,
+      "summary": "The issues of a project (key order) with their status, done-ness, estimate, assignee, epic, milestone and the board/lane of their card; filters: open, sprint, assignee, epic, milestone, label. Model 2: rows {path, key, title, type, status, category, rank, projects, parent, …} in rank order, filtered by `query`, as a tree with `tree`, paginated by limit and cursor. `since` (model 2, the executor index): rows changed after a cursor plus the ids to forget, {rows, removed, head, more}.",
       "summary_pt": "Issues do projeto",
       "caps": [
         "note.read"
@@ -3450,6 +3964,19 @@ extension OpsRegistry {
           },
           "cursor": {
             "type": "string"
+          },
+          "since": {
+            "oneOf": [
+              {
+                "type": "integer",
+                "minimum": 0
+              },
+              {
+                "type": "string",
+                "minLength": 1
+              }
+            ],
+            "description": "model 2: the index sync cursor (the vault head seq); served by the executor, never with query or tree"
           }
         },
         "additionalProperties": false
@@ -3608,9 +4135,203 @@ extension OpsRegistry {
       "notes": "Needs vault.manage: never reachable by an lpk_ token (SPEC-PROJECTS-V2 §7)."
     },
     {
-      "name": "project.set",
+      "name": "issue.adopt",
       "version": 1,
-      "summary": "Set one field of a project note: title (never renames the file), status (active, paused, archived), owner, color, start, target, filter. null unsets (not title, status). Model 2 only.",
+      "summary": "Turn an existing note into an issue in place (SPEC-PROJECTS-V2 §7.1): frontmatter only, the body, file name and path untouched. Writes `lumi: issue`, a fresh `key` from issues.seq (a pre-existing `key` moves to `legacy_key`), type, status, `projects` (the note's own plus `project`), rank; a valid existing field is kept, an invalid one is replaced and reported in `replaced`; the project's rule defaults fill only what is absent. `relocate: true` also moves it to the folder issue.create would use today. A note that already is an issue only gets what is missing. Model 2 only.",
+      "summary_pt": "Transformar em issue",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": false,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_issue_adopt",
+        "cli": "issue adopt",
+        "ex": "issue adopt"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string",
+            "minLength": 1,
+            "description": "the note to adopt (path or wikilink)"
+          },
+          "project": {
+            "type": "string",
+            "minLength": 1,
+            "description": "the project it joins; defaults to the project context"
+          },
+          "type": {
+            "type": "string",
+            "minLength": 1
+          },
+          "status": {
+            "type": "string",
+            "minLength": 1
+          },
+          "priority": {
+            "enum": [
+              "p0",
+              "p1",
+              "p2",
+              "p3"
+            ]
+          },
+          "est": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "assignee": {
+            "type": "string"
+          },
+          "start": {
+            "$ref": "#/$defs/date"
+          },
+          "due": {
+            "$ref": "#/$defs/date"
+          },
+          "cycle": {
+            "type": "string",
+            "minLength": 1
+          },
+          "release": {
+            "type": "string",
+            "minLength": 1
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "parent": {
+            "type": "string",
+            "minLength": 1
+          },
+          "before": {
+            "type": "string",
+            "minLength": 1
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1
+          },
+          "relocate": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "note"
+        ]
+      },
+      "notes": "Agent-reachable like issue.set; `relocate: true` contains a note.move and waits for human confirmation (SPEC-PROJECTS-V2 §7.1). Result {path, key, seq?, rank, replaced?, moved?, conflict?, legacy_key?, rule_warnings?}."
+    },
+    {
+      "name": "issue.release",
+      "version": 1,
+      "summary": "Turn an issue back into a plain note, keeping its content (SPEC-PROJECTS-V2 §7.1): removes `lumi: issue` and `key`, writes the old key to `released_key` (that number stays retired), and with strip (default true) also removes type, status, projects, parent, rank, cycle, release and closed_at. An issue with children is a conflict unless `orphan` clears their parent. A non-issue is a no-op; never deletes. Model 2 only.",
+      "summary_pt": "Transformar em nota",
+      "caps": [
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": true,
+      "idempotent": true,
+      "kinds": [
+        "markdown"
+      ],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_issue_release",
+        "cli": "issue release",
+        "ex": "issue release"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "issue": {
+            "type": "string",
+            "minLength": 1
+          },
+          "strip": {
+            "type": "boolean"
+          },
+          "orphan": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false,
+        "required": [
+          "issue"
+        ]
+      },
+      "notes": "Waits for human confirmation when an agent runs it (SPEC-PROJECTS-V2 §7.1)."
+    },
+    {
+      "name": "issue.relocate",
+      "version": 1,
+      "summary": "Move issues into the layout issue.create would use today (SPEC-PROJECTS-V2 §7): the rule folder of the issue's first resolvable project, else `Issues/YYYY/MM` from its creation instant (created_at, else the note row, else mtime) in the book timezone. `issues` names explicit refs; otherwise `from` selects: flat (default: issues directly in the issues root) or any (every issue not already at its target; one already in a month shard counts as placed). Idempotent by result, collisions are `conflicts`, `dry_run` writes nothing, ≤ 500 notes per request (moved plus link-rewritten) with a `next` cursor. Needs vault.manage. Model 2 only.",
+      "summary_pt": "Reorganizar issues",
+      "caps": [
+        "note.move",
+        "note.edit"
+      ],
+      "read": false,
+      "destructive": true,
+      "idempotent": true,
+      "kinds": [],
+      "scope": "multi",
+      "executor": "planner",
+      "aliases": {
+        "mcp": "lumi_issue_relocate",
+        "cli": "issue relocate",
+        "ex": "issue relocate"
+      },
+      "args": {
+        "type": "object",
+        "properties": {
+          "issues": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 500
+          },
+          "from": {
+            "enum": [
+              "flat",
+              "any"
+            ]
+          },
+          "dry_run": {
+            "type": "boolean"
+          },
+          "after": {
+            "type": "string",
+            "minLength": 1,
+            "description": "cursor: the last path of the previous request"
+          }
+        },
+        "additionalProperties": false
+      },
+      "notes": "Needs vault.manage: never reachable by an lpk_ token (SPEC-PROJECTS-V2 §7.1). Result {moves: [{from, to, source}], skipped, conflicts, rewritten, dry_run, next?}."
+    },
+    {
+      "name": "project.set",
+      "version": 2,
+      "summary": "Set one field of a project note: title (never renames the file), status (active, paused, archived), owner, color, start, target, filter, scope (\"all\" makes it the overview, null an ordinary project) or rules (the whole creation-rules object of SPEC-PROJECTS-V2 §3.6, validated by NormalizeProjectRules; null clears). null unsets (not title, status). Model 2 only.",
       "summary_pt": "Editar projeto",
       "caps": [
         "note.edit"
@@ -3641,7 +4362,9 @@ extension OpsRegistry {
               "color",
               "start",
               "target",
-              "filter"
+              "filter",
+              "scope",
+              "rules"
             ]
           },
           "value": {
@@ -3651,6 +4374,9 @@ extension OpsRegistry {
               },
               {
                 "type": "null"
+              },
+              {
+                "type": "object"
               }
             ]
           }
@@ -3661,7 +4387,8 @@ extension OpsRegistry {
           "field",
           "value"
         ]
-      }
+      },
+      "notes": "`rules` is never reachable by an lpk_ token (SPEC-PROJECTS-V2 §7.1)."
     },
     {
       "name": "cycle.create",

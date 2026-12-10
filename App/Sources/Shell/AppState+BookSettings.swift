@@ -29,8 +29,11 @@ extension AppState {
 
     func applyBookSettings(_ s: BookDateSettings) {
         let statusesChanged = s.taskStatuses != bookSettings.taskStatuses
+        let typesChanged = s.projects2.types != bookSettings.projects2.types
         bookSettings = s
         if statusesChanged { statusRegistryVersion += 1 }
+        // Issue types tone the kind index of a bound book's note list.
+        if typesChanged { learnRemoteMeta(remoteVaultsStore.notes) }
     }
 
     /// Feed hook: `vault.updated` with `settings`.

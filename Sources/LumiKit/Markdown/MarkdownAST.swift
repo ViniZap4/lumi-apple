@@ -54,17 +54,23 @@ public struct MarkdownCallout: Sendable, Hashable {
     public var title: [InlineNode]
     public var fold: Fold
     public var blocks: [MarkdownBlock]
+    /// A block id ending the title line (`> [!comment] … ^c1`, LFM 1.4):
+    /// it names the callout and is not part of the title.
+    public var id: String?
 
-    public init(kind: String, rawKind: String, title: [InlineNode], fold: Fold, blocks: [MarkdownBlock]) {
+    public init(kind: String, rawKind: String, title: [InlineNode], fold: Fold, blocks: [MarkdownBlock], id: String? = nil) {
         self.kind = kind
         self.rawKind = rawKind
         self.title = title
         self.fold = fold
         self.blocks = blocks
+        self.id = id
     }
 
+    /// LFM 1.4 adds `comment` (SPEC-QUADRO-VIVO §10.1).
     public static let kinds: Set<String> = [
         "note", "abstract", "info", "todo", "tip", "success", "question", "warning", "danger", "example", "quote",
+        "comment",
     ]
     public static let aliases: [String: String] = [
         "summary": "abstract", "tldr": "abstract", "hint": "tip", "important": "tip", "check": "success",

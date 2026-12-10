@@ -90,7 +90,11 @@ extension AppState {
     /// The reader rewrites `[[x]]` to `[x](x.md)`; tell those apart by
     /// the wiki targets written in the note.
     func wikiTarget(for href: String, in text: String) -> String? {
-        let targets = LinkRouting.wikiTargetList(in: text)
+        wikiTarget(for: href, targets: LinkRouting.wikiTargetList(in: text))
+    }
+
+    /// `wikiTarget(for:in:)` over the note's already-listed wiki targets.
+    func wikiTarget(for href: String, targets: [String]) -> String? {
         guard !targets.isEmpty else { return nil }
         let file = String(href.split(separator: "#", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
         // The rendered href may arrive encoded once or twice

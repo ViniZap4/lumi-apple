@@ -63,7 +63,8 @@ extension ThemeTokens {
         error: Color(hex: "#f7768e"),
         warning: Color(hex: "#e0af68"),
         info: Color(hex: "#7dcfff"),
-        logoColors: ["#7aa2f7", "#7dcfff", "#bb9af7", "#7aa2f7", "#7dcfff", "#bb9af7"].map(Color.init(hex:))
+        logoColors: ["#7aa2f7", "#7dcfff", "#bb9af7", "#7aa2f7", "#7dcfff", "#bb9af7"].map(Color.init(hex:)),
+        success: Color(hex: "#9ece6a")
     )
 
     static let tokyoDay = ThemeTokens(
@@ -83,7 +84,8 @@ extension ThemeTokens {
         error: Color(hex: "#f52a65"),
         warning: Color(hex: "#8c6c3e"),
         info: Color(hex: "#007197"),
-        logoColors: ["#2e7de9", "#007197", "#9854f1", "#2e7de9", "#007197", "#9854f1"].map(Color.init(hex:))
+        logoColors: ["#2e7de9", "#007197", "#9854f1", "#2e7de9", "#007197", "#9854f1"].map(Color.init(hex:)),
+        success: Color(hex: "#587539")
     )
 
     static let catppuccinMocha = ThemeTokens(
@@ -103,7 +105,8 @@ extension ThemeTokens {
         error: Color(hex: "#f38ba8"),
         warning: Color(hex: "#f9e2af"),
         info: Color(hex: "#89dceb"),
-        logoColors: ["#cba6f7", "#f5c2e7", "#89b4fa", "#cba6f7", "#f5c2e7", "#89b4fa"].map(Color.init(hex:))
+        logoColors: ["#cba6f7", "#f5c2e7", "#89b4fa", "#cba6f7", "#f5c2e7", "#89b4fa"].map(Color.init(hex:)),
+        success: Color(hex: "#a6e3a1")
     )
 
     static let catppuccinLatte = ThemeTokens(
@@ -123,7 +126,8 @@ extension ThemeTokens {
         error: Color(hex: "#d20f39"),
         warning: Color(hex: "#df8e1d"),
         info: Color(hex: "#04a5e5"),
-        logoColors: ["#8839ef", "#ea76cb", "#1e66f5", "#8839ef", "#ea76cb", "#1e66f5"].map(Color.init(hex:))
+        logoColors: ["#8839ef", "#ea76cb", "#1e66f5", "#8839ef", "#ea76cb", "#1e66f5"].map(Color.init(hex:)),
+        success: Color(hex: "#40a02b")
     )
 
     static let dracula = ThemeTokens(
@@ -143,7 +147,8 @@ extension ThemeTokens {
         error: Color(hex: "#ff5555"),
         warning: Color(hex: "#f1fa8c"),
         info: Color(hex: "#8be9fd"),
-        logoColors: ["#bd93f9", "#ff79c6", "#8be9fd", "#bd93f9", "#ff79c6", "#8be9fd"].map(Color.init(hex:))
+        logoColors: ["#bd93f9", "#ff79c6", "#8be9fd", "#bd93f9", "#ff79c6", "#8be9fd"].map(Color.init(hex:)),
+        success: Color(hex: "#50fa7b")
     )
 
     static let lgbtDark = ThemeTokens(
@@ -163,7 +168,8 @@ extension ThemeTokens {
         error: Color(hex: "#ff6b6b"),
         warning: Color(hex: "#ffd93d"),
         info: Color(hex: "#4ecdc4"),
-        logoColors: ["#ff6b6b", "#ff8e53", "#ffd93d", "#6bcb77", "#4ecdc4", "#9b59b6"].map(Color.init(hex:))
+        logoColors: ["#ff6b6b", "#ff8e53", "#ffd93d", "#6bcb77", "#4ecdc4", "#9b59b6"].map(Color.init(hex:)),
+        success: Color(hex: "#6bcb77")
     )
 
     static let lgbtLight = ThemeTokens(
@@ -183,7 +189,8 @@ extension ThemeTokens {
         error: Color(hex: "#e63946"),
         warning: Color(hex: "#e76f51"),
         info: Color(hex: "#2a9d8f"),
-        logoColors: ["#e63946", "#e76f51", "#f4a261", "#2a9d8f", "#264653", "#6a4c93"].map(Color.init(hex:))
+        logoColors: ["#e63946", "#e76f51", "#f4a261", "#2a9d8f", "#264653", "#6a4c93"].map(Color.init(hex:)),
+        success: Color(hex: "#2a9d8f")
     )
 
     static let transDark = ThemeTokens(

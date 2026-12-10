@@ -123,6 +123,7 @@ struct ExplorerColumns: View {
                 emptyText: emptyText,
                 hintPrefix: "current"
             ) { i, entry in
+                if appState.folderPick != nil { appState.closeFolderPick() }
                 explorer.nav.setCursor(i)
                 if entry.kind == .folder { _ = explorer.nav.right() }
             } onOpen: { i, entry in
@@ -203,6 +204,11 @@ struct ExplorerColumn: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(entries.enumerated()), id: \.element.key) { i, entry in
                             interactiveRow(entry, index: i, names: names)
+                            // `s`: the folder style picker under its row (§7.5).
+                            if active, entry.kind == .folder, let pick = appState.folderPick, pick.path == entry.path {
+                                folderPicker(pick)
+                                    .transition(appState.transition(.opacity.combined(with: .move(edge: .top))))
+                            }
                         }
                     }
                     .padding(.vertical, 4)
@@ -298,6 +304,18 @@ struct ExplorerColumn: View {
         }
     }
 
+    private func folderPicker(_ pick: FolderStylePick) -> some View {
+        FolderStylePickerView(
+            pick: pick, readOnly: appState.folderPickReadOnly, saving: appState.folderPickSaving,
+            onTone: { i in appState.folderPick?.line = 0; appState.folderPick?.tone = i },
+            onIcon: { i in appState.folderPick?.line = 1; appState.folderPick?.icon = i },
+            onInherit: { appState.folderPick?.inherit.toggle() },
+            onApply: { _ = appState.handleFolderPickKey(KeyStroke(special: .enter)) },
+            onClear: { _ = appState.handleFolderPickKey(KeyStroke("x")) },
+            onCancel: { appState.closeFolderPick() }
+        )
+    }
+
     private func scrollToCursor(_ proxy: ScrollViewProxy, animated: Bool) {
         guard cursor >= 0, cursor < entries.count else { return }
         proxy.scrollTo(entries[cursor].key, anchor: nil)
@@ -306,11 +324,12 @@ struct ExplorerColumn: View {
     @ViewBuilder
     private func row(_ entry: ExplorerEntry, index: Int, names: [String: String]) -> some View {
         let isNote = entry.kind == .note
+        let style = appState.entryStyle(entry)
         ExplorerRowLabel(name: isNote ? (names[entry.key] ?? entry.name) : entry.name,
                          isFolder: entry.kind == .folder, count: entry.count,
                          isCursor: index == cursor, active: active,
                          isOpen: openKey != nil && entry.key == openKey, hidden: entry.isHidden,
-                         icon: isNote ? appState.entryIcon(entry).symbolName : nil)
+                         icon: style.icon.symbolName, tone: style.tone)
             .equatable()
             .task(id: entry.key) { if isNote { appState.learnKind(entry) } }
             .staggerIn(index, active: appState.motionEnabled)

@@ -88,7 +88,9 @@ struct ProjectV2bTests {
         // md on the issue card: the issue panel (not the card detail).
         m.setCursor(KanbanCursor(lane: 0, card: 0))
         #expect(m.handleKey(StructuredKey("m")))
-        #expect(m.pending == "m")
+        // `m` opens the lane picker now; `m d` still opens the issue
+        // (SPEC-QUADRO-VIVO §12).
+        #expect(m.pickerKey == m.lanes[0].cards[0].id)
         #expect(m.handleKey(StructuredKey("d")))
         #expect(m.issuePanelCard?.issue?.path == path)
         #expect(m.detailCard == nil)

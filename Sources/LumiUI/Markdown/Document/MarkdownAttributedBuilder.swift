@@ -269,9 +269,20 @@ final class MarkdownAttributedBuilder {
         icon.addAttribute(.lumiSourceText, value: "[!\(c.rawKind)]\(c.fold == .open ? "+" : c.fold == .closed ? "-" : "") ", range: NSRange(location: 0, length: icon.length))
         title.append(icon)
         title.append(NSAttributedString(string: "\u{2002}", attributes: [.font: iconFont]))
-        let titleNodes: [InlineNode] = c.title.isEmpty
+        var titleNodes: [InlineNode] = c.title.isEmpty
             ? [.text(c.rawKind.prefix(1).uppercased() + c.rawKind.dropFirst())]
             : c.title
+        if c.kind == "comment" {
+            // LFM 1.4 comment: "@author · when" (the `^id` is hidden by the
+            // parser, `re ^root` becomes ↳); folded = resolved (✓).
+            titleNodes = titleNodes.map { n in
+                if case let .text(t) = n {
+                    return .text(t.replacingOccurrences(of: #"\s*·\s*re\s+\^[A-Za-z0-9-]+"#, with: " · ↳", options: .regularExpression))
+                }
+                return n
+            }
+            if c.fold == .closed { titleNodes.insert(.text("✓ " + L("projects2.comment.resolved") + " · "), at: 0) }
+        }
         title.append(inlineText(titleNodes, base: InlineBase(size: titleSize, weight: .semibold, color: titleColor)))
         if foldable, let url = URL(string: "lumi-callout://toggle/\(MarkdownCalloutKey.key(c))") {
             title.addAttribute(.link, value: url, range: NSRange(location: 0, length: title.length))
@@ -297,6 +308,7 @@ final class MarkdownAttributedBuilder {
     private func calloutIcon(kind: String, color: MarkdownPlatformColor, font: MarkdownPlatformFont) -> NSTextAttachment {
         let name: String
         switch kind {
+        case "comment": name = "bubble.left"
         case "warning", "danger": name = "exclamationmark.triangle"
         case "tip", "success": name = "checkmark"
         case "question": name = "questionmark.circle"
@@ -632,6 +644,8 @@ final class MarkdownAttributedBuilder {
         var link: URL?
         var tracking: CGFloat = 0
         var marked = false
+        /// An internal link with no target (SPEC-CORES-TIPOS §8.2).
+        var unresolved = false
     }
 
     private func inlineText(_ nodes: [InlineNode], base: InlineBase) -> NSAttributedString {
@@ -696,7 +710,16 @@ final class MarkdownAttributedBuilder {
                 var next = state
                 next.link = Self.url(from: destination)
                 next.color = palette.link
-                if let url = next.link, LinkFavicon.wantsIcon(url) { appendFavicon(url, state: next, into: out) }
+                if let url = next.link, LinkFavicon.wantsIcon(url) {
+                    appendFavicon(url, state: next, into: out)
+                } else if let url = next.link, let hook = style.linkKinds, LinkKindIcon.isInternal(url),
+                          !Self.imageOnly(children), let k = hook.url(url) {
+                    appendKindIcon(k, url: url, hook: hook, state: next, into: out)
+                    if k.style == .unresolved {
+                        next.unresolved = true
+                        next.color = palette.ink3
+                    }
+                }
                 appendInline(children, state: next, into: out)
             case let .image(_, alt):
                 var attrs = textAttributes(state)
@@ -765,6 +788,41 @@ final class MarkdownAttributedBuilder {
         #endif
     }
 
+    /// The kind icon before an internal link (SPEC-CORES-TIPOS §8): the
+    /// favicon's metrics, part of the link run, skipped by copy.
+    private func appendKindIcon(_ k: KindStyle.LinkIcon, url: URL, hook: MarkdownLinkKinds, state: InlineBase,
+                                into out: NSMutableAttributedString) {
+        #if canImport(AppKit)
+        let font = fonts.font(size: state.size)
+        let attachment = LinkKindAttachment(url: url, hook: hook, icon: k, side: LinkKindIcon.side(fontSize: state.size),
+                                            theme: style.theme, capHeight: font.capHeight)
+        let run = NSMutableAttributedString(attachment: attachment)
+        // A word joiner keeps the icon on the line of the link's text.
+        run.append(NSAttributedString(string: "\u{2060}"))
+        run.addAttributes([
+            .font: font,
+            .link: url,
+            .lumiSourceText: "",
+        ], range: NSRange(location: 0, length: run.length))
+        run.addAttribute(.kern, value: LinkKindIcon.gap(fontSize: state.size), range: NSRange(location: 0, length: 1))
+        out.append(run)
+        #endif
+    }
+
+    /// A link whose content is only an image gets no kind icon.
+    static func imageOnly(_ nodes: [InlineNode]) -> Bool {
+        var image = false
+        for n in nodes {
+            switch n {
+            case .image: image = true
+            case let .text(t) where t.trimmingCharacters(in: .whitespaces).isEmpty: continue
+            case .softBreak, .lineBreak: continue
+            default: return false
+            }
+        }
+        return image
+    }
+
     static let tagRegex = try? NSRegularExpression(pattern: "(?:^|(?<=\\s))(#(?=[\\p{L}\\p{N}_/-]*[\\p{L}_/-])[\\p{L}\\p{N}_/-]+)")
 
     /// Append a pill run with `pad` of breathing room on both sides
@@ -804,6 +862,11 @@ final class MarkdownAttributedBuilder {
                 ? NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDot.rawValue
                 : NSUnderlineStyle.single.rawValue
             attrs[.underlineColor] = palette.linkLine
+            if s.unresolved {
+                attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue | NSUnderlineStyle.patternDash.rawValue
+                attrs[.underlineColor] = palette.unresolvedLine
+                attrs[.lumiLinkUnresolved] = true
+            }
         }
         return attrs
     }

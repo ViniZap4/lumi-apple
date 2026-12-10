@@ -191,11 +191,21 @@ public struct P2ProjectView: View {
             P2Reports(model: model)
         } else {
             switch model.view {
-            case .board: P2Board(model: model)
+            case .board:
+                // LUMI-250: on the Quadro an open panel insets the board's
+                // viewport instead of covering it (SPEC-QUADRO-VIVO §11).
+                GeometryReader { g in
+                    P2FlowBoard(model: model, panelInset: boardInset(g.size.width))
+                }
             case .tree: P2Lines(model: model, tree: true)
             default: P2Lines(model: model, tree: false)
             }
         }
+    }
+
+    private func boardInset(_ width: CGFloat) -> CGFloat {
+        guard model.panelOpen, case let .side(w) = PanelLayout.placement(windowWidth: Double(width)) else { return 0 }
+        return CGFloat(w) + 48 - LumiSpace.sp4
     }
 
     // MARK: capture + legend
@@ -234,7 +244,17 @@ public struct P2ProjectView: View {
     private var legend: some View {
         let ramp = theme.ramp
         return Group {
-            if case let .confirmCancel(path) = model.mode {
+            if case let .confirmFlow(path, to) = model.mode {
+                HStack(spacing: LumiSpace.sp3) {
+                    Image(systemName: "arrow.triangle.branch").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.warning)
+                    Text(L("projects2.flow.confirm", model.statusLabel(model.row(path)?.status ?? ""), model.statusLabel(to)))
+                        .font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink1)
+                    Text(L("projects2.confirm.hint")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, LumiSpace.sp4).frame(height: 24)
+                .background(theme.warning.opacity(0.12))
+            } else if case let .confirmCancel(path) = model.mode {
                 HStack(spacing: LumiSpace.sp3) {
                     Image(systemName: "xmark.circle").font(.system(size: 10, weight: .semibold)).foregroundStyle(theme.warning)
                     Text(L("projects2.confirm.cancel", model.row(path)?.key ?? "")).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink1)
@@ -265,10 +285,27 @@ public struct P2ProjectView: View {
     }
 
     private var legendKeys: [(String, String)] {
+        if model.mode == .composer {
+            return [("⌘⏎", L("projects2.legend.send")), ("Esc", L("projects2.legend.leave_composer"))]
+        }
         if model.panelOpen, model.panelFocused {
+            let kind = model.panelRowKind
+            if kind == "task" {
+                return [("j/k", L("projects2.legend.move")), ("x", L("projects2.legend.task_cycle")), ("X", L("projects2.legend.task_cancel")),
+                        ("C", L("projects2.legend.comment")), ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close"))]
+            }
+            if kind == "comment" {
+                return [("j/k", L("projects2.legend.move")), ("r", L("projects2.legend.reply")), ("x", L("projects2.legend.resolve")),
+                        ("⏎", L("projects2.legend.expand")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
+            }
             return [("j/k", L("projects2.legend.move")), ("J/K", L("projects2.legend.panel_fields") + "/" + L("projects2.legend.panel_body")),
                     ("^d/^u", L("projects2.legend.panel_scroll")), ("f", L("projects2.legend.panel_hints")),
                     ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close")), ("?", L("projects2.legend.help"))]
+        }
+        if model.view == .board {
+            return [("h/l", L("projects2.legend.step")), ("j/k", L("projects2.legend.move")), ("H/L", L("projects2.legend.flow")),
+                    ("m", L("projects2.legend.move_to")), ("x", L("projects2.legend.advance")), ("C", L("projects2.legend.comment")),
+                    ("Tab", L("projects2.legend.panel")), ("u", L("projects2.legend.undo")), ("?", L("projects2.legend.help"))]
         }
         return [("j/k", L("projects2.legend.move")), ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter")),
          ("m", L("projects2.legend.status")), ("p", L("projects2.legend.projects")), ("s g", L("projects2.legend.group")), ("?", L("projects2.legend.help"))]
@@ -442,6 +479,7 @@ struct P2LineRow: View {
                 }
                 Image(systemName: p2StatusSymbol(r.category)).font(.system(size: 12))
                     .foregroundStyle(p2StatusColor(r.category, theme)).frame(width: 16)
+                P2TypeIcon(type: r.type, registry: model.registry, size: 11).frame(width: 14)
                 Text(r.key.isEmpty ? "—" : r.key).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
                     .frame(minWidth: 52, alignment: .leading)
                 Text(r.title).font(.system(size: LumiType.sm, weight: r.type == "epic" ? .semibold : .regular))
@@ -587,6 +625,7 @@ struct P2Board: View {
         return VStack(alignment: .leading, spacing: 5) {
             Text(r.title).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink1).lineLimit(3).multilineTextAlignment(.leading)
             HStack(spacing: 5) {
+                P2TypeIcon(type: r.type, registry: model.registry, size: 10)
                 Text(r.key).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
                 if r.type != "task" { Text(r.type).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
                 Spacer(minLength: 0)
@@ -722,6 +761,10 @@ struct P2PickerCard: View {
                 VStack(spacing: 1) {
                     ForEach(Array(picker.visible.enumerated()), id: \.element.id) { i, item in
                         HStack(spacing: 8) {
+                            if picker.flow {
+                                P2Kbd(i < 9 ? "\(i + 1)" : " ")
+                                Circle().fill(theme.toneIcon(model.tone(ofStatus: item.id))).frame(width: 8, height: 8)
+                            }
                             if picker.multi {
                                 Image(systemName: item.on ? "checkmark.square.fill" : "square").font(.system(size: 11))
                                     .foregroundStyle(item.on ? theme.accent : ramp.ink3)
@@ -730,7 +773,10 @@ struct P2PickerCard: View {
                             }
                             Text(item.label).font(.system(size: LumiType.sm, weight: i == picker.cursor ? .semibold : .regular)).foregroundStyle(ramp.ink1).lineLimit(1)
                             Spacer()
-                            if !item.detail.isEmpty { Text(item.detail).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3) }
+                            if !item.detail.isEmpty {
+                                Text(item.detail).font(.system(size: LumiType.xxs))
+                                    .foregroundStyle(picker.flow && model.pickOff(item) ? theme.toneIcon("warning") : ramp.ink3)
+                            }
                         }
                         .padding(.horizontal, 10).padding(.vertical, 5)
                         .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(i == picker.cursor ? ramp.surface3 : .clear))
@@ -747,9 +793,31 @@ struct P2PickerCard: View {
                 .padding(.horizontal, 10).padding(.top, 4)
         }
         .padding(10)
-        .frame(width: 360)
+        .frame(width: picker.flow ? 280 : 360)
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.overlayBackground))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
         .shadow(color: .black.opacity(theme.isDark ? 0.45 : 0.18), radius: 20, y: 6)
+    }
+}
+
+/// The issue type icon in the type's tone (SPEC-CORES-TIPOS §5.3): the
+/// registry entry's icon / tone, else the §5.1 defaults; an unregistered
+/// type draws the dashed `issue.unknown` in muted.
+public struct P2TypeIcon: View {
+    let style: (icon: String, tone: String, unregistered: Bool)
+    let size: CGFloat
+    let type: String
+
+    public init(type raw: String, registry: P2Registry, size: CGFloat = 11) {
+        var t = raw.trimmingCharacters(in: .whitespaces)
+        if t.isEmpty { t = (registry.types.first(where: \.isDefault) ?? registry.types.first)?.id ?? "task" }
+        self.type = t
+        style = KindStyle.issueStyle(type: t, registry: registry.types)
+        self.size = size
+    }
+
+    public var body: some View {
+        KindIconView(LumiIcon(rawValue: style.icon) ?? .issueUnknown, tone: style.tone, size: size)
+            .help(style.unregistered ? L("projects2.type.unregistered", type) : type)
     }
 }

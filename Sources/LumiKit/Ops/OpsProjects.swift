@@ -626,13 +626,10 @@ extension Ops {
         if !v.isEmpty && !isoDate(v) { throw errf(errInvalidArgs, "\(name) must be YYYY-MM-DD") }
     }
 
-    /// A link from note `from` to `target` in ctx.link_style.
+    /// A frontmatter reference from `from` to `target`: the book-relative
+    /// path, whatever ctx.link_style (SPEC-PROJECTS-V2 §3.4, refpaths.go).
     static func refLink(_ input: MultiIn, _ ctx: OpCtx, _ from: GS, _ target: GS) -> GS {
-        let title = pmTitle(target, noteMeta(input.notes[target]!, ctx))
-        if ctx.linkStyle == linkStyleWiki, let t = LinkIndex(linkFiles(input)).shortestWikiTarget(from, target) {
-            return "[[" + t + "]]"
-        }
-        return markdownLink(from, target, title, "", false)
+        refPath(target)
     }
 
     static func bodyWith(_ title: GS, _ desc: GS) -> GS {

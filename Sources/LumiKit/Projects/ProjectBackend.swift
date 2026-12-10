@@ -86,6 +86,10 @@ public extension ProjectBackend {
 
     func undoToken() -> String? { (self as? any ProjectUndoable)?.takeUndo() }
 
+    /// Comments can be written (Commenters have `note.comment` without
+    /// `note.edit`; SPEC-QUADRO-VIVO §10.3). The executor checks it.
+    var canComment: Bool { canWrite }
+
     func revertWrite(_ token: String) async throws {
         guard let u = self as? any ProjectUndoable else { throw ProjectError(L("projects.msg.nothing_to_undo")) }
         try await u.revert(token)

@@ -289,6 +289,7 @@ struct RemoteNoteDetailView: View {
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+            .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
         }
         }
         .id(listRow.id)
@@ -323,6 +324,7 @@ struct RemoteNoteDetailView: View {
         .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
         .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+        .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
     }
 
     @ViewBuilder
@@ -347,6 +349,7 @@ struct RemoteNoteDetailView: View {
                               onOpenLink: { appState.openLiveLink($0, from: appState.primaryLeaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: appState.primaryLeaf) }
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+                .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
                 .readableEditorWidth(appState.noteRoute != .editor(live: true))
                 // One editor per replica: a new session remounts it.
                 .id(ObjectIdentifier(session))

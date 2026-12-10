@@ -137,6 +137,9 @@ extension AppState {
         OpsLive.activeBook = bookSettings
         DatesHooks.onReminderSet = { [weak self] in self?.reminders.requestPermissionIfNeeded() }
         TemplateHooks.onPromoteCard = { [weak self] in self?.promoteCardFromBoard($0) }
+        CardPanelHooks.onCreateLinkedNote = { [weak self] req, done in
+            if let self { self.createLinkedNote(req, done: done) } else { done(nil) }
+        }
     }
 
     func windowBecameKey() {

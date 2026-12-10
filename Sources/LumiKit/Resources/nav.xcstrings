@@ -732,6 +732,125 @@
         }
       }
     },
+    "nav.icon.folder.archive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Archive folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta de arquivo"
+          }
+        }
+      }
+    },
+    "nav.icon.folder.code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta de código"
+          }
+        }
+      }
+    },
+    "nav.icon.folder.inbox" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inbox folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta de entrada"
+          }
+        }
+      }
+    },
+    "nav.icon.folder.journal" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Journal folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta de diário"
+          }
+        }
+      }
+    },
+    "nav.icon.folder.media" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Media folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta de mídia"
+          }
+        }
+      }
+    },
+    "nav.icon.folder.people" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "People folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta de pessoas"
+          }
+        }
+      }
+    },
+    "nav.icon.folder.star" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starred folder"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pasta com estrela"
+          }
+        }
+      }
+    },
     "nav.icon.issue.bug" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -762,6 +881,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Manutenção"
+          }
+        }
+      }
+    },
+    "nav.icon.issue.docs" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Docs"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documentação"
           }
         }
       }
@@ -800,6 +936,23 @@
         }
       }
     },
+    "nav.icon.issue.hotfix" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hotfix"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hotfix"
+          }
+        }
+      }
+    },
     "nav.icon.issue.task" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -813,6 +966,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tarefa"
+          }
+        }
+      }
+    },
+    "nav.icon.issue.test" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Test"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Teste"
           }
         }
       }

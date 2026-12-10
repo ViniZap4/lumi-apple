@@ -14,7 +14,11 @@ struct LumiIconTests {
     @Test("ids and SF Symbols match the vector")
     func ids() throws {
         let icons = try #require(doc()["icons"] as? [[String: Any]])
-        #expect(Set(icons.compactMap { $0["id"] as? String }) == Set(LumiIcon.allCases.map(\.rawValue)))
+        // SPEC-CORES-TIPOS §12 A1 adds the new issue ids and the folder
+        // variants (kindstyle/kinds.json); icons.json may lag behind.
+        let ids = Set(icons.compactMap { $0["id"] as? String })
+        let ct = Set(["issue.hotfix", "issue.test", "issue.docs"]).union(KindStyle.folderIcons.subtracting(["folder"]))
+        #expect(ids.union(ct) == Set(LumiIcon.allCases.map(\.rawValue)))
         for i in icons {
             let id = i["id"] as? String ?? ""
             let icon = try #require(LumiIcon(rawValue: id), "no icon \(id)")

@@ -52,9 +52,15 @@ struct NoteTitleControl: View {
             let folder = appState.openFolderPath
             if !folder.isEmpty {
                 HStack(spacing: 6) {
-                    Text(folder.split(separator: "/").joined(separator: " / "))
-                        .lineLimit(1)
-                        .truncationMode(.head)
+                    let crumbs = appState.folderCrumbs(folder)
+                    if crumbs.contains(where: { $0.icon != nil }) {
+                        // Styled folders lead with their icon (§7.5).
+                        FolderCrumbsView(crumbs)
+                    } else {
+                        Text(folder.split(separator: "/").joined(separator: " / "))
+                            .lineLimit(1)
+                            .truncationMode(.head)
+                    }
                     Text("/").opacity(0.45)
                 }
                 .font(ShellFont.chrome)
@@ -92,7 +98,7 @@ struct NoteTitleControl: View {
                         if appState.openNoteKind != .markdown {
                             Image(systemName: appState.openNoteKind.symbol)
                                 .font(.system(size: 11))
-                                .foregroundStyle(theme.textDim)
+                                .foregroundStyle(theme.toneIcon((appState.openNoteKind == .kanban ? LumiIcon.board : .canvas).tone))
                         }
                         Text(appState.openNoteTitle ?? "")
                     }

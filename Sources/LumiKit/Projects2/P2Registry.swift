@@ -18,8 +18,31 @@ public struct P2Status: Equatable, Sendable {
     public var isDefault = false
     public var icon = ""
     public var tone = ""
-    public init(id: String, name: String, category: String, isDefault: Bool = false, icon: String = "", tone: String = "") {
+    /// The flow keys (SPEC-QUADRO-VIVO §2.1): the column (0–11) and the
+    /// transitions from this entry. nil = absent; `[]` is `to: []` (none).
+    public var step: Int?
+    public var to: [String]?
+    public init(id: String, name: String, category: String, isDefault: Bool = false, icon: String = "", tone: String = "",
+                step: Int? = nil, to: [String]? = nil) {
         self.id = id; self.name = name; self.category = category; self.isDefault = isDefault; self.icon = icon; self.tone = tone
+        self.step = step; self.to = to
+    }
+
+    /// One registry entry of the JSON form (settings, ctx, vectors).
+    public static func from(json v: JV) -> P2Status {
+        var s = P2Status(id: v["id"]?.strOr("").str ?? "", name: v["name"]?.strOr("").str ?? "", category: v["category"]?.strOr("").str ?? "",
+                         isDefault: v["default"]?.b == true, icon: v["icon"]?.strOr("").str ?? "", tone: v["tone"]?.strOr("").str ?? "")
+        if let x = v["step"], x.isNum { s.step = Int(x.n) }
+        if let x = v["to"], x.isArr { s.to = x.arr.map { $0.strOr("").str } }
+        return s
+    }
+
+    /// The same entry without the flow keys.
+    public var withoutFlow: P2Status {
+        var s = self
+        s.step = nil
+        s.to = nil
+        return s
     }
 }
 
@@ -77,7 +100,8 @@ public struct P2Registry: Sendable {
         s.unicodeScalars.count > max || s.unicodeScalars.contains { $0.value < 0x20 || $0.value == 0x7f }
     }
 
-    static let reColor = GoRegexp(#"^(#[0-9a-fA-F]{6}|[1-6]|[a-z][a-z0-9-]{0,31})$"#)
+    /// The SPEC-CORES-TIPOS §2 stored-tone grammar (hex and free tokens are refused on write).
+    static let reColor = QVBoardFlow.reTone
 
     /// "" when valid (id, name, icon and tone of one entry).
     static func validEntry(_ id: String, _ name: String, _ icon: String, _ tone: String) -> String {
@@ -112,6 +136,8 @@ public struct P2Registry: Sendable {
         if defaults != 1 { return "exactly one status must be the default" }
         if todo == 0 { return "at least one todo status" }
         if done == 0 { return "at least one done status" }
+        let flow = QVFlow.validate(list)
+        if !flow.isEmpty { return "invalid flow: " + flow }
         return ""
     }
 
@@ -182,8 +208,30 @@ public struct P2Config: Equatable, Sendable {
     public var folders: [String: String] = [:]
     public var statuses: [P2Status] = []
     public var types: [P2Type] = []
+    // Quadro vivo (SPEC-QUADRO-VIVO §4.1, §5.2, §8.1, §10): issues.flow_policy,
+    // issues.follow (nil = the default rule), issues.trail, comments.heading.
+    public var flowPolicy = QVFlowPolicy.free
+    public var follow: QVFollowRule?
+    public var trail = true
+    public var commentsHeading = "Comentários"
 
     public init() {}
+
+    /// The book's follow rule: `issues.follow`, else the default.
+    public var followRule: QVFollowRule { follow ?? .default }
+
+    /// The follow rule of an issue whose first project declaring
+    /// `rules.follow` has that value (nil = none): merged over the book
+    /// rule key by key, `false` turns it off (§8.1).
+    public func followRule(projectRules: JV?) -> QVFollowRule {
+        followRule.merged(with: projectRules?["follow"])
+    }
+
+    /// A registry read with a flow that fails validation keeps its entries
+    /// without step/to (§2.1: never the default registry).
+    static func dropInvalidFlow(_ list: [P2Status]) -> [P2Status] {
+        QVFlow.validate(list).isEmpty ? list : list.map(\.withoutFlow)
+    }
 
     public var isModel2: Bool { model == 2 }
 
@@ -220,10 +268,28 @@ public struct P2Config: Equatable, Sendable {
         let i = doc.map("issues")
         c.prefix = i["prefix"] ?? ""
         c.seq = Int(i["seq"] ?? "") ?? 0
-        c.statuses = doc.list("issue_statuses").map {
-            P2Status(id: $0["id"] ?? "", name: $0["name"] ?? "", category: $0["category"] ?? "", isDefault: $0["default"] == "true",
-                     icon: $0["icon"] ?? "", tone: $0["tone"] ?? "")
+        if let fp = i["flow_policy"], !fp.isEmpty { c.flowPolicy = fp }
+        if let t = i["trail"] { c.trail = t != "false" }
+        if let fv = i["follow"] {
+            if fv.isEmpty {
+                // block form: the nested `started:` / `all_done:` / `reopened:` lines
+                func t(_ k: String) -> String? { i[k].flatMap { $0.isEmpty || $0 == "null" || $0 == "~" ? nil : $0 } }
+                c.follow = QVFollowRule(started: t("started"), allDone: t("all_done"), reopened: t("reopened"))
+            } else if let parsed = QVBoardFlow.parseValue(fv) {
+                c.follow = QVFollowRule.from(yaml: parsed)
+            }
         }
+        if let h = doc.map("comments")["heading"], !h.trimmingCharacters(in: .whitespaces).isEmpty { c.commentsHeading = h }
+        c.statuses = doc.list("issue_statuses").map {
+            var s = P2Status(id: $0["id"] ?? "", name: $0["name"] ?? "", category: $0["category"] ?? "", isDefault: $0["default"] == "true",
+                             icon: $0["icon"] ?? "", tone: $0["tone"] ?? "")
+            if let st = $0["step"], !st.isEmpty { s.step = Int(st) ?? -1 }
+            if let to = $0["to"], let v = QVBoardFlow.parseValue(to), let l = v as? [Any?] {
+                s.to = l.map { ($0 as? String) ?? "" }
+            }
+            return s
+        }
+        c.statuses = dropInvalidFlow(c.statuses)
         c.types = doc.list("issue_types").map {
             P2Type(id: $0["id"] ?? "", name: $0["name"] ?? "", level: Int($0["level"] ?? "") ?? 2, isDefault: $0["default"] == "true",
                    icon: $0["icon"] ?? "", tone: $0["tone"] ?? "")
@@ -242,12 +308,11 @@ public struct P2Config: Equatable, Sendable {
         let i = v["issues"] ?? p
         if let x = i["prefix"], x.isStr { c.prefix = x.s.str }
         if let x = i["seq"], x.isNum { c.seq = Int(x.n) }
-        if let a = v["issue_statuses"], a.isArr {
-            c.statuses = a.arr.map {
-                P2Status(id: $0["id"]?.strOr("").str ?? "", name: $0["name"]?.strOr("").str ?? "", category: $0["category"]?.strOr("").str ?? "",
-                         isDefault: $0["default"]?.b == true, icon: $0["icon"]?.strOr("").str ?? "", tone: $0["tone"]?.strOr("").str ?? "")
-            }
-        }
+        if let a = v["issue_statuses"], a.isArr { c.statuses = dropInvalidFlow(a.arr.map(P2Status.from(json:))) }
+        if let x = i["flow_policy"] ?? v["flow_policy"], x.isStr, !x.s.isEmpty { c.flowPolicy = x.s.str }
+        if let x = i["trail"] ?? v["trail"], x.isBool { c.trail = x.b }
+        if let x = i["follow"] ?? v["follow"], !x.isNull { c.follow = QVFollowRule.from(x) }
+        if let h = v["comments"]?["heading"] ?? v["comments_heading"], h.isStr, !h.s.isEmpty { c.commentsHeading = h.s.str }
         if let a = v["issue_types"], a.isArr {
             c.types = a.arr.map {
                 P2Type(id: $0["id"]?.strOr("").str ?? "", name: $0["name"]?.strOr("").str ?? "", level: Int($0["level"]?.n ?? 2),

@@ -25,6 +25,8 @@ struct OpsRegistryTests {
             "cycle.close", "cycle.create", "cycle.plan", "cycle.set",
             "issue.relink", "issue.remap", "issue.rerank", "project.migrate",
             "project.set", "release.create", "release.set",
+            // registry 1.8.0 (SPEC-PROJECTS-V2 §7.1, §3.4): executor-only on the Mac for now
+            "issue.adopt", "issue.release", "issue.relocate",
         ]
         for e in OpsRegistry.entries where !pendingPort.contains(e.name) {
             if e.executor == "planner" {

@@ -276,6 +276,10 @@ extension AppState {
                     self.explorer.nav.goTo(entry.path)
                     self.paste()
                 },
+                ShellMenuItem(id: "style", label: L("folderstyle.menu"), keys: "s") {
+                    self.selectExplorerEntry(entry)
+                    self.openFolderStyle()
+                },
                 ShellMenuItem(id: "delete", label: L("editor.menu.delete"), keys: "d", enabled: explorer.isLocal, danger: true, separatorAbove: true) {
                     self.selectExplorerEntry(entry)
                     self.beginDelete()

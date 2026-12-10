@@ -64,12 +64,29 @@ extension Ops {
     }
 
     static func planLinksConvert(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
-        let a = try OpArgs(raw, ["to", "scope", "note", "targets", "include_embeds"])
+        let a = try OpArgs(raw, ["to", "scope", "note", "targets", "include_embeds", "part", "dry_run"])
         var to = try a.str("to")
         let scope = try a.str("scope"), anote = try a.str("note")
         let includeEmbeds = try a.bool("include_embeds")
-        let targets: [LinkTargetArg] = try (a.objList("targets", ["line", "col", "text"]) ?? []).map {
+        let targetList = try a.objList("targets", ["line", "col", "text"])
+        let targets: [LinkTargetArg] = try (targetList ?? []).map {
             LinkTargetArg(line: try $0.optInt("line"), col: try $0.optInt("col"), text: try $0.optStr("text"))
+        }
+        let dryRun = try a.bool("dry_run")
+        switch try a.str("part") {
+        case "", "body":
+            break
+        case "frontmatter":
+            // SPEC-OPS §7.8: the frontmatter reference migration (OpsRefPaths.swift)
+            if !to.isEmpty && to != linkStyleMarkdown {
+                throw errf(errInvalidArgs, "part frontmatter converts to markdown only: lumi never writes a wikilink into frontmatter")
+            }
+            if targetList != nil || includeEmbeds {
+                throw errf(errInvalidArgs, "part frontmatter takes no targets or include_embeds")
+            }
+            return try planRefConvert(input, scope, anote, dryRun, ctx)
+        default:
+            throw errf(errInvalidArgs, "part must be body or frontmatter")
         }
         if to.isEmpty { to = linkStyleMarkdown }
         if to != linkStyleMarkdown && to != linkStyleWiki { throw errf(errInvalidArgs, "to must be markdown or wiki") }
@@ -221,23 +238,47 @@ extension Ops {
             if (x == from) != (y == from) { return x == from }
             return x < y
         }
+        // frontmatter reference keys, kind-scoped (SPEC-PROJECTS-V2 §3.4)
+        var oldKind: [GS: LinkIndex] = [:], newKind: [GS: LinkIndex] = [:]
+        func kindIx(_ kind: GS, _ after: Bool) -> LinkIndex {
+            if let ix = after ? newKind[kind] : oldKind[kind] { return ix }
+            var ps = kindPaths(input, ctx, kind)
+            if after { ps = ps.map(mapPath) }
+            let ix = LinkIndex(ps)
+            if after { newKind[kind] = ix } else { oldKind[kind] = ix }
+            return ix
+        }
         var steps: [RawStep] = []
         var rewritten: [JV] = []
         for np in notes {
             guard let n = input.notes[np] else { continue }
             var es: [OpEdit] = []
+            var mp: MetaPatch?
+            var cur: JV?
+            var refs = 0
             if GoStr.hasSuffix(GoStr.toLower(np), ".canvas") {
                 es = canvasFileRewrites(n.text, from, to)
             } else if isMarkdownNote(np) {
                 es = moveRewrites(n.text, linkBodyStart(n.text, ctx), np, mapPath(np), from, oldIx, newIx, mapPath)
+                cur = noteMeta(n, ctx)
+                let chs = moveRefRewrites(cur, np, mapPath(np), from, mapPath, { kindIx($0, false) }, { kindIx($0, true) })
+                if !chs.isEmpty {
+                    let (fe, p) = planRefChanges(n.text, ctx.inline, cur, chs)
+                    es = fe + es
+                    mp = p
+                    refs = chs.count
+                }
             }
+            if mp == nil { cur = nil }
             if np == from {
-                steps.append(RawStep(note: from, kind: kindOfPath(from, n.text), text: n.text, edits: es, moveTo: to))
-            } else if !es.isEmpty {
-                steps.append(RawStep(note: np, text: n.text, edits: es))
+                steps.append(RawStep(note: from, kind: kindOfPath(from, n.text), text: n.text, edits: es, meta: mp, cur: cur, moveTo: to))
+            } else if !es.isEmpty || mp != nil {
+                steps.append(RawStep(note: np, text: n.text, edits: es, meta: mp, cur: cur))
             }
-            if !es.isEmpty {
-                rewritten.append(.obj(pairs: [("note", .str(mapPath(np))), ("count", .num(Double(es.count)))]))
+            var c = es.count // inline: frontmatter values are hunks too
+            if mp != nil { c += refs } // external: one meta value each
+            if c > 0 {
+                rewritten.append(.obj(pairs: [("note", .str(mapPath(np))), ("count", .num(Double(c)))]))
             }
         }
         return (steps, .obj(pairs: [("from", .str(from)), ("rewritten", .arr(rewritten)), ("to", .str(to))]))

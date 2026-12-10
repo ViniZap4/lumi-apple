@@ -116,6 +116,7 @@ struct NoteDetailView: View {
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+                .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
                 // An outside edit flashes where it landed.
                 .environment(\.markdownChangeFlash, appState.readerFlashes[entry.relativePath])
             }
@@ -151,6 +152,7 @@ struct NoteDetailView: View {
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+            .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
             // The vim mode colour sweeps down the editor's left edge.
             .overlay(alignment: .leading) {
                 if appState.preferences.vimEnabled {
@@ -197,6 +199,7 @@ struct NoteDetailView: View {
                                   onOpenLink: { appState.openLiveLink($0, from: appState.primaryLeaf) })
                     .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: appState.primaryLeaf) }
                     .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
+                    .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
                     // Live centres its own reading column.
                     .readableEditorWidth(!live)
                 } else {

@@ -294,9 +294,10 @@ extension Ops {
     }
 
     static func planCardToggle(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {
-        let a = try OpArgs(raw, ["card", "checked"])
+        let a = try OpArgs(raw, ["card", "checked", "follow"])
         let addr = try CardAddr.decode(a.raw("card"), "card")
         let aChecked = try a.optBool("checked")
+        let follow = try followArg(a)
         let b = try needBoard(text, ctx)
         let c = try resolveCard(b, ctx, addr)
         let set = ctx.statuses
@@ -314,7 +315,7 @@ extension Ops {
             if let v = statusView(set, c.status, c.modifier) { res.set("status", v.jv) }
             return Plan(edits: es, result: res)
         }
-        return planCardStatusChange(b, c, sym, nil, ctx)
+        return withCardFollow(text, b, c, ctx, follow, planCardStatusChange(b, c, sym, nil, ctx))
     }
 
     /// The text of a recurring card's next occurrence (unchecked, dates
@@ -504,6 +505,8 @@ extension Ops {
             let mo = JV.obj(pairs: m.keys.sorted().map { ($0, JV.int(m[$0]!)) })
             withMeta(text, ctx, plan, MetaPatch(set: .obj(["lumi-wip": mo])))
         }
+        // lumi-flow follows the rename (SPEC-QUADRO-VIVO §2.2)
+        if let n = boardFlowOf(text, b, ctx)?.renamed(l.title.str, title.str) { planBoardFlowMeta(text, ctx, plan, n) }
         return plan
     }
 
@@ -512,7 +515,16 @@ extension Ops {
         let laneRef = try LaneRef.decode(a.raw("lane"), "lane", pointer: false)!
         let b = try needBoard(text, ctx)
         let l = try resolveLane(b, ctx, laneRef)
-        return Plan(edits: [OpEdit(l.start, l.end, "")], result: .obj(["lane": .str(l.title), "cards": .int(l.cards.count)]))
+        let plan = Plan(edits: [OpEdit(l.start, l.end, "")], result: .obj(["lane": .str(l.title), "cards": .int(l.cards.count)]))
+        // lumi-flow drops the lane (SPEC-QUADRO-VIVO §2.2); a flow left with no step goes
+        if let w = boardFlowOf(text, b, ctx)?.without(l.title.str) {
+            if w.removeAll {
+                planBoardFlowMeta(text, ctx, plan, nil)
+            } else if let n = w.flow {
+                planBoardFlowMeta(text, ctx, plan, n)
+            }
+        }
+        return plan
     }
 
     static func planLaneMove(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {

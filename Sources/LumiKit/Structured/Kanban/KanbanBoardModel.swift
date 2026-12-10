@@ -115,7 +115,20 @@ public final class KanbanBoardModel {
     /// ghost view only.
     @ObservationIgnored public let pointer = KanbanDragPointer()
     /// The card whose detail panel is open (by key).
-    public private(set) var detailKey: String?
+    public internal(set) var detailKey: String?
+    /// The keyboard is in the card panel (`Tab` toggles it, SPEC-NAVEGACAO §4.1).
+    public internal(set) var detailFocused = false
+    /// The panel row under the cursor (`j`/`k`, SPEC-QUADRO-VIVO §11).
+    public internal(set) var detailRow = 0
+    /// Bumped by `e` / `i`: the panel's description enters its editor.
+    public internal(set) var detailEditRequest = 0
+    /// The panel's inline asks: "Promover a nota" preview, the note
+    /// picker ("Vincular nota") and the new-note title ("Nova nota de apoio").
+    public var detailAsk: CardPanelAsk?
+    /// The book's notes (the supporting-notes picker; never read here).
+    public var notes: [CanvasNoteRef] = []
+    /// Open a note (path, in a split).
+    @ObservationIgnored public var onOpenNote: ((String, Bool) -> Void)?
     /// Lane index whose delete confirmation is showing.
     public private(set) var confirmLane: Int?
     /// WIP limits from the note's frontmatter (local files carry it in
@@ -227,6 +240,7 @@ public final class KanbanBoardModel {
         metasStale = false
         let issues = projectIssues
         let boardPath = project?.boardPath ?? ""
+        rebuildFlow()
         lanes = board.lanes.enumerated().map { li, lane in
             LaneVM(
                 id: ks.lanes[li], lane: lane,
@@ -254,6 +268,35 @@ public final class KanbanBoardModel {
             detailKey = lanes.flatMap(\.cards).first { $0.card.start == at }?.id
             if detailKey == nil { detailAnchor = nil }
         }
+    }
+
+    // MARK: flow (SPEC-QUADRO-VIVO §2.2): `lumi-flow` groups lanes into steps
+
+    /// The board's validated flow (nil: plain columns, as Obsidian shows them).
+    public private(set) var flow: QVBoardFlow?
+    /// "Fluxo inválido: abrindo como colunas" when the key does not validate.
+    public private(set) var flowWarning = ""
+    /// The lanes as flow stages (id = lane title) and the steps as lane indices.
+    public private(set) var flowStages: [P2Status] = []
+    public private(set) var flowSteps: [[Int]] = []
+    @ObservationIgnored var progressCache: [String: QVProgress] = [:]
+    /// The move picker (`m`): the card it moves, its rows, the highlight.
+    public internal(set) var pickerKey: String?
+    public internal(set) var pickerRows: [KanbanPickRow] = []
+    public internal(set) var pickerIndex = 0
+    /// A move waiting for the inline confirm (policy `confirm`).
+    public internal(set) var flowConfirm: (key: String, toLane: Int)?
+    /// A return just happened in flow: the board pulses that arrow once.
+    public internal(set) var flowPulse: P2ReturnPulse?
+
+    func rebuildFlow() {
+        let titles = board.lanes.map(\.title)
+        let (f, warn) = QVBoardFlow.read(text, lanes: titles)
+        flow = f
+        flowWarning = warn
+        guard let f else { flowStages = []; flowSteps = []; return }
+        flowStages = f.stages(lanes: titles, complete: Set(board.lanes.filter(\.complete).map(\.title)))
+        flowSteps = f.columns(lanes: titles).map { col in col.compactMap { t in titles.firstIndex(of: t) } }.filter { !$0.isEmpty }
     }
 
     @ObservationIgnored private var metasStale = false
@@ -430,7 +473,7 @@ public final class KanbanBoardModel {
         cursor = cl
         focusKey = cl.card >= 0 ? lanes[cl.lane].cards[cl.card].id : nil
         // An open detail panel follows the keyboard cursor.
-        if detailKey != nil, let k = focusKey, k != detailKey, let vm = focusedCard { openDetail(vm) }
+        if detailKey != nil, let k = focusKey, k != detailKey, let vm = focusedCard { openDetail(vm, focus: detailFocused) }
     }
 
     // MARK: - Operations
@@ -482,7 +525,7 @@ public final class KanbanBoardModel {
         return ks.cards[lane][index]
     }
 
-    private func focusAfter(_ lane: Int, _ index: Int) {
+    func focusAfter(_ lane: Int, _ index: Int) {
         cursor = KanbanCursor(lane: lane, card: index)
         focusKey = keyAt(lane, index)
         rememberFocus()
@@ -662,13 +705,17 @@ public final class KanbanBoardModel {
         return lanes.flatMap(\.cards).first { $0.id == k }
     }
 
-    public func openDetail(_ vm: CardVM) {
+    public func openDetail(_ vm: CardVM, focus: Bool = true) {
         focusKey = vm.id
+        if detailKey != vm.id { detailRow = 0; detailAsk = nil }
+        detailFocused = focus
         detailKey = vm.id
         detailAnchor = doc.anchor(vm.card.start)
     }
 
     public func closeDetail() {
+        detailFocused = false
+        detailAsk = nil
         detailKey = nil
         detailAnchor = nil
         focusRequest += 1
@@ -966,9 +1013,11 @@ public final class KanbanBoardModel {
             return true
         }
         if detailKey != nil, e.key == "Escape" {
+            if detailAsk != nil { detailAsk = nil; return true }
             closeDetail()
             return true
         }
+        if detailKey != nil, detailFocused, cardPanelKey(e) { return true }
         if issuePanelKey != nil {
             // Space stays the leader from the panel too.
             if e.key == " " { return false }
@@ -991,18 +1040,16 @@ public final class KanbanBoardModel {
             if ["j", "k", "h", "l", "ArrowDown", "ArrowUp", "Enter", "e", "Tab"].contains(e.key) { return true }
             closeIssuePanel()
         }
-        if project != nil, keys.pending == nil {
-            if pendingM {
-                pendingM = false
-                pending = nil
-                if e.key == "d", let vm = focusedCard {
-                    cardClicked(vm)
-                    return true
-                }
-            } else if e.key == "m", !e.ctrl, !e.meta {
-                pendingM = true
-                pending = "m"
-                return true
+        if pickerHandle(e) { return true }
+        if keys.pending == nil, !e.ctrl, !e.meta, focusedCard != nil || e.key == "Tab" {
+            // SPEC-QUADRO-VIVO §12 on note boards: `m` picker (`m d` opens
+            // the issue), `X` cancels the next task, `C` comments, Tab panel
+            switch e.key {
+            case "m": openPicker(); return true
+            case "X": if let vm = focusedCard { cardAdvance(vm, cancel: true) }; return true
+            case "C": commentOnCard(); return true
+            case "Tab": togglePanel(); return true
+            default: break
             }
         }
         // `K` moves the focused card up, like `J` moves it down and like the
@@ -1010,6 +1057,16 @@ public final class KanbanBoardModel {
         // to move (a Reading board sent K to the hover card while J moved,
         // LUMI-259).
         if readOnly, e.key == "K", keys.pending == nil, focusedCard == nil || !canMoveCards { return false }
+        if let c = flowConfirm {
+            flowConfirm = nil
+            notice = nil
+            if e.key == "y" || e.key == "Enter" { moveCard(key: c.key, toLane: c.toLane, toIndex: 0) }
+            return true
+        }
+        if flow != nil, keys.pending == nil, !e.ctrl, !e.meta, ["H", "L"].contains(e.key), let vm = focusedCard {
+            flowMove(vm, key: e.key)
+            return true
+        }
         let had = keys.pending
         let action = keys.feed(e, cur, shape)
         pending = keys.pending
@@ -1028,7 +1085,8 @@ public final class KanbanBoardModel {
                 if e.key == "Enter" && isEditable { openDetail(vm) } else { startEdit(vm) }
             }
         case .toggle:
-            if !canMoveCards { flash(readOnlyNotice) } else if let vm { toggle(vm) }
+            // E16: x / gt advance the card's next task; no task = concluir
+            if !canMoveCards { flash(readOnlyNotice) } else if let vm { cardAdvance(vm) }
         case .delete:
             if let vm { requestDelete(vm) }
         case .filter: filterOpen = true

@@ -19,6 +19,9 @@ public enum LumiIcon: String, CaseIterable, Sendable {
     case issueBug = "issue.bug"
     case issueChore = "issue.chore"
     case issueUnknown = "issue.unknown"
+    case issueHotfix = "issue.hotfix"
+    case issueTest = "issue.test"
+    case issueDocs = "issue.docs"
     case cycle = "cycle"
     case release = "release"
     case canvas = "canvas"
@@ -35,6 +38,14 @@ public enum LumiIcon: String, CaseIterable, Sendable {
     case attachmentOther = "attachment.other"
     case linkExternal = "link.external"
     case linkNote = "link.note"
+    // Folder variants (SPEC-CORES-TIPOS §7.2): decoration on a folder row.
+    case folderStar = "folder.star"
+    case folderArchive = "folder.archive"
+    case folderInbox = "folder.inbox"
+    case folderPeople = "folder.people"
+    case folderCode = "folder.code"
+    case folderMedia = "folder.media"
+    case folderJournal = "folder.journal"
 
     /// The SF Symbol (monochrome, 13 pt in rows).
     public var symbolName: String {
@@ -54,6 +65,9 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         case .issueBug: return "ladybug"
         case .issueChore: return "wrench.and.screwdriver"
         case .issueUnknown: return "circle.dashed"
+        case .issueHotfix: return "flame"
+        case .issueTest: return "testtube.2"
+        case .issueDocs: return "book.pages"
         case .cycle: return "arrow.triangle.2.circlepath"
         case .release: return "tag"
         case .canvas: return "rectangle.connected.to.line.below"
@@ -70,8 +84,38 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         case .attachmentOther: return "paperclip"
         case .linkExternal: return "arrow.up.right.square"
         case .linkNote: return "link"
+        case .folderStar: return "star"
+        case .folderArchive: return "archivebox.fill"
+        case .folderInbox: return "tray"
+        case .folderPeople: return "person.2"
+        case .folderCode: return "chevron.left.forwardslash.chevron.right"
+        case .folderMedia: return "photo.on.rectangle"
+        case .folderJournal: return "book.closed"
         }
     }
+
+    /// The default tone of the kind this icon draws (SPEC-CORES-TIPOS §4,
+    /// §5.1): a tone **name** the theme resolves, never a colour.
+    public var tone: String {
+        switch self {
+        case .note, .book, .bookBound, .bookMirror, .viewTable, .viewCalendar, .issueDocs: return "ink"
+        case .noteDaily, .cycle, .issueTest: return "info"
+        case .noteTemplate, .folder, .issueChore, .issueUnknown, .linkNote,
+             .attachmentImage, .attachmentPdf, .attachmentAudio, .attachmentVideo, .attachmentArchive, .attachmentOther,
+             .folderStar, .folderArchive, .folderInbox, .folderPeople, .folderCode, .folderMedia, .folderJournal: return "muted"
+        case .project, .issueTask: return "primary"
+        case .projectOverview, .slides, .issueFeature: return "accent"
+        case .release, .sheet: return "success"
+        case .canvas, .issueEpic: return "secondary"
+        case .board: return "warning"
+        case .issueBug: return "danger"
+        case .issueHotfix: return "danger-strong"
+        case .linkExternal: return "ink"
+        }
+    }
+
+    /// Whether this is a folder icon (the plain folder or a §7.2 variant).
+    public var isFolder: Bool { self == .folder || rawValue.hasPrefix("folder.") }
 
     /// Accessible label: the type's name.
     public var label: String { L("nav.icon.\(rawValue)") }
@@ -97,6 +141,9 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         case "task": return .issueTask
         case "bug": return .issueBug
         case "chore": return .issueChore
+        case "hotfix": return .issueHotfix
+        case "test", "teste": return .issueTest
+        case "docs": return .issueDocs
         default: return .issueUnknown
         }
     }

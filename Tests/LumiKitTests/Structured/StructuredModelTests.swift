@@ -201,10 +201,11 @@ struct CanvasBoardModelTests {
         #expect(m.selectedEdge == "new1")
     }
 
-    @Test("a / double-click add a text node in edit mode; an empty new node is removed")
+    @Test("a t / double-click add a text node in edit mode; an empty new node is removed")
     func addText() {
         let (m, lt) = model()
-        _ = m.handleKey(StructuredKey("a"))
+        // `a t` adds a text node (SPEC-KEYMAP canvas `a` `t`).
+        _ = m.handleKey(StructuredKey("a")); _ = m.handleKey(StructuredKey("t"))
         #expect(m.editing == .text(id: "new1", isNew: true))
         m.finishEdit()
         #expect(!lt.read().contains("new1"))
@@ -224,7 +225,7 @@ struct CanvasBoardModelTests {
         m.canRequestEdit = true
         #expect(m.emptyState == .readingWritable)
         #expect(CanvasEmptyState.readingWritable.hint?.contains { $0 == ("e", true) } == true)
-        #expect(CanvasEmptyState.editing.hint?.first.map { $0 == ("a", true) } == true)
+        #expect(CanvasEmptyState.editing.hint?.first.map { $0 == ("at", true) } == true)
         #expect(CanvasEmptyState.readOnly.hint == nil)
         // A node: no empty state; invalid JSON: the banner speaks instead.
         let (full, _) = model()
@@ -269,7 +270,8 @@ struct CanvasBoardModelTests {
         #expect(Canvas.parse(lt.read()).parsed?.edges.count == 1)
         _ = m.handleKey(StructuredKey("u"))
         #expect(m.node("c2d3e4f5a6b7c8d9") != nil)
-        _ = m.handleKey(StructuredKey("f"))
+        // `a f` opens the file picker (SPEC-KEYMAP canvas `a` `f`; `f` is hint mode).
+        _ = m.handleKey(StructuredKey("a")); _ = m.handleKey(StructuredKey("f"))
         m.picker?.query = "inbox"
         #expect(m.pickList.map(\.path) == ["Inbox.md"])
         _ = m.handleKey(StructuredKey("Enter"))
@@ -283,7 +285,7 @@ struct CanvasBoardModelTests {
         #expect(m.invalid != nil)
         #expect(m.nodes.count == 5)
         #expect(!m.isEditable)
-        _ = m.handleKey(StructuredKey("a"))
+        _ = m.handleKey(StructuredKey("a")); _ = m.handleKey(StructuredKey("t"))
         #expect(m.notice == "JSON inválido: corrija em Fonte")
         lt.remote([TextEdit(from: 0, to: 0, insert: "{")])
         #expect(m.invalid == nil && m.isEditable)

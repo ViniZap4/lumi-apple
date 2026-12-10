@@ -72,6 +72,8 @@ public struct MarkdownReader: View {
     @Environment(\.markdownHrStyle) private var hrStyle
     /// A cross-book pane's status registry (nil: the open book's).
     @Environment(\.markdownStatuses) private var statuses
+    /// Internal link kind icons (SPEC-CORES-TIPOS §8).
+    @Environment(\.markdownLinkKinds) private var linkKinds
     @Environment(\.markdownChangeFlash) private var changeFlash
     /// The text `parsed` was built from (the flash waits for it).
     @State private var parsedText: String?
@@ -120,7 +122,7 @@ public struct MarkdownReader: View {
 
     private var style: MarkdownRenderStyle {
         MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle,
-                            statuses: statuses)
+                            statuses: statuses, linkKinds: linkKinds)
     }
 
     /// The header, minus the title when the body already opens with the

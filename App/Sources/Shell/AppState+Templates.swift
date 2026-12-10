@@ -423,17 +423,45 @@ extension AppState {
 
     /// The card detail's "Promover a nota…": pick a template ("Padrão da
     /// pasta" first), then card.promote on the board the card is in.
-    func promoteCardFromBoard(_ req: CardPromoteRequest) {
-        guard templateBookReady else { return }
+    /// The book path of the open board whose text is `boardText`.
+    private func boardPath(text boardText: String) -> String? {
         let leaves = [focusedLeaf] + noteLayout.leaves
-        var board: String?
         for l in leaves {
-            if let p = panePath(l), liveNoteText(p) == req.boardText {
-                board = remoteNotePath(p)
-                break
+            if let p = panePath(l), liveNoteText(p) == boardText { return remoteNotePath(p) }
+        }
+        return panePath(focusedLeaf).map(remoteNotePath)
+    }
+
+    /// The card panel's "Nova nota de apoio" (SPEC-QUADRO-VIVO §11): a
+    /// note beside the board through `note.create` (folder rules apply);
+    /// the card then links it.
+    func createLinkedNote(_ req: LinkedNoteRequest, done: @escaping @MainActor (String?) -> Void) {
+        guard templateBookReady, let board = boardPath(text: req.boardText) else { done(nil); return }
+        guard can("note.create") else {
+            showToast(L("templates.no_create"), tone: .warning)
+            done(nil)
+            return
+        }
+        let name = req.title.replacingOccurrences(of: "/", with: "-").trimmingCharacters(in: .whitespacesAndNewlines)
+        let dir = NoteTree.dirOf(board)
+        let rel = NoteTree.normalizePath((dir.isEmpty ? "" : dir + "/") + name + ".md")
+        Task { @MainActor [weak self] in
+            guard let self else { done(nil); return }
+            switch await self.performTemplateOp("note.create", args: .obj(["path": .str(GS(rel))])) {
+            case let .failure(msg):
+                self.showToast(msg, tone: .warning)
+                done(nil)
+            case let .success(c):
+                let path = c?.path ?? rel
+                self.showToast(L("board.cardpanel.created", path), tone: .success)
+                done(path)
             }
         }
-        guard let board = board ?? panePath(focusedLeaf).map(remoteNotePath) else { return }
+    }
+
+    func promoteCardFromBoard(_ req: CardPromoteRequest) {
+        guard templateBookReady else { return }
+        guard let board = boardPath(text: req.boardText) else { return }
         guard can("note.create") else {
             showToast(L("templates.no_create"), tone: .warning)
             return

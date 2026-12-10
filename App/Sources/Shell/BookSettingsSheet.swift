@@ -40,6 +40,28 @@ struct BookSettingsSheet: View {
                 ScrollView {
                     FolderRulesSettingsView()
                         .padding(.horizontal, 24)
+                        .padding(.top, 20)
+                        .frame(maxWidth: 820, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    FolderStylesSettingsView()
+                        .padding(.horizontal, 24)
+                        .padding(.top, 22)
+                        .frame(maxWidth: 820, alignment: .leading)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                    // Frontmatter references as book-relative paths
+                    // (SPEC-PROJECTS-V2 §3.4, decision 4): a dry run lists
+                    // what changes, then one apply.
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L("settings.book.refs.title")).font(ShellFont.chromeBold).foregroundStyle(theme.text)
+                        Text(L("settings.book.refs.detail")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
+                            .fixedSize(horizontal: false, vertical: true)
+                        Button(L("settings.book.refs.convert")) {
+                            dismiss()
+                            DispatchQueue.main.async { appState.convertRefsInBook() }
+                        }
+                        .disabled(!appState.can(NoteCapability.edit) && appState.openBook?.kind == .bound)
+                    }
+                        .padding(.horizontal, 24)
                         .padding(.vertical, 20)
                         .frame(maxWidth: 820, alignment: .leading)
                         .frame(maxWidth: .infinity, alignment: .leading)

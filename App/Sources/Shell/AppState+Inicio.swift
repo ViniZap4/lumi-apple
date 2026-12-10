@@ -371,7 +371,7 @@ extension AppState {
         case .refresh: reloadInicio(force: true)
         case .hints: startHints()
         case .contextMenu: openInicioMenu()
-        case .rename, .delete, .yank, .paste, .toggleHidden, .togglePreview: return true
+        case .rename, .delete, .yank, .paste, .toggleHidden, .togglePreview, .folderStyle: return true
         case .historyBack, .historyForward: return true
         case .pending: return true
         default: return performShared(action)
@@ -573,7 +573,8 @@ struct InicioHost: View {
                 books: cards(now: ctx.date),
                 recents: appState.inicioRecentsVisible.map { r in
                     InicioRecentRow(id: r.id, title: r.title, book: appState.books.book(r.bookID)?.name ?? "",
-                                    when: InicioClock.relative(r.openedAt, now: ctx.date), kind: r.kind)
+                                    when: InicioClock.relative(r.openedAt, now: ctx.date), kind: r.kind,
+                                    style: appState.recentStyle(r))
                 },
                 nav: appState.showFloatingExplorer || appState.showPalette ? nil : s.nav,
                 callbacks: InicioCallbacks(

@@ -127,6 +127,20 @@ public final class OpCtx: @unchecked Sendable {
     public var taskStatuses: [TaskStatus] = [] {
         didSet { statusSetCache = nil }
     }
+    // Quadro vivo (SPEC-QUADRO-VIVO §14; core.go Ctx). `author` is the
+    // session's username (comment.* writes it), `agent` is true for ai:*
+    // origins. `flowPolicy` is issues.flow_policy ("" = free; planners
+    // enforce only block). `follow` is the issue's resolved follow rule
+    // (nil = the book default; `.off` = follow: false). `trail` is
+    // issues.trail (nil = true). `commentsHeading` is comments.heading.
+    // `tz` is the book's IANA zone (`ctx.now` rendered in it).
+    public var author: GS = ""
+    public var agent = false
+    public var flowPolicy: GS = ""
+    public var follow: QVFollowRule?
+    public var trail: Bool?
+    public var commentsHeading: GS = ""
+    public var tz: GS = ""
     var statusSetCache: StatusSet?
     var idn = 0
     /// The note's whole text in inline mode (its frontmatter stands in for
@@ -157,6 +171,13 @@ public final class OpCtx: @unchecked Sendable {
         c.template = template
         c.taskStatuses = taskStatuses
         c.p2 = p2
+        c.author = author
+        c.agent = agent
+        c.flowPolicy = flowPolicy
+        c.follow = follow
+        c.trail = trail
+        c.commentsHeading = commentsHeading
+        c.tz = tz
         c.idn = idn
         c.text = text
         return c
@@ -181,6 +202,16 @@ public final class OpCtx: @unchecked Sendable {
         c.rules = FolderRule.list(v["rules"])
         c.template = TemplateNote.from(v["template"])
         c.taskStatuses = TaskStatus.list(v["task_statuses"])
+        if v["projects"]?.isObj == true || v["issue_statuses"]?.isArr == true || v["issue_types"]?.isArr == true {
+            c.p2 = P2Config.from(json: v)
+        }
+        c.author = v["author"]?.strOr("") ?? ""
+        if let a = v["agent"], a.isBool { c.agent = a.b }
+        c.flowPolicy = v["flow_policy"]?.strOr("") ?? ""
+        if let f = v["follow"], !f.isNull { c.follow = QVFollowRule.from(f) }
+        if let t = v["trail"], t.isBool { c.trail = t.b }
+        c.commentsHeading = v["comments_heading"]?.strOr("") ?? ""
+        c.tz = v["tz"]?.strOr("") ?? ""
         return c
     }
 

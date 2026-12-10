@@ -28,7 +28,8 @@ struct HoverCardOverlay: View {
                     onClose: { appState.closeHoverCard() },
                     onScrollView: { appState.hoverCardScrollView($0) }
                 ), structured: card.structured, onLink: { appState.hoverCardLink($0) },
-                   notice: card.notice, onConvert: card.source.flatMap { appState.hoverConvertAction($0) })
+                   notice: card.notice, onConvert: card.source.flatMap { appState.hoverConvertAction($0) },
+                   kindIcon: card.notePath.map { appState.pathStyle($0) })
                 .environment(\.markdownEmbedHost, card.notePath)
                 .onHover { inside in
                     guard !card.keyboard else { return }
@@ -46,8 +47,10 @@ struct HoverCardOverlay: View {
     }
 
     static func card(_ v: HoverCardView, structured: StructuredMini?, onLink: ((URL) -> Bool)? = nil,
-                     notice: String? = nil, onConvert: (() -> Void)? = nil) -> HoverCardView {
+                     notice: String? = nil, onConvert: (() -> Void)? = nil,
+                     kindIcon: (icon: LumiIcon, tone: String)? = nil) -> HoverCardView {
         var v = v
+        v.kindIcon = kindIcon
         v.structured = structured
         v.onLink = onLink
         v.notice = notice

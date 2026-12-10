@@ -15,7 +15,10 @@ public struct InicioRecentRow: Identifiable, Equatable {
     public let book: String
     public let when: String
     public let kind: NoteKind
-    public init(id: String, title: String, book: String, when: String, kind: NoteKind) {
+    /// The kind icon and tone (SPEC-CORES-TIPOS §6); nil = by `kind`.
+    public var style: KindIconStyle?
+    public init(id: String, title: String, book: String, when: String, kind: NoteKind, style: KindIconStyle? = nil) {
+        self.style = style
         self.id = id
         self.title = title
         self.book = book
@@ -260,11 +263,11 @@ public struct InicioView: View {
         }
     }
 
-    private static func symbol(_ k: NoteKind) -> String {
+    private static func icon(_ k: NoteKind) -> LumiIcon {
         switch k {
-        case .markdown: return LumiIcon.note.symbolName
-        case .kanban: return LumiIcon.board.symbolName
-        case .canvas: return LumiIcon.canvas.symbolName
+        case .markdown: return .note
+        case .kanban: return .board
+        case .canvas: return .canvas
         }
     }
 
@@ -276,9 +279,7 @@ public struct InicioView: View {
         return VStack(alignment: .leading, spacing: 0) {
             Button { callbacks.select(at); callbacks.openRecent(i) } label: {
                 HStack(spacing: 10) {
-                    Image(systemName: Self.symbol(r.kind))
-                        .font(.system(size: 11))
-                        .foregroundStyle(on ? theme.primary : ramp.ink3)
+                    KindIconView(r.style?.icon ?? Self.icon(r.kind), tone: r.style?.tone, size: 11, ink: on ? theme.primary : ramp.ink3)
                         .frame(width: 14)
                     Text(r.title).font(ShellFont.row).foregroundStyle(ramp.ink1).lineLimit(1)
                     Spacer(minLength: 10)

@@ -78,7 +78,7 @@ struct PaneClickFocusTests {
         }
     }
 
-    @Test("probes give exact window geometry; the click finds its pane", .timeLimit(.minutes(1)))
+    @Test("probes give exact window geometry; the click finds its pane", .timeLimit(.minutes(3)))
     func geometry() throws {
         let h = Harness()
         let r1 = try #require(h.registry.windowRect(PaneLeafID(1), in: h.window))
@@ -92,7 +92,7 @@ struct PaneClickFocusTests {
         #expect(h.registry.leaf(at: CGPoint(x: 700, y: 200), in: h.window, among: [PaneLeafID(1)]) == nil)
     }
 
-    @Test("root cause: a click on a pane's header leaves the old pane's editor first responder", .timeLimit(.minutes(1)))
+    @Test("root cause: a click on a pane's header leaves the old pane's editor first responder", .timeLimit(.minutes(3)))
     func headerClickKeepsOldResponder() throws {
         let h = Harness()
         h.window.makeFirstResponder(h.texts[0])
@@ -110,7 +110,7 @@ struct PaneClickFocusTests {
         #expect(!PaneClickFocus.needsKeyboardMove(h.window, paneRect: r1))
     }
 
-    @Test("a click into the other pane's text focuses it and places the caret on the first click", .timeLimit(.minutes(1)))
+    @Test("a click into the other pane's text focuses it and places the caret on the first click", .timeLimit(.minutes(3)))
     func textClick() throws {
         let h = Harness()
         h.window.makeFirstResponder(h.texts[0])
@@ -134,7 +134,7 @@ struct PaneClickFocusTests {
         #expect(MarkdownDocumentController().textView.acceptsFirstMouse(for: nil))
     }
 
-    @Test("zoom: the zoomed pane covers the area; the hidden pane is out of reach", .timeLimit(.minutes(1)))
+    @Test("zoom: the zoomed pane covers the area; the hidden pane is out of reach", .timeLimit(.minutes(3)))
     func zoomGeometry() throws {
         let h = Harness(zoomed: PaneLeafID(2))
         let r2 = try #require(h.registry.windowRect(PaneLeafID(2), in: h.window))

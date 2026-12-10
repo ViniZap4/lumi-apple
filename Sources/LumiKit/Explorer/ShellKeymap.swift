@@ -61,6 +61,8 @@ public enum ShellAction: Sendable, Equatable {
     case yank            // y
     case paste           // p
     case toggleHidden    // .
+    /// `s` on a folder: the folder style picker (SPEC-CORES-TIPOS §7.5).
+    case folderStyle     // s
     case togglePreview   // zp
     case refresh         // R
     case edit            // i e
@@ -320,6 +322,7 @@ public struct ShellKeymap: Sendable {
             case "y": return .yank
             case "p": return .paste
             case ".": return .toggleHidden
+            case "s": return .folderStyle
             case ",": return .settings
             case "f": return .hints
             case "q": return nil

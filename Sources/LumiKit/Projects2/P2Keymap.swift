@@ -40,6 +40,10 @@ public final class P2Keymap {
         var panel: Bool?
         /// Only while the keyboard is in the panel (SPEC-NAVEGACAO §4.1).
         var inPanel: Bool?
+        /// Only on these panel row kinds (`field|task|comment`, SPEC-QUADRO-VIVO §11, E18).
+        var row: [String]? = nil
+        /// Only while the comment composer has the keys.
+        var composer: Bool? = nil
     }
 
     public static let chordTimeoutMs = 800
@@ -50,9 +54,9 @@ public final class P2Keymap {
     static let rm: [P2ViewID] = [.roadmap]
 
     static func b(_ keys: String, _ command: String, _ args: [String: P2Arg] = [:], _ tabs: [P2ViewID]? = nil,
-                  panel: Bool? = nil, inPanel: Bool? = nil) -> Binding {
+                  panel: Bool? = nil, inPanel: Bool? = nil, row: [String]? = nil, composer: Bool? = nil) -> Binding {
         Binding(seq: keys.split(separator: " ").map(String.init), command: command, args: args, tabs: tabs, panel: panel,
-                inPanel: inPanel)
+                inPanel: inPanel, row: row, composer: composer)
     }
 
     // Roadmap rows first: a view-scoped binding wins over the general one.
@@ -64,6 +68,27 @@ public final class P2Keymap {
         b("l", "project.date.shift", ["edge": .str("both"), "n": .int(1)], rm),
         b("H", "project.date.shift", ["edge": .str("end"), "n": .int(-1)], rm),
         b("L", "project.date.shift", ["edge": .str("end"), "n": .int(1)], rm),
+        // the comment composer swallows every key but send (SPEC-QUADRO-VIVO §12)
+        b("<D-CR>", "comment.send", [:], nil, panel: true, composer: true),
+        // panel rows (E18): x / X / r / Enter act on the row under the cursor
+        b("x", "task.cycle", [:], nil, panel: true, inPanel: true, row: ["task"]),
+        b("x", "comment.resolve.toggle", [:], nil, panel: true, inPanel: true, row: ["comment"]),
+        b("x", "project.item.toggle", [:], nil, panel: true, inPanel: true, row: ["field"]),
+        b("X", "task.cancel", [:], nil, panel: true, inPanel: true, row: ["task"]),
+        // `Space t c` / `t r` where a task is focused (SPEC-KEYMAP §3):
+        // only on a panel task row, so Space stays the shell's leader.
+        b("<Space> t c", "task.cancel", [:], nil, panel: true, inPanel: true, row: ["task"]),
+        b("<Space> t r", "task.recurrence.edit", [:], nil, panel: true, inPanel: true, row: ["task"]),
+        b("r", "comment.reply", [:], nil, panel: true, inPanel: true, row: ["comment"]),
+        // the panel is the note (§11): `x` / `Enter` on a flow row move
+        // there; `c` comments from any row but a property (where it stays
+        // issue.cycle); `i` edits like `e`; `z a` folds the properties
+        b("x", "panel.flow.go", [:], nil, panel: true, inPanel: true, row: ["flow"]),
+        b("<CR>", "panel.flow.go", [:], nil, panel: true, inPanel: true, row: ["flow"]),
+        b("c", "comment.new", [:], nil, panel: true, inPanel: true, row: ["task", "flow", "comment"]),
+        b("i", "project.item.edit", [:], nil, panel: true, inPanel: true),
+        b("z a", "panel.props.toggle", [:], nil, panel: true, inPanel: true),
+        b("<CR>", "comment.expand", [:], nil, panel: true, inPanel: true, row: ["comment"]),
         // the shell
         b("<Space> <Space>", "palette.open"),
         b("<D-k>", "palette.open"),
@@ -174,7 +199,16 @@ public final class P2Keymap {
         b("K", "board.card.move", ["dir": .str("up")], lb),
         b("<CR>", "project.item.open", ["split": .str("none")]),
         b("o", "project.item.open", ["split": .str("vertical")]),
+        // E16: on cards x / gt advance the next task (tree keeps concluir)
+        b("x", "card.advance", [:], lb),
+        b("g t", "card.advance", [:], lb),
         b("x", "project.item.toggle"),
+        b("X", "task.cancel"),
+        // a card focuses its next task (list/board only: Space stays the
+        // shell's leader elsewhere)
+        b("<Space> t c", "task.cancel", [:], lb),
+        b("<Space> t r", "task.recurrence.edit", [:], lb),
+        b("C", "comment.new"),
         b("m", "task.status.pick"),
         b("g S", "task.status.pick"),
         b("t", "issue.type", [:], anyButRoadmap),
@@ -209,9 +243,13 @@ public final class P2Keymap {
         "issue.parent", "issue.cycle", "issue.release", "project.select", "project.item.delete", "project.item.yank",
         "project.item.edit", "project.item.add", "project.reports", "project.fold", "history.undo", "history.redo",
         "project.zoom", "project.today", "project.date.shift",
+        "card.advance", "task.cancel", "task.cycle", "task.recurrence.edit", "comment.new", "comment.reply",
+        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.props.toggle",
     ]
 
     private var buf: [String] = []
+    private var row = ""
+    private var composer = false
     private var at = 0
     private var count = ""
     private let now: () -> Int
@@ -231,9 +269,12 @@ public final class P2Keymap {
 
     static func pendingText(_ seq: [String]) -> String { seq.map { $0 == "<Space>" ? "Space" : $0 }.joined(separator: " ") }
 
-    private func candidates(_ tab: P2ViewID, ownedOnly: Bool, panel: Bool, inPanel: Bool) -> [Binding] {
+    private func candidates(_ tab: P2ViewID, ownedOnly: Bool, panel: Bool, inPanel: Bool, row: String = "", composer: Bool = false) -> [Binding] {
         Self.table.filter { x in
-            (x.tabs == nil || x.tabs!.contains(tab)) && (x.panel == nil || x.panel == panel) && (x.inPanel == nil || x.inPanel == inPanel)
+            if composer { return x.composer == true }
+            return x.composer == nil
+                && (x.tabs == nil || x.tabs!.contains(tab)) && (x.panel == nil || x.panel == panel) && (x.inPanel == nil || x.inPanel == inPanel)
+                && (x.row == nil || x.row!.contains(row))
                 && (!ownedOnly || Self.viewCommands.contains(x.command))
         }
     }
@@ -242,29 +283,45 @@ public final class P2Keymap {
     /// nil = unbound (the key passes through). `ownedOnly` restricts the
     /// table to the view's own commands (what the host routes).
     public func feed(_ tok: String, tab: P2ViewID = .list, ownedOnly: Bool = false, panel: Bool = false,
-                     inPanel: Bool = false) -> P2KeyResult? {
+                     inPanel: Bool = false, row: String = "", composer: Bool = false) -> P2KeyResult? {
+        self.row = row
+        self.composer = composer
         let t = now()
         if !buf.isEmpty, t - at >= Self.chordTimeoutMs { buf = [] }
         if ["Shift", "Control", "Alt", "Meta"].contains(tok) { return nil }
         // counts: 5-9 start one (1-4 are views), then any digit; j/k take it
+        let lone = tabDigit
+        tabDigit = ""
         let isDigit = tok.count == 1 && tok.first!.isASCII && tok.first!.isNumber
-        if buf.isEmpty, isDigit, !count.isEmpty || ("5"..."9").contains(tok) {
-            count = String((count + tok).prefix(String(Self.maxCount).count))
-            return P2KeyResult("pending", pending: count)
+        if buf.isEmpty, isDigit, !composer {
+            if !count.isEmpty || ("5"..."9").contains(tok) {
+                count = String((count + tok).prefix(String(Self.maxCount).count))
+                return P2KeyResult("pending", pending: count)
+            }
+            // On the board 1-4 also start one, resolved by the next key (`3l`).
+            if tab == .board, ("1"..."4").contains(tok) {
+                count = tok
+                tabDigit = tok
+                at = now()
+                return P2KeyResult("pending", pending: tok)
+            }
         }
         let n = count.isEmpty ? 1 : min(Self.maxCount, Int(count) ?? 1)
         let res = step(tok, tab, ownedOnly, panel, inPanel)
+        let counted = ["cursor.down", "cursor.up", "cursor.left", "cursor.right"]
         if let res, res.command != "pending" {
             count = ""
-            if n > 1, res.command == "cursor.down" || res.command == "cursor.up" { return P2KeyResult(res.command, ["n": .int(n)]) }
+            if counted.contains(res.command), n > 1 || !lone.isEmpty { return P2KeyResult(res.command, ["n": .int(n)]) }
+            if !lone.isEmpty { return Self.tabResult(lone) }
         } else if res == nil {
             count = ""
+            if !lone.isEmpty { return Self.tabResult(lone) }
         }
         return res
     }
 
     private func step(_ tok: String, _ tab: P2ViewID, _ ownedOnly: Bool, _ panel: Bool, _ inPanel: Bool) -> P2KeyResult? {
-        let cs = candidates(tab, ownedOnly: ownedOnly, panel: panel, inPanel: inPanel)
+        let cs = candidates(tab, ownedOnly: ownedOnly, panel: panel, inPanel: inPanel, row: row, composer: composer)
         let seq = buf + [tok]
         if let hit = cs.first(where: { $0.seq == seq }) {
             buf = []
@@ -278,6 +335,22 @@ public final class P2Keymap {
         let hadPrefix = !buf.isEmpty
         buf = []
         return hadPrefix ? step(tok, tab, ownedOnly, panel, inPanel) : nil
+    }
+
+    /// A lone board digit waiting for a motion (`3l`); "" = none.
+    public private(set) var tabDigit = ""
+
+    static func tabResult(_ d: String) -> P2KeyResult {
+        P2KeyResult("project.tab", ["view": .str(["1": "list", "2": "board", "3": "tree", "4": "roadmap"][d] ?? "list")])
+    }
+
+    /// The tab a lone board digit names once its wait expired (nil: none).
+    public func takeTab() -> P2KeyResult? {
+        let d = tabDigit
+        guard !d.isEmpty else { return nil }
+        tabDigit = ""
+        count = ""
+        return Self.tabResult(d)
     }
 
     /// The keys of a chord that was held back and then broke (so a host can

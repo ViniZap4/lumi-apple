@@ -28,9 +28,12 @@ public struct MarkdownRenderStyle: Hashable, Sendable {
     /// The note's book status registry when it is not the open book's
     /// (a cross-book pane); nil = `OpsLive.activeStatuses`.
     public var statuses: [TaskStatus]?
+    /// Internal link kind icons (SPEC-CORES-TIPOS §8); nil = none.
+    public var linkKinds: MarkdownLinkKinds?
 
     public init(theme: ThemeTokens, scale: Double = 1.0, fontFamily: MarkdownFontFamily = .system, tasksInteractive: Bool = false,
-                hrStyle: MarkdownHrStyle = .line, statuses: [TaskStatus]? = nil) {
+                hrStyle: MarkdownHrStyle = .line, statuses: [TaskStatus]? = nil, linkKinds: MarkdownLinkKinds? = nil) {
+        self.linkKinds = linkKinds
         self.theme = theme
         self.scale = scale
         self.fontFamily = fontFamily
@@ -174,6 +177,11 @@ struct MarkdownPalette {
     let warning: MarkdownPlatformColor
     let error: MarkdownPlatformColor
     let info: MarkdownPlatformColor
+    let success: MarkdownPlatformColor
+    /// `--ink-3`: unresolved link text (SPEC-CORES-TIPOS §8.2).
+    let ink3: MarkdownPlatformColor
+    /// The unresolved link's dashed hairline underline.
+    let unresolvedLine: MarkdownPlatformColor
 
     /// Quotes, captions, done tasks (`--md-dim`: text 82% over bg).
     let dim: MarkdownPlatformColor
@@ -248,6 +256,9 @@ struct MarkdownPalette {
         warning = Self.concrete(theme.warning)
         error = Self.concrete(theme.error)
         info = Self.concrete(theme.info)
+        success = Self.concrete(theme.success)
+        ink3 = Self.concrete(theme.ramp.ink3)
+        unresolvedLine = Self.mix(Self.concrete(theme.text), Self.concrete(theme.background), 0.3)
         dim = Self.mix(text, background, 0.82)
         marker = Self.mix(text, background, 0.48)
         rule = Self.mix(text, background, 0.13)
@@ -371,7 +382,7 @@ struct MarkdownPalette {
         case "question", "help", "faq", "example": return .question
         case "warning", "caution", "attention": return .warning
         case "danger", "error", "failure", "fail", "missing", "bug": return .danger
-        case "quote", "cite": return .quote
+        case "quote", "cite", "comment": return .quote
         default: return .note
         }
     }

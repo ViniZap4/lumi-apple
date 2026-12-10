@@ -2586,6 +2586,57 @@
         }
       }
     },
+    "books.link.report.settings_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Book settings not sent (.lumi/book.yaml): %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações do livro não enviadas (.lumi/book.yaml): %@"
+          }
+        }
+      }
+    },
+    "books.link.report.settings_kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Book settings not sent: the server book keeps the server's settings (.lumi/book.yaml stays in the folder)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações do livro não enviadas: o livro mantém as configurações do servidor (.lumi/book.yaml fica na pasta)."
+          }
+        }
+      }
+    },
+    "books.link.report.settings_sent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Book settings sent (.lumi/book.yaml): %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Configurações do livro enviadas (.lumi/book.yaml): %@."
+          }
+        }
+      }
+    },
     "books.link.report.target" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -46,21 +46,19 @@ public enum TaskStatusLook {
 
     /// SwiftUI colour of a tone token.
     public static func color(_ tone: String, theme: ThemeTokens) -> Color {
+        // One resolver for every tone (SPEC-CORES-TIPOS §2; C3: `success`
+        // is the theme's success slot, no longer primary).
         switch tone {
-        case "primary", "success": return theme.primary
-        case "accent": return theme.accent
-        case "secondary": return theme.secondary
-        case "warning": return theme.warning
-        case "danger": return theme.error
-        case "info": return theme.info
-        default: return theme.textDim
+        case "ink", "": return theme.textDim
+        default: return theme.toneSlot(tone)
         }
     }
 
     /// Platform colour of a tone token in a markdown palette.
     static func platformColor(_ tone: String, palette p: MarkdownPalette) -> MarkdownPlatformColor {
         switch tone {
-        case "primary", "success": return p.primary
+        case "primary": return p.primary
+        case "success": return p.success
         case "accent": return p.accent
         case "secondary": return p.secondary
         case "warning": return p.warning

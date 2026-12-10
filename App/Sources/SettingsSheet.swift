@@ -513,6 +513,8 @@ private struct ExtraRowCard: View {
     @Environment(\.theme) private var theme
 
     private var focused: Bool { model.focus == .options && model.optionIndex == index }
+    /// Rows `l` / Enter change in place (no panel to enter).
+    static let toggles: Set<String> = ["x.theme"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -523,7 +525,7 @@ private struct ExtraRowCard: View {
             case "x.ai.agents": AIAgentsSettingsView()
             default: EmptyView()
             }
-            if focused && !inner && id != "x.theme" {
+            if focused && !inner && !Self.toggles.contains(id) {
                 Text(L("settings.screen.enter_panel"))
                     .font(.system(.caption2, design: .monospaced))
                     .foregroundStyle(theme.accent)

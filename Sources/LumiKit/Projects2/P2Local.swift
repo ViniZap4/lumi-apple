@@ -10,15 +10,32 @@ public enum P2Local {
     public static let ops: Set<String> = ["issue.create", "issue.set", "issue.move"]
 
     /// Frontmatter of every markdown note of a local book.
-    public static func notes(_ texts: [String: String]) -> [P2NoteIn] {
-        texts.compactMap { p, t in p.hasSuffix(".md") ? P2NoteIn(path: p, meta: Ops.readFrontmatter(GS(t))) : nil }
+    public static func notes(_ texts: [String: String], today: String = P2Local.todayString(), extras withExtras: Bool = true) -> [P2NoteIn] {
+        texts.compactMap { p, t in
+            guard p.hasSuffix(".md") else { return nil }
+            let meta = Ops.readFrontmatter(GS(t))
+            let extras = withExtras && Ops.metaString(meta, "lumi") == "issue" ? P2CardExtras.compute(text: t, meta: meta, today: today) : nil
+            return P2NoteIn(path: p, meta: meta, extras: extras)
+        }
+    }
+
+    /// Today in the device zone (overdue, SPEC-QUADRO-VIVO §7).
+    public static func todayString() -> String {
+        let f = DateFormatter()
+        f.calendar = Calendar(identifier: .gregorian)
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "yyyy-MM-dd"
+        return f.string(from: Date())
     }
 
     /// Plan op `name` over a local book (`texts`: path → whole file).
     public static func plan(_ name: String, args: JV, texts: [String: String], paths: [String], ctx: OpCtx, config: P2Config,
                             me: String = "") throws -> LocalOpPlan {
-        let book = P2Book(notes: notes(texts), paths: paths, config: config, today: ctx.today.str, me: me)
-        let p = try book.plan(name, args: args, ctx: P2Context(today: ctx.today.str, me: me))
+        let book = P2Book(notes: notes(texts, extras: false), paths: paths, config: config, today: ctx.today.str, me: me)
+        // a local write always knows the clock: the trail is written (SPEC-QUADRO-VIVO §5)
+        let now = ctx.now.str.isEmpty ? QVTime.rfc3339(Date(), QVTime.zone(ctx.tz.str)) : ctx.now.str
+        let p = try book.plan(name, args: args, ctx: P2Context(today: ctx.today.str, me: me, now: now, tz: ctx.tz.str,
+                                                               flowPolicy: ctx.flowPolicy.str, trail: ctx.trail))
         var out = LocalOpPlan(result: p.result)
         for st in p.steps {
             let patch = st.patch

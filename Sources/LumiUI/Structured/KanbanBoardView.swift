@@ -39,6 +39,8 @@ public struct KanbanBoardView: View {
     static let laneWidth: CGFloat = 272
     /// Lane width: fills the board's width (space pass) between 260 and 400.
     @State private var laneW: CGFloat = 272
+    /// The board's width (the card panel takes the issue panel's width, §4.2).
+    @State private var boardW: CGFloat = 1000
     /// Bumped per card when it lands: the drop bounce.
     @State private var landed: [String: Int] = [:]
     /// The press did not start on a draggable thing: ignore the rest.
@@ -79,6 +81,17 @@ public struct KanbanBoardView: View {
             ScrollViewReader { proxy in
                 ScrollView([.horizontal, .vertical]) {
                     HStack(alignment: .top, spacing: 12) {
+                        if model.flow != nil, model.drag?.kind != .lane {
+                            // lumi-flow (SPEC-QUADRO-VIVO §2.2): a step stacks its lanes
+                            ForEach(Array(model.flowSteps.enumerated()), id: \.offset) { _, step in
+                                VStack(alignment: .leading, spacing: 12) {
+                                    ForEach(step, id: \.self) { li in
+                                        if model.lanes.indices.contains(li) { laneColumn(model.lanes[li], index: li).id(model.lanes[li].id) }
+                                    }
+                                }
+                            }
+                            .padding(.bottom, model.flowArrows.contains { $0.kind == "return" } ? 40 + 24 * CGFloat(model.flowArrows.filter { $0.kind == "return" }.count) : 0)
+                        } else {
                         ForEach(Array(model.laneOrder.enumerated()), id: \.element?.id) { _, lane in
                             if let lane, let li = model.lanes.firstIndex(where: { $0.id == lane.id }) {
                                 laneColumn(lane, index: li)
@@ -87,10 +100,11 @@ public struct KanbanBoardView: View {
                                 lanePlaceholder
                             }
                         }
+                        }
                         addLaneColumn
                     }
                     .padding(16)
-                    .padding(.trailing, model.detailCard != nil ? KanbanCardDetail.width : model.issuePanelCard != nil ? KanbanIssuePanelBuilder.width : 0)
+                    .padding(.trailing, model.detailCard != nil ? KanbanCardDetail.width(board: boardW) + 20 : model.issuePanelCard != nil ? KanbanIssuePanelBuilder.width : 0)
                     .animation(StructuredStyle.animation(animates), value: model.laneOrder.map { $0?.id })
                     .contentShape(Rectangle())
                     .simultaneousGesture(boardDrag)
@@ -101,6 +115,7 @@ public struct KanbanBoardView: View {
                 } action: { _, m in scrollGeo = m }
                 .scrollIndicators(.automatic)
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { w in
+                    boardW = w
                     // Columns fill the width: n lanes + the add column.
                     let n = CGFloat(max(1, model.lanes.count))
                     let room = w - 32 - 12 * n - 140
@@ -117,9 +132,19 @@ public struct KanbanBoardView: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .coordinateSpace(name: Self.space)
+        .overlay(alignment: .topLeading) { KanbanFlowArrows(model: model, animates: animates).allowsHitTesting(false) }
+        .overlay(alignment: .top) {
+            if !model.flowWarning.isEmpty {
+                Text(L("board.flow.invalid")).font(.caption).foregroundStyle(theme.toneIcon("warning"))
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(Capsule().fill(theme.toneIcon("warning").opacity(0.12)))
+                    .padding(.top, embedded ? 6 : 50)
+            }
+        }
         .overlay(alignment: .topLeading) { KanbanDragGhost(model: model, animates: animates) }
         .overlay(alignment: .trailing) { detailPanel }
         .overlay(alignment: .bottom) { noticeView }
+        .overlay(alignment: .top) { if model.pickerKey != nil { KanbanMovePicker(model: model).padding(.top, 60) } }
         .overlay(alignment: .bottomTrailing) { if embedded && model.detailCard == nil && model.issuePanelCard == nil { floatingTools } }
         .background(theme.background)
         .focusable()
@@ -524,7 +549,8 @@ public struct KanbanBoardView: View {
                            confirming: model.confirmKey == vm.id, editable: model.canMoveCards,
                            showCheckbox: model.showCheckboxes,
                            onToggle: { model.setCursor(KanbanCursor(lane: li, card: ci)); model.toggle(vm) },
-                           onStatus: { change in model.setCursor(KanbanCursor(lane: li, card: ci)); model.setStatus(vm, change) })
+                           onStatus: { change in model.setCursor(KanbanCursor(lane: li, card: ci)); model.setStatus(vm, change) },
+                           progress: model.cardProgress(vm))
                 .equatable()
                 // The issue note behind the card changed: a gentle pulse
                 // (the remote-edit flash; Reduce Motion: none).
@@ -659,6 +685,8 @@ public struct KanbanBoardView: View {
         } else if let vm = model.detailCard {
             KanbanCardDetail(model: model, vm: vm, today: today)
                 .id(vm.id)
+                .frame(width: KanbanCardDetail.width(board: boardW))
+                .padding(10)
                 .transition(animates ? .move(edge: .trailing).combined(with: .opacity) : .identity)
         }
     }
@@ -731,12 +759,16 @@ struct KanbanCardView: View, Equatable {
     /// Status changes (click on a status icon cycles; the context menu
     /// picks; SPEC-PROJECTS §2.3). nil = read-only.
     var onStatus: ((TaskStatusChange) -> Void)?
+    /// The task lines inside the card (SPEC-QUADRO-VIVO §6): late chip +
+    /// segmented progress; nil without any.
+    var progress: QVProgress? = nil
     @Environment(\.theme) private var theme
     @State private var hovering = false
 
     nonisolated static func == (l: KanbanCardView, r: KanbanCardView) -> Bool {
         l.card == r.card && l.meta == r.meta && l.today == r.today && l.focused == r.focused && l.selected == r.selected
             && l.confirming == r.confirming && l.editable == r.editable && l.showCheckbox == r.showCheckbox
+            && l.progress == r.progress
     }
 
     /// The done box shows when it means something: checked, or the card
@@ -780,8 +812,12 @@ struct KanbanCardView: View, Equatable {
                 }
             }
             if meta.hasChips || !meta.body.isEmpty {
-                KanbanChips(meta: meta, today: today, done: card.checked)
+                KanbanChips(meta: meta, today: today, done: card.checked, hideSubtasks: progress != nil)
                     .padding(.leading, hasBox ? 19 : 0)
+            }
+            if let p = progress {
+                if p.late > 0 { P2FlowChip(text: "⚠ " + P2FlowText.late(p.late), tone: "warning") }
+                P2ProgressBar(counts: p.counts)
             }
             if confirming {
                 HStack(spacing: 6) {
@@ -817,6 +853,8 @@ struct KanbanChips: View {
     let meta: KanbanCardMeta
     let today: String
     var done = false
+    /// The card draws its task progress itself (lumi status registry).
+    var hideSubtasks = false
     @Environment(\.theme) private var theme
 
     static func priorityColor(_ p: String) -> Color {
@@ -872,12 +910,12 @@ struct KanbanChips: View {
                     .help(L("board.card.repeats", meta.recurrence ?? ""))
             }
             let sub = meta.subtasks
-            if sub.total > 0 {
+            if sub.total > 0, !hideSubtasks {
                 chip(tint: sub.done == sub.total ? StructuredStyle.preset(4) : theme.textDim) {
                     Image(systemName: "checklist")
                     Text("\(sub.done)/\(sub.total)")
                 }
-            } else if !meta.body.isEmpty {
+            } else if !meta.body.isEmpty, sub.total == 0 {
                 Image(systemName: "text.alignleft")
                     .font(.system(size: 10))
                     .foregroundStyle(theme.textDim)
@@ -1039,5 +1077,40 @@ struct PulseFade: ViewModifier {
     private func flash() {
         on = true
         withAnimation(.easeOut(duration: 0.9).delay(0.12)) { on = false }
+    }
+}
+
+/// `m` on a note board: move the card to a lane; with `lumi-flow` the
+/// in-flow targets come first and the rest are tagged "fora do fluxo".
+struct KanbanMovePicker: View {
+    @Bindable var model: KanbanBoardModel
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(L("projects2.flow.move_to")).font(.caption.weight(.semibold)).foregroundStyle(theme.textDim)
+                .padding(.horizontal, 8).padding(.bottom, 4)
+            ForEach(Array(model.pickerRows.enumerated()), id: \.offset) { i, r in
+                HStack(spacing: 8) {
+                    if i < 9 { P2Kbd(String(i + 1)) }
+                    Circle().fill(theme.toneIcon(model.flow == nil ? "muted" : model.flowTone(r.title))).frame(width: 7, height: 7)
+                    Text(r.title).foregroundStyle(theme.text)
+                    Spacer(minLength: 12)
+                    if model.flow != nil {
+                        Text(r.inFlow ? L("projects2.flow.in") : L("projects2.flow.off")).font(.caption)
+                            .foregroundStyle(r.inFlow ? theme.textDim : theme.toneIcon("warning"))
+                    }
+                }
+                .padding(.horizontal, 8).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: 6).fill(i == model.pickerIndex ? theme.accent.opacity(0.14) : .clear))
+                .contentShape(Rectangle())
+                .onTapGesture { if let k = model.pickerKey { model.pickLane(k, i) } }
+            }
+        }
+        .padding(8)
+        .frame(width: 280)
+        .background(RoundedRectangle(cornerRadius: 10).fill(theme.overlayBackground))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(theme.border, lineWidth: 0.5))
+        .lumiElevation(.raised, radius: 10, ramp: theme.ramp)
     }
 }

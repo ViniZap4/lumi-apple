@@ -4,7 +4,7 @@
 enum SettingsRegistryData {
     static let json = #"""
 {
-  "version": 3,
+  "version": 4,
   "sections": [
     "general",
     "appearance",
@@ -675,6 +675,58 @@ enum SettingsRegistryData {
           "0": false
         }
       }
+    },
+    {
+      "id": "appearance.kind-tones",
+      "section": "appearance",
+      "type": "bool",
+      "default": true,
+      "values": null,
+      "scopes": [
+        "account",
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Cores por tipo",
+        "en": "Colours by kind"
+      },
+      "help": {
+        "pt-BR": "Ícones de notas, issues e pastas com a cor do tipo.",
+        "en": "Note, issue and folder icons take their kind's colour."
+      },
+      "legacy": {},
+      "legacy_map": null
+    },
+    {
+      "id": "appearance.link-kind-icons",
+      "section": "appearance",
+      "type": "bool",
+      "default": true,
+      "values": null,
+      "scopes": [
+        "account",
+        "device"
+      ],
+      "platforms": [
+        "web",
+        "apple",
+        "tui"
+      ],
+      "label": {
+        "pt-BR": "Ícones nos links internos",
+        "en": "Icons on internal links"
+      },
+      "help": {
+        "pt-BR": "Mostra o tipo do destino antes do link.",
+        "en": "Show the target's kind before the link."
+      },
+      "legacy": {},
+      "legacy_map": null
     },
     {
       "id": "appearance.reading.enabled",

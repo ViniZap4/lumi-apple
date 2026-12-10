@@ -42,6 +42,10 @@ public struct LinkPlan: @unchecked Sendable {
         public var inverse: [TextEdit]
         public var before: String
         public var after: String
+
+        public init(path: String, moveTo: String?, edits: [TextEdit], inverse: [TextEdit], before: String, after: String) {
+            self.path = path; self.moveTo = moveTo; self.edits = edits; self.inverse = inverse; self.before = before; self.after = after
+        }
     }
 
     public var notes: [NoteEdits]

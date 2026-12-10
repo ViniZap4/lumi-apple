@@ -78,6 +78,7 @@ extension AppState {
         guard showFloatingExplorer else { return }
         if explorer.prompt != nil { cancelPrompt() }
         explorer.pendingDelete = nil
+        if folderPick != nil { closeFolderPick() }
         keymap.reset()
         withMotion(.fast) { showFloatingExplorer = false }
         if restore, isNoteOpen { focusSlot(floatingReturnSlot) }
@@ -106,6 +107,7 @@ extension AppState {
     /// modal); ⌘ shortcuts pass.
     func handleFloatingKey(_ k: KeyStroke) -> Bool {
         if k.command { return false }
+        if folderPick != nil { return handleFolderPickKey(k) }
         if explorer.pendingDelete != nil {
             if k.chars == "y" || k.chars == "Y" || k.special == .enter { confirmDelete() } else { explorer.pendingDelete = nil }
             return true

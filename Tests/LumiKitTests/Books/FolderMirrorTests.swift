@@ -1,0 +1,321 @@
+import Foundation
+import Testing
+@testable import LumiKit
+
+/// In-memory server for the mirror: notes with change seqs, tombstones,
+/// `410` on demand, per-note refusals and the import route (dry run,
+/// `keep_both`, id/path conflicts).
+actor FakeMirrorServer: FolderMirrorAPI {
+    struct Note { var id: String; var path: String; var body: String; var fm: AuditJSONValue?; var seq: Int64 }
+
+    var notes: [String: Note] = [:]
+    var tombstones: [(id: String, seq: Int64)] = []
+    var seq: Int64 = 0
+    var refuse: Set<String> = []
+    var resyncNext = false
+    var imports: [LinkImportRequest] = []
+    var contentCalls = 0
+
+    func put(_ id: String, _ path: String, _ body: String, fm: Bool = true) {
+        seq += 1
+        notes[id] = Note(id: id, path: path, body: body, fm: fm ? .object(["id": .string(id)]) : nil, seq: seq)
+    }
+
+    func delete(_ id: String) {
+        seq += 1
+        notes[id] = nil
+        tombstones.append((id, seq))
+    }
+
+    /// Prune the change log: the next `/changes` answers 410.
+    func forget(_ id: String) { notes[id] = nil; resyncNext = true }
+    func setRefuse(_ ids: Set<String>) { refuse = ids }
+    var head: Int64 { seq }
+    var realImports: [LinkImportRequest] { imports.filter { !$0.dryRun } }
+    var dryImports: [LinkImportRequest] { imports.filter(\.dryRun) }
+
+    private func remote(_ n: Note) -> RemoteNote {
+        RemoteNote(id: n.id, vaultID: UUID(), path: n.path, title: n.id, createdAt: nil, updatedAt: nil)
+    }
+
+    func changes(after: Int64, limit: Int) async throws(FolderMirrorError) -> VaultChangesResponse {
+        if resyncNext { resyncNext = false; throw .resyncRequired(head: seq) }
+        let ns = notes.values.filter { $0.seq > after }.sorted { $0.seq < $1.seq }
+        let ds = tombstones.filter { $0.seq > after }
+        let maxSeq = (ns.map(\.seq) + ds.map(\.seq)).max()
+        return VaultChangesResponse(notes: ns.map(remote), deleted: ds.map { .init(id: $0.id, seq: $0.seq) },
+                                    head: seq, more: false, maxSeq: maxSeq)
+    }
+
+    func allNotes() async throws(FolderMirrorError) -> [RemoteNote] { notes.values.map(remote) }
+
+    func noteContent(_ id: String) async throws(FolderMirrorError) -> RemoteNoteContent {
+        contentCalls += 1
+        if refuse.contains(id) { throw .refused(status: 404, code: "not_found") }
+        guard let n = notes[id] else { throw .refused(status: 404, code: "not_found") }
+        return RemoteNoteContent(id: n.id, vaultID: UUID(), path: n.path, body: n.body, frontmatter: n.fm)
+    }
+
+    func importNotes(_ request: LinkImportRequest) async throws(FolderMirrorError) -> LinkImportResponse {
+        imports.append(request)
+        var out: [LinkImportResult] = []
+        for e in request.notes {
+            let id = LinkScan.noteID(path: e.path, content: e.content)
+            let body = FrontmatterParser.split(e.content).body
+            if let hit = notes[id] {
+                if hit.path == e.path, FolderMirror.bodyHash(hit.body) == FolderMirror.bodyHash(body) {
+                    out.append(LinkImportResult(key: e.key, noteID: id, path: e.path, status: "exists"))
+                } else {
+                    out.append(LinkImportResult(key: e.key, noteID: id + "-2", path: e.path.replacingOccurrences(of: ".md", with: " (importado).md"),
+                                                status: "created", conflict: LinkConflict(kind: "id", otherNoteID: id, otherPath: hit.path),
+                                                resolution: "keep_both"))
+                }
+                continue
+            }
+            if let other = notes.values.first(where: { $0.path == e.path }) {
+                out.append(LinkImportResult(key: e.key, noteID: id, path: e.path, status: "created",
+                                            conflict: LinkConflict(kind: "path", otherNoteID: other.id, otherPath: other.path),
+                                            resolution: "keep_both"))
+                continue
+            }
+            if !request.dryRun {
+                seq += 1
+                notes[id] = Note(id: id, path: e.path, body: body, fm: LinkScan.hasFrontmatterID(e.content) ? .object(["id": .string(id)]) : nil, seq: seq)
+            }
+            out.append(LinkImportResult(key: e.key, noteID: id, path: e.path, status: "created"))
+        }
+        return LinkImportResponse(dryRun: request.dryRun, vaultHead: seq, results: out)
+    }
+}
+
+@Suite("Folder mirror — bound book's local folder (LUMI-254)", .serialized)
+struct FolderMirrorTests {
+    static func read(_ root: URL, _ rel: String) -> String? {
+        (try? Data(contentsOf: root.appendingPathComponent(rel))).map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    /// One pass with a cache that persists between calls.
+    final class Box: @unchecked Sendable { var cache = FolderMirrorCache(vaultID: "v", serverURL: "https://s") }
+
+    @discardableResult
+    static func pass(_ root: URL, _ api: FakeMirrorServer, _ box: Box, sendNew: Bool = true) async throws -> FolderMirrorStats {
+        let (c, r) = await FolderMirror.pass(root: root, api: api, cache: box.cache, sendNew: sendNew)
+        box.cache = c
+        return try r.get()
+    }
+
+    @Test("server notes land in an empty folder with their frontmatter; the cursor reaches the head")
+    func pullsIntoFolder() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "alpha\n")
+        await s.put("b", "dir/b.md", "beta\n")
+        let box = Box()
+        let st = try await Self.pass(root, s, box)
+        #expect(st.written == 2)
+        #expect(Self.read(root, "a.md") == "---\nid: a\n---\n\nalpha\n")
+        #expect(Self.read(root, "dir/b.md") == "---\nid: b\n---\n\nbeta\n")
+        #expect(box.cache.cursor == (await s.head))
+        #expect(box.cache.notes["b"]?.path == "dir/b.md")
+        // Nothing new: a second pass neither writes nor sends.
+        let again = try await Self.pass(root, s, box)
+        #expect(again.written == 0 && again.sent == 0)
+        #expect(await s.realImports.isEmpty)
+    }
+
+    @Test("a clean note follows the server; a locally modified one is never overwritten")
+    func dirtyRule() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "one\n")
+        await s.put("b", "b.md", "one\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        writeFile(root, "b.md", "---\nid: b\n---\n\nmy local edit\n")
+        await s.put("a", "a.md", "two\n")
+        await s.put("b", "b.md", "server two\n")
+        let st = try await Self.pass(root, s, box)
+        #expect(Self.read(root, "a.md") == "---\nid: a\n---\n\ntwo\n")
+        #expect(Self.read(root, "b.md") == "---\nid: b\n---\n\nmy local edit\n")
+        #expect(st.dirty == ["b.md"])
+        // The mirror never pushes an edit of an existing note.
+        #expect(await s.notes["b"]?.body == "server two\n")
+        #expect(await s.realImports.isEmpty)
+    }
+
+    @Test("an existing folder: identical files are adopted, different ones left alone")
+    func firstPassAdopts() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        writeFile(root, "a.md", "---\nid: a\ntags: [x]\n---\n\nsame\n")
+        writeFile(root, "b.md", "---\nid: b\n---\n\nlocal only text\n")
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "same\n")
+        await s.put("b", "b.md", "server text\n")
+        let box = Box()
+        let st = try await Self.pass(root, s, box)
+        #expect(st.written == 0)
+        #expect(Self.read(root, "a.md") == "---\nid: a\ntags: [x]\n---\n\nsame\n")
+        #expect(Self.read(root, "b.md") == "---\nid: b\n---\n\nlocal only text\n")
+        #expect(box.cache.notes["a"] != nil && box.cache.notes["b"] == nil)
+        // b is the server's note (an id it knows): never imported as new.
+        #expect(await s.realImports.isEmpty)
+        #expect(st.held == ["b.md"])
+    }
+
+    @Test("tombstones remove clean files only; a move follows the server path")
+    func deletesAndMoves() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        await s.put("b", "b.md", "b\n")
+        await s.put("c", "c.md", "c\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        writeFile(root, "b.md", "---\nid: b\n---\n\nedited\n")
+        await s.delete("a")
+        await s.delete("b")
+        await s.put("c", "sub/c.md", "c\n")
+        let st = try await Self.pass(root, s, box)
+        #expect(Self.read(root, "a.md") == nil)
+        #expect(Self.read(root, "b.md") != nil)
+        #expect(Self.read(root, "sub/c.md") == "---\nid: c\n---\n\nc\n" && Self.read(root, "c.md") == nil)
+        #expect(st.deleted == 1 && st.moved == 1 && st.dirty == ["b.md"])
+        // Deleted on the server while edited here: the local text is now a
+        // new note and goes back up (no edit is ever lost).
+        #expect(await s.notes["b"]?.body.contains("edited") == true)
+        #expect(box.cache.notes["b"]?.path == "b.md")
+    }
+
+    @Test("a note the server refuses goes to stuck, the rest still mirror, and it is retried")
+    func stuckNote() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("bad", "bad.md", "x\n")
+        await s.put("ok", "ok.md", "fine\n")
+        await s.setRefuse(["bad"])
+        let box = Box()
+        let st = try await Self.pass(root, s, box)
+        #expect(st.refused == ["bad.md"])
+        #expect(Self.read(root, "ok.md") != nil)
+        #expect(box.cache.stuck?["bad"] != nil)
+        #expect(box.cache.cursor == (await s.head))
+        await s.setRefuse([])
+        let st2 = try await Self.pass(root, s, box)
+        #expect(st2.refused.isEmpty && box.cache.stuck == nil)
+        #expect(Self.read(root, "bad.md") == "---\nid: bad\n---\n\nx\n")
+    }
+
+    @Test("410: relist, and clean notes the server no longer has are removed")
+    func resync() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        await s.put("b", "b.md", "b\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        await s.forget("b")
+        let st = try await Self.pass(root, s, box)
+        #expect(st.deleted == 1 && Self.read(root, "b.md") == nil && Self.read(root, "a.md") != nil)
+        #expect(box.cache.cursor == (await s.head))
+    }
+
+    @Test("a server note without frontmatter keeps the local head")
+    func keepsLocalHead() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "one\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        writeFile(root, "a.md", "---\nid: a\ncustom: 1\n---\n\none\n")
+        await s.put("a", "a.md", "two\n", fm: false)
+        try await Self.pass(root, s, box)
+        #expect(Self.read(root, "a.md") == "---\nid: a\ncustom: 1\n---\n\ntwo\n")
+    }
+
+    @Test("a new local file goes up through a dry run, then import keep_both, once")
+    func sendsNewFiles() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        writeFile(root, "notas/nova.md", "---\nid: nova\n---\n\nfresh\n")
+        writeFile(root, "sem-id.md", "no frontmatter\n")
+        writeFile(root, ".obsidian/x.md", "hidden\n")
+        let st = try await Self.pass(root, s, box)
+        #expect(st.sent == 2)
+        let real = await s.realImports
+        #expect(real.count == 1 && real[0].onConflict == "keep_both")
+        #expect(Set(real[0].notes.map(\.path)) == ["notas/nova.md", "sem-id.md"])
+        #expect(await s.dryImports.count == 1)
+        #expect(await s.notes["nova"]?.path == "notas/nova.md")
+        #expect(box.cache.notes["sem-id"]?.path == "sem-id.md")
+        // The files are untouched, and the next passes send nothing.
+        #expect(Self.read(root, "sem-id.md") == "no frontmatter\n")
+        let st2 = try await Self.pass(root, s, box)
+        #expect(st2.sent == 0 && st2.written == 0, "\(st2) \(String(describing: Self.read(root, "notas/nova.md")))")
+        #expect(await s.realImports.count == 1)
+    }
+
+    @Test("a new file that conflicts on the server is held, not copied, and not retried until it changes")
+    func heldConflict() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        writeFile(root, "x.md", "mine\n")             // path-derived id "x"
+        let s = FakeMirrorServer()
+        await s.put("other", "x.md", "theirs\n")       // a different note at that path
+        let box = Box()
+        let st = try await Self.pass(root, s, box)
+        #expect(Self.read(root, "x.md") == "mine\n")   // never clobbered
+        #expect(st.held == ["x.md"])
+        #expect(await s.realImports.isEmpty)
+        let dry = await s.dryImports.count
+        try await Self.pass(root, s, box)
+        #expect(await s.dryImports.count == dry)
+        writeFile(root, "x.md", "mine, edited\n")
+        try await Self.pass(root, s, box)
+        #expect(await s.dryImports.count == dry + 1)
+        #expect(await s.realImports.isEmpty)
+    }
+
+    @Test("read-only access never sends")
+    func readOnly() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        writeFile(root, "n.md", "---\nid: n\n---\n\nnew\n")
+        let s = FakeMirrorServer()
+        try await Self.pass(root, s, Box(), sendNew: false)
+        #expect(await s.imports.isEmpty)
+    }
+
+    @Test("the cache round-trips at 0600 and starts over on another vault, keeping hashes")
+    func cacheFile() throws {
+        let dir = makeTempDir("mirror-cache"); defer { try? FileManager.default.removeItem(at: dir) }
+        var c = FolderMirrorCache(vaultID: "v", serverURL: "https://s")
+        c.cursor = 9
+        c.notes["a"] = .init(path: "a.md", hash: "h")
+        try c.save(dir: dir, bookID: "b1")
+        let attrs = try FileManager.default.attributesOfItem(atPath: FolderMirrorCache.fileURL(dir: dir, bookID: "b1").path)
+        #expect((attrs[.posixPermissions] as? NSNumber)?.intValue == 0o600)
+        #expect(FolderMirrorCache.load(dir: dir, bookID: "b1", vaultID: "v", serverURL: "https://s") == c)
+        let other = FolderMirrorCache.load(dir: dir, bookID: "b1", vaultID: "w", serverURL: "https://s")
+        #expect(other.cursor == 0 && other.notes == c.notes)
+    }
+
+    @MainActor
+    @Test("the hub runs a pass per trigger and saves the cache")
+    func hub() async throws {
+        let root = makeTempDir("mirror"); let dir = makeTempDir("mirror-cache")
+        defer { try? FileManager.default.removeItem(at: root); try? FileManager.default.removeItem(at: dir) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        let hub = FolderMirrorHub(cacheDir: dir) { _ in
+            .init(root: root, api: s, vaultID: "v", serverURL: "https://s", sendNew: true)
+        }
+        hub.trigger("book")
+        hub.trigger("book") // queued: one more pass after this one
+        await hub.idle()
+        try await waitFor { !hub.isRunning("book") }
+        #expect(Self.read(root, "a.md") != nil)
+        #expect(FolderMirrorCache.load(dir: dir, bookID: "book", vaultID: "v", serverURL: "https://s").cursor == (await s.head))
+        hub.stopAll()
+    }
+}

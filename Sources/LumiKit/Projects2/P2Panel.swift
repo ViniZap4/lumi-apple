@@ -39,10 +39,20 @@ public enum P2HintLayer: Equatable, Sendable {
     case panel
 }
 
-/// One property row of the panel header.
+/// One property of the panel (a chip in the compact grid): its key
+/// (`status`, `type`, …), its localized label and value. Primary
+/// properties always show; the rest fold behind "+N" (`z a`).
 public struct P2PanelField: Equatable, Sendable {
+    public var key: String
     public var label: String
     public var value: String
+    public var primary: Bool
+    public init(key: String, value: String, primary: Bool) {
+        self.key = key
+        self.label = L("projects2.field." + key)
+        self.value = value
+        self.primary = primary
+    }
 }
 
 extension P2ViewModel {
@@ -69,7 +79,13 @@ extension P2ViewModel {
         panelFocused = false
         panelPath = nil
         panelBody = ""
+        panelText = ""
+        panelInfo = P2PanelInfo()
         panelInBody = false
+        if mode == .composer { mode = .normal }
+        composerFocused = false
+        composerOpen = false
+        replyTo = nil
         panelLoad?.cancel()
     }
 
@@ -80,22 +96,36 @@ extension P2ViewModel {
     }
 
     func moveField(_ d: Int) {
-        let n = panelFields.count
+        let n = panelRows.count
         guard n > 0 else { return }
         panelField = min(max(0, panelField + d), n - 1)
     }
 
-    /// `j`/`k` with the panel focused: along the property rows, then on
-    /// into the body (where they scroll); `k` in the body scrolls, `K` goes
-    /// back up to the rows.
+    /// `j`/`k` with the panel focused: one list of rows in document order
+    /// (properties → the body's tasks → daqui vai para → comments, §11);
+    /// the panel scrolls with the row.
     func panelMove(_ d: Int) {
-        if panelInBody {
-            panelScroller?(.lines(d))
-        } else if d > 0, panelField >= panelFields.count - 1 {
-            panelInBody = true
+        panelInBody = false
+        moveField(d)
+    }
+
+    /// `J`: the first task of the body (else the first row after the
+    /// properties); `K`: back to the first property.
+    func panelJump(body: Bool) {
+        panelInBody = false
+        let rows = panelRows
+        if body {
+            panelField = rows.firstIndex { $0.kind != "field" } ?? panelField
         } else {
-            moveField(d)
+            panelField = 0
         }
+    }
+
+    /// `z a` in the panel / the "+N" chip: show or fold the secondary properties.
+    public func togglePanelProps() {
+        let cur = panelCurrentRow
+        panelPropsExpanded.toggle()
+        if let cur, let i = panelRows.firstIndex(of: cur) { panelField = i } else { panelField = min(panelField, max(0, panelRows.count - 1)) }
     }
 
     /// A checkbox of the panel body (click or hint): the N-th task of the
@@ -112,7 +142,7 @@ extension P2ViewModel {
         Task { @MainActor [weak self] in
             do {
                 _ = try await backend.runNote(req.name, path: path, args: req.args)
-                if let self, self.panelPath == path { self.panelBody = await backend.body(path) ?? self.panelBody }
+                if let self, self.panelPath == path { await self.loadPanelText(path) }
             } catch {
                 self?.onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
             }
@@ -123,12 +153,21 @@ extension P2ViewModel {
     public func panelFieldClicked(_ i: Int) {
         panelFocused = true
         panelInBody = false
-        panelField = min(max(0, i), max(0, panelFields.count - 1))
+        panelField = min(max(0, i), max(0, panelRows.count - 1))
+    }
+
+    /// A click / hint on a task or comment row: focus it.
+    public func panelRowClicked(_ row: P2PanelRow) {
+        guard let i = panelRows.firstIndex(of: row) else { return }
+        panelFocused = true
+        panelInBody = false
+        panelField = i
     }
 
     /// `gg` / `G` with the panel focused.
     func panelEdge(top: Bool) {
-        if panelInBody { panelScroller?(top ? .top : .bottom) } else { panelField = top ? 0 : max(0, panelFields.count - 1) }
+        panelInBody = false
+        panelField = top ? 0 : max(0, panelRows.count - 1)
     }
 
     /// With the panel open, moving the cursor replaces its content in place.
@@ -139,15 +178,20 @@ extension P2ViewModel {
             return
         }
         guard path != panelPath else { return }
+        if let old = panelPath, composerOpen { drafts[old] = composerText }
         panelPath = path
         panelBody = ""
+        panelText = ""
+        panelInfo = P2PanelInfo()
         panelInBody = false
+        expandedThreads = []
+        replyTo = nil
+        composerText = drafts[path] ?? ""
+        composerOpen = !composerText.isEmpty
         panelLoad?.cancel()
-        let backend = backend
         panelLoad = Task { @MainActor [weak self] in
-            let body = await backend.body(path) ?? ""
-            guard !Task.isCancelled, let self, self.panelPath == path else { return }
-            self.panelBody = body
+            guard let self, !Task.isCancelled else { return }
+            await self.loadPanelText(path)
         }
     }
 
@@ -161,21 +205,34 @@ extension P2ViewModel {
 
     public var panelRow: P2Row? { panelPath.flatMap { row($0) } }
 
-    /// The panel's properties header (SPEC-PROJECTS-V2 §6.1).
-    public var panelFields: [P2PanelField] {
+    /// Every property of the panel (SPEC-PROJECTS-V2 §6.1), primary first.
+    public var panelAllFields: [P2PanelField] {
         guard let r = panelRow else { return [] }
         var f: [P2PanelField] = [
-            P2PanelField(label: "status", value: status(of: r)?.name ?? r.status),
-            P2PanelField(label: "type", value: r.type),
+            P2PanelField(key: "status", value: status(of: r)?.name ?? r.status, primary: true),
+            P2PanelField(key: "type", value: registry.type(r.type)?.name ?? r.type, primary: true),
         ]
-        if !r.priority.isEmpty { f.append(P2PanelField(label: "priority", value: r.priority)) }
-        if !r.assignee.isEmpty { f.append(P2PanelField(label: "assignee", value: r.assignee)) }
-        if !r.due.isEmpty { f.append(P2PanelField(label: "due", value: r.due)) }
-        if let e = r.est { f.append(P2PanelField(label: "est", value: String(e))) }
-        if let c = r.cycle { f.append(P2PanelField(label: "cycle", value: cycleTitle(c))) }
-        if let rel = r.release { f.append(P2PanelField(label: "release", value: releaseTitle(rel))) }
-        if !r.projects.isEmpty { f.append(P2PanelField(label: "projects", value: r.projects.map(projectTitle).joined(separator: ", "))) }
-        if !r.labels.isEmpty { f.append(P2PanelField(label: "labels", value: r.labels.joined(separator: ", "))) }
+        if !r.priority.isEmpty { f.append(P2PanelField(key: "priority", value: r.priority, primary: true)) }
+        if !r.assignee.isEmpty { f.append(P2PanelField(key: "assignee", value: "@" + r.assignee, primary: true)) }
+        if !r.projects.isEmpty { f.append(P2PanelField(key: "projects", value: r.projects.map(projectTitle).joined(separator: ", "), primary: true)) }
+        if !r.due.isEmpty { f.append(P2PanelField(key: "due", value: r.due, primary: false)) }
+        if let e = r.est { f.append(P2PanelField(key: "est", value: e == e.rounded() ? String(Int(e)) : String(e), primary: false)) }
+        if let c = r.cycle { f.append(P2PanelField(key: "cycle", value: cycleTitle(c), primary: false)) }
+        if let rel = r.release { f.append(P2PanelField(key: "release", value: releaseTitle(rel), primary: false)) }
+        if !r.labels.isEmpty { f.append(P2PanelField(key: "labels", value: r.labels.map { "#" + $0 }.joined(separator: " "), primary: false)) }
         return f
     }
+
+    /// The properties on screen (and in the row list): the primary ones,
+    /// plus the rest while expanded.
+    public var panelFields: [P2PanelField] {
+        let all = panelAllFields
+        return panelPropsExpanded ? all : all.filter(\.primary)
+    }
+
+    /// The day overdue is measured against (the backend's today).
+    public var panelToday: String { backend.today }
+
+    /// How many properties are folded ("+N").
+    public var panelHiddenFields: Int { panelPropsExpanded ? 0 : panelAllFields.filter { !$0.primary }.count }
 }

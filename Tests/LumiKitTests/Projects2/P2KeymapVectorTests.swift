@@ -34,6 +34,8 @@ struct P2KeymapVectorTests {
             let inPanel = c["context"]?.strOr("").str == "panel"
             vm.panelOpen = inPanel || (state?["panel"]?.kind == .bool && state?["panel"]?.b == true)
             vm.panelFocused = inPanel
+            if let row = state?["row"], row.isStr { vm.keyRowOverride = row.s.str }
+            if state?["composer"]?.b == true { vm.mode = .composer }
             var got: P2KeyResult?
             for k in keys { got = vm.resolve(k) }
             let want = c["expect"]

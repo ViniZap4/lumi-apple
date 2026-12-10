@@ -184,11 +184,14 @@ struct KanbanBoardUXTests {
         #expect(m.board.lanes[1].cards.map(\.text) == ["Over the limit"])
     }
 
-    @Test("Enter opens the detail, i edits inline, Esc closes; the panel follows j/k")
+    @Test("Enter opens the detail focused; Tab hands the keys back and the panel follows j/k; Esc closes")
     func detailKeys() {
         let m = KanbanBoardModel(doc: MemoryLiveText(Self.rich))
         _ = m.handleKey(StructuredKey("Enter"))
         #expect(m.detailCard?.meta.title == "Revisar tokens")
+        #expect(m.detailFocused)
+        _ = m.handleKey(StructuredKey("Tab"))
+        #expect(!m.detailFocused && m.detailCard != nil)
         _ = m.handleKey(StructuredKey("j"))
         #expect(m.detailCard?.meta.title == "Plain card")
         #expect(m.handleKey(StructuredKey("Escape")))

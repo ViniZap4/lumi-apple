@@ -203,9 +203,10 @@ extension Ops {
     }
 
     static func planTaskToggle(_ text: GS, _ raw: JV?, _ ctx: OpCtx) throws -> Plan {
-        let a = try OpArgs(raw, ["task", "checked"])
+        let a = try OpArgs(raw, ["task", "checked", "follow"])
         let task = try LineAddr.decode(try a.obj("task", lineAddrKeys))
         let checked = try a.optBool("checked")
+        let follow = try followArg(a)
         try needMarkdown(ctx)
         let ls = scanMarkdown(text)
         let i = try resolveLine(text, ls, task, isTask, ctx)
@@ -215,7 +216,7 @@ extension Ops {
         let want = checked ?? !cur.isDone
         var sym = cur.symbol
         if want != cur.isDone { sym = want ? set.doneSymbol : set.todoSymbol }
-        return try planTaskStatusChange(text, ls, i, sym, nil, ctx)
+        return try withTaskFollow(text, ls, i, ctx, follow, try planTaskStatusChange(text, ls, i, sym, nil, ctx))
     }
 
     /// Rewrite task i's status character (and modifier when mod != nil),

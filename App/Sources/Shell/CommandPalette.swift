@@ -4,7 +4,7 @@ import LumiUI
 
 /// One palette row.
 struct PaletteItem: Identifiable {
-    enum Kind { case note, book, command, theme }
+    enum Kind { case note, folder, book, command, theme }
     let id: String
     let kind: Kind
     let title: String
@@ -14,12 +14,15 @@ struct PaletteItem: Identifiable {
     var aliases: String = ""
     /// Kind glyph of a note (board / canvas).
     var symbol: String?
+    /// The kind tone of `symbol` (SPEC-CORES-TIPOS §6); nil = untoned.
+    var tone: String?
     let run: @MainActor () -> Void
 
     var icon: String {
         if let symbol { return symbol }
         switch kind {
         case .note: return "doc.text"
+        case .folder: return "folder"
         case .book: return "books.vertical"
         case .command: return "chevron.right"
         case .theme: return "paintpalette"
@@ -128,8 +131,8 @@ struct CommandPalette: View {
     private func row(_ item: PaletteItem, selected: Bool) -> some View {
         HStack(spacing: 10) {
             Image(systemName: item.icon)
-                .font(.system(size: 11))
-                .foregroundStyle(selected ? theme.accent : theme.textDim)
+                .font(.system(size: 11, weight: item.tone.map { KindStyle.split($0).strong } == true ? .bold : .regular))
+                .foregroundStyle(item.tone.flatMap { $0 == "ink" ? nil : theme.toneIcon($0) } ?? (selected ? theme.accent : theme.textDim))
                 .frame(width: 16)
             Text(item.title)
                 .font(ShellFont.row)
@@ -185,7 +188,7 @@ struct CommandPalette: View {
             return appState.paletteCommandMode ? commands : commands + books
         }
         let themes = themeItems
-        let notes = noteItems
+        let notes = noteItems + folderItems
         let pool = appState.paletteCommandMode ? commands + books + themes + notes : notes + books + commands + themes
         return Array(FuzzyMatch.rank(pool, query: q, key: \.matchKey).prefix(80))
     }
@@ -195,9 +198,10 @@ struct CommandPalette: View {
         let kinds = all.map { appState.entryKind($0) }
         let names = NoteKind.disambiguated(zip(all, kinds).map { (title: $0.name, kind: $1) })
         return zip(all, zip(kinds, names)).map { entry, kn in
-            PaletteItem(id: "n:" + entry.key, kind: .note, title: kn.1,
+            let style = appState.entryStyle(entry)
+            return PaletteItem(id: "n:" + entry.key, kind: .note, title: kn.1,
                         subtitle: NoteTree.dirOf(entry.path), aliases: kn.0.suffix,
-                        symbol: appState.entryIcon(entry).symbolName) {
+                        symbol: style.icon.symbolName, tone: style.tone) {
                 appState.explorer.nav.reveal(noteID: entry.note?.id ?? entry.path)
                 if appState.isNoteOpen {
                     // Into the focused pane (⌘↩ would be a split: use :vsplit).
@@ -205,6 +209,21 @@ struct CommandPalette: View {
                 } else {
                     appState.open(entry)
                 }
+            }
+        }
+    }
+
+    /// Folders of the open book, in their style (SPEC-CORES-TIPOS §7.5):
+    /// open the explorer there.
+    private var folderItems: [PaletteItem] {
+        appState.explorer.tree.allFolders.map { entry in
+            let style = appState.folderStyle(entry.path)
+            let parent = NoteTree.dirOf(entry.path)
+            return PaletteItem(id: "d:" + entry.path, kind: .folder, title: entry.name + "/",
+                               subtitle: parent, aliases: "pasta folder",
+                               symbol: style.icon.symbolName, tone: style.tone) {
+                appState.openFloatingExplorer()
+                appState.explorer.nav.goTo(entry.path)
             }
         }
     }
@@ -285,6 +304,8 @@ struct CommandPalette: View {
                     cmd("ai-sprint", L("palette.cmd.ai_sprint"), aliases: "ia ai sprint resumo status") { appState.aiSprintSummary() }
                 }
             }
+            cmd("folder-style", L("folderstyle.palette"), "s",
+                aliases: "estilo pasta cor ícone folder style colour color icon") { appState.folderStyleFromPalette() }
             cmd("folder-settings", L("palette.cmd.folder_settings"),
                 aliases: "pastas folders regras rules modelos templates configurações livro book settings") {
                 appState.openBookSettings(.folders)

@@ -11,9 +11,12 @@ import Foundation
 public struct P2NoteIn: Sendable {
     public var path: String
     public var meta: JV?
-    public init(path: String, meta: JV?) {
+    /// Card extras (progress, overdue, returns, comments; SPEC-QUADRO-VIVO §3).
+    public var extras: P2CardExtras?
+    public init(path: String, meta: JV?, extras: P2CardExtras? = nil) {
         self.path = path
         self.meta = meta
+        self.extras = extras
     }
 }
 
@@ -92,9 +95,11 @@ public struct P2Row: Identifiable, Equatable, Sendable {
     public var ghost = false
     public var rollup: P2Rollup?
     public var hasChildren = false
+    /// Progress, overdue, returns and comments (SPEC-QUADRO-VIVO §3).
+    public var extras = P2CardExtras()
 
     public static func == (l: P2Row, r: P2Row) -> Bool {
-        l.path == r.path && l.key == r.key && l.status == r.status && l.rank == r.rank && l.title == r.title && l.depth == r.depth
+        l.extras == r.extras && l.path == r.path && l.key == r.key && l.status == r.status && l.rank == r.rank && l.title == r.title && l.depth == r.depth
             && l.ghost == r.ghost && l.projects == r.projects && l.type == r.type && l.est == r.est && l.assignee == r.assignee
             && l.priority == r.priority && l.due == r.due && l.parent == r.parent && l.cycle == r.cycle && l.release == r.release
     }
@@ -164,6 +169,20 @@ public struct P2Query: Equatable, Sendable {
     public static func parse(_ s: String) -> P2Query {
         var q = P2Query()
         for tok in splitQuoted(s, { $0 == " " || $0 == "\t" || $0 == "\n" }) {
+            // `#tag` is an alias of `label:tag`, `-#tag` of `label:!tag` (§6.1)
+            let hashNeg = tok.hasPrefix("-#")
+            if (tok.hasPrefix("#") || hashNeg) && tok.utf8.count > (hashNeg ? 2 : 1) {
+                var vals: [String] = []
+                for v in splitQuoted(String(tok.dropFirst(hashNeg ? 2 : 1)), { $0 == "," }) {
+                    var u = unquote(v)
+                    if u.hasPrefix("#") { u.removeFirst() }
+                    if !u.isEmpty { vals.append(u) }
+                }
+                if !vals.isEmpty {
+                    q.terms.append(P2QueryTerm(field: "label", values: vals, negate: hashNeg))
+                    continue
+                }
+            }
             let parts = tok.split(separator: ":", maxSplits: 1, omittingEmptySubsequences: false)
             let hasColon = parts.count == 2
             let field = String(parts.first ?? "").lowercased()
@@ -233,6 +252,19 @@ public struct P2Capture: Equatable, Sendable {
     }
 
     /// `!bug Crash ao abrir canvas @ana p1 #sync +Web >LUMI-3 ~5`.
+    /// `labels`: the book's label registry ids (issues.labels): a `#tag`
+    /// takes the registry's spelling (Go `ParseCaptureLabels`).
+    public static func parse(_ line: String, types: [P2Type] = [], labels registry: [String]) -> P2Capture {
+        var c = parse(line, types: types)
+        var out: [String] = []
+        for l0 in c.labels {
+            let l = registry.first { p2Fold($0) == p2Fold(l0) } ?? l0
+            if !containsFold(out, l) { out.append(l) }
+        }
+        c.labels = out
+        return c
+    }
+
     public static func parse(_ line: String, types: [P2Type] = []) -> P2Capture {
         let types = types.isEmpty ? P2Registry.defaultTypes : types
         var c = P2Capture()
@@ -319,6 +351,7 @@ public final class P2Book {
     var rows: [IRow] = []
     var byPath: [String: IRow] = [:]
     var kinds: [String: Kind] = [:]
+    var extras: [String: P2CardExtras] = [:]
     let allIndex: Ops.LinkIndex
     var maxN = 0
 
@@ -335,7 +368,8 @@ public final class P2Book {
         var issueMeta: [String: JV?] = [:]
         for n in notes.sorted(by: { P2Rank.less($0.path, $1.path) }) where n.path.hasSuffix(".md") {
             let kind = Ops.metaString(n.meta, "lumi").str
-            guard ["issue", "project", "cycle", "release"].contains(kind) else { continue }
+            // epic / milestone: v1 reference kinds (links.convert part frontmatter)
+            guard ["issue", "project", "cycle", "release", "epic", "milestone"].contains(kind) else { continue }
             let m = n.meta
             let title = Ops.pmTitle(GS(n.path), m).str
             let e = P2Entity(path: n.path, stem: Ops.linkStem(GS(n.path)).str, title: title,
@@ -344,9 +378,17 @@ public final class P2Book {
                              filter: Ops.metaString(m, "filter").str, owner: Ops.metaString(m, "owner").str,
                              overview: kind == "project" && Ops.metaString(m, "scope") == "all", meta: m)
             byKind[kind, default: []].append(e)
-            if kind == "issue" { issueMeta[n.path] = m }
+            if kind == "issue" {
+                issueMeta[n.path] = m
+                if let x = n.extras { extras[n.path] = x } else if let tr = m?["trail"], tr.isObj {
+                    var x = P2CardExtras()
+                    x.trail = tr
+                    x.returns = QVTrail.returns(tr)
+                    extras[n.path] = x
+                }
+            }
         }
-        for k in ["issue", "project", "cycle", "release"] {
+        for k in ["issue", "project", "cycle", "release", "epic", "milestone"] {
             let list = byKind[k] ?? []
             var keys: [String: [P2Entity]] = [:]
             if k == "issue" {
@@ -506,8 +548,9 @@ public final class P2Book {
             if let (p, amb) = ki.ix.resolve(GS(from), m[1], nil) {
                 return amb ? P2Resolved(state: P2Ref.ambiguous) : P2Resolved(path: p.str, state: P2Ref.ok)
             }
-        } else if raw.contains("/") || raw.hasSuffix(".md") {
-            if let (p, amb) = ki.ix.resolve(GS(from), g, nil) {
+        } else if Ops.isPathRef(g) {
+            // a book-relative path, exactly (refpaths.go ResolvePath)
+            if let (p, amb) = ki.ix.resolvePath(g) {
                 return amb ? P2Resolved(state: P2Ref.ambiguous) : P2Resolved(path: p.str, state: P2Ref.ok)
             }
         }
@@ -715,6 +758,7 @@ public final class P2Book {
         }
         v.broken = r.broken; v.stale = r.stale; v.brokenParent = r.brokenParent; v.duplicateKey = r.dupKey; v.incomplete = r.incomplete
         v.statusKnown = r.statusKnown; v.typeKnown = r.typeKnown; v.level = r.level
+        if let x = extras[r.path] { v.extras = x }
         return v
     }
 

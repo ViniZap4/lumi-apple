@@ -116,8 +116,14 @@ final class AppProjectBackend: ProjectUndoable {
         switch source {
         case .local:
             guard let text = app.liveNoteText(path, in: book) else { throw ProjectError(L("projects.error.note_not_found", path), code: "not_found") }
+            let settings = app.settings(of: book)
             let ctx = OpsLive.context(kind: AppState.opKind(path, text: text), frontmatter: "inline", meta: Ops.readFrontmatter(GS(text)),
-                                      book: app.settings(of: book))
+                                      book: settings)
+            // Quadro vivo (SPEC-QUADRO-VIVO §5.2, §10.2): the book zone for
+            // trail instants and comment times; a local book's comment
+            // author is the configured name (default the login name).
+            ctx.tz = GS(settings.timezone)
+            if op.hasPrefix("comment.") { ctx.author = GS(QVLocalAuthor.name()) }
             let out: OpOutput
             do { out = try Ops.run(op, GS(text), args, ctx) } catch let e as OpError { throw ProjectError(e) }
             var after = try OpsEdits.applyWire(text, out.edits)
@@ -135,7 +141,7 @@ final class AppProjectBackend: ProjectUndoable {
             return out.result
         case let .remote(vaultID):
             guard let id = app.noteID(path, in: book) else { throw ProjectError(L("projects.error.note_not_found", path), code: "not_found") }
-            let read = ["sprint.status", "board.read", "outline", "structure"].contains(op)
+            let read = ["sprint.status", "board.read", "outline", "structure", "comment.list", "task.progress"].contains(op)
             if read { return try await app.runProjectExecutor(vaultID: vaultID, OpCall(op: op, note: id, args: args), book: book) }
             let (results, cs) = try await app.runProjectExecutorBatch(vaultID: vaultID, [OpCall(op: op, note: id, args: args)], book: book)
             lastUndo = cs

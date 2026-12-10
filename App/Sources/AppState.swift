@@ -285,6 +285,9 @@ final class AppState {
     /// The open local book's folder watch (edits from the TUI, `$EDITOR`,
     /// a file sync refresh the project chips and tabs).
     @ObservationIgnored var bookWatcher: BookFolderWatcher?
+    /// Bound books' local folders kept in step with the server (LUMI-254);
+    /// primary window only.
+    @ObservationIgnored var folderMirrors: FolderMirrorHub?
     /// Local books' writes from the project surfaces, for "Desfazer" / `u`.
     @ObservationIgnored var localChangesets: [String: LocalProjectChangeset] = [:]
     /// The issue note a card just opened (its header morphs in).
@@ -391,7 +394,22 @@ final class AppState {
     /// Learned per-type icons (project, issue by type, cycle, release…)
     /// by book path, read from the same cached head as the kind.
     var noteIconCache: [String: LumiIcon] = [:]
+    /// The tone of a learned kind (SPEC-CORES-TIPOS §4/§5), by book path;
+    /// absent = the icon's default tone.
+    var noteToneCache: [String: String] = [:]
     @ObservationIgnored var noteKindPending: Set<String> = []
+    /// Paths whose kind came with the note list's `meta` (it wins over
+    /// what the index learned elsewhere, LUMI-273).
+    @ObservationIgnored var serverKindPaths: Set<String> = []
+    /// Bound books whose projects index was read once for the kind index.
+    @ObservationIgnored var kindProbedVaults: Set<UUID> = []
+    /// The open folder style picker (`s` on a folder, SPEC-CORES-TIPOS
+    /// §7.5); its list previews live on every folder surface.
+    var folderPick: FolderStylePick?
+    /// The picker opened for someone without `vault.manage`: it shows the
+    /// style and why it cannot change.
+    var folderPickReadOnly = false
+    var folderPickSaving = false
     /// The open board / canvas is in Edit (not Reading) — SPEC-PARTE2 §5a.
     var structuredEditing = false
     /// A note row from the explorer is being dragged (its path).
@@ -477,6 +495,11 @@ final class AppState {
     @ObservationIgnored var hoverRawText: String?
     /// The open book's link index (ambiguous-wikilink notices).
     @ObservationIgnored var linkBookIndex: LinkBookIndex?
+    /// Link kind resolution per book ("" = the open book), with the
+    /// revision that names its path list (SPEC-CORES-TIPOS §8).
+    @ObservationIgnored var linkKindIndexes: [String: (rev: Int, index: LinkKindIndex)] = [:]
+    @ObservationIgnored var linkKindRev = 0
+    @ObservationIgnored var linkKindsPostPending = false
     /// The hover card whose heading / block target was already scrolled
     /// to (once per card).
     @ObservationIgnored var hoverRevealed: UUID?
@@ -564,9 +587,11 @@ final class AppState {
         wireAI()
         installGlobalHooks()
         // The feed's catch-up reaches every window (each has its own stores).
-        sync.onNotesChanged = { bookID, outcome in
+        sync.onNotesChanged = { [weak self] bookID, outcome in
             for window in AppWindows.shared.all { window.notesChanged(bookID, outcome) }
+            self?.folderMirrors?.trigger(bookID)
         }
+        startFolderMirrors()
         reminders.start()
         await finishLaunch()
     }
@@ -632,11 +657,13 @@ final class AppState {
             showInicio()
         }
         await sync.syncAccounts()
+        syncFolderMirrors()
     }
 
     /// Accounts changed (sign in/out/remove): restart feeds and reconcile.
     func accountsChanged() async {
         await sync.syncAccounts()
+        syncFolderMirrors()
         // Cross-book panes of a signed-out account close (§3.1).
         syncCrossBookPanes()
         // Início on screen (HOME.md): no book opens behind it on its own.
@@ -711,6 +738,7 @@ final class AppState {
                 if openBook?.id == book.id, !isNoteOpen, !inicio.shown { showLastNoteOrHome(book, explore: explore) }
             }
             explorer.openRemote(vaultID: vault)
+            folderMirrors?.trigger(book.id)
             attachmentBookChanged()
             Task { [weak self] in await self?.refreshAIPolicy(book) }
             remoteVaultsStore.setClient(client, account: key)
