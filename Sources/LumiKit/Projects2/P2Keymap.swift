@@ -79,6 +79,8 @@ public final class P2Keymap {
         // only on a panel task row, so Space stays the shell's leader.
         b("<Space> t c", "task.cancel", [:], nil, panel: true, inPanel: true, row: ["task"]),
         b("<Space> t r", "task.recurrence.edit", [:], nil, panel: true, inPanel: true, row: ["task"]),
+        // `Space v p`: show / hide the issue's properties (rail or top line).
+        b("<Space> v p", "issue.props.toggle", [:], nil, panel: true, inPanel: true),
         b("r", "comment.reply", [:], nil, panel: true, inPanel: true, row: ["comment"]),
         // the panel is the note (§11): `x` / `Enter` on a flow row move
         // there; `c` comments from any row but a property (where it stays

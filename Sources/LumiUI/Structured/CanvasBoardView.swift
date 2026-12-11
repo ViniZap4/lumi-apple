@@ -161,10 +161,48 @@ public struct CanvasBoardView: View {
         let nodes = model.nodes
         let byId = Dictionary(nodes.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         return ZStack(alignment: .topLeading) {
+            timelineAxis(nodes)
             ForEach(Array(nodes.filter { $0.type == .group }.enumerated()), id: \.element.id) { i, n in nodeView(n, order: i) }
             edgesLayer(nodes: byId)
             ForEach(Array(nodes.filter { $0.type != .group }.enumerated()), id: \.element.id) { i, n in nodeView(n, order: i + 1) }
             edgeLabels(nodes: byId)
+        }
+    }
+
+    /// A canvas that reads as a timeline (dated columns, SPEC-DATES
+    /// §3.5) gets a calm date axis above its nodes: one hairline across
+    /// the columns, a tick and a short date per column (today in accent).
+    @ViewBuilder
+    private func timelineAxis(_ nodes: [CanvasNode]) -> some View {
+        if let t = CanvasBoardModel.timelineColumns(nodes) {
+            let vp = v
+            let line = theme.separator
+            let ink = theme.textDim
+            let accent = theme.accent
+            let today = KanbanCardMeta.today()
+            Canvas { ctx, _ in
+                let y = t.top - 30
+                func s(_ x: Double, _ y: Double) -> CGPoint { CanvasGeometry.toScreen(vp, CGPoint(x: x, y: y)) }
+                guard let first = t.columns.first, let last = t.columns.last else { return }
+                var axis = Path()
+                axis.move(to: s(first.x, y))
+                axis.addLine(to: s(last.x + last.width, y))
+                ctx.stroke(axis, with: .color(line), lineWidth: 1)
+                let size = 11 * max(0.7, min(1.3, vp.zoom))
+                for c in t.columns {
+                    let p = s(c.x + 1, y)
+                    var tick = Path()
+                    tick.move(to: CGPoint(x: p.x, y: p.y - 4))
+                    tick.addLine(to: CGPoint(x: p.x, y: p.y + 4))
+                    let isToday = c.date == today
+                    ctx.stroke(tick, with: .color(isToday ? accent : line), lineWidth: isToday ? 1.5 : 1)
+                    let label = Text(KanbanCardMeta.dueLabel(c.date, today: today))
+                        .font(.system(size: size, weight: isToday ? .semibold : .medium))
+                        .foregroundColor(isToday ? accent : ink)
+                    ctx.draw(label, at: CGPoint(x: p.x + 4, y: p.y - 6), anchor: .bottomLeading)
+                }
+            }
+            .allowsHitTesting(false)
         }
     }
 
@@ -978,9 +1016,9 @@ struct CanvasNodeCard: View {
                     .onKeyPress(.escape) { onCommit(); return .handled }
                     .padding(12)
             } else {
+                // Dates render inline as chips (no overlaid pill row).
                 CompactProse(text: node.text, scale: 0.9)
                     .padding(12)
-                    .overlay(alignment: .bottomLeading) { dateChips }
             }
         case .file:
             VStack(alignment: .leading, spacing: 0) {

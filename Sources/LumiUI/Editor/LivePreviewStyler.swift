@@ -63,6 +63,35 @@ extension NSAttributedString.Key {
     static let lumiLiveMarker = NSAttributedString.Key("lumi.live.marker")
     /// `LiveWidgetBox` — the anchor line of a block widget.
     static let lumiLiveWidget = NSAttributedString.Key("lumi.live.widget")
+    /// `LiveDateChipBox` — a date token drawn as a chip in the kern its
+    /// (hidden) first character reserves.
+    static let lumiLiveDate = NSAttributedString.Key("lumi.live.date")
+}
+
+/// A Live Preview date chip (SPEC-DATES §1): glyph + short label.
+final class LiveDateChipBox: NSObject {
+    let spec: DateChipSpec
+    let color: MarkdownPlatformColor
+    let size: CGFloat
+    let labelWidth: CGFloat
+
+    init(spec: DateChipSpec, color: MarkdownPlatformColor, size: CGFloat) {
+        self.spec = spec
+        self.color = color
+        self.size = size
+        self.labelWidth = ceil((spec.label as NSString).size(withAttributes: [.font: MarkdownPlatformFont.systemFont(ofSize: size, weight: .medium)]).width)
+    }
+
+    var pad: CGFloat { 0.4 * size }
+    var iconSide: CGFloat { 0.95 * size }
+    /// Chip width plus the gaps on both sides.
+    var width: CGFloat { 2 * pad + iconSide + 0.25 * size + labelWidth + 2 * 0.3 * size }
+
+    override func isEqual(_ object: Any?) -> Bool {
+        guard let o = object as? LiveDateChipBox else { return false }
+        return o.spec == spec && o.color == color && o.size == size
+    }
+    override var hash: Int { spec.label.hashValue }
 }
 
 /// Link target, boxed for attribute storage.
@@ -259,6 +288,8 @@ final class LivePreviewStyler {
     }
 
     private static let hiddenFont = MarkdownPlatformFont.systemFont(ofSize: 0.01)
+    /// Today for the date chips' relative labels (restyles re-read it).
+    private var liveToday: String { DateChips.today() }
 
     private func lineGap(_ font: MarkdownPlatformFont, leading: CGFloat) -> CGFloat {
         #if canImport(AppKit)
@@ -651,12 +682,43 @@ final class LivePreviewStyler {
             }
         }
 
+        // Date tokens as chips, off the cursor line only (raw while editing).
+        var dateChips: [(at: Int, len: Int, box: LiveDateChipBox)] = []
+        if !isActive, !collapsed, n >= 10 {
+            var prose = false
+            switch plan.style {
+            case .body, .heading: prose = true
+            default: prose = false
+            }
+            let src = prose ? text.substring(with: NSRange(location: line.start, length: n)) : ""
+            if prose, DateChips.mayContain(src) {
+                let done = plan.taskDone || (statusLook?.isCancelled ?? false)
+                for c in DateChips.scan(src, today: liveToday, done: done) {
+                    let lo = c.range.location, hi = NSMaxRange(c.range)
+                    guard hi <= n, !(lo..<hi).contains(where: { flags[$0].code || flags[$0].hide || flags[$0].link != nil }) else { continue }
+                    for k in lo..<hi { flags[k].hide = true }
+                    // The anchor keeps a real (clear) glyph so a wrapped
+                    // chip still gets a full-height line, never an overlay.
+                    let anchor = (src as NSString).rangeOfComposedCharacterSequence(at: lo)
+                    let size = 0.86 * ctx.size
+                    let color: MarkdownPlatformColor
+                    switch c.tone {
+                    case .normal: color = palette.dim
+                    case .today: color = palette.accent
+                    case .overdue: color = palette.error
+                    case .muted: color = palette.ink3
+                    }
+                    let spec = c
+                    dateChips.append((lo, anchor.length, LiveDateChipBox(spec: spec, color: color, size: size)))
+                }
+            }
+        }
         let hasPills = flags.contains { ($0.code || $0.mark) && !$0.hide }
         // Kind icons before internal links: off the cursor line only.
         let kindIcons = (isActive || collapsed) ? [] : linkKindIcons(line: line, flags: flags, text: text, ctx: ctx)
         let decoration = LiveLineDecoration(
             kind: decoKind, quoteDepth: (plan.quote?.callout == nil && !collapsed) ? (plan.quote?.depth ?? 0) : 0,
-            callout: collapsed ? nil : calloutDeco, hasPills: hasPills, hasMarkers: listMarker != nil || !kindIcons.isEmpty,
+            callout: collapsed ? nil : calloutDeco, hasPills: hasPills, hasMarkers: listMarker != nil || !kindIcons.isEmpty || !dateChips.isEmpty,
             palette: colors(calloutKind: calloutDeco?.kind)
         )
 
@@ -696,6 +758,14 @@ final class LivePreviewStyler {
                 storage.addAttributes(attributes(for: f, ctx: ctx, marker: listMarker), range: r)
             }
             k = e
+        }
+        for chip in dateChips {
+            let at = NSRange(location: line.start + chip.at, length: chip.len)
+            let font = self.font(for: Flags(), ctx: ctx)
+            let glyph = (text.substring(with: at) as NSString).size(withAttributes: [.font: font]).width
+            storage.addAttributes([.font: font, .foregroundColor: MarkdownPlatformColor.clear,
+                                   .lumiLiveDate: chip.box], range: at)
+            storage.addAttribute(.kern, value: max(0, chip.box.width - glyph), range: NSRange(location: NSMaxRange(at) - 1, length: 1))
         }
         for icon in kindIcons {
             let at = NSRange(location: line.start + icon.anchor, length: 1)

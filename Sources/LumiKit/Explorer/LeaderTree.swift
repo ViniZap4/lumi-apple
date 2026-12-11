@@ -30,6 +30,9 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case newFromTemplate = "nt"
     /// `Space i t`: "Inserir modelo…" at the editor's caret.
     case insertTemplate = "it"
+    /// `Space v p`: show / hide an issue note's properties
+    /// (`issue.props.toggle`, remembered per device).
+    case issueProps = "vp"
     /// `Space t n`: "Transformar tarefa em nota" (the caret's task).
     case promoteTask = "tn"
     /// `Space t t`: toggle the caret's task (SPEC-KEYMAP §3.1).
@@ -125,7 +128,7 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
 
     /// Commands that only read (no note.create needed to run them).
     public var readOnly: Bool {
-        isNavigation || self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
+        isNavigation || self == .issueProps || self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
             || projectView != nil || self == .aiAsk || self == .aiSummarize || self == .aiReview
     }
 

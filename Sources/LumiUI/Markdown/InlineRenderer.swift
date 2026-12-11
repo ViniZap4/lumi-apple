@@ -40,7 +40,7 @@ public enum InlineRenderer {
     private static func render(node: InlineNode, theme: ThemeTokens) -> AttributedString {
         switch node {
         case let .text(s):
-            return AttributedString(s)
+            return dated(s, theme: theme)
 
         case let .strong(children):
             var attr = render(children, theme: theme)
@@ -125,6 +125,56 @@ public enum InlineRenderer {
         }
     }
 
+    /// Text with its date tokens as chips (SPEC-DATES §1): the short
+    /// label in the chip's tone on a faint fill; the glyph rides on
+    /// `DateChipIconKey` (`Text` composition draws the SF Symbol).
+    static func dated(_ s: String, theme: ThemeTokens) -> AttributedString {
+        guard DateChips.mayContain(s) else { return AttributedString(s) }
+        let chips = DateChips.scan(s, today: DateChips.today())
+        guard !chips.isEmpty else { return AttributedString(s) }
+        let p = MarkdownPalette.shared(theme)
+        let ns = s as NSString
+        var out = AttributedString()
+        var cursor = 0
+        for c in chips where c.range.location >= cursor {
+            if c.range.location > cursor { out += AttributedString(ns.substring(with: NSRange(location: cursor, length: c.range.location - cursor))) }
+            let tone: MarkdownPlatformColor
+            switch c.tone {
+            case .normal: tone = p.dim
+            case .today: tone = p.accent
+            case .overdue: tone = p.error
+            case .muted: tone = p.ink3
+            }
+            var a = AttributedString(c.label + "\u{2009}")
+            a.foregroundColor = Color(tone)
+            a[DateChipIconKey.self] = c.icon.symbol
+            out += a
+            cursor = NSMaxRange(c.range)
+        }
+        if cursor < ns.length { out += AttributedString(ns.substring(from: cursor)) }
+        return out
+    }
+
+    /// Whether `a` carries date chips (see `composeDates`).
+    static func hasDates(_ a: AttributedString) -> Bool {
+        a.runs.contains { $0[DateChipIconKey.self] != nil }
+    }
+
+    /// `Text` for `a` with each date chip's glyph before its label.
+    static func composeDates(_ a: AttributedString) -> Text {
+        var out = Text(verbatim: "")
+        for run in a.runs {
+            let piece = AttributedString(a[run.range])
+            if let icon = run[DateChipIconKey.self] {
+                let c = run.foregroundColor ?? .secondary
+                out = Text("\(out)\(Text(Image(systemName: icon)).foregroundColor(c))\u{2009}\(Text(piece))")
+            } else {
+                out = Text("\(out)\(Text(piece))")
+            }
+        }
+        return out
+    }
+
     /// Colour the runs that have no colour of their own (a link inside
     /// bold stays a link).
     private static func tint(_ attr: inout AttributedString, _ color: MarkdownPlatformColor) {
@@ -178,4 +228,10 @@ public enum InlineRenderer {
         }
         return false
     }
+}
+
+/// The SF Symbol of a date chip run (`InlineRenderer.dated`).
+enum DateChipIconKey: AttributedStringKey {
+    typealias Value = String
+    static let name = "lumi.dateChipIcon"
 }

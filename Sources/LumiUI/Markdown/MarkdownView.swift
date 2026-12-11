@@ -408,7 +408,9 @@ struct BlockView: View {
     /// The text, with a site icon before each external link (favicon
     /// or globe, `LinkFavicon`).
     private func proseText(_ attributed: AttributedString, fontSize: CGFloat) -> Text {
-        guard LinkFavicon.hasExternal(attributed) else { return Text(attributed) }
+        guard LinkFavicon.hasExternal(attributed) else {
+            return InlineRenderer.hasDates(attributed) ? InlineRenderer.composeDates(attributed) : Text(attributed)
+        }
         return LinkFavicon.compose(attributed, side: LinkFavicon.side(fontSize: fontSize), dim: theme.textDim) { piece, _ in Text(piece) }
     }
 

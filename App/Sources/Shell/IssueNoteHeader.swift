@@ -91,29 +91,61 @@ struct IssueHeaderGate<Content: View>: View {
     /// Opened from a project card (`issueMorphPath`), latched on mount.
     @State private var morph = false
 
+    @State private var width: CGFloat = 1000
+    @State private var registry: P2Registry?
+
     var body: some View {
-        VStack(spacing: 0) {
-            if let fields {
-                IssuePropertiesHeader(path: path, issueKey: key, fields: fields,
-                                      readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf))) { field, raw in
-                    Task { @MainActor in
-                        if await appState.setIssueField(path, field: field, raw: raw, in: appState.projectBook(for: leaf)) { load() }
-                    }
-                }
-                // Opened from its card: the card morphs into the header
-                // (a lift and settle on the bouncy spring; Reduce Motion:
-                // none). Else a calm fade.
-                .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
-                           spring: morph ? .bouncy : .gentle)
-                .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
+        let prefs = appState.preferences
+        let hidden = prefs.issuePropsHidden
+        // Narrow panes fall back to the top line (< 720 pt).
+        let rail = prefs.issueProps != "top" && width >= 720
+        HStack(alignment: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                if !hidden, !rail, fields != nil { header(.top) }
+                content
             }
-            content
+            if !hidden, rail, fields != nil { header(.rail) }
         }
+        .overlay(alignment: .topTrailing) {
+            if hidden, fields != nil {
+                Button { prefs.issuePropsHidden = false } label: {
+                    Image(systemName: "sidebar.trailing").font(.system(size: 11))
+                        .padding(6)
+                }
+                .buttonStyle(.plain).foregroundStyle(.secondary)
+                .help(L("projects2.props.show") + " (␣vp)")
+                .padding(.top, 6).padding(.trailing, 10)
+            }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(appState.animation(.standard), value: fields == nil)
+        .animation(appState.animation(.standard), value: hidden)
         .onAppear { morph = appState.issueMorphPath == path }
         .task(id: "\(path)#\(revision)#\(appState.paneBookID(leaf) ?? "")") {
             if let book = appState.projectBook(for: leaf) { await appState.ensureFrontmatter(path: path, in: book) }
             load()
+        }
+    }
+
+    @ViewBuilder
+    private func header(_ layout: IssuePropsLayout) -> some View {
+        if let fields {
+            let prefs = appState.preferences
+            IssuePropertiesHeader(path: path, issueKey: key, fields: fields,
+                                  readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf)),
+                                  registry: registry, layout: layout,
+                                  onHide: { prefs.issuePropsHidden = true },
+                                  onLayout: layout == .rail ? { prefs.issueProps = $0.rawValue } : nil) { field, raw in
+                Task { @MainActor in
+                    if await appState.setIssueField(path, field: field, raw: raw, in: appState.projectBook(for: leaf)) { load() }
+                }
+            }
+            // Opened from its card: the card morphs into the header
+            // (a lift and settle on the bouncy spring; Reduce Motion:
+            // none). Else a calm fade.
+            .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
+                       spring: morph ? .bouncy : .gentle)
+            .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
         }
     }
 
@@ -123,7 +155,9 @@ struct IssueHeaderGate<Content: View>: View {
             fields = nil
             return
         }
-        fields = appState.isModel2(book) ? IssueField.fromV2(fm) : IssueField.from(fm)
+        let v2 = appState.isModel2(book)
+        fields = v2 ? IssueField.fromV2(fm) : IssueField.from(fm)
+        registry = v2 ? appState.settings(of: book).projects2.registry : nil
         key = fm.pmString("key") ?? NoteTree.stem(path).split(separator: " ").first.map(String.init)
     }
 }

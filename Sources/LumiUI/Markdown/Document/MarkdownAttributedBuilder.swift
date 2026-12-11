@@ -25,7 +25,7 @@ final class MarkdownAttributedBuilder {
     let palette: MarkdownPalette
     private let fonts: MarkdownFontBook
     /// Task checkboxes seen so far in the current top-level block.
-    private var taskOrdinal = 0
+    fileprivate(set) var taskOrdinal = 0
     /// The registry status glyphs resolve against (the pane book's).
     private lazy var statusSet: StatusSet = style.statusSet
 
@@ -190,7 +190,7 @@ final class MarkdownAttributedBuilder {
     }
 
     private func heading(level: Int, inline: [InlineNode], ctx: Context) -> NSMutableAttributedString {
-        let size = style.headingSize(level)
+        let size = inComment ? min(style.headingSize(level), style.em + 2 * style.s) : style.headingSize(level)
         let color = palette.heading(level)
         let nodes = level >= 5 ? uppercased(inline) : inline
         let run = NSMutableAttributedString(attributedString: inlineText(nodes, base: InlineBase(
@@ -201,13 +201,13 @@ final class MarkdownAttributedBuilder {
             run.addAttribute(.lumiAnchor, value: MarkdownText.slug(MarkdownParser.plainText(inline)), range: NSRange(location: 0, length: run.length))
         }
         let font = fonts.font(size: size, weight: .semibold)
-        let out = paragraph(run, ctx: ctx, before: style.headingSpacingBefore(level)) {
+        let out = paragraph(run, ctx: ctx, before: inComment ? 0.4 * style.em : style.headingSpacingBefore(level)) {
             $0.lineSpacing = self.lineGap(font, leading: MarkdownRenderStyle.headingLeading(level))
             #if canImport(AppKit)
             $0.headerLevel = level
             #endif
         }
-        if level == 2 {
+        if level == 2, !inComment {
             wrap(out, in: MarkdownDecoration(
                 kind: .headingRule, indent: ctx.indent, padding: 0.4 * size,
                 fill: MarkdownPalette.mix(palette.heading(2), palette.background, 0.35), stroke: palette.rule, labelColor: palette.rule
@@ -250,7 +250,122 @@ final class MarkdownAttributedBuilder {
 
     // MARK: Callouts
 
+    // MARK: Comments (timeline)
+
+    /// A parsed `[!comment]` header (SPEC-QUADRO-VIVO §10.1).
+    struct CommentMeta: Equatable {
+        var author: String
+        var agent: Bool
+        var at: String
+        var edited: Bool
+        var re: String?
+
+        static let regex = try? NSRegularExpression(pattern:
+            #"^@([A-Za-z0-9._-]{1,64})( \(agente\))? · (\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})( · editado)?( · re \^(c[1-9][0-9]*))?\s*(?:\^c[1-9][0-9]*)?\s*$"#)
+
+        static func parse(_ title: String, id: String?) -> CommentMeta? {
+            guard let id, id.range(of: #"^c[1-9][0-9]*$"#, options: .regularExpression) != nil, let regex else { return nil }
+            let t = title.trimmingCharacters(in: .whitespaces)
+            let ns = t as NSString
+            guard let m = regex.firstMatch(in: t, range: NSRange(location: 0, length: ns.length)) else { return nil }
+            func g(_ i: Int) -> String? { m.range(at: i).location == NSNotFound ? nil : ns.substring(with: m.range(at: i)) }
+            return CommentMeta(author: g(1) ?? "", agent: g(2) != nil, at: (g(3) ?? "") + " " + (g(4) ?? ""), edited: g(5) != nil, re: g(7))
+        }
+
+        var date: Date? {
+            let f = DateFormatter()
+            f.locale = Locale(identifier: "en_US_POSIX")
+            f.dateFormat = "yyyy-MM-dd HH:mm"
+            return f.date(from: at)
+        }
+    }
+
+    /// Inside a comment body: headings capped at body + 2 pt, no h2 rule.
+    private var inComment = false
+
+    /// A comment as a timeline entry: avatar, author, relative time,
+    /// replies indented, body scaled down; no callout box.
+    private func comment(_ c: MarkdownCallout, _ meta: CommentMeta, ctx: Context) -> NSMutableAttributedString {
+        let s = style.s
+        let reply = meta.re != nil
+        let base = ctx.indent + (reply ? 30 * s : 0)
+        let open = c.fold != .closed
+        let size = 0.86 * style.em
+        let avatarSide = (1.3 * size).rounded()
+        var titleCtx = ctx
+        titleCtx.indent = base
+        let title = NSMutableAttributedString()
+        let font = fonts.font(size: size, weight: .semibold)
+        let tone = meta.agent ? palette.info : palette.accent
+        let avatar = NSMutableAttributedString(attachment: commentAvatar(meta.author, agent: meta.agent, tone: tone, side: avatarSide, font: font))
+        avatar.addAttributes([.font: font, .lumiSourceText: "[!\(c.rawKind)]\(c.fold == .open ? "+" : c.fold == .closed ? "-" : "") "], range: NSRange(location: 0, length: avatar.length))
+        title.append(avatar)
+        title.append(NSAttributedString(string: "\u{2002}", attributes: [.font: font]))
+        title.append(NSAttributedString(string: meta.author, attributes: [.font: font, .foregroundColor: palette.strong]))
+        let meta2 = fonts.font(size: 0.95 * size)
+        var tail = ""
+        if meta.agent { tail += " · " + L("projects2.comment.agent") }
+        let when = meta.date.map { L10n.relative($0) } ?? meta.at
+        tail += " · " + when
+        if meta.edited { tail += " · " + L("projects2.comment.edited") }
+        var tailAttrs: [NSAttributedString.Key: Any] = [.font: meta2, .foregroundColor: palette.ink3]
+        #if canImport(AppKit)
+        tailAttrs[.toolTip] = meta.at
+        #endif
+        title.append(NSAttributedString(string: tail, attributes: tailAttrs))
+        if c.fold == .closed {
+            title.append(NSAttributedString(string: " · " + L("projects2.comment.resolved"), attributes: [.font: meta2, .foregroundColor: palette.success]))
+        }
+        if c.fold != .none, let url = URL(string: "lumi-callout://toggle/\(MarkdownCalloutKey.key(c))") {
+            title.addAttribute(.link, value: url, range: NSRange(location: 0, length: title.length))
+        }
+        let out = paragraph(title, ctx: titleCtx, before: 0.5 * style.em) {
+            $0.lineSpacing = self.lineGap(font, leading: 1.4)
+        }
+        if !open { taskOrdinal += MarkdownCalloutKey.taskCount(c.blocks) }
+        if open, !c.blocks.isEmpty {
+            adjustLastParagraph(out) { $0.paragraphSpacing += 0.2 * self.style.em }
+            var bodyStyle = style
+            bodyStyle.scale = style.scale * 0.94
+            let sub = MarkdownAttributedBuilder(style: bodyStyle)
+            sub.inComment = true
+            sub.taskOrdinal = taskOrdinal
+            var inner = Context(indent: base + avatarSide + 0.55 * size, textColor: palette.text)
+            inner.tailInset = ctx.tailInset
+            out.append(sub.stack(c.blocks, ctx: inner, gap: sub.style.rhythm * 0.7))
+            taskOrdinal = sub.taskOrdinal
+        }
+        adjustLastParagraph(out) { $0.paragraphSpacing += 0.35 * self.style.em }
+        guard open, !c.blocks.isEmpty else { return out }
+        wrap(out, in: MarkdownDecoration(kind: .thread, indent: base, padding: (avatarSide / 2).rounded(.down),
+                                         fill: .clear, stroke: palette.separator, labelColor: palette.ink3), pad: false)
+        return out
+    }
+
+    private func commentAvatar(_ author: String, agent: Bool, tone: MarkdownPlatformColor, side: CGFloat, font: MarkdownPlatformFont) -> NSTextAttachment {
+        let attachment = NSTextAttachment()
+        let fill = MarkdownPalette.mix(tone, palette.background, 0.8)
+        let letter = String(author.prefix(1)).uppercased()
+        #if canImport(AppKit)
+        let image = NSImage(size: NSSize(width: side, height: side), flipped: false) { r in
+            fill.setFill()
+            NSBezierPath(ovalIn: r).fill()
+            let f = NSFont.systemFont(ofSize: side * 0.52, weight: .bold)
+            let str = NSAttributedString(string: agent ? "✦" : letter, attributes: [.font: f, .foregroundColor: tone])
+            let sz = str.size()
+            str.draw(at: NSPoint(x: (side - sz.width) / 2, y: (side - sz.height) / 2))
+            return true
+        }
+        attachment.image = image
+        #endif
+        attachment.bounds = CGRect(x: 0, y: (font.capHeight - side) / 2, width: side, height: side)
+        return attachment
+    }
+
     private func callout(_ c: MarkdownCallout, ctx: Context) -> NSMutableAttributedString {
+        if c.kind == "comment", let meta = CommentMeta.parse(plainSource(c.title), id: c.id) {
+            return comment(c, meta, ctx: ctx)
+        }
         let color = palette.callout(c.kind)
         let titleColor = palette.calloutTitle(c.kind)
         let titleSize = 0.95 * style.em
@@ -742,6 +857,90 @@ final class MarkdownAttributedBuilder {
     /// `#` after a space or line start, then letters/digits/`_-/`, at
     /// least one non-digit).
     private func appendText(_ s: String, state: InlineBase, into out: NSMutableAttributedString) {
+        // Date tokens become chips (SPEC-DATES §1; presentation only).
+        if state.link == nil, DateChips.mayContain(s) {
+            let chips = DateChips.scan(s, today: today, done: state.strike)
+            if !chips.isEmpty {
+                let ns = s as NSString
+                var cursor = 0
+                for c in chips where c.range.location >= cursor {
+                    if c.range.location > cursor {
+                        appendPlainText(ns.substring(with: NSRange(location: cursor, length: c.range.location - cursor)), state: state, into: out)
+                    }
+                    appendDateChip(c, state: state, into: out)
+                    cursor = NSMaxRange(c.range)
+                }
+                if cursor < ns.length { appendPlainText(ns.substring(from: cursor), state: state, into: out) }
+                return
+            }
+        }
+        appendPlainText(s, state: state, into: out)
+    }
+
+    /// Today for relative chip labels (per builder: one render pass).
+    private lazy var today: String = DateChips.today()
+
+    /// The chip colour of a tone (theme tones only).
+    func dateChipColor(_ t: DateChipSpec.Tone) -> MarkdownPlatformColor {
+        switch t {
+        case .normal: return palette.dim
+        case .today: return palette.accent
+        case .overdue: return palette.error
+        case .muted: return palette.ink3
+        }
+    }
+
+    /// A date chip: the line glyph (copy: the token as written) and the
+    /// short label, on a faint rounded fill in the chip's tone.
+    private func appendDateChip(_ c: DateChipSpec, state: InlineBase, into out: NSMutableAttributedString) {
+        let color = dateChipColor(c.tone)
+        let size = 0.86 * state.size
+        let font = fonts.font(size: size, weight: .medium)
+        var attrs = textAttributes(state)
+        attrs[.font] = font
+        attrs[.foregroundColor] = color
+        attrs.removeValue(forKey: .kern)
+        attrs.removeValue(forKey: .strikethroughStyle)
+        attrs[.lumiPill] = MarkdownPill(kind: .date, fill: color.withAlphaComponent(c.tone == .muted ? 0.07 : 0.11))
+        let icon = NSMutableAttributedString(attachment: Self.dateIconAttachment(c.icon, color: color, font: font))
+        var iconAttrs = attrs
+        iconAttrs[.lumiSourceText] = c.raw
+        icon.addAttributes(iconAttrs, range: NSRange(location: 0, length: icon.length))
+        let pad = 0.32 * size
+        if out.length > 0, !state.strike {
+            let last = NSRange(location: out.length - 1, length: 1)
+            let existing = (out.attribute(.kern, at: last.location, effectiveRange: nil) as? CGFloat) ?? 0
+            out.addAttribute(.kern, value: existing + pad, range: last)
+        }
+        icon.addAttribute(.kern, value: 0.22 * size, range: NSRange(location: 0, length: icon.length))
+        out.append(icon)
+        var labelAttrs = attrs
+        labelAttrs[.lumiSourceText] = ""
+        let label = NSMutableAttributedString(string: c.label, attributes: labelAttrs)
+        label.addAttribute(.kern, value: pad, range: NSRange(location: label.length - 1, length: 1))
+        out.append(label)
+    }
+
+    static func dateIconAttachment(_ icon: DateIcon, color: MarkdownPlatformColor, font: MarkdownPlatformFont) -> NSTextAttachment {
+        let attachment = NSTextAttachment()
+        #if canImport(AppKit)
+        let config = NSImage.SymbolConfiguration(pointSize: font.pointSize * 0.92, weight: .regular)
+            .applying(NSImage.SymbolConfiguration(paletteColors: [color]))
+        attachment.image = NSImage(systemSymbolName: icon.symbol, accessibilityDescription: icon.label)?.withSymbolConfiguration(config)
+        #else
+        let config = UIImage.SymbolConfiguration(pointSize: font.pointSize * 0.92, weight: .regular)
+        attachment.image = UIImage(systemName: icon.symbol, withConfiguration: config)?.withTintColor(color, renderingMode: .alwaysOriginal)
+        attachment.accessibilityLabel = icon.label
+        #endif
+        let side = font.pointSize * 0.95
+        let size = attachment.image?.size ?? CGSize(width: side, height: side)
+        let h = min(side, size.height)
+        let w = size.height > 0 ? size.width * h / size.height : side
+        attachment.bounds = CGRect(x: 0, y: (font.capHeight - h) / 2, width: w, height: h)
+        return attachment
+    }
+
+    private func appendPlainText(_ s: String, state: InlineBase, into out: NSMutableAttributedString) {
         guard state.link == nil, s.contains("#"),
               let regex = Self.tagRegex else {
             out.append(NSAttributedString(string: s, attributes: textAttributes(state)))

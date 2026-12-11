@@ -2961,6 +2961,23 @@
         }
       }
     },
+    "projects.issue.empty_set" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Set"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Definir"
+          }
+        }
+      }
+    },
     "projects.issue.label" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -1090,3 +1090,39 @@ public enum CanvasEmptyState: Sendable, Equatable {
         }
     }
 }
+
+// MARK: - Timeline axis (view only)
+
+/// One column of a canvas that reads as a timeline: the dated text
+/// nodes of one primary date, all at one x.
+public struct CanvasTimelineColumn: Equatable, Sendable {
+    public var date: String
+    public var x: Double
+    public var width: Double
+}
+
+extension CanvasBoardModel {
+    /// The date columns of a canvas laid out as a timeline (SPEC-DATES
+    /// §3.5), or nil when it does not read as one: at least two distinct
+    /// primary dates among text nodes, every node of a date at one x, and
+    /// x growing with the date. `top` is the dated nodes' smallest y.
+    public static func timelineColumns(_ nodes: [CanvasNode]) -> (columns: [CanvasTimelineColumn], top: Double)? {
+        var byDate: [String: (x: Double, w: Double)] = [:]
+        var top = Double.infinity
+        for n in nodes where n.type == .text {
+            let d = nodeDates(n.text).primary.str
+            guard !d.isEmpty else { continue }
+            if let c = byDate[d] {
+                guard abs(c.x - n.x) < 0.5 else { return nil }
+                byDate[d] = (c.x, max(c.w, n.width))
+            } else {
+                byDate[d] = (n.x, n.width)
+            }
+            top = min(top, n.y)
+        }
+        guard byDate.count >= 2 else { return nil }
+        let cols = byDate.map { CanvasTimelineColumn(date: $0.key, x: $0.value.x, width: $0.value.w) }.sorted { $0.date < $1.date }
+        for i in 1..<cols.count where cols[i].x <= cols[i - 1].x { return nil }
+        return (cols, top)
+    }
+}

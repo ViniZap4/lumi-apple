@@ -32,7 +32,7 @@ extension NSAttributedString.Key {
 /// Rounded background for an inline run. Value-equal so attribute
 /// dictionaries stay uniquable (see `MarkdownDecoration`).
 final class MarkdownPill: NSObject {
-    enum Kind: Equatable { case code, kbd, mark, tag }
+    enum Kind: Equatable { case code, kbd, mark, tag, date }
     let kind: Kind
     let fill: MarkdownPlatformColor
     let stroke: MarkdownPlatformColor?
@@ -81,6 +81,9 @@ final class MarkdownDecoration: NSObject {
         case pills
         /// Footnote list: hairline above.
         case footnotes
+        /// Comment timeline (`[!comment]`, SPEC-QUADRO-VIVO §10): a
+        /// hairline down from the avatar at `indent`, through the body.
+        case thread
     }
 
     let kind: Kind
@@ -139,6 +142,7 @@ final class MarkdownDecoration: NSObject {
         case .headingRule: hasher.combine(5)
         case .pills: hasher.combine(6)
         case .footnotes: hasher.combine(7)
+        case .thread: hasher.combine(8)
         }
         hasher.combine(indent)
         hasher.combine(padding)

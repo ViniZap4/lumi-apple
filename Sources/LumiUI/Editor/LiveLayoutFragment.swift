@@ -203,6 +203,7 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
             let range = line.characterRange
             guard range.length > 0, NSMaxRange(range) <= attributed.length else { continue }
             drawLinkKinds(line, attributed: attributed, range: range, at: point, in: context)
+            drawDateChips(line, attributed: attributed, range: range, at: point, in: context)
             var seen = Set<Int>()
             attributed.enumerateAttribute(.lumiLiveMarker, in: range, options: []) { value, sub, _ in
                 guard let m = value as? LiveMarkerBox, !seen.contains(sub.location) else { return }
@@ -291,6 +292,40 @@ final class LiveLayoutFragment: NSTextLayoutFragment {
             image.draw(in: rect, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
             NSGraphicsContext.restoreGraphicsState()
             #endif
+        }
+    }
+
+    /// Date chips (SPEC-DATES §1) in the kern their hidden token reserves.
+    private func drawDateChips(_ line: NSTextLineFragment, attributed: NSAttributedString, range: NSRange,
+                               at point: CGPoint, in context: CGContext) {
+        attributed.enumerateAttribute(.lumiLiveDate, in: range, options: []) { value, sub, _ in
+            guard let box = value as? LiveDateChipBox else { return }
+            let b = line.typographicBounds
+            let x = point.x + b.minX + line.locationForCharacter(at: sub.location).x + 0.3 * box.size
+            let baseline = point.y + b.minY + line.glyphOrigin.y
+            let font = MarkdownPlatformFont.systemFont(ofSize: box.size, weight: .medium)
+            let h = font.ascender - font.descender + 0.12 * box.size
+            let w = box.width - 0.6 * box.size
+            let rect = CGRect(x: x, y: baseline - font.ascender - 0.06 * box.size - 0.08 * box.size, width: w, height: h)
+            context.addPath(CGPath(roundedRect: rect, cornerWidth: 4, cornerHeight: 4, transform: nil))
+            context.setFillColor(box.color.withAlphaComponent(box.spec.tone == .muted ? 0.07 : 0.11).cgColor)
+            context.fillPath()
+            #if canImport(AppKit)
+            let config = NSImage.SymbolConfiguration(pointSize: box.iconSide, weight: .regular)
+                .applying(NSImage.SymbolConfiguration(paletteColors: [box.color]))
+            if let img = NSImage(systemSymbolName: box.spec.icon.symbol, accessibilityDescription: nil)?.withSymbolConfiguration(config) {
+                let s = img.size
+                let ih = min(box.iconSide, s.height)
+                let iw = s.height > 0 ? s.width * ih / s.height : ih
+                let ir = CGRect(x: x + box.pad, y: baseline - font.capHeight / 2 - ih / 2 - 0.08 * box.size, width: iw, height: ih)
+                NSGraphicsContext.saveGraphicsState()
+                NSGraphicsContext.current = NSGraphicsContext(cgContext: context, flipped: true)
+                img.draw(in: ir, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+                NSGraphicsContext.restoreGraphicsState()
+            }
+            #endif
+            let label = NSAttributedString(string: box.spec.label, attributes: [.font: font, .foregroundColor: box.color])
+            drawString(label, at: CGPoint(x: x + box.pad + box.iconSide + 0.25 * box.size, y: baseline - font.ascender - 0.08 * box.size), in: context)
         }
     }
 

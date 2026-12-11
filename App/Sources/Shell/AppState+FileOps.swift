@@ -53,6 +53,8 @@ extension AppState {
             beginNewFromTemplate()
         case .insertTemplate:
             beginInsertTemplate()
+        case .issueProps:
+            preferences.issuePropsHidden.toggle()
         case .promoteTask:
             promoteTaskAtCaret()
         case .toggleTask:

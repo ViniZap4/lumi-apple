@@ -698,6 +698,23 @@
         }
       }
     },
+    "palette.cmd.issue_props" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show/hide issue properties"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mostrar/ocultar propriedades da issue"
+          }
+        }
+      }
+    },
     "palette.cmd.keys" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -116,6 +116,19 @@ public final class LumiPreferences {
         didSet { store.set(Keys.showLinkFavicons, showLinkFavicons) }
     }
 
+    /// Where an issue note shows its properties (`issue_props`): `rail`
+    /// (a right side rail, GitHub-like; the default) or `top` (one
+    /// compact line above the body). Narrow panes always use `top`.
+    public var issueProps: String {
+        didSet { store.set(Keys.issueProps, issueProps) }
+    }
+
+    /// `issue_props_hidden`: the properties are hidden (`Space v p`,
+    /// command `issue.props.toggle`), remembered per device.
+    public var issuePropsHidden: Bool {
+        didSet { store.set(Keys.issuePropsHidden, issuePropsHidden) }
+    }
+
     /// `appearance.kind-tones` "Cores por tipo" (SPEC-CORES-TIPOS §11):
     /// kind icons take their kind's tone; off, the row's colour.
     /// Registry-only row: stored in `settings.yaml` under its id.
@@ -469,6 +482,8 @@ public final class LumiPreferences {
         self.density = ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable
         self.hrStyle = MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line
         self.showLinkFavicons = store.bool(Keys.showLinkFavicons) ?? true
+        self.issueProps = store.string(Keys.issueProps) == "top" ? "top" : "rail"
+        self.issuePropsHidden = store.bool(Keys.issuePropsHidden) ?? false
         self.kindTones = store.settings.value(Keys.kindTonesID) != .bool(false)
         self.linkKindIcons = store.settings.value(Keys.linkKindIconsID) != .bool(false)
         var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
@@ -535,6 +550,8 @@ public final class LumiPreferences {
         adopt(\.density, ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable)
         adopt(\.hrStyle, MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line)
         adopt(\.showLinkFavicons, store.bool(Keys.showLinkFavicons) ?? true)
+        adopt(\.issueProps, store.string(Keys.issueProps) == "top" ? "top" : "rail")
+        adopt(\.issuePropsHidden, store.bool(Keys.issuePropsHidden) ?? false)
         adopt(\.kindTones, store.settings.value(Keys.kindTonesID) != .bool(false))
         adopt(\.linkKindIcons, store.settings.value(Keys.linkKindIconsID) != .bool(false))
         var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
@@ -635,6 +652,8 @@ public final class LumiPreferences {
         static let density = "density"
         static let hrStyle = "hr_style"
         static let showLinkFavicons = "link_favicons"
+        static let issueProps = "issue_props"
+        static let issuePropsHidden = "issue_props_hidden"
         /// SPEC-CORES-TIPOS §11 registry rows with no `apple.yaml` key.
         static let kindTonesID = "appearance.kind-tones"
         static let linkKindIconsID = "appearance.link-kind-icons"

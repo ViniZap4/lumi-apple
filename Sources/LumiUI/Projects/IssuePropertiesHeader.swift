@@ -83,6 +83,11 @@ public struct IssueField: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Where an issue note shows its properties (`issue_props`).
+public enum IssuePropsLayout: String, Sendable {
+    case rail, top
+}
+
 /// The header itself — shared by the issue note's reader and the issue
 /// panel of a project card. Keyboard: the host moves `cursor` (j/k) and
 /// bumps `editTick` (e / ↩) to edit the field under it; ↩ commits (one
@@ -100,8 +105,21 @@ public struct IssuePropertiesHeader: View {
     let compact: Bool
     let readOnly: Bool
 
+    /// The book's issue registry (display names and tones); nil = raw values.
+    let registry: P2Registry?
+    /// The issue note's layout (ignored when `compact`).
+    let layout: IssuePropsLayout
+    let onHide: (() -> Void)?
+    let onLayout: ((IssuePropsLayout) -> Void)?
+
     public init(path: String, issueKey: String?, fields: [IssueField], cursor: Int? = nil, editTick: Int = 0,
-                compact: Bool = false, readOnly: Bool = false, onCommit: @escaping (String, String) -> Void) {
+                compact: Bool = false, readOnly: Bool = false, registry: P2Registry? = nil, layout: IssuePropsLayout = .top,
+                onHide: (() -> Void)? = nil, onLayout: ((IssuePropsLayout) -> Void)? = nil,
+                onCommit: @escaping (String, String) -> Void) {
+        self.registry = registry
+        self.layout = layout
+        self.onHide = onHide
+        self.onLayout = onLayout
         self.path = path
         self.issueKey = issueKey
         self.fields = fields
@@ -117,9 +135,226 @@ public struct IssuePropertiesHeader: View {
     @State private var text = ""
     @FocusState private var focus: String?
 
+    @State private var showEmpty = false
+
     public var body: some View {
+        if compact {
+            grid
+        } else if layout == .rail {
+            rail
+        } else {
+            topLine
+        }
+    }
+
+    // MARK: Issue note layouts (calm: no tiles, display names, tones)
+
+    private var filled: [(Int, IssueField)] {
+        fields.enumerated().filter { !$0.element.value.isEmpty || editing == $0.element.key }.map { ($0.offset, $0.element) }
+    }
+
+    private var empties: [(Int, IssueField)] {
+        fields.enumerated().filter { $0.element.value.isEmpty && editing != $0.element.key }.map { ($0.offset, $0.element) }
+    }
+
+    /// One compact borderless wrapping line above the body.
+    private var topLine: some View {
         let ramp = theme.ramp
-        VStack(alignment: .leading, spacing: 8) {
+        return P2FlowWrap(spacing: 14) {
+            if let issueKey {
+                Text(issueKey).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
+                    .padding(.vertical, 3)
+            }
+            ForEach(filled, id: \.1.id) { i, f in item(f, focused: cursor == i, inline: true) }
+            if showEmpty { ForEach(empties, id: \.1.id) { i, f in item(f, focused: cursor == i, inline: true) } }
+            moreButton
+            if let onHide { hideButton(onHide) }
+        }
+        .padding(.horizontal, 28).padding(.top, 10).padding(.bottom, 9)
+        .frame(maxWidth: 860, alignment: .leading)
+        .frame(maxWidth: .infinity)
+        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
+        .onChange(of: editTick) { _, _ in
+            if let cursor, fields.indices.contains(cursor) { begin(fields[cursor]) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("projects.issue.properties"))
+    }
+
+    /// The GitHub-like side rail: label above value.
+    private var rail: some View {
+        let ramp = theme.ramp
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 13) {
+                HStack(spacing: 6) {
+                    if let issueKey {
+                        Text(issueKey).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
+                    }
+                    Text(L("projects2.props.title")).font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
+                    Spacer(minLength: 0)
+                    if let onLayout {
+                        Button { onLayout(.top) } label: {
+                            Image(systemName: "rectangle.topthird.inset.filled").font(.system(size: 10.5))
+                        }
+                        .buttonStyle(.plain).foregroundStyle(ramp.ink3)
+                        .help(L("projects2.props.layout_top"))
+                    }
+                    if let onHide { hideButton(onHide) }
+                }
+                ForEach(filled, id: \.1.id) { i, f in railRow(f, focused: cursor == i) }
+                if showEmpty { ForEach(empties, id: \.1.id) { i, f in railRow(f, focused: cursor == i) } }
+                moreButton
+            }
+            .padding(.horizontal, 16).padding(.vertical, 18)
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(width: 236)
+        .overlay(alignment: .leading) { Rectangle().fill(ramp.hairlineSoft).frame(width: 1) }
+        .onChange(of: editTick) { _, _ in
+            if let cursor, fields.indices.contains(cursor) { begin(fields[cursor]) }
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("projects.issue.properties"))
+    }
+
+    private func railRow(_ f: IssueField, focused: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(f.label).font(.system(size: LumiType.xxs)).foregroundStyle(theme.ramp.ink3)
+            item(f, focused: focused, inline: false)
+        }
+    }
+
+    @ViewBuilder
+    private var moreButton: some View {
+        let n = empties.count
+        if n > 0 || showEmpty {
+            Button { withAnimation(.easeOut(duration: 0.16)) { showEmpty.toggle() } } label: {
+                Text(showEmpty ? L("projects2.props.fewer") : "+\(n)")
+                    .font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(theme.ramp.ink3)
+                    .padding(.vertical, 3)
+            }
+            .buttonStyle(.plain)
+            .help(L("projects2.props.more_help"))
+        }
+    }
+
+    private func hideButton(_ hide: @escaping () -> Void) -> some View {
+        Button(action: hide) {
+            Image(systemName: "sidebar.trailing").font(.system(size: 10.5))
+        }
+        .buttonStyle(.plain).foregroundStyle(theme.ramp.ink3)
+        .help(L("projects2.props.hide") + " (␣vp)")
+    }
+
+    /// One property, borderless: its value in its tone (tap edits in place).
+    @ViewBuilder
+    private func item(_ f: IssueField, focused: Bool, inline: Bool) -> some View {
+        let ramp = theme.ramp
+        Group {
+            if editing == f.key {
+                TextField(f.label, text: $text)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: LumiType.xs))
+                    .frame(minWidth: 90, maxWidth: inline ? 180 : .infinity)
+                    .focused($focus, equals: f.key)
+                    .onSubmit { commit(f) }
+                    .onExitCommand { editing = nil }
+            } else if f.value.isEmpty {
+                HStack(spacing: 4) {
+                    Image(systemName: f.icon).font(.system(size: 9.5))
+                    Text(inline ? f.label : L("projects.issue.empty_set"))
+                }
+                .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3.opacity(0.8))
+            } else {
+                value(f, inline: inline)
+            }
+        }
+        .padding(.vertical, 2)
+        .overlay(alignment: .bottom) {
+            if focused && editing != f.key { Rectangle().fill(theme.accent.opacity(0.8)).frame(height: 1.2).offset(y: 2) }
+        }
+        .contentShape(Rectangle())
+        .onTapGesture { begin(f) }
+        .help(inline ? f.label + " · " + L("projects.issue.edit_field", f.label.lowercased()) : L("projects.issue.edit_field", f.label.lowercased()))
+    }
+
+    @ViewBuilder
+    private func value(_ f: IssueField, inline: Bool) -> some View {
+        let ramp = theme.ramp
+        let font = Font.system(size: LumiType.xs)
+        switch f.key {
+        case "status":
+            let st = registry?.status(f.value)
+            let tone = st.map(P2ViewModel.stageTone) ?? statusToneFallback(f.value)
+            HStack(spacing: 4) {
+                Image(systemName: P2StatusIcon.symbol(st?.icon ?? "", category: st?.category ?? "todo")).font(.system(size: 10, weight: .semibold))
+                Text(st?.name ?? f.value).font(.system(size: LumiType.xs, weight: .medium))
+            }
+            .foregroundStyle(theme.toneIcon(tone))
+        case "type":
+            let t = registry?.type(f.value)
+            HStack(spacing: 4) {
+                if let registry { P2TypeIcon(type: f.value, registry: registry, size: 11) }
+                Text(t?.name ?? f.value).font(font).foregroundStyle(t.map { theme.toneIcon($0.tone.isEmpty ? "muted" : $0.tone) } ?? ramp.ink1)
+            }
+        case "priority":
+            let c: Color = f.value == "p1" ? theme.error : f.value == "p2" ? theme.warning : ramp.ink3
+            HStack(spacing: 3) {
+                Image(systemName: "flag.fill").font(.system(size: 9))
+                Text(f.value).font(font.monospacedDigit())
+            }
+            .foregroundStyle(c)
+        case "assignee":
+            let name = String(f.value.drop(while: { $0 == "@" }))
+            HStack(spacing: 5) {
+                Text(String(name.prefix(1)).uppercased())
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(theme.accent)
+                    .frame(width: 16, height: 16)
+                    .background(Circle().fill(theme.accent.opacity(0.16)))
+                Text(name).font(font).foregroundStyle(ramp.ink1)
+            }
+        case "start", "due":
+            let today = DateChips.today()
+            let spec = DateChips.spec(field: f.key, value: f.value, time: "", raw: f.value,
+                                      range: NSRange(location: 0, length: 0), today: today, done: false)
+            DateChip(spec.label, kind: f.key == "start" ? .start : spec.icon, tone: dateTone(spec.tone))
+        case "labels":
+            Text(f.value.split(separator: ",").map { "#" + $0.trimmingCharacters(in: .whitespaces) }.joined(separator: " "))
+                .font(font).foregroundStyle(ramp.ink2).lineLimit(inline ? 1 : 3)
+        case "est":
+            HStack(spacing: 3) {
+                Image(systemName: f.icon).font(.system(size: 9.5)).foregroundStyle(ramp.ink3)
+                Text(f.value).font(font.monospacedDigit()).foregroundStyle(ramp.ink1)
+            }
+        default:
+            HStack(spacing: 4) {
+                if inline { Image(systemName: f.icon).font(.system(size: 9.5)).foregroundStyle(ramp.ink3) }
+                Text(f.value).font(font).foregroundStyle(ramp.ink1).lineLimit(inline ? 1 : 3)
+            }
+        }
+    }
+
+    private func dateTone(_ t: DateChipSpec.Tone) -> Color? {
+        switch t {
+        case .normal: return nil
+        case .today: return theme.accent
+        case .overdue: return theme.error
+        case .muted: return theme.ramp.ink3
+        }
+    }
+
+    private func statusToneFallback(_ s: String) -> String {
+        let l = s.lowercased()
+        if ["done", "feito", "concluído", "concluida", "concluída", "fechada", "closed"].contains(l) { return "success" }
+        if l.contains("bloq") || l == "blocked" { return "warning" }
+        return "accent"
+    }
+
+    // MARK: Panel grid (compact; unchanged)
+
+    private var grid: some View {
+        let ramp = theme.ramp
+        return VStack(alignment: .leading, spacing: 8) {
             if !compact { HStack(spacing: 8) {
                 if let issueKey {
                     Text(issueKey)

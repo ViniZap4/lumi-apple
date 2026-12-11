@@ -106,6 +106,17 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
                 drawCodeBlock(r, deco: deco, language: language, in: context)
             case .quote:
                 drawQuote(r, deco: deco, in: context)
+            case .thread:
+                // From under the avatar (first line) to the body's end.
+                var top = r.minY
+                if deco.isFirst, let first = textLineFragments.first {
+                    top = point.y + first.typographicBounds.maxY + 3
+                }
+                let bottom = r.maxY - (deco.isLast ? 2 : 0)
+                if bottom > top {
+                    context.setFillColor(deco.stroke.cgColor)
+                    context.fill(CGRect(x: r.minX + deco.padding, y: top, width: 1, height: bottom - top))
+                }
             case .rule:
                 let y = (r.midY).rounded(.down)
                 let line = CGRect(x: r.minX, y: y, width: r.width, height: 1)
@@ -279,6 +290,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
                 case .kbd: padX = 0.45 * size; padY = 0.2 * size
                 case .mark: padX = 0.12 * size; padY = 0.04 * size
                 case .tag: padX = 0.42 * size; padY = 0.08 * size
+                case .date: padX = 0.32 * size; padY = 0.06 * size
                 }
                 var offset: CGFloat = 0
                 if let bo = attributed.attribute(.baselineOffset, at: sub.location, effectiveRange: nil) as? CGFloat { offset = bo }
@@ -286,7 +298,7 @@ final class MarkdownLayoutFragment: NSTextLayoutFragment {
                                   y: baseline - offset - ascender - padY,
                                   width: (x1 - x0) + 2 * padX,
                                   height: ascender - descender + 2 * padY)
-                let radius: CGFloat = pill.kind == .mark ? 3 : pill.kind == .tag ? rect.height / 2 : 5
+                let radius: CGFloat = pill.kind == .mark ? 3 : pill.kind == .tag ? rect.height / 2 : pill.kind == .date ? 4 : 5
                 context.addPath(CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil))
                 context.setFillColor(pill.fill.cgColor)
                 context.fillPath()
