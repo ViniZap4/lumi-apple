@@ -114,6 +114,7 @@ struct NoteDetailView: View {
                     onTableEdit: { appState.applyTableRequest($0) }
                 )
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+                .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
                 .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
@@ -150,6 +151,7 @@ struct NoteDetailView: View {
             }
             .environment(\.vimControllerSink) { appState.adoptEditor($0) }
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+            .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))

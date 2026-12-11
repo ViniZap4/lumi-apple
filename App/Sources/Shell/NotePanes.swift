@@ -367,6 +367,7 @@ struct SecondaryNotePane: View {
                     appState.readerMayTakeFocus(leaf)
                 }))
                 .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
+                .environment(\.markdownLinkDrag, appState.linkDrag(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
                 .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })

@@ -287,6 +287,7 @@ struct RemoteNoteDetailView: View {
                 onTableEdit: canEditNotes ? { appState.applyTableRequest($0) } : nil
             )
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+            .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
@@ -322,6 +323,7 @@ struct RemoteNoteDetailView: View {
         }
         .environment(\.vimControllerSink) { appState.adoptEditor($0) }
         .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
+        .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
             .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
         .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
         .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))

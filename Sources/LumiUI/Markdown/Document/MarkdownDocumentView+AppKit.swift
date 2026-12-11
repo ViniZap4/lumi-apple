@@ -84,7 +84,66 @@ final class MarkdownDocumentNSTextView: NSTextView {
            url.scheme?.hasPrefix("lumi-") == true, onInternalLink?(url, hit.range.location) == true {
             return
         }
+        if event.clickCount == 1, trackLinkDrag(event, at: point) { return }
         super.mouseDown(with: event)
+    }
+
+    // MARK: Link drag (SPEC-NAVEGACAO §5.6)
+
+    /// The note path of the link being dragged (this view is its source).
+    private var linkDragPath: String?
+
+    /// A press on an internal note link: a drag past the threshold drags
+    /// the link (a pane edge splits, outside the app opens a new window);
+    /// anything else is the usual click, replayed to `super`. True = the
+    /// press became a link drag.
+    private func trackLinkDrag(_ event: NSEvent, at point: CGPoint) -> Bool {
+        guard !event.modifierFlags.contains(.shift), let drag = owner?.linkDrag, let window,
+              let hit = linkHit(at: point) else { return false }
+        let url: URL? = (hit.value as? URL) ?? (hit.value as? String).flatMap { URL(string: $0) }
+        guard let url, url.scheme?.hasPrefix("lumi-") != true, let path = drag.path(url) else { return false }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp {
+                // A click: AppKit's own tracking sees the same press + release.
+                window.postEvent(next, atStart: true)
+                return false
+            }
+            if LinkDragPayload.started(from: point, to: convert(next.locationInWindow, from: nil)) {
+                beginLinkDrag(path, rect: hit.range, event: next, linkRect: hit.rect)
+                return true
+            }
+        }
+        return false
+    }
+
+    private func beginLinkDrag(_ path: String, rect range: NSRange, event: NSEvent, linkRect: CGRect) {
+        owner?.hideTooltip()
+        clearHover()
+        let item = NSPasteboardItem()
+        item.setData(Data(LinkDragPayload.payload(path).utf8), forType: NSPasteboard.PasteboardType(LinkDragPayload.typeIdentifier))
+        let dragging = NSDraggingItem(pasteboardWriter: item)
+        let title = (textStorage?.string as NSString?)?.substring(with: range) ?? path
+        let image = LinkDragImage.make(in: self, rect: linkRect, title: title)
+        dragging.setDraggingFrame(CGRect(origin: linkRect.origin, size: image.size), contents: image)
+        linkDragPath = path
+        beginDraggingSession(with: [dragging], event: event, source: self)
+    }
+
+    override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        if linkDragPath != nil { return context == .withinApplication ? [.copy, .generic] : [] }
+        return super.draggingSession(session, sourceOperationMaskFor: context)
+    }
+
+    override func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        guard let path = linkDragPath else {
+            super.draggingSession(session, endedAt: screenPoint, operation: operation)
+            return
+        }
+        linkDragPath = nil
+        let frames = NSApp.windows.filter { $0.isVisible }.map(\.frame)
+        if LinkDragPayload.detached(accepted: !operation.isEmpty, at: screenPoint, windows: frames) {
+            owner?.linkDrag?.detached(path)
+        }
     }
     private var hoverArea: NSTrackingArea?
     private var lastHoverRange: NSRange?
@@ -245,6 +304,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     private var linkAction: MarkdownLinkAction = .systemDefault
     /// Hover-preview hook (the app's hover card); nil → path tooltip.
     var linkHover: MarkdownLinkHover?
+    /// Internal links drag into panes / a new window (nil: no link drag).
+    var linkDrag: MarkdownLinkDrag?
     /// Ambiguous-link notices (CONTRACT links §1).
     var linkNotice: MarkdownLinkNotice?
     private var vaultRoot: URL?
@@ -812,6 +873,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownScrollViewSink) private var scrollSink
     @Environment(\.markdownEmbedDepth) private var embedDepth
     @Environment(\.markdownLinkHover) private var linkHover
+    @Environment(\.markdownLinkDrag) private var linkDrag
     @Environment(\.markdownLinkNotice) private var linkNotice
     @Environment(\.markdownEmbedHost) private var embedHost
     @Environment(\.markdownEmbedChain) private var embedChain
@@ -845,6 +907,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
             onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
         )
         controller.linkHover = linkHover
+        controller.linkDrag = linkDrag
         controller.interaction.onTaskStatus = onToggleTask == nil ? nil : taskStatus?.apply
         controller.textView.headingAffordance.action = headingLink
         controller.attachSink(scrollSink)
