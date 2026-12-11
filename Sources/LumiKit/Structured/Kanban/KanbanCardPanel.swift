@@ -1,12 +1,14 @@
 import Foundation
 
 // The card panel (SPEC-QUADRO-VIVO §11, second shape: an item without its
-// own note, docs/briefs/issue-model.md): the same panel as a note issue —
-// header, properties, the card's text rendered with its tasks as rows in
-// place, then "Notas de apoio" (the notes the card links: open one, link
-// an existing note, create a new linked note) and the actions ("Promover a
-// nota" with a preview). `j`/`k` walk one list of rows, `x` / `X` / `Enter`
-// act on the row under the cursor, `e` / `i` edit the description.
+// own note, docs/briefs/issue-model.md): the same panel as a note issue,
+// with the same power as a project board's — header (kind icon, the lane
+// as the status pill, title, progress), the properties as compact chips
+// (`Enter` edits one in place), "Daqui vai para" (the lane's flow targets,
+// `lumi-flow`), the card's description as the live editor, then "Notas de
+// apoio", the actions ("Promover a nota" with a preview) and the card's
+// activity. `j`/`k` walk one list of rows, `x` / `Enter` act on the row
+// under the cursor, `e` / `i` go into the description.
 
 /// An inline ask of the card panel.
 public enum CardPanelAsk: Equatable, Sendable {
@@ -16,10 +18,21 @@ public enum CardPanelAsk: Equatable, Sendable {
     case link
     /// "Nova nota de apoio": its title.
     case create
+    /// A property edited in place (`due`, `time`, `remind`, `recurrence`,
+    /// `priority`, `labels`, `assignee`, `est`).
+    case field(String)
 }
 
 /// A row of the card panel's one list.
 public enum CardPanelRow: Equatable, Sendable {
+    /// A property chip by key (`status`, `due`, …).
+    case field(String)
+    /// A target of "Daqui vai para" (a lane title).
+    case flow(String)
+    /// The description: the live editor (`Enter` / `e` / `i` go in).
+    case body
+    /// A task of the rendered description (boards that move cards but do
+    /// not edit text).
     case task(Int)
     /// A supporting note by its link target (as written in the card).
     case note(String)
@@ -28,6 +41,9 @@ public enum CardPanelRow: Equatable, Sendable {
 
     public var kind: String {
         switch self {
+        case .field: return "field"
+        case .flow: return "flow"
+        case .body: return "body"
         case .task: return "task"
         case .note: return "note"
         case .action: return "action"
@@ -98,12 +114,83 @@ extension KanbanBoardModel {
     /// A supporting note's book path, when it resolves.
     public func supportPath(_ target: String) -> String? { PanelText.resolve(target, paths: notes.map(\.path)) }
 
-    /// The panel's rows in order: tasks → supporting notes → actions.
+    /// Every property of a card, the lane first (SPEC-QUADRO-VIVO §11):
+    /// key, localized label, display value ("" = empty).
+    public func cardAllFields(_ vm: CardVM) -> [P2PanelField] {
+        let m = vm.meta
+        let d = dates(vm)
+        let today = todayProvider()
+        let lane = lanes.indices.contains(vm.card.lane) ? lanes[vm.card.lane].lane.title : ""
+        func f(_ k: String, _ v: String?) -> P2PanelField { P2PanelField(key: k, value: v ?? "", primary: !(v ?? "").isEmpty) }
+        var out = [P2PanelField(key: "status", value: lane, primary: true)]
+        out.append(f("due", m.due.map { KanbanCardMeta.dueLabel($0, today: today) }))
+        out.append(f("time", m.time))
+        let r = d.remind.str
+        out.append(f("remind", r.isEmpty ? nil : KanbanCardMeta.dueLabel(String(r.prefix(10)), today: today) + (r.count > 11 ? " " + r.dropFirst(11) : "")))
+        out.append(f("recurrence", d.recurrence.str.isEmpty ? nil : CardFieldInput.ruleLabel(d.recurrence.str)))
+        out.append(f("priority", m.priority?.uppercased()))
+        out.append(f("assignee", m.assignees.isEmpty ? nil : m.assignees.map { "@" + $0 }.joined(separator: " ")))
+        out.append(f("labels", m.tags.isEmpty ? nil : m.tags.map { "#" + $0 }.joined(separator: " ")))
+        out.append(f("est", m.estimate.map { KanbanCardMeta.estimateLabel($0) }))
+        return out
+    }
+
+    /// The chips on screen: the lane and every property with a value; the
+    /// empty ones too while "+N" is open (`z a`).
+    public func cardFields(_ vm: CardVM) -> [P2PanelField] {
+        let all = cardAllFields(vm)
+        return detailPropsExpanded ? all : all.filter(\.primary)
+    }
+
+    /// How many empty properties fold behind "+N".
+    public func cardHiddenFields(_ vm: CardVM) -> Int {
+        detailPropsExpanded ? 0 : cardAllFields(vm).filter { !$0.primary }.count
+    }
+
+    /// "Daqui vai para" of the card's lane: the `lumi-flow` transitions
+    /// (§2.2), else the lanes beside it (next forward, previous back).
+    public func cardFlowTargets(_ vm: CardVM) -> (forward: [String], branch: [String], ret: [String], start: Bool)? {
+        guard lanes.indices.contains(vm.card.lane) else { return nil }
+        let title = lanes[vm.card.lane].lane.title
+        if flow != nil {
+            guard let t = QVFlow.transitions(flowStages).0[title] else { return nil }
+            let start = QVFlow.step(of: title, in: flowStages) == QVFlow.columns(flowStages).indices.first
+            return (t.forward, t.branch, t.ret, start)
+        }
+        let li = vm.card.lane
+        let fwd = lanes.indices.contains(li + 1) ? [lanes[li + 1].lane.title] : []
+        let back = li > 0 ? [lanes[li - 1].lane.title] : []
+        return (fwd, [], back, li == 0)
+    }
+
+    /// A "Daqui vai para" row: the card moves to that lane (on top), a
+    /// return pulses its arrow; the panel stays on the card.
+    public func moveCardToStage(_ vm: CardVM, _ title: String) {
+        guard canMoveCards else { flash(readOnlyNotice); return }
+        guard let to = laneIndex(title), to != vm.card.lane else { return }
+        let from = lanes.indices.contains(vm.card.lane) ? lanes[vm.card.lane].lane.title : ""
+        let isReturn = cardFlowTargets(vm)?.ret.contains(title) == true
+        let keep = detailKey == vm.id
+        moveCard(key: vm.id, toLane: to, toIndex: 0)
+        if flow != nil, isReturn {
+            flash(L("board.flow.returned", title))
+            flowPulse = P2ReturnPulse(from: from, to: title, seq: (flowPulse?.seq ?? 0) + 1)
+        }
+        if keep, let k = focusKey { detailKey = k }
+    }
+
+    /// The panel's rows in order: properties → "Daqui vai para" → the
+    /// description (the editor; tasks as rows where only cards move) →
+    /// supporting notes → actions.
     public func panelRows(_ vm: CardVM) -> [CardPanelRow] {
-        var out: [CardPanelRow] = []
-        // a link-only card: its note is the first row (Enter / o open it, LUMI-235)
-        if let t = linkedNote(vm), !supportNotes(vm).contains(t) { out.append(.note(t)) }
-        out += panelTasks(vm).indices.map { .task($0) }
+        var out: [CardPanelRow] = cardFields(vm).map { .field($0.key) }
+        if canMoveCards, let t = cardFlowTargets(vm) { out += (t.forward + t.branch + t.ret).map { .flow($0) } }
+        // a link-only card: its note is the body's row (Enter / o open it, LUMI-235)
+        let linked = linkedNote(vm)
+        if let t = linked, !supportNotes(vm).contains(t) { out.append(.note(t)) }
+        if linked == nil {
+            if isEditable { out.append(.body) } else if canMoveCards { out += panelTasks(vm).indices.map { .task($0) } }
+        }
         out += supportNotes(vm).map { .note($0) }
         if isEditable { out += ["link", "create", "promote"].map { .action($0) } }
         return out
@@ -172,12 +259,31 @@ extension KanbanBoardModel {
     /// Keys while the card panel has the focus. True = consumed.
     func cardPanelKey(_ e: StructuredKey) -> Bool {
         guard let vm = detailCard, !e.ctrl, !e.meta else { return false }
+        // the move picker (`Enter` on the lane chip) owns its keys
+        if pickerKey != nil { return pickerHandle(e) }
         if let ask = detailAsk {
-            // the picker / title fields own their keys; the preview asks y/n
-            guard ask == .promote else { return false }
-            detailAsk = nil
-            if e.key == "y" || e.key == "Y" || e.key == "Enter" { requestPromote(vm) }
-            return true
+            switch ask {
+            case .promote:
+                detailAsk = nil
+                if e.key == "y" || e.key == "Y" || e.key == "Enter" { requestPromote(vm) }
+                return true
+            case .field("priority"):
+                // 1 / 2 / 3 set it, 0 or Backspace clears; any other key leaves
+                detailAsk = nil
+                switch e.key {
+                case "1", "2", "3": setMeta(vm, KanbanMetaChange(priority: .some("p" + e.key)))
+                case "0", "Backspace", "-": setMeta(vm, KanbanMetaChange(priority: .some(nil)))
+                default: break
+                }
+                return true
+            default:
+                // the picker / title / field editors own their keys
+                return false
+            }
+        }
+        if detailChord == "z" {
+            detailChord = nil
+            if e.key == "a" { toggleCardProps(); return true }
         }
         let rows = panelRows(vm)
         let cur = rows.indices.contains(detailRow) ? rows[detailRow] : nil
@@ -186,11 +292,24 @@ extension KanbanBoardModel {
         case "k", "ArrowUp": detailRow = max(0, detailRow - 1)
         case "g": detailRow = 0
         case "G": detailRow = max(0, rows.count - 1)
+        case "J": detailRow = rows.firstIndex(of: .body) ?? rows.firstIndex { $0.kind != "field" } ?? detailRow
+        case "K": detailRow = 0
+        case "z": detailChord = "z"
         case "Tab": detailFocused = false
         case "q": closeDetail()
-        case "e", "i": detailEditRequest += 1
+        case "e", "i": editCardBody()
         case "x", "Enter", "o":
             switch cur {
+            case let .field(key)?:
+                if e.key == "o" { return true }
+                if e.key == "x" { toggleDone(vm); return true }
+                editCardField(vm, key)
+            case let .flow(title)?:
+                if e.key == "o" { return true }
+                moveCardToStage(vm, title)
+            case .body?:
+                if e.key == "x" { return true }
+                editCardBody()
             case let .task(i)?:
                 if e.key == "o" { return true }
                 setCardTask(vm, i, .cycle)
@@ -210,6 +329,46 @@ extension KanbanBoardModel {
         default: return false
         }
         return true
+    }
+
+    /// `e` / `i` / `Enter` on the body: the keyboard goes into the card's
+    /// description editor.
+    public func editCardBody() {
+        guard isEditable else { flash(readOnlyNotice); return }
+        guard let vm = detailCard, linkedNote(vm) == nil else { return }
+        detailFocused = true
+        if let i = panelRows(vm).firstIndex(of: .body) { detailRow = i }
+        detailEditing = true
+        detailEditRequest += 1
+    }
+
+    /// `Esc` in the editor's normal mode: the keyboard is back on the rows.
+    public func leaveCardBody() {
+        detailEditing = false
+        detailFocused = detailKey != nil
+        if let vm = detailCard, let i = panelRows(vm).firstIndex(of: .body) { detailRow = i }
+    }
+
+    /// `Enter` / a click on a property chip: edit it in place (the lane
+    /// opens the move picker).
+    public func editCardField(_ vm: CardVM, _ key: String) {
+        if let i = panelRows(vm).firstIndex(of: .field(key)) { detailRow = i }
+        detailFocused = true
+        if key == "status" {
+            guard canMoveCards else { flash(readOnlyNotice); return }
+            openPicker()
+            return
+        }
+        guard isEditable else { flash(readOnlyNotice); return }
+        detailAsk = .field(key)
+    }
+
+    /// `z a` / "+N": show or fold the card's empty properties.
+    public func toggleCardProps() {
+        let vm = detailCard
+        let cur = detailCurrentRow
+        detailPropsExpanded.toggle()
+        if let vm, let cur, let i = panelRows(vm).firstIndex(of: cur) { detailRow = i }
     }
 
     public func runPanelAction(_ vm: CardVM, _ a: String) {

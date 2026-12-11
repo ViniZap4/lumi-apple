@@ -2853,6 +2853,108 @@
           }
         }
       }
+    },
+    "board.cardpanel.field_hint": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter saves · Esc leaves"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Enter salva · Esc sai"
+          }
+        }
+      }
+    },
+    "board.cardpanel.due_placeholder": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "today, tomorrow, +3, 2026-12-24…"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "hoje, amanhã, +3, 24/12…"
+          }
+        }
+      }
+    },
+    "board.cardpanel.next_week": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+1 week"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+1 semana"
+          }
+        }
+      }
+    },
+    "board.cardpanel.due_format": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Due: today, tomorrow, +3, 24/12 or 2026-12-24"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Prazo: hoje, amanhã, +3, 24/12 ou 2026-12-24"
+          }
+        }
+      }
+    },
+    "board.cardpanel.comments_need_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comments live in a note · p promotes the card"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Comentários ficam numa nota · p promove o cartão"
+          }
+        }
+      }
+    },
+    "board.cardpanel.comments_in_note": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This note's comments show here"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Os comentários desta nota aparecem aqui"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

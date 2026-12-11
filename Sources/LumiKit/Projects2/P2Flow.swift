@@ -54,6 +54,9 @@ public struct P2PanelInfo: Equatable, Sendable {
 public enum P2PanelRow: Equatable, Sendable {
     case field(Int)
     case task(Int)
+    /// The note body itself (the live editor, §11): `e` / `i` / `Enter`
+    /// put the keyboard in it.
+    case body
     /// A target of "daqui vai para" (a status id): `x` / `Enter` moves there.
     case flow(String)
     /// A comment by id; a folded (resolved) thread is its root's row.
@@ -63,6 +66,7 @@ public enum P2PanelRow: Equatable, Sendable {
         switch self {
         case .field: return "field"
         case .task: return "task"
+        case .body: return "body"
         case .flow: return "flow"
         case .comment: return "comment"
         }
@@ -309,9 +313,17 @@ extension P2ViewModel {
 
     public var panelRows: [P2PanelRow] {
         var out = panelFields.indices.map { P2PanelRow.field($0) }
-        // the body's tasks in document order (the segments' order)
-        for s in panelInfo.segments { if case let .task(i) = s { out.append(.task(i)) } }
-        if let t = panelTargets { out += (t.forward + t.branch + t.ret).map { .flow($0) } }
+        let flows = panelTargets.map { ($0.forward + $0.branch + $0.ret).map { P2PanelRow.flow($0) } } ?? []
+        if panelLiveBody {
+            // the header holds "daqui vai para"; the body is the note's
+            // editor: one row, its tasks inside it (§11)
+            out += flows
+            out.append(.body)
+        } else {
+            // the body's tasks in document order (the segments' order)
+            for s in panelInfo.segments { if case let .task(i) = s { out.append(.task(i)) } }
+            out += flows
+        }
         for t in panelInfo.threads {
             let folded = t.resolved && !expandedThreads.contains(t.root)
             if !t.rootMissing { out.append(.comment(t.root)) }

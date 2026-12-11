@@ -178,6 +178,15 @@ public final class P2ViewModel {
     public internal(set) var panelZoomed = false
     /// The body's in-place editor: its draft (nil = not editing).
     public var bodyDraft: String?
+    /// The host mounts the note's live editor as the panel body (§11: the
+    /// body IS the note). The tasks then live in the editor: the panel's
+    /// rows are properties → the body → flow targets → comments.
+    public var panelLiveBody = false
+    /// The note's live editor has the keyboard (`e` / `i` / `Enter` on the
+    /// body row, a click in it); `Esc` in normal mode hands it back.
+    public internal(set) var panelEditing = false
+    /// Bumped to move the keyboard into the body's editor.
+    public internal(set) var panelEditorFocus = 0
     /// A link clicked in the panel (the host routes it from the issue note).
     @ObservationIgnored public var onLink: ((URL, String) -> Bool)?
     /// The issue the panel shows (it follows the cursor while the board has focus).
@@ -632,6 +641,11 @@ public final class P2ViewModel {
         }
         if showReports {
             if tok == "<Esc>" || tok == "R" || tok == "q" { showReports = false }
+            return true
+        }
+        // the body row of the live body (§11): Enter goes into the note
+        if tok == "<CR>", panelOpen, panelFocused, panelLiveBody, panelCurrentRow == .body, keymap.held.isEmpty {
+            beginBodyEdit()
             return true
         }
         let held = keymap.held

@@ -159,6 +159,10 @@ struct StructuredPane: View {
             boardBody
         }
         .environment(\.kanbanIssuePanel, issuePanel)
+        // the card panel's body is the app's editor; a link-only card's
+        // note edits in place (SPEC-QUADRO-VIVO §11)
+        .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: context.leaf))
+        .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: context.leaf))
         .task(id: issueKey.map { "\($0)|\(appState.projectChangeSignal($0))" }) {
             if let k = issueKey { appState.loadProjectIssues(k) }
         }

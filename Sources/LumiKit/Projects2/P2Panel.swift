@@ -77,6 +77,7 @@ extension P2ViewModel {
     public func closePanel() {
         panelZoomed = false
         bodyDraft = nil
+        panelEditing = false
         panelOpen = false
         panelFocused = false
         panelPath = nil
@@ -117,7 +118,7 @@ extension P2ViewModel {
         panelInBody = false
         let rows = panelRows
         if body {
-            panelField = rows.firstIndex { $0.kind != "field" } ?? panelField
+            panelField = rows.firstIndex(of: .body) ?? rows.firstIndex { $0.kind != "field" } ?? panelField
         } else {
             panelField = 0
         }
@@ -182,6 +183,7 @@ extension P2ViewModel {
         guard path != panelPath else { return }
         if let old = panelPath, composerOpen { drafts[old] = composerText }
         panelPath = path
+        panelEditing = false
         panelBody = ""
         panelText = ""
         panelInfo = P2PanelInfo()
@@ -262,13 +264,54 @@ extension P2ViewModel {
     public var panelEditableBody: String { P2BodyEdit.editable(panelBody, comments: panelInfo.comments) }
 
     /// `e` / `i` / the pencil in the panel: the body becomes an editor.
+    /// With the live body (§11) the keyboard goes into the note's own
+    /// editor; without it (no editor host, tests) the draft editor opens.
     public func beginBodyEdit() {
         guard panelPath != nil else { return }
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
         if composerOpen { leaveComposer() }
+        if panelLiveBody {
+            panelFocused = true
+            if let i = panelRows.firstIndex(of: .body) { panelField = i }
+            panelEditing = true
+            panelEditorFocus += 1
+            return
+        }
         bodyDraft = panelEditableBody
         panelFocused = true
         mode = .bodyEdit
+    }
+
+    /// The live editor took the keyboard (a click in it): the panel is
+    /// focused, on the body row.
+    public func bodyEditorFocused() {
+        panelFocused = true
+        if let i = panelRows.firstIndex(of: .body) { panelField = i }
+        panelEditing = true
+    }
+
+    /// The editor gave the keyboard up (a click elsewhere): the panel's
+    /// focus is the click's business.
+    public func bodyEditorBlurred() { panelEditing = false }
+
+    /// `Esc` in the editor's normal mode, `Ctrl-w` + a direction, a click
+    /// outside: the keyboard is back on the panel's rows, on the body.
+    public func leaveBodyEditor() {
+        guard panelEditing else { return }
+        panelEditing = false
+        panelFocused = panelOpen
+        if let i = panelRows.firstIndex(of: .body) { panelField = i }
+    }
+
+    /// The note changed under the live editor (this user or a peer): the
+    /// header's progress, the timeline and the rows follow the new text.
+    public func panelNoteChanged(_ text: String, path: String) {
+        guard panelPath == path, text != panelText else { return }
+        let cur = panelCurrentRow
+        panelBody = text
+        panelText = text
+        panelInfo = Self.panelInfo(text, today: backend.today)
+        if let cur, let i = panelRows.firstIndex(of: cur) { panelField = i }
     }
 
     /// `Esc`: the draft is dropped, the body reads again.

@@ -125,6 +125,13 @@ public final class KanbanBoardModel {
     /// The panel's inline asks: "Promover a nota" preview, the note
     /// picker ("Vincular nota") and the new-note title ("Nova nota de apoio").
     public var detailAsk: CardPanelAsk?
+    /// The card panel's empty properties are shown (`z a`, "+N").
+    public internal(set) var detailPropsExpanded = false
+    /// The card's description editor has the keyboard (§11: the body is
+    /// the live editor; `Esc` in normal mode hands it back).
+    public var detailEditing = false
+    /// A half-typed panel chord (`z` of `z a`).
+    @ObservationIgnored var detailChord: String?
     /// The book's notes (the supporting-notes picker; never read here).
     public var notes: [CanvasNoteRef] = []
     /// Open a note (path, in a split).
@@ -709,7 +716,7 @@ public final class KanbanBoardModel {
 
     public func openDetail(_ vm: CardVM, focus: Bool = true) {
         focusKey = vm.id
-        if detailKey != vm.id { detailRow = 0; detailAsk = nil }
+        if detailKey != vm.id { detailRow = 0; detailAsk = nil; detailEditing = false }
         detailFocused = focus
         detailKey = vm.id
         detailAnchor = doc.anchor(vm.card.start)
@@ -717,6 +724,7 @@ public final class KanbanBoardModel {
 
     public func closeDetail() {
         detailFocused = false
+        detailEditing = false
         detailAsk = nil
         detailKey = nil
         detailAnchor = nil
@@ -1014,7 +1022,7 @@ public final class KanbanBoardModel {
             confirmDeleteLane(e.key == "y" || e.key == "Y" || e.key == "Enter")
             return true
         }
-        if detailKey != nil, e.key == "Escape" {
+        if detailKey != nil, e.key == "Escape", pickerKey == nil {
             if detailAsk != nil { detailAsk = nil; return true }
             closeDetail()
             return true

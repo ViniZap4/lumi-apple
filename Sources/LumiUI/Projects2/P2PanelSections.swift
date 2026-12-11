@@ -14,24 +14,29 @@ struct P2PanelSections: View {
     @Bindable var model: P2ViewModel
     let row: P2Row
     @Environment(\.theme) private var theme
+    @Environment(\.panelNoteEditor) private var noteEditor
+    @Environment(\.panelEditorConfig) private var editorConfig
+
+    /// The body is the note's live editor (a host provides it and the
+    /// person can write); else the rendered body with tasks as rows.
+    private var live: Bool { noteEditor != nil && model.canWrite && model.panelPath != nil }
 
     var body: some View {
         let ramp = theme.ramp
         let cur = model.panelCurrentRow
         ScrollViewReader { proxy in
-            ScrollView {
-                VStack(alignment: .leading, spacing: 0) {
-                    header
-                    props(cur)
-                    Rectangle().fill(ramp.hairlineSoft).frame(height: 1).padding(.top, 12).padding(.bottom, 10)
-                    noteBody(cur)
-                    flowStrip(cur)
-                    timeline(cur)
-                }
-                .padding(.horizontal, model.panelZoomed ? 28 : 16).padding(.top, 4).padding(.bottom, 16)
-                // full screen: the reading measure, centred (§11)
-                .frame(maxWidth: model.panelZoomed ? 760 : .infinity, alignment: .leading)
-                .frame(maxWidth: .infinity)
+            IPPanelLayout(zoomed: model.panelZoomed, liveBody: live) {
+                header
+                IPChips(fields: model.panelFields, focused: Self.fieldIndex(cur), hidden: model.panelHiddenFields,
+                        expanded: model.panelPropsExpanded, hintPrefix: P2PanelHints.prefix(model),
+                        tap: { [model] i in model.panelFieldClicked(i) }, toggle: { [model] in model.togglePanelProps() })
+                    .padding(.top, 10)
+                if live { flowStrip(cur) }
+            } content: {
+                if live { liveBody(cur) } else { noteBody(cur) }
+            } footer: {
+                if !live { flowStrip(cur) }
+                timeline(cur)
             }
             .onChange(of: model.panelField) { _, _ in
                 guard let c = model.panelCurrentRow else { return }
@@ -40,6 +45,7 @@ struct P2PanelSections: View {
                 case let .comment(id): proxy.scrollTo("row-c-" + id)
                 case let .field(i): proxy.scrollTo("row-f-\(i)")
                 case let .flow(id): proxy.scrollTo("row-flow-" + id)
+                case .body: break
                 }
             }
             .onChange(of: model.composerOpen) { _, open in if open { withAnimation { proxy.scrollTo("composer") } } }
@@ -50,56 +56,61 @@ struct P2PanelSections: View {
         .environment(\.markdownLinkAction, MarkdownLinkAction { [model] url in
             model.onLink?(url, model.panelPath ?? "") ?? false
         })
+        .onAppear { model.panelLiveBody = live }
+        .onChange(of: live) { _, l in model.panelLiveBody = l }
+    }
+
+    static func fieldIndex(_ cur: P2PanelRow?) -> Int? {
+        if case let .field(i)? = cur { return i }
+        return nil
     }
 
     // MARK: header
 
     private var header: some View {
         let st = model.registry.status(row.status)
-        return VStack(alignment: .leading, spacing: 7) {
-            HStack(spacing: 8) {
-                P2TypeIcon(type: row.type, registry: model.registry, size: 13)
-                if !row.key.isEmpty {
-                    Text(row.key).font(.system(size: 11, design: .monospaced)).foregroundStyle(theme.ramp.ink3)
-                }
-                IPStatusPill(name: st?.name ?? row.status, symbol: P2StatusIcon.symbol(st?.icon ?? "", category: row.category),
-                             tone: st.map(P2ViewModel.stageTone) ?? "muted")
-                Spacer(minLength: 0)
-            }
+        return IPHeaderBlock(key: row.key,
+                             status: (st?.name ?? row.status, P2StatusIcon.symbol(st?.icon ?? "", category: row.category),
+                                      st.map(P2ViewModel.stageTone) ?? "muted"),
+                             progress: model.panelInfo.progress) {
+            P2TypeIcon(type: row.type, registry: model.registry, size: 13)
+        } title: {
             Text(row.title).font(.system(size: model.panelZoomed ? LumiType.lg : LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
                 .lineLimit(model.panelZoomed ? 4 : 3).fixedSize(horizontal: false, vertical: true)
-            if let p = model.panelInfo.progress, p.counts.total > 0 || p.counts.canceled > 0 {
-                IPProgressLine(counts: p.counts, late: p.late)
-            }
         }
     }
 
-    // MARK: properties
+    // MARK: the note body: the live editor (§11), else rendered
 
-    private func props(_ cur: P2PanelRow?) -> some View {
-        P2FlowWrap(spacing: 2) {
-            ForEach(Array(model.panelFields.enumerated()), id: \.offset) { i, f in
-                IPPropChip(label: f.label, value: f.value, focused: cur == .field(i))
-                    .contentShape(Rectangle())
-                    .onTapGesture { model.panelFieldClicked(i) }
-                    .lumiHintTarget("\(P2PanelHints.prefix(model)).field.\(i)", action: { [model] in model.panelFieldClicked(i) })
-                    .id("row-f-\(i)")
-            }
-            if model.panelHiddenFields > 0 || model.panelPropsExpanded {
-                Button { model.togglePanelProps() } label: {
-                    Text(model.panelPropsExpanded ? L("projects2.ipanel.less") : L("projects2.ipanel.more", model.panelHiddenFields))
-                        .font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)
-                        .padding(.horizontal, 6).frame(height: 22)
+    @ViewBuilder
+    private func liveBody(_ cur: P2PanelRow?) -> some View {
+        if let make = noteEditor, let path = model.panelPath {
+            let on = cur == .body && !model.panelEditing
+            make.make(PanelNoteEditorRequest(path: path, hooks: hooks(path), config: editorConfig))
+                .id(path)
+                .padding(.vertical, 4)
+                .modifier(IPBodyFocus(on: on))
+                .lumiHintTarget("\(P2PanelHints.prefix(model)).body", action: { [model] in model.beginBodyEdit() })
+        }
+    }
+
+    private func hooks(_ path: String) -> PanelEditorHooks {
+        let model = model
+        return PanelEditorHooks(
+            focused: { model.bodyEditorFocused() },
+            blurred: { model.bodyEditorBlurred() },
+            leave: { model.leaveBodyEditor() },
+            paneCommand: { cmd in
+                switch cmd {
+                case .zoom: model.setPanelZoom(!model.panelZoomed); return true
+                case .panelToggle: model.closePanel(); return true
+                case .move: model.leaveBodyEditor(); return true
+                default: return false
                 }
-                .buttonStyle(.plain)
-                .help(L("projects2.ipanel.props_help"))
-                .lumiHintTarget("\(P2PanelHints.prefix(model)).props", action: { [model] in model.togglePanelProps() })
-            }
-        }
-        .padding(.top, 10).padding(.leading, -6)
+            },
+            text: { model.panelNoteChanged($0, path: path) },
+            focusToken: model.panelEditorFocus)
     }
-
-    // MARK: the note body (tasks inside it; edited in place)
 
     @ViewBuilder
     private func noteBody(_ cur: P2PanelRow?) -> some View {
@@ -116,6 +127,11 @@ struct P2PanelSections: View {
         }
     }
 
+    static func flowID(_ cur: P2PanelRow?) -> String? {
+        if case let .flow(id)? = cur { return id }
+        return nil
+    }
+
     static func taskIndex(_ cur: P2PanelRow?) -> Int? {
         if case let .task(i)? = cur { return i }
         return nil
@@ -126,43 +142,11 @@ struct P2PanelSections: View {
     @ViewBuilder
     private func flowStrip(_ cur: P2PanelRow?) -> some View {
         if let t = model.panelTargets {
-            IPHead(L("projects2.panel.goes_to_head"))
-            P2FlowWrap(spacing: 4) {
-                ForEach(t.forward, id: \.self) { target("L", $0, cur) }
-                ForEach(t.branch, id: \.self) { target("J", $0, cur) }
-                ForEach(t.ret, id: \.self) { target("H", $0, cur, ret: true) }
-                if t.ret.isEmpty {
-                    if t.start {
-                        Text(L("projects2.flow.start")).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink3)
-                            .frame(height: 24)
-                    } else {
-                        HStack(spacing: 6) {
-                            P2Kbd("H")
-                            Text(L("projects2.panel.reopen_hint")).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink3)
-                        }
-                        .frame(height: 24)
-                    }
-                }
-            }
-            .padding(.leading, -6)
+            IPFlowStrip(targets: IPFlowTargets(forward: t.forward, branch: t.branch, ret: t.ret, start: t.start),
+                        focused: Self.flowID(cur), hintPrefix: P2PanelHints.prefix(model),
+                        label: { [model] in model.statusLabel($0) }, tone: { [model] in model.tone(ofStatus: $0) },
+                        go: { [model] in model.panelFlowClicked($0) })
         }
-    }
-
-    private func target(_ key: String, _ id: String, _ cur: P2PanelRow?, ret: Bool = false) -> some View {
-        let on = cur == .flow(id)
-        return Button { model.panelFlowClicked(id) } label: {
-            HStack(spacing: 6) {
-                P2Kbd(key)
-                Circle().fill(theme.toneIcon(model.tone(ofStatus: id))).frame(width: 6, height: 6)
-                Text((ret ? "↺ " : "") + model.statusLabel(id)).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink1)
-            }
-            .padding(.horizontal, 6).frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? theme.accent.opacity(0.10) : .clear))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .id("row-flow-" + id)
-        .lumiHintTarget("\(P2PanelHints.prefix(model)).flow.\(id)", action: { [model] in model.panelFlowClicked(id) })
     }
 
     // MARK: the timeline (§11: trail hops + comments, one rule)

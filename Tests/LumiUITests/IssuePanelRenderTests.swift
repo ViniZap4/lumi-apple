@@ -56,6 +56,96 @@ struct IssuePanelRenderTests {
     }
 }
 
+/// Owner feedback on v0.4.1: the issue panel's body IS the note (the live
+/// editor in place) and the note-board card panel is the same panel with a
+/// card as its data source. PNGs: fb2-issue-live-*, fb2-card-live-*.
+@Suite("Issue and card panels with the live body (offscreen)", .serialized)
+@MainActor
+struct LiveBodyPanelRenderTests {
+    /// Stands in for the app's note editor: the real editor (Live, vim)
+    /// over the note's editable window.
+    struct NoteEditor: View {
+        let hooks: PanelEditorHooks
+        let config: PanelEditorConfig
+        @State var text: String
+        var body: some View { PanelBodyEditorView(text: $text, config: config, hooks: hooks) }
+    }
+
+    static func host(_ vm: P2ViewModel, theme: LumiTheme, size: NSSize) -> NSHostingView<some View> {
+        let note = P2PanelRenderFixture.texts["Issues/LUMI-271.md"] ?? ""
+        let root = P2ProjectView(model: vm)
+            .environment(\.panelNoteEditor, PanelNoteEditorFactory { req in
+                AnyView(NoteEditor(hooks: req.hooks, config: req.config, text: P2BodyEdit.shown(note)))
+            })
+            .environment(\.theme, theme.tokens)
+            .environment(\.colorScheme, theme.tokens.isDark ? .dark : .light)
+            .environment(\.lumiMotionPolicy, .reduced)
+            .frame(width: size.width, height: size.height)
+        let h = NSHostingView(rootView: root)
+        h.appearance = NSAppearance(named: theme.tokens.isDark ? .darkAqua : .aqua)
+        h.frame = NSRect(origin: .zero, size: size)
+        let win = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless], backing: .buffered, defer: false)
+        win.isReleasedWhenClosed = false
+        win.contentView = h
+        P2FlowRenderTests.windows.append(win)
+        return h
+    }
+
+    @Test("the issue panel: header, chips and daqui vai para above, the note's editor, the timeline below", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func issue(theme: LumiTheme) async throws {
+        let cfg = P2Config.parseYAML(P2PanelRenderFixture.yaml)
+        let mem = MemoryProjectBackend(texts: P2PanelRenderFixture.texts, today: "2026-12-08")
+        mem.p2 = cfg
+        let vm = P2ViewModel(memory: mem, scope: "Projetos/mac.md", config: cfg)
+        vm.commentAuthor = "vinizap"
+        await vm.reload()
+        vm.setView(.board)
+        vm.click("Issues/LUMI-271.md")
+        let tag = theme.tokens.isDark ? "dark" : "light"
+        let h = Self.host(vm, theme: theme, size: NSSize(width: 1280, height: 900))
+        P2ProjectRenderTests.settle(h)
+        vm.handleKey("<Tab>")
+        for _ in 0..<100 where vm.panelInfo.tasks.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
+        P2ProjectRenderTests.settle(h)
+        #expect(vm.panelLiveBody)
+        #expect(vm.panelRows.contains(.body) && !vm.panelRows.contains(.task(0)))
+        vm.handleKey("J")
+        #expect(vm.panelCurrentRow == .body)
+        try await Task.sleep(for: .milliseconds(200))
+        P2ProjectRenderTests.settle(h)
+        P2ProjectRenderTests.settle(h)
+        try P2ProjectRenderTests.png(h, "fb2-issue-live-\(tag)")
+        // full screen (Ctrl-w z): the same panel at the reading measure
+        vm.setPanelZoom(true)
+        try await Task.sleep(for: .milliseconds(200))
+        P2ProjectRenderTests.settle(h)
+        P2ProjectRenderTests.settle(h)
+        try P2ProjectRenderTests.png(h, "fb2-issue-live-zoom-\(tag)")
+    }
+
+    @Test("the card panel is the issue panel: lane pill, chips, daqui vai para, the description's editor, a field edited in place", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func card(theme: LumiTheme) async throws {
+        let m = KanbanBoardModel(doc: MemoryLiveText(CardPanelFixture.board))
+        m.todayProvider = { "2026-12-08" }
+        m.notes = CardPanelFixture.notes
+        let vm = try #require(m.lanes.first?.cards.first)
+        m.openDetail(vm)
+        let tag = theme.tokens.isDark ? "dark" : "light"
+        let w = KanbanCardDetail.width(board: 1280)
+        _ = m.handleKey(StructuredKey("J"))
+        #expect(m.detailCurrentRow == .body)
+        try PanesRenderTests.render(KanbanCardDetail(model: m, vm: vm, today: "2026-12-08").padding(10),
+                                    size: CGSize(width: w + 20, height: 900), theme: theme, name: "fb2-card-live-\(tag)")
+        m.editCardField(m.detailCard ?? vm, "due")
+        #expect(m.detailAsk == .field("due"))
+        try PanesRenderTests.render(KanbanCardDetail(model: m, vm: m.detailCard ?? vm, today: "2026-12-08").padding(10),
+                                    size: CGSize(width: w + 20, height: 900), theme: theme, name: "fb2-card-field-\(tag)")
+        m.detailAsk = nil
+        try PanesRenderTests.render(KanbanBoardView(model: m, title: "Quadro", motion: false), size: CGSize(width: 1280, height: 760),
+                                    theme: theme, name: "fb2-card-board-\(tag)")
+    }
+}
+
 enum CardPanelFixture {
     static let board = """
     ---

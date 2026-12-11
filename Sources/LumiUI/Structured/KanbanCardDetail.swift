@@ -2,13 +2,15 @@ import SwiftUI
 import LumiKit
 
 /// The card panel (SPEC-QUADRO-VIVO §11, second shape: a card without its
-/// own note). Same chrome, header, chips and body as the issue panel
-/// (`IssuePanelKit`): the card's text is rendered with its tasks as rows in
-/// place (no raw markdown, no second task list), the description edits in
-/// place (`e` / `i`), then "Notas de apoio" (open, link an existing note,
-/// create a new linked note) and the actions ("Promover a nota" with a
-/// preview). Every committed field is ONE card op planned against the
-/// current text and applied as one `lumi:op` transaction (one undo step).
+/// own note). It is the issue panel with a card as its data source
+/// (`IssuePanelScaffold`): the same header (kind icon, the lane as the
+/// status pill, title edited in place, progress), the same compact
+/// property chips (`Enter` / a click edits one in place, empty ones fold
+/// behind "+N"), "Daqui vai para" (the lane's `lumi-flow` targets), the
+/// description as the live editor (the app's editor, `Esc` hands the keys
+/// back), then "Notas de apoio", the actions and the card's activity.
+/// Every committed field is ONE card op planned against the current text
+/// and applied as one `lumi:op` transaction (one undo step).
 struct KanbanCardDetail: View {
     /// The issue panel's width (SPEC-NAVEGACAO §4.2) for a board this wide.
     static func width(board w: CGFloat) -> CGFloat {
@@ -20,11 +22,15 @@ struct KanbanCardDetail: View {
     let vm: KanbanBoardModel.CardVM
     let today: String
     @Environment(\.theme) private var theme
+    @Environment(\.panelEditorConfig) private var editorConfig
+    @Environment(\.panelNoteEditor) private var noteEditor
 
     @State private var title = ""
+    /// The description as the editor holds it (committed when the editor
+    /// gives the keyboard back: one `card.edit`).
     @State private var body_ = ""
-    @State private var editingBody = false
     @State private var time = ""
+    @State private var dueText = ""
     @State private var estimate = ""
     @State private var remindTime = ""
     @State private var customRule = ""
@@ -32,42 +38,58 @@ struct KanbanCardDetail: View {
     @State private var newAssignee = ""
     @State private var confirmDelete = false
     @State private var pickDue = false
-    /// Hora, Lembrete, Repetir and Estimativa without a value fold behind "+N".
-    @State private var moreFields = false
     @State private var linkQuery = ""
     @State private var newNoteTitle = ""
+    /// A link-only card's note text (its comments in the activity).
+    @State private var linkedText = ""
     @FocusState private var field: Field?
 
-    enum Field: Hashable { case title, body, time, estimate, tag, assignee, remindTime, rule, link, create }
+    enum Field: Hashable { case title, due, time, estimate, tag, assignee, remindTime, rule, link, create }
 
     /// The live card (its key changes with every edit; the model follows it).
     private var cur: KanbanBoardModel.CardVM { model.detailCard ?? vm }
     private var meta: KanbanCardMeta { cur.meta }
     private var editable: Bool { model.isEditable }
+    private var linkedPath: String? { model.linkedNote(cur).flatMap { model.supportPath($0) } }
+    /// The body is a live editor: the card's description, or a link-only
+    /// card's note when the host can mount it.
+    private var liveBody: Bool {
+        guard editable else { return false }
+        if model.linkedNote(cur) != nil { return noteEditor != nil && linkedPath != nil }
+        return true
+    }
 
     var body: some View {
-        let tasks = model.panelTasks(cur)
+        let row = model.detailCurrentRow
         IPChrome(focused: model.detailFocused) {
             topBar
             ScrollViewReader { proxy in
-                ScrollView {
-                    VStack(alignment: .leading, spacing: 0) {
-                        header(tasks)
-                        properties.padding(.top, 12)
-                        Rectangle().fill(theme.ramp.hairlineSoft).frame(height: 1).padding(.vertical, 12)
-                        description(tasks)
-                        supportNotes
-                        stamps
-                        actions
-                    }
-                    .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 14)
+                IPPanelLayout(zoomed: false, liveBody: liveBody) {
+                    header
+                    IPChips(fields: model.cardFields(cur), focused: fieldIndex(row), hidden: model.cardHiddenFields(cur),
+                            expanded: model.detailPropsExpanded,
+                            tap: { [model, cur] i in
+                                let f = model.cardFields(cur)
+                                if f.indices.contains(i) { model.editCardField(cur, f[i].key) }
+                            },
+                            toggle: { [model] in model.toggleCardProps() })
+                        .padding(.top, 10)
+                    fieldEditor
+                    flowStrip(row)
+                } content: {
+                    description(row)
+                } footer: {
+                    supportNotes
+                    actions
+                    activity
                 }
                 .onChange(of: model.detailRow) { _, _ in
                     switch model.detailCurrentRow {
                     case let .task(i)?: proxy.scrollTo("row-task-\(i)")
                     case let .note(t)?: proxy.scrollTo("row-note-" + t)
                     case let .action(a)?: proxy.scrollTo("row-act-" + a)
-                    case nil: break
+                    case let .flow(t)?: proxy.scrollTo("row-flow-" + t)
+                    case .field?, .body?, nil: break
                     }
                 }
             }
@@ -76,12 +98,15 @@ struct KanbanCardDetail: View {
         .onAppear(perform: load)
         .onChange(of: meta) { _, _ in load(keepFocused: true) }
         .onChange(of: field) { old, _ in commit(old) }
-        .onChange(of: model.detailEditRequest) { _, _ in startEditing() }
         .onChange(of: model.detailAsk) { _, a in
-            if a == .link { linkQuery = ""; field = .link } else if a == .create { newNoteTitle = ""; field = .create }
+            switch a {
+            case .link?: linkQuery = ""; field = .link
+            case .create?: newNoteTitle = ""; field = .create
+            case let .field(k)?: load(keepFocused: false); field = Self.focusField(k)
+            default: break
+            }
         }
         .onKeyPress(.escape) {
-            if editingBody { editingBody = false; body_ = meta.body; field = nil; return .handled }
             if model.detailAsk != nil { model.detailAsk = nil; field = nil; return .handled }
             if field != nil { field = nil; return .handled }
             model.closeDetail()
@@ -91,158 +116,317 @@ struct KanbanCardDetail: View {
         .accessibilityLabel(L("board.cardpanel.title"))
     }
 
-    // MARK: - Header
+    static func focusField(_ key: String) -> Field? {
+        switch key {
+        case "due": return .due
+        case "time": return .time
+        case "remind": return .remindTime
+        case "recurrence": return .rule
+        case "labels": return .tag
+        case "assignee": return .assignee
+        case "est": return .estimate
+        default: return nil
+        }
+    }
+
+    private func fieldIndex(_ row: CardPanelRow?) -> Int? {
+        guard case let .field(k)? = row else { return nil }
+        return model.cardFields(cur).firstIndex { $0.key == k }
+    }
+
+    // MARK: - Header (the issue panel's)
 
     private var topBar: some View {
         HStack(spacing: 6) {
             Text(L("projects2.ipanel.kind_card")).font(.system(size: 11))
                 .foregroundStyle(theme.ramp.ink3)
-            if model.lanes.indices.contains(cur.card.lane) {
-                Text("· " + model.lanes[cur.card.lane].lane.title)
-                    .font(.system(size: 11)).foregroundStyle(theme.ramp.ink3).lineLimit(1)
-            }
             Spacer(minLength: 4)
             // Always offered, box shown or not (owner decision 2026-12-03).
             IPBarButton(symbol: cur.card.checked ? "arrow.uturn.backward.circle" : "checkmark.circle",
                         help: cur.card.checked ? L("board.card.reopen_help") : L("board.card.complete_help")) { model.toggleDone(cur) }
+            if let p = linkedPath {
+                IPBarButton(symbol: "arrow.up.forward.square", help: L("board.cardpanel.open_linked")) { model.onOpenNote?(p, false) }
+            }
             IPBarButton(symbol: "xmark", help: L("board.close_esc"), size: 10) { model.closeDetail() }
         }
         .padding(.leading, 14).padding(.trailing, 8).padding(.top, 8)
     }
 
-    private func header(_ tasks: [P2PanelTask]) -> some View {
-        VStack(alignment: .leading, spacing: 7) {
+    /// The lane as the status: its stage's icon and tone with a flow,
+    /// else done / open.
+    private var status: (name: String, symbol: String, tone: String) {
+        let lane = model.lanes.indices.contains(cur.card.lane) ? model.lanes[cur.card.lane].lane.title : ""
+        if model.flow != nil, let st = model.flowStages.first(where: { $0.id == lane }) {
+            return (lane, P2StatusIcon.symbol(st.icon, category: st.category), model.flowTone(lane))
+        }
+        return cur.card.checked ? (lane, "checkmark.circle.fill", "success") : (lane, "circle", "muted")
+    }
+
+    private var header: some View {
+        IPHeaderBlock(status: status, progress: model.cardProgress(cur)) {
+            KindIconView(linkedPath.map { LumiIcon.forPath($0) } ?? .issueTask,
+                         tone: linkedPath == nil ? LumiIcon.issueTask.tone : "ink", size: 13)
+        } title: {
             if let target = model.linkedNote(cur) {
                 // LUMI-235: the linked note's title, not the raw link
-                HStack(spacing: 7) {
-                    KindIconView(model.supportPath(target).map { LumiIcon.forPath($0) } ?? .note, tone: "ink", size: 13)
-                    Text(noteTitle(target, model.supportPath(target)))
-                        .font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1).lineLimit(3)
-                }
+                Text(noteTitle(target, linkedPath))
+                    .font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1).lineLimit(3)
             } else {
-            TextField(L("board.card.title"), text: $title, axis: .vertical)
-                .textFieldStyle(.plain)
-                .font(.system(size: LumiType.md, weight: .semibold))
-                .foregroundStyle(theme.ramp.ink1)
-                .lineLimit(1...4)
-                .focused($field, equals: .title)
-                .onSubmit { commit(.title) }
-                .disabled(!editable)
-            }
-            if let p = model.cardProgress(cur) {
-                IPProgressLine(counts: p.counts, late: p.late)
+                TextField(L("board.card.title"), text: $title, axis: .vertical)
+                    .textFieldStyle(.plain)
+                    .font(.system(size: LumiType.md, weight: .semibold))
+                    .foregroundStyle(theme.ramp.ink1)
+                    .lineLimit(1...4)
+                    .focused($field, equals: .title)
+                    .onSubmit { commit(.title) }
+                    .disabled(!editable)
             }
         }
     }
 
-    // MARK: - Properties (compact, localized, dates as chips)
+    @ViewBuilder
+    private func flowStrip(_ row: CardPanelRow?) -> some View {
+        if model.canMoveCards, let t = model.cardFlowTargets(cur), !(t.forward + t.branch + t.ret).isEmpty || t.start {
+            let on: String? = { if case let .flow(id)? = row { return id }; return nil }()
+            IPFlowStrip(targets: IPFlowTargets(forward: t.forward, branch: t.branch, ret: t.ret, start: t.start),
+                        focused: on, label: { $0 },
+                        tone: { [model] id in model.flow != nil ? model.flowTone(id) : "muted" },
+                        go: { [model, cur] id in model.moveCardToStage(cur, id) })
+        }
+    }
 
-    private var properties: some View {
-        Grid(alignment: .leadingFirstTextBaseline, horizontalSpacing: 12, verticalSpacing: 8) {
-            GridRow {
-                label(L("board.card.due"))
-                HStack(spacing: 6) {
-                    if let due = meta.due {
-                        dateMenu(IPDateChip(chip: PanelDateChip(field: "due", value: due,
-                                                                late: KanbanCardMeta.dueLevel(due, today: today) == .overdue && !cur.card.checked),
-                                            today: today)) {
-                            quickDue
-                            Divider()
-                            Button(L("board.cardpanel.remove_date")) { setDue(nil) }
+    // MARK: - A property edited in place (Enter on its chip)
+
+    @ViewBuilder
+    private var fieldEditor: some View {
+        if case let .field(key)? = model.detailAsk {
+            VStack(alignment: .leading, spacing: 6) {
+                switch key {
+                case "due": dueEditor
+                case "time": textEditorRow($time, "14:00", .time, width: 64)
+                case "remind": reminderRow
+                case "recurrence": recurrenceRow
+                case "priority": priorityEditor
+                case "labels":
+                    tokenList(meta.tags, prefix: "#", draft: $newTag, field: .tag, placeholder: L("board.card.new_tag")) { t in
+                        model.setMeta(cur, KanbanMetaChange(removeTags: [t]))
+                    }
+                case "assignee":
+                    tokenList(meta.assignees, prefix: "@", draft: $newAssignee, field: .assignee, placeholder: L("board.card.user")) { u in
+                        model.setMeta(cur, KanbanMetaChange(removeAssignees: [u]))
+                    }
+                case "est": textEditorRow($estimate, L("board.card.points_placeholder"), .estimate, width: 64)
+                default: EmptyView()
+                }
+                Text(L("board.cardpanel.field_hint")).font(.system(size: 10.5)).foregroundStyle(theme.ramp.ink3)
+            }
+            .padding(.top, 8)
+            .transition(.opacity)
+        }
+    }
+
+    private var dueEditor: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            textEditorRow($dueText, L("board.cardpanel.due_placeholder"), .due, width: 200)
+            HStack(spacing: 6) {
+                quickButton(L("board.due.today_button")) { setDue(today) }
+                quickButton(L("board.card.tomorrow")) { setDue(CardFieldInput.day("+1", today: today) ?? today) }
+                quickButton(L("board.cardpanel.next_week")) { setDue(CardFieldInput.day("+7", today: today) ?? today) }
+                dateMenu(addChip(L("board.cardpanel.pick_date"))) { Button(L("board.cardpanel.pick_date")) { pickDue = true } }
+                if meta.due != nil { quickButton(L("board.cardpanel.remove_date")) { setDue(nil) } }
+            }
+        }
+    }
+
+    private var priorityEditor: some View {
+        HStack(spacing: 6) {
+            ForEach([("0", "—", ""), ("1", "P1", "p1"), ("2", "P2", "p2"), ("3", "P3", "p3")], id: \.0) { k, label, v in
+                let on = (meta.priority ?? "") == v
+                Button {
+                    model.detailAsk = nil
+                    model.setMeta(cur, KanbanMetaChange(priority: .some(v.isEmpty ? nil : v)))
+                } label: {
+                    HStack(spacing: 4) {
+                        P2Kbd(k)
+                        Text(label).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
+                            .foregroundStyle(on ? theme.accent : theme.ramp.ink1)
+                    }
+                    .padding(.horizontal, 5).frame(height: 22)
+                    .background(RoundedRectangle(cornerRadius: 6).fill(on ? theme.accent.opacity(0.10) : .clear))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+    }
+
+    private func quickButton(_ s: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: { action(); model.detailAsk = nil }) {
+            Text(s).font(.system(size: 11)).foregroundStyle(theme.ramp.ink2)
+                .padding(.horizontal, 6).frame(height: 20)
+                .background(RoundedRectangle(cornerRadius: 5).fill(theme.ramp.surface3))
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func textEditorRow(_ text: Binding<String>, _ placeholder: String, _ f: Field, width: CGFloat) -> some View {
+        TextField(placeholder, text: text)
+            .textFieldStyle(.plain).font(.system(size: 11.5, design: .monospaced))
+            .frame(width: width)
+            .padding(.horizontal, 6).frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 5).fill(theme.ramp.surface3))
+            .overlay(RoundedRectangle(cornerRadius: 5).strokeBorder(field == f ? theme.accent.opacity(0.5) : .clear, lineWidth: 1))
+            .focused($field, equals: f)
+            .onSubmit { commit(f); model.detailAsk = nil; field = nil }
+    }
+
+    // MARK: - The description: the live editor (§11)
+
+    @ViewBuilder
+    private func description(_ row: CardPanelRow?) -> some View {
+        let on = row == .body && !model.detailEditing && model.detailFocused
+        if let target = model.linkedNote(cur) {
+            linkedBody(target, on: on || row == .note(target))
+        } else if editable {
+            PanelBodyEditorView(text: $body_, config: editorConfig, hooks: bodyHooks)
+                .frame(minHeight: 120)
+                .padding(.vertical, 4)
+                .modifier(IPBodyFocus(on: on))
+                .overlay(alignment: .topLeading) {
+                    if body_.isEmpty, !model.detailEditing {
+                        Text(L("board.cardpanel.no_description")).font(.system(size: LumiType.sm)).foregroundStyle(theme.ramp.ink3)
+                            .padding(.horizontal, 14).padding(.vertical, 10).allowsHitTesting(false)
+                    }
+                }
+        } else {
+            let tasks = model.panelTasks(cur)
+            IPBody(segments: model.panelSegments(cur, tasks: tasks), tasks: tasks, today: today, focusedTask: Self.taskIndex(row),
+                   editable: model.canMoveCards, hintPrefix: nil, emptyText: L("board.cardpanel.no_description"),
+                   cycle: { [model, cur] i in model.panelRowClicked(.task(i)); model.setCardTask(cur, i, .cycle) },
+                   pick: { [model, cur] i, ch in model.panelRowClicked(.task(i)); model.setCardTask(cur, i, ch) },
+                   focus: { [model] i in model.panelRowClicked(.task(i)) })
+        }
+    }
+
+    static func taskIndex(_ row: CardPanelRow?) -> Int? {
+        if case let .task(i)? = row { return i }
+        return nil
+    }
+
+    private var bodyHooks: PanelEditorHooks {
+        let model = model
+        return PanelEditorHooks(
+            focused: { model.panelRowClicked(.body); model.detailEditing = true },
+            blurred: { commitBody(); model.detailEditing = false },
+            leave: { commitBody(); model.leaveCardBody() },
+            paneCommand: { cmd in
+                switch cmd {
+                case .panelToggle: commitBody(); model.closeDetail(); return true
+                case .move: commitBody(); model.leaveCardBody(); return true
+                default: return false
+                }
+            },
+            text: { _ in },
+            focusToken: model.detailEditRequest)
+    }
+
+    /// One `card.edit` of the description when the editor lets go.
+    private func commitBody() {
+        guard editable, body_ != meta.body else { return }
+        model.setBody(cur, body_)
+    }
+
+    /// A card that is only a link / embed: the panel shows that note —
+    /// its live editor when the host can mount it, else rendered (LUMI-235).
+    @ViewBuilder
+    private func linkedBody(_ target: String, on: Bool) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                Text(L("board.cardpanel.linked")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.ramp.ink3)
+                Spacer(minLength: 0)
+                if on { P2Kbd("↵") }
+                if let path = linkedPath {
+                    Button(L("board.cardpanel.open_linked")) { model.onOpenNote?(path, false) }
+                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.accent)
+                        .help(L("board.cardpanel.open_linked") + " (⏎)")
+                }
+            }
+            .padding(.horizontal, 12)
+            if liveBody, let make = noteEditor, let path = linkedPath {
+                make.make(PanelNoteEditorRequest(path: path, hooks: linkedHooks(path), config: editorConfig))
+                    .id(path)
+                    .modifier(IPBodyFocus(on: false))
+            } else {
+                ScrollView {
+                    // the note's body (its `# Title` is the panel's title above)
+                    MarkdownView(ProseCache.shared.document("![[" + target + "]]"))
+                        .environment(\.markdownScale, 0.94)
+                        .environment(\.markdownHeadingsCompact, true)
+                        .environment(\.markdownStagger, false)
+                        .environment(\.markdownLite, false)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 12)
+                }
+            }
+        }
+    }
+
+    private func linkedHooks(_ path: String) -> PanelEditorHooks {
+        let model = model
+        return PanelEditorHooks(
+            focused: { model.detailEditing = true },
+            blurred: { model.detailEditing = false },
+            leave: { model.leaveCardBody() },
+            paneCommand: { cmd in
+                switch cmd {
+                case .panelToggle: model.closeDetail(); return true
+                case .move: model.leaveCardBody(); return true
+                default: return false
+                }
+            },
+            text: { linkedText = $0 },
+            focusToken: model.detailEditRequest)
+    }
+
+    // MARK: - Activity (the card's stamps; a linked note's comments)
+
+    @ViewBuilder
+    private var activity: some View {
+        let ramp = theme.ramp
+        let comments = linkedText.isEmpty ? [] : QVComments.parse(linkedText).comments.filter { !$0.malformed }
+        IPHead(L("projects2.panel.activity"))
+        VStack(alignment: .leading, spacing: 0) {
+            if let c = meta.created {
+                P2TimelineRow(marker: .dot(theme.toneIcon("muted"))) {
+                    Text(L("board.card.created", KanbanCardMeta.dueLabel(c, today: today)))
+                        .font(.system(size: 11.5)).foregroundStyle(ramp.ink2).padding(.vertical, 5)
+                }
+            }
+            if let d = meta.done {
+                P2TimelineRow(marker: .dot(theme.toneIcon("success"))) {
+                    Text(L("board.card.done", KanbanCardMeta.dueLabel(d, today: today)))
+                        .font(.system(size: 11.5)).foregroundStyle(ramp.ink2).padding(.vertical, 5)
+                }
+            }
+            ForEach(comments, id: \.id) { c in
+                P2TimelineRow(marker: .avatar(c.author, agent: c.agent, size: 20)) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            Text("@" + c.author).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
+                            Text("· " + P2CommentTime.relative(c.at)).font(.system(size: 11.5)).foregroundStyle(ramp.ink3)
                         }
-                    } else {
-                        dateMenu(addChip(L("board.cardpanel.add_due"))) { quickDue }
+                        CompactProse(text: c.body, scale: 0.88)
+                            .frame(maxWidth: .infinity, alignment: .leading)
                     }
+                    .padding(.vertical, 4)
                 }
             }
-            if show(.time) { GridRow {
-                label(L("board.card.time"))
-                HStack(spacing: 6) {
-                    TextField("14:00", text: $time)
-                        .textFieldStyle(.plain).font(.system(size: 11.5, design: .monospaced))
-                        .frame(width: 52)
-                        .padding(.horizontal, 5).frame(height: 20)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(theme.ramp.surface3))
-                        .focused($field, equals: .time)
-                        .onSubmit { commit(.time) }
-                    if meta.time != nil { clearButton { model.setMeta(cur, KanbanMetaChange(time: .some(nil))) } }
-                }
-            } }
-            if show(.remindTime) { GridRow {
-                label(L("board.card.reminder_label"))
-                reminderRow
-            } }
-            if show(.rule) { GridRow {
-                label(L("board.card.repeat"))
-                recurrenceRow
-            } }
-            GridRow {
-                label(L("board.card.priority"))
-                Picker("", selection: Binding(get: { meta.priority ?? "" }, set: { p in
-                    model.setMeta(cur, KanbanMetaChange(priority: .some(p.isEmpty ? nil : p)))
-                })) {
-                    Text("—").tag("")
-                    Text("P1").tag("p1")
-                    Text("P2").tag("p2")
-                    Text("P3").tag("p3")
-                }
-                .labelsHidden()
-                .pickerStyle(.segmented)
-                .controlSize(.small)
-                .frame(width: 180)
-            }
-            GridRow {
-                label(L("board.card.tags"))
-                tokenList(meta.tags, prefix: "#", draft: $newTag, field: .tag, placeholder: L("board.card.new_tag")) { t in
-                    model.setMeta(cur, KanbanMetaChange(removeTags: [t]))
-                }
-            }
-            GridRow {
-                label(L("board.card.people"))
-                tokenList(meta.assignees, prefix: "@", draft: $newAssignee, field: .assignee, placeholder: L("board.card.user")) { u in
-                    model.setMeta(cur, KanbanMetaChange(removeAssignees: [u]))
-                }
-            }
-            if show(.estimate) { GridRow {
-                label(L("board.card.estimate"))
-                HStack(spacing: 6) {
-                    TextField(L("board.card.points_placeholder"), text: $estimate)
-                        .textFieldStyle(.plain).font(.system(size: 11.5, design: .monospaced))
-                        .frame(width: 52)
-                        .padding(.horizontal, 5).frame(height: 20)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(theme.ramp.surface3))
-                        .focused($field, equals: .estimate)
-                        .onSubmit { commit(.estimate) }
-                    if meta.estimate != nil { clearButton { model.setMeta(cur, KanbanMetaChange(estimate: .some(nil))) } }
-                }
-            } }
-            if folded > 0 || moreFields {
-                GridRow {
-                    Color.clear.frame(width: 1, height: 1)
-                    Button { moreFields.toggle() } label: {
-                        Text(moreFields ? L("projects2.ipanel.less") : L("projects2.ipanel.more", folded))
-                            .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(theme.accent)
-                    }
-                    .buttonStyle(.plain)
-                }
+            P2TimelineRow(marker: .dot(ramp.hairline), last: true) {
+                Text(model.linkedNote(cur) != nil ? L("board.cardpanel.comments_in_note") : L("board.cardpanel.comments_need_note"))
+                    .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).padding(.vertical, 6)
             }
         }
-        .disabled(!editable)
     }
-
-    /// Whether an optional field row shows: it has a value, or "+N" is open.
-    private func show(_ f: Field) -> Bool {
-        if moreFields || field == f { return true }
-        switch f {
-        case .time: return meta.time != nil
-        case .remindTime: return !dates.remind.isEmpty
-        case .rule: return !dates.recurrence.isEmpty
-        case .estimate: return meta.estimate != nil
-        default: return true
-        }
-    }
-
-    private var folded: Int { [Field.time, .remindTime, .rule, .estimate].filter { !show($0) }.count }
 
     @ViewBuilder
     private var quickDue: some View {
@@ -319,10 +503,7 @@ struct KanbanCardDetail: View {
         return t.isEmpty ? nil : t
     }
 
-    static var rules: [(String, String)] { [
-        ("every day", L("board.rule.every_day")), ("every weekday", L("board.rule.every_weekday")), ("every week", L("board.rule.every_week")),
-        ("every 2 weeks", L("board.rule.every_2_weeks")), ("every month", L("board.rule.every_month")), ("every year", L("board.rule.every_year")),
-    ] }
+    static var rules: [(String, String)] { CardFieldInput.rules }
 
     /// `🔁 rule` (Tasks-compatible) as a chip: common rules, or one typed.
     private var recurrenceRow: some View {
@@ -350,101 +531,10 @@ struct KanbanCardDetail: View {
     }
 
     /// Localized label of a rule ("every 2 weeks when done" → "A cada 2 semanas, após concluir").
-    static func ruleLabel(_ rule: String) -> String {
-        let lower = rule.lowercased()
-        let whenDone = lower.hasSuffix("when done")
-        let base = whenDone ? String(lower.dropLast("when done".count)).trimmingCharacters(in: .whitespaces) : lower
-        let label = rules.first { $0.0 == base }?.1 ?? rule
-        return whenDone && label != rule ? label + L("board.rule.when_done") : label
-    }
+    static func ruleLabel(_ rule: String) -> String { CardFieldInput.ruleLabel(rule) }
 
     private func setRemind(_ day: String, _ time: String?) {
         model.setDate(cur, field: "remind", value: time.map { day + " " + $0 } ?? day)
-    }
-
-    // MARK: - Description: rendered, tasks in place, edit in place
-
-    private func description(_ tasks: [P2PanelTask]) -> AnyView {
-        if !editingBody, let target = model.linkedNote(cur) {
-            // a card that is only a link / embed: the panel shows that
-            // note, rendered and interactive (LUMI-235)
-            let path = model.supportPath(target)
-            return AnyView(VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    Text(L("board.cardpanel.linked")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.ramp.ink3)
-                    Spacer(minLength: 0)
-                    if model.detailCurrentRow == .note(target) { P2Kbd("↵") }
-                    if let path {
-                        Button(L("board.cardpanel.open_linked")) { model.onOpenNote?(path, false) }
-                            .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.accent)
-                            .help(L("board.cardpanel.open_linked") + " (⏎)")
-                    }
-                }
-                // the note's body (its `# Title` is the panel's title above)
-                MarkdownView(ProseCache.shared.document("![[" + target + "]]"))
-                    .environment(\.markdownScale, 0.94)
-                    .environment(\.markdownHeadingsCompact, true)
-                    .environment(\.markdownStagger, false)
-                    .environment(\.markdownLite, false)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-            })
-        }
-        if editingBody {
-            return AnyView(VStack(alignment: .leading, spacing: 6) {
-                TextEditor(text: $body_)
-                    .font(.system(size: 13, design: .monospaced))
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: 90, maxHeight: 260)
-                    .focused($field, equals: .body)
-                    .padding(6)
-                    .background(RoundedRectangle(cornerRadius: 7).fill(theme.ramp.surfaceSunk))
-                    .overlay(RoundedRectangle(cornerRadius: 7).strokeBorder(theme.accent.opacity(0.55), lineWidth: 1))
-                    .onKeyPress(.return, phases: .down) { press in
-                        // ⌘↩ saves; plain ↩ is a new line (TextEditor's own).
-                        guard press.modifiers.contains(.command) else { return .ignored }
-                        saveBody()
-                        return .handled
-                    }
-                HStack {
-                    Text(L("board.card.save_hint")).font(.caption2).foregroundStyle(theme.ramp.ink3)
-                    Spacer()
-                    Button(L("board.cancel")) { editingBody = false; body_ = meta.body }.buttonStyle(.plain)
-                        .font(.system(size: 11.5)).foregroundStyle(theme.ramp.ink3)
-                    Button(L("board.cardpanel.save")) { saveBody() }.buttonStyle(.plain)
-                        .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.accent)
-                }
-            })
-        } else {
-            var focused: Int?
-            if case let .task(i)? = model.detailCurrentRow { focused = i }
-            return AnyView(VStack(alignment: .leading, spacing: 6) {
-                IPBody(segments: model.panelSegments(cur, tasks: tasks), tasks: tasks, today: today, focusedTask: focused,
-                       editable: model.canMoveCards, hintPrefix: nil, emptyText: L("board.cardpanel.no_description"),
-                       cycle: { [model, cur] i in model.panelRowClicked(.task(i)); model.setCardTask(cur, i, .cycle) },
-                       pick: { [model, cur] i, ch in model.panelRowClicked(.task(i)); model.setCardTask(cur, i, ch) },
-                       focus: { [model] i in model.panelRowClicked(.task(i)) })
-                if editable {
-                    Button { startEditing() } label: {
-                        Label(L("board.cardpanel.edit_description"), systemImage: "square.and.pencil")
-                            .font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)
-                    }
-                    .buttonStyle(.plain)
-                }
-            })
-        }
-    }
-
-    private func startEditing() {
-        guard editable else { return }
-        body_ = meta.body
-        editingBody = true
-        DispatchQueue.main.async { field = .body }
-    }
-
-    private func saveBody() {
-        model.setBody(cur, body_)
-        editingBody = false
-        field = nil
     }
 
     // MARK: - Supporting notes (docs/briefs/issue-model.md §3.5)
@@ -564,20 +654,7 @@ struct KanbanCardDetail: View {
         model.createLinkedNote(cur, title: t)
     }
 
-    // MARK: - Stamps and actions
-
-    @ViewBuilder
-    private var stamps: some View {
-        if meta.created != nil || meta.done != nil {
-            HStack(spacing: 10) {
-                if let c = meta.created { Text(L("board.card.created", KanbanCardMeta.dueLabel(c, today: today))) }
-                if let d = meta.done { Text(L("board.card.done", KanbanCardMeta.dueLabel(d, today: today))) }
-            }
-            .font(.system(size: 11))
-            .foregroundStyle(theme.ramp.ink3)
-            .padding(.top, 12)
-        }
-    }
+    // MARK: - Actions
 
     @ViewBuilder
     private var actions: some View {
@@ -685,7 +762,8 @@ struct KanbanCardDetail: View {
     private func load(keepFocused: Bool) {
         let m = meta
         if !(keepFocused && field == .title) { title = m.title }
-        if !editingBody { body_ = m.body }
+        if !model.detailEditing { body_ = m.body }
+        if !(keepFocused && field == .due) { dueText = m.due ?? "" }
         if !(keepFocused && field == .time) { time = m.time ?? "" }
         let r = dates.remind.str
         if !(keepFocused && field == .remindTime) { remindTime = r.count > 11 ? String(r.dropFirst(11)) : "" }
@@ -699,8 +777,17 @@ struct KanbanCardDetail: View {
         switch f {
         case .title:
             model.setTitle(cur, title)
-        case .body, .link, .create:
-            break   // the description saves on ⌘↩ / Salvar; the asks act on submit
+        case .link, .create:
+            break   // the asks act on submit
+        case .due:
+            let t = dueText.trimmingCharacters(in: .whitespaces)
+            guard t != (meta.due ?? "") else { return }
+            if let day = CardFieldInput.day(t, today: today) {
+                if day != meta.due { setDue(day) }
+            } else {
+                model.flash(L("board.cardpanel.due_format"))
+                dueText = meta.due ?? ""
+            }
         case .time:
             let t = time.trimmingCharacters(in: .whitespaces)
             if t.isEmpty {

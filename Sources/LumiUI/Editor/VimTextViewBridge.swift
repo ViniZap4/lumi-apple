@@ -1153,7 +1153,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
         scheduleCursorUpdate()
-        if ok { suggest.close() }
+        if ok { suggest.close(); controller?.onBlur?() }
         return ok
     }
 
@@ -1952,6 +1952,7 @@ final class VimUIKitTextView: UITextView, EditorTextSurface {
     override func resignFirstResponder() -> Bool {
         let ok = super.resignFirstResponder()
         updateCursor()
+        if ok { controller?.onBlur?() }
         return ok
     }
 

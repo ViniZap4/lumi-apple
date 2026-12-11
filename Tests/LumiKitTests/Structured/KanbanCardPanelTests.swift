@@ -47,19 +47,26 @@ struct KanbanCardPanelTests {
         #expect(seg.contains(.task(0)) && seg.contains(.task(1)))
         #expect(m.supportNotes(vm) == ["Specs/Quadro vivo"])
         #expect(m.supportPath("Specs/Quadro vivo") == "Specs/Quadro vivo.md")
-        #expect(m.panelRows(vm) == [.task(0), .task(1), .note("Specs/Quadro vivo"), .action("link"), .action("create"), .action("promote")])
-        #expect(m.detailFocused && m.detailCurrentRow == .task(0))
+        // the issue panel's rows: properties (the lane, the due date) → daqui
+        // vai para → the description (the live editor) → notes → actions
+        #expect(m.panelRows(vm) == [.field("status"), .field("due"), .flow("Feito"), .body, .note("Specs/Quadro vivo"),
+                                    .action("link"), .action("create"), .action("promote")])
+        #expect(m.detailFocused && m.detailCurrentRow == .field("status"))
     }
 
-    @Test("j / x / Enter / p act on the row under the cursor; Tab hands the keys back to the board")
+    @Test("j / Enter / p act on the row under the cursor; Tab hands the keys back to the board")
     func keys() throws {
         let (m, doc) = try Self.model()
         var opened: [(String, Bool)] = []
         m.onOpenNote = { opened.append(($0, $1)) }
-        #expect(m.handleKey(StructuredKey("x")))
-        #expect(doc.read().contains("\t- [/] um"), Comment(rawValue: doc.read()))
-        #expect(m.detailCard != nil)
-        #expect(m.handleKey(StructuredKey("j")))
+        // J: the description; Enter goes into its editor
+        #expect(m.handleKey(StructuredKey("J")))
+        #expect(m.detailCurrentRow == .body)
+        let token = m.detailEditRequest
+        #expect(m.handleKey(StructuredKey("Enter")))
+        #expect(m.detailEditing && m.detailEditRequest == token + 1)
+        m.leaveCardBody()
+        #expect(!m.detailEditing && m.detailFocused && m.detailCurrentRow == .body)
         #expect(m.handleKey(StructuredKey("j")))
         #expect(m.detailCurrentRow == .note("Specs/Quadro vivo"))
         #expect(m.handleKey(StructuredKey("Enter")))
@@ -70,6 +77,61 @@ struct KanbanCardPanelTests {
         #expect(m.detailAsk == nil && m.detailCard != nil)
         #expect(m.handleKey(StructuredKey("Tab")))
         #expect(!m.detailFocused && m.detailCard != nil)
+        _ = doc
+    }
+
+    @Test("properties: Enter edits one in place; priority takes 1-3; z a shows the empty ones")
+    func properties() throws {
+        let (m, doc) = try Self.model()
+        let vm = try #require(m.detailCard)
+        #expect(m.cardFields(vm).map(\.key) == ["status", "due"])
+        #expect(m.cardFields(vm).map(\.label) == ["Status", "Prazo"])
+        #expect(m.cardHiddenFields(vm) == 7)
+        #expect(m.handleKey(StructuredKey("z")) && m.handleKey(StructuredKey("a")))
+        #expect(m.detailPropsExpanded && m.cardHiddenFields(vm) == 0)
+        #expect(m.cardFields(vm).map(\.key) == ["status", "due", "time", "remind", "recurrence", "priority", "assignee", "labels", "est"])
+        // to the priority chip, Enter: the in-place editor; 2 sets it
+        m.editCardField(vm, "priority")
+        #expect(m.detailAsk == .field("priority"))
+        #expect(m.handleKey(StructuredKey("2")))
+        #expect(m.detailAsk == nil)
+        #expect(doc.read().contains("p2") || m.detailCard?.meta.priority == "p2", Comment(rawValue: doc.read()))
+        // x on a property row completes the card (the issue panel's project.item.toggle)
+        let after = try #require(m.detailCard)
+        let i = try #require(m.panelRows(after).firstIndex(of: .field("due")))
+        while m.detailRow < i { #expect(m.handleKey(StructuredKey("j"))) }
+        #expect(m.handleKey(StructuredKey("x")))
+        #expect(doc.read().contains("- [x] Revisar"), Comment(rawValue: doc.read()))
+    }
+
+    @Test("daqui vai para: the lane's neighbours without a flow; a flow row moves the card and the panel follows")
+    func flow() throws {
+        let (m, doc) = try Self.model()
+        let vm = try #require(m.detailCard)
+        let t = try #require(m.cardFlowTargets(vm))
+        #expect(t.forward == ["Feito"] && t.ret.isEmpty && t.start)
+        m.moveCardToStage(vm, "Feito")
+        let feito = try #require(doc.read().range(of: "## Feito"))
+        #expect(doc.read()[feito.upperBound...].contains("Revisar"), Comment(rawValue: doc.read()))
+        let moved = try #require(m.detailCard)
+        #expect(m.cardFlowTargets(moved)?.ret == ["A fazer"])
+    }
+
+    @Test("a day typed the way people say it")
+    func dayInput() {
+        let today = "2026-12-08"
+        #expect(CardFieldInput.day("hoje", today: today) == .some("2026-12-08"))
+        #expect(CardFieldInput.day("Amanhã", today: today) == .some("2026-12-09"))
+        #expect(CardFieldInput.day("tomorrow", today: today) == .some("2026-12-09"))
+        #expect(CardFieldInput.day("+3", today: today) == .some("2026-12-11"))
+        #expect(CardFieldInput.day("2w", today: today) == .some("2026-12-22"))
+        #expect(CardFieldInput.day("24/12", today: today) == .some("2026-12-24"))
+        #expect(CardFieldInput.day("1/2/2027", today: today) == .some("2027-02-01"))
+        #expect(CardFieldInput.day("2026-12-31", today: today) == .some("2026-12-31"))
+        #expect(CardFieldInput.day("", today: today) == .some(nil))
+        #expect(CardFieldInput.day("31/2", today: today) == nil)
+        #expect(CardFieldInput.day("3", today: today) == nil)
+        #expect(CardFieldInput.day("quando der", today: today) == nil)
     }
 
     @Test("linking an existing note appends one wikilink line (once)")

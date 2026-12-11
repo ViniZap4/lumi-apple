@@ -76,6 +76,9 @@ struct P2ProjectPane: View {
         Group {
             if let model {
                 P2ProjectView(model: model, resign: { appState.resignTextResponder() })
+                    // the panel's body is the note's own editor (SPEC-QUADRO-VIVO §11)
+                    .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: leaf))
+                    .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: leaf))
             } else {
                 NoteSkeleton()
             }

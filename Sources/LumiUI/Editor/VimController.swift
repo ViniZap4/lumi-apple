@@ -159,6 +159,12 @@ public final class VimController {
     @ObservationIgnored public var onPaneCommand: ((PaneCommand) -> Bool)?
     /// The text view became first responder (click, pane move).
     @ObservationIgnored public var onFocus: (() -> Void)?
+    /// The text view gave the keyboard up (a click elsewhere, a resign).
+    @ObservationIgnored public var onBlur: (() -> Void)?
+    /// `Esc` in idle normal mode (vim has nothing to cancel): a host that
+    /// embeds the editor (the issue panel's body) takes the keyboard back.
+    /// True = handled. nil → `Esc` keeps its vim meaning.
+    @ObservationIgnored public var onIdleEscape: (() -> Bool)?
     /// Asked when the freshly mounted text view would take the keyboard
     /// by itself; false leaves focus where it is (`EditorAutoFocus`).
     /// nil → it always does (a lone editor).
@@ -278,6 +284,9 @@ public final class VimController {
                 }
                 if moved || !passIfUnhandled { return }
             }
+        }
+        if input == .escape, let onIdleEscape, state.mode == .normal, EditorPaneKeys.isIdle(state), onIdleEscape() {
+            return
         }
         if input == .return, let onFollowLink, state.mode == .normal, EditorPaneKeys.isIdle(state),
            let link = linkUnderCursor, onFollowLink(link) {
