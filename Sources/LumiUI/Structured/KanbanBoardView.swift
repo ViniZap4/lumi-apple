@@ -638,6 +638,16 @@ public struct KanbanBoardView: View {
         DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.space))
             .onChanged { v in
                 if model.drag == nil {
+                    #if canImport(AppKit)
+                    // A press on a note link in a card drags the link, not
+                    // the card (SPEC-NAVEGACAO §5.6); the card drag waits
+                    // for the next press.
+                    if !dragRejected, links?.dragPath() != nil {
+                        dragRejected = true
+                        links?.beginDrag(ended: { dragRejected = false })
+                        return
+                    }
+                    #endif
                     guard !dragRejected, model.canDrag(), var d = model.dragTarget(at: v.startLocation) else {
                         dragRejected = true
                         return

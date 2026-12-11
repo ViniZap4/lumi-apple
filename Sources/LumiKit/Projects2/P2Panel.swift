@@ -53,6 +53,14 @@ public struct P2PanelField: Equatable, Sendable {
         self.value = value
         self.primary = primary
     }
+
+    /// A property outside the built-in fields (its key is its label).
+    public init(key: String, label: String, value: String, primary: Bool) {
+        self.key = key
+        self.label = label
+        self.value = value
+        self.primary = primary
+    }
 }
 
 extension P2ViewModel {
@@ -85,6 +93,8 @@ extension P2ViewModel {
         panelText = ""
         panelInfo = P2PanelInfo()
         panelInBody = false
+        panelMeta = nil
+        propEdit = nil
         if mode == .composer || mode == .bodyEdit { mode = .normal }
         composerFocused = false
         composerOpen = false
@@ -184,6 +194,8 @@ extension P2ViewModel {
         if let old = panelPath, composerOpen { drafts[old] = composerText }
         panelPath = path
         panelEditing = false
+        panelMeta = nil
+        propEdit = nil
         panelBody = ""
         panelText = ""
         panelInfo = P2PanelInfo()
@@ -224,6 +236,10 @@ extension P2ViewModel {
         if let c = r.cycle { f.append(P2PanelField(key: "cycle", value: cycleTitle(c), primary: false)) }
         if let rel = r.release { f.append(P2PanelField(key: "release", value: releaseTitle(rel), primary: false)) }
         if !r.labels.isEmpty { f.append(P2PanelField(key: "labels", value: r.labels.map { "#" + $0 }.joined(separator: " "), primary: false)) }
+        // the note's other properties, in file order (SPEC-PROPRIEDADES §7)
+        for p in panelPropRows where !p.builtin {
+            f.append(P2PanelField(key: p.key, label: p.label, value: PropDisplay.text(p, notes: []), primary: false))
+        }
         return f
     }
 

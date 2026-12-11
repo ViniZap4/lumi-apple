@@ -23,6 +23,10 @@ extension AppState {
                 let all = LumiTheme.allCases
                 if let i = all.firstIndex(of: theme) { theme = all[(i + 1) % all.count] }
             }),
+            // "Propriedades da issue": rail (default) / top, per device.
+            SettingsExtraRow(id: "x.issue-props", section: "appearance", cycle: { [unowned self] in
+                preferences.issueProps = IssuePropsPlacement(stored: preferences.issueProps).next.rawValue
+            }),
             SettingsExtraRow(id: "x.calendar", section: "privacy"),
             SettingsExtraRow(id: "x.ai.inapp", section: "ai"),
             SettingsExtraRow(id: "x.ai.agents", section: "ai"),

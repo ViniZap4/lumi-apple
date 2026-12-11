@@ -1282,13 +1282,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove account %@ from this device"
+            "value" : "Remove %@ from this Mac"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remover a conta %@ deste aparelho"
+            "value" : "Remover %@ deste Mac"
+          }
+        }
+      }
+    },
+    "palette.cmd.remove_account_device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@ from this device"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover %@ deste aparelho"
           }
         }
       }
@@ -1384,7 +1401,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign out %@"
+            "value" : "Sign out of %@"
           }
         },
         "pt-BR" : {
@@ -1401,13 +1418,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign out %@ on this Mac (app + Terminal)"
+            "value" : "Sign out of %@ on this Mac"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sair de %@ neste Mac (app + Terminal)"
+            "value" : "Sair de %@ neste Mac"
+          }
+        }
+      }
+    },
+    "palette.cmd.sign_out_mac_scope" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app and Terminal"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "app e Terminal"
           }
         }
       }

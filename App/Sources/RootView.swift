@@ -458,7 +458,7 @@ private struct OfflinePrompts: ViewModifier {
             ) { prompt in
                 switch prompt.kind {
                 case .signOut:
-                    Button(L("account.sign_out.confirm")) { Task { await appState.performSignOut(prompt.key) } }
+                    Button(L("account.sign_out.confirm", appState.accountDisplay(prompt.key))) { Task { await appState.performSignOut(prompt.key) } }
                 case .remove:
                     Button(L("account.remove.export")) {
                         Task { await appState.performRemoveAccount(prompt.key, export: true) }
@@ -471,7 +471,7 @@ private struct OfflinePrompts: ViewModifier {
             } message: { prompt in
                 switch prompt.kind {
                 case .signOut:
-                    Text(L("account.sign_out.pending", prompt.pending, prompt.key.description))
+                    Text(L("account.sign_out.pending", prompt.pending, appState.accountDisplay(prompt.key)))
                 case .remove:
                     Text(L("account.remove.pending", prompt.pending))
                 }
@@ -501,7 +501,13 @@ private struct OfflinePrompts: ViewModifier {
 
     private var accountTitle: String {
         switch appState.accountActionPrompt?.kind {
-        case .remove: return L("account.remove.title")
+        case .remove:
+            let who = appState.accountActionPrompt.map { appState.accountDisplay($0.key) } ?? ""
+            #if os(macOS)
+            return L("account.remove.title", who)
+            #else
+            return L("account.remove.title_device", who)
+            #endif
         default: return L("account.sign_out.title")
         }
     }

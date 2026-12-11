@@ -41,14 +41,14 @@ extension AppState {
         #endif
     }
 
-    /// "Sair neste Mac": this session and every session linked to it end;
+    /// "Sair de @user neste Mac": this session and every session linked to it end;
     /// the TUI drops its own token too.
     func requestSignOutEverywhere(_ key: AccountKey) {
         Task {
             if remoteVaultsStore.replicaAccount == key { remoteVaultsStore.destroyOpenSession() }
             await accounts.signOutEverywhereOnThisMac(key)
             await accountsChanged()
-            showToast(L("account.signed_out_mac", key.description), tone: .info)
+            showToast(L("account.signed_out_mac", accountDisplay(key)), tone: .info)
         }
     }
 

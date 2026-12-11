@@ -78,7 +78,7 @@ struct SettingsSheet: View {
         }
         .confirmationDialog(L("settings.screen.sign_out_which"), isPresented: $pickSignOut) {
             ForEach(signedIn, id: \.key) { acc in
-                Button(acc.key.description, role: .destructive) {
+                Button(L("palette.cmd.sign_out", appState.accountDisplay(acc.key)), role: .destructive) {
                     dismiss()
                     appState.requestSignOut(acc.key)
                 }
@@ -514,12 +514,13 @@ private struct ExtraRowCard: View {
 
     private var focused: Bool { model.focus == .options && model.optionIndex == index }
     /// Rows `l` / Enter change in place (no panel to enter).
-    static let toggles: Set<String> = ["x.theme"]
+    static let toggles: Set<String> = ["x.theme", "x.issue-props"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             switch id {
             case "x.theme": ThemeRow()
+            case "x.issue-props": IssuePropsRow()
             case "x.calendar": CalendarSettingsView()
             case "x.ai.inapp": InAppAISettingsSection()
             case "x.ai.agents": AIAgentsSettingsView()
@@ -679,6 +680,18 @@ private struct ThemeRow: View {
             .pickerStyle(.menu)
         }
         .settingsCard()
+    }
+}
+
+/// "Propriedades da issue" (the LumiUI row over the per-device preference).
+private struct IssuePropsRow: View {
+    @Environment(AppState.self) private var appState
+
+    var body: some View {
+        let prefs = appState.preferences
+        IssuePropsSettingsRow(selection: Binding(
+            get: { IssuePropsPlacement(stored: prefs.issueProps) },
+            set: { prefs.issueProps = $0.rawValue }))
     }
 }
 

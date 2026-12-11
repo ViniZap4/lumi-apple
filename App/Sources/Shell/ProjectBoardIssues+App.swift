@@ -295,6 +295,8 @@ struct IssueCardPanel: View {
     @State private var fields: [IssueField] = []
     @State private var title = ""
     @State private var body_: MarkdownDocument?
+    /// The issue note's body text (wikilink detection for its links).
+    @State private var bodyText = ""
     @State private var cursor = 0
     @State private var editTick = 0
 
@@ -320,6 +322,8 @@ struct IssueCardPanel: View {
                        onOpen: { if model.project?.openIssue(vm.card.text) == true { model.closeIssuePanel() } },
                        onSplit: { _ = model.project?.openIssueSplit?(vm.card.text) },
                        onClose: { model.closeIssuePanel() })
+        // the issue's links resolve from the issue note, not the board (§11)
+        .markdownLinks(from: path, text: bodyText)
         .onAppear(perform: registerKeys)
         .onChange(of: vm.id) { _, _ in registerKeys() }
         .task(id: "\(path)#\(appState.projectIssueRevision)") {
@@ -329,6 +333,7 @@ struct IssueCardPanel: View {
             load()
             if let b = await appState.structuredNoteBody(path, leaf: leaf) {
                 // The title line is the panel's own title.
+                bodyText = b
                 let text = b.replacingOccurrences(of: #"^\s*#\s[^\n]*\n+"#, with: "", options: .regularExpression)
                 body_ = text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? nil : MarkdownParser.parse(text)
             }

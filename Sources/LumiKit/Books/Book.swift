@@ -111,6 +111,17 @@ public struct AccountKey: Sendable, Hashable, Codable, Comparable, CustomStringC
 
     public var description: String { "\(username)@\(ServerURL.displayHost(serverURL))" }
 
+    /// How the account reads in sign-out copy (SPEC-LIVROS §8.1, owner
+    /// decision 2026-12-11): `@user`, plus the host when another account
+    /// in `keys` shares the username (`@vini (lumi.work.com)`).
+    public func display(among keys: [AccountKey]) -> String {
+        let name = "@" + username
+        let clash = keys.contains {
+            $0.serverURL != serverURL && $0.username.caseInsensitiveCompare(username) == .orderedSame
+        }
+        return clash ? "\(name) (\(ServerURL.displayHost(serverURL)))" : name
+    }
+
     public static func < (lhs: AccountKey, rhs: AccountKey) -> Bool {
         if lhs.serverURL != rhs.serverURL { return lhs.serverURL < rhs.serverURL }
         return lhs.username < rhs.username

@@ -194,6 +194,13 @@ public final class P2ViewModel {
     public internal(set) var panelBody = ""
     /// The highlighted property row inside the panel (`j`/`k`).
     public internal(set) var panelField = 0
+    /// The panel issue's frontmatter (typed properties, SPEC-PROPRIEDADES).
+    public internal(set) var panelMeta: JV?
+    /// The open property editor (`Enter` / `e` / `a` on a property row).
+    public internal(set) var propEdit: P2PropEdit?
+    /// The host's suggestion sources (members, tags, schema, values used);
+    /// nil = the notes and registry the view model knows.
+    @ObservationIgnored public var propSources: (() -> PropSources)?
     /// The keyboard is in the panel's body (j/k/Ctrl-d/Ctrl-u scroll it);
     /// false = on the property rows. `J`/`K` hop, `j` past the last row enters.
     public internal(set) var panelInBody = false
@@ -230,7 +237,7 @@ public final class P2ViewModel {
     /// SPEC-NAVEGACAO §2). nil = not remembered (tests).
     @ObservationIgnored public var displayMemory: ProjectDisplayMemory?
 
-    @ObservationIgnored private var undoStack: [(token: String, calls: [ProjectVerbCall])] = []
+    @ObservationIgnored private(set) var undoStack: [(token: String, calls: [ProjectVerbCall])] = []
     @ObservationIgnored private var redoStack: [[ProjectVerbCall]] = []
     @ObservationIgnored private var matchRows: [String] = []
 
@@ -713,6 +720,10 @@ public final class P2ViewModel {
         case "panel.body": panelJump(body: true)
         case "panel.fields": panelJump(body: false)
         case "panel.props.toggle": togglePanelProps()
+        // `Space v p` in the floating panel: the panel is always the top
+        // line (SPEC-QUADRO-VIVO §11), so it folds the properties like the
+        // web's fallback (`z a`); the pane's rail is the shell's.
+        case "issue.props.toggle": togglePanelProps()
         case "panel.flow.go": panelFlowGo()
         case "cursor.left": left()
         case "cursor.right": right()
@@ -765,6 +776,9 @@ public final class P2ViewModel {
         case "project.fold": fold(argStr(r, "op"))
         case "history.undo": Task { await undo() }
         case "history.redo": Task { await redo() }
+        case "prop.edit": beginPropEdit()
+        case "prop.add": beginPropAdd()
+        case "prop.remove": removePanelProp()
         case "project.zoom", "project.today", "project.date.shift": break
         default: return false   // the shell owns it
         }

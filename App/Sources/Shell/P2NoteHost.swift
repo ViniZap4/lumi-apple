@@ -79,8 +79,16 @@ struct P2ProjectPane: View {
                     // the panel's body is the note's own editor (SPEC-QUADRO-VIVO §11)
                     .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: leaf))
                     .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: leaf))
+                    // full screen, the panel is a whole note: the device's
+                    // placement applies (SPEC-QUADRO-VIVO §11)
+                    .environment(\.issuePropsFull, appState.issuePropsFull)
                     // links in the panel's prose (rendered body, comments) hover like the reader's
                     .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
+                    // the panel's prose resolves, hovers and drags its links
+                    // from the issue note (§11); a card dragged off the board
+                    // is a link drag (SPEC-NAVEGACAO §5.6)
+                    .environment(\.markdownLinkScope, appState.linkScope(from: leaf))
+                    .environment(\.markdownLinkDrag, appState.linkDrag(from: leaf))
             } else {
                 NoteSkeleton()
             }
@@ -122,6 +130,9 @@ struct P2ProjectPane: View {
         m.displayMemory = ProjectDisplayMemory(book: appState.openBook?.id ?? "", project: path)
         m.restoreDisplay()
         m.panelDock = appState.panelDockPreference
+        // typed properties: the book's notes, tags, members and schema (SPEC-PROPRIEDADES §3)
+        m.propSources = { [weak appState] in appState?.propSources(for: book) ?? PropSources(today: PMDate.today()) }
+        Task { [weak appState] in await appState?.loadPropMembers(book) }
         m.onDockChange = { [weak appState] side in appState?.panelDockPreference = side }
         let leaf = self.leaf
         m.onOpen = { [weak appState] p, split in

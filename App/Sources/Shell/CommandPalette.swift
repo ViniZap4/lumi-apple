@@ -464,16 +464,22 @@ struct CommandPalette: View {
         cmd("offline-copies", L("palette.cmd.offline_copies"), aliases: "recover conflict pending export offline") {
             appState.showRecoveredNotes()
         }
+        // Sign-out wording (SPEC-LIVROS §8.1, owner decision 2026-12-11):
+        // "Sair de @user", the scope only when it goes beyond this app.
         for acc in appState.accounts.accounts where appState.accounts.state(acc.key).isSignedIn {
-            cmd("signout-" + acc.key.description, L("palette.cmd.sign_out", acc.key.description), aliases: "logout account") {
+            cmd("signout-" + acc.key.description, L("palette.cmd.sign_out", appState.accountDisplay(acc.key)),
+                aliases: "logout account " + acc.key.description) {
                 appState.requestSignOut(acc.key)
             }
         }
         for acc in appState.accounts.accounts where appState.accounts.state(acc.key).isSignedIn {
-            cmd("signout-mac-" + acc.key.description, L("palette.cmd.sign_out_mac", acc.key.description),
-                aliases: "logout account everywhere terminal tui sair neste mac") {
-                appState.requestSignOutEverywhere(acc.key)
-            }
+            let key = acc.key
+            out.append(PaletteItem(id: "c:signout-mac-" + key.description, kind: .command,
+                                   title: L("palette.cmd.sign_out_mac", appState.accountDisplay(key)),
+                                   subtitle: L("palette.cmd.sign_out_mac_scope"),
+                                   aliases: "logout account everywhere terminal tui sair neste mac " + key.description) {
+                appState.requestSignOutEverywhere(key)
+            })
         }
         #if os(macOS)
         for acc in appState.accounts.accounts where !appState.accounts.state(acc.key).isSignedIn {
@@ -490,7 +496,12 @@ struct CommandPalette: View {
             }
         }
         for acc in appState.accounts.accounts {
-            cmd("remove-" + acc.key.description, L("palette.cmd.remove_account", acc.key.description), aliases: "account forget delete") {
+            #if os(macOS)
+            let removeTitle = L("palette.cmd.remove_account", appState.accountDisplay(acc.key))
+            #else
+            let removeTitle = L("palette.cmd.remove_account_device", appState.accountDisplay(acc.key))
+            #endif
+            cmd("remove-" + acc.key.description, removeTitle, aliases: "account forget delete remover conta " + acc.key.description) {
                 appState.requestRemoveAccount(acc.key)
             }
         }

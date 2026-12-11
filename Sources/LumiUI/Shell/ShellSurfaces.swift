@@ -60,7 +60,7 @@ public struct ViewSwitchControl: View {
         }
         .padding(2)
         .background(RoundedRectangle(cornerRadius: compact ? 7 : 8, style: .continuous).fill(theme.text.opacity(0.06)))
-        .animation(motion ? .smooth(duration: 0.12) : nil, value: selection)
+        .animation(motion ? LumiSpring.snappy.animation : nil, value: selection)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(L("shell.notebar.view_a11y"))
     }

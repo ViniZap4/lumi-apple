@@ -52,6 +52,34 @@ struct InicioBooksTests {
         #expect(InicioBooks.groupTitle(list[0]) == "u@s")
     }
 
+    @Test("spec/vectors/home: manual order grouped by account, J / K within the group (LUMI-292)")
+    func orderVectors() throws {
+        let url = try #require(SettingsSpecDir.url).appendingPathComponent("vectors/home/books-order.cases.json")
+        let doc = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+        let cases = try #require(doc["cases"] as? [[String: Any]])
+        for c in cases {
+            let id = c["id"] as? String ?? "?"
+            var list: [Book] = ((c["books"] as? [[String: Any]]) ?? []).map { v in
+                let acct = v["account"] as? String ?? ""
+                let parts = acct.split(separator: "@", maxSplits: 1).map(String.init)
+                return book(v["id"] as? String ?? "", sort: v["sort"] as? Int ?? 0,
+                            server: parts.count == 2 ? "https://" + parts[1] : nil,
+                            user: parts.count == 2 ? parts[0] : nil)
+            }
+            let want = c["expect"] as? [String: Any] ?? [:]
+            if let mv = c["move"] as? [String: Any] {
+                let ids = InicioBooks.move(mv["id"] as? String ?? "", by: (mv["dir"] as? String) == "up" ? -1 : 1,
+                                           in: list, filtering: c["filtering"] as? Bool ?? false)
+                if let moved = want["moved"] as? Bool { #expect((ids != nil) == moved, "\(id) moved") }
+                if let ids {
+                    let pos = Dictionary(uniqueKeysWithValues: ids.enumerated().map { ($1, ($0 + 1) * 10) })
+                    list = list.map { var b = $0; b.sort = pos[b.id] ?? b.sort; return b }
+                }
+            }
+            #expect(InicioBooks.ordered(list).map(\.id) == (want["order"] as? [String] ?? []), "\(id) order")
+        }
+    }
+
     @Test("access level: the §2.2 table, first match wins")
     func access() {
         #expect(BookAccessLevel.of(role: "Admin", canEdit: true, mirror: true) == .mirror)

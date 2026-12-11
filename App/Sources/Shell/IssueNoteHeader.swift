@@ -78,6 +78,17 @@ extension AppState {
     }
 }
 
+extension AppState {
+    /// The device's whole-note properties preference for the panel in
+    /// full screen (SPEC-QUADRO-VIVO §11; `issue_props`, `issue_props_hidden`).
+    var issuePropsFull: IssuePropsFullPrefs {
+        let prefs = preferences
+        return IssuePropsFullPrefs(placement: IssuePropsPlacement(stored: prefs.issueProps), hidden: prefs.issuePropsHidden,
+                                   setPlacement: { prefs.issueProps = $0.rawValue; if $0 == .rail { prefs.issuePropsHidden = false } },
+                                   setHidden: { prefs.issuePropsHidden = $0 })
+    }
+}
+
 /// The reader of an issue note: its header, then the body.
 struct IssueHeaderGate<Content: View>: View {
     let leaf: PaneLeafID
@@ -93,12 +104,16 @@ struct IssueHeaderGate<Content: View>: View {
 
     @State private var width: CGFloat = 1000
     @State private var registry: P2Registry?
+    /// A model-2 issue's frontmatter: its properties are typed
+    /// (SPEC-PROPRIEDADES); nil = the model-1 header.
+    @State private var meta: JV?
 
     var body: some View {
         let prefs = appState.preferences
         let hidden = prefs.issuePropsHidden
-        // Narrow panes fall back to the top line (< 720 pt).
-        let rail = prefs.issueProps != "top" && width >= 720
+        // The rail only when the pane is a whole note (>= 1100 pt,
+        // SPEC-QUADRO-VIVO §11); narrower panes use the top line.
+        let rail = IssuePropsPlacement(stored: prefs.issueProps).effective(width: Double(width)) == .rail
         HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
                 if !hidden, !rail, fields != nil { header(.top) }
@@ -129,7 +144,12 @@ struct IssueHeaderGate<Content: View>: View {
 
     @ViewBuilder
     private func header(_ layout: IssuePropsLayout) -> some View {
-        if let fields {
+        if let meta {
+            TypedIssueProps(leaf: leaf, path: path, issueKey: key, meta: meta, layout: layout, onChanged: { load() })
+                .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
+                           spring: morph ? .bouncy : .gentle)
+                .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
+        } else if let fields {
             let prefs = appState.preferences
             IssuePropertiesHeader(path: path, issueKey: key, fields: fields,
                                   readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf)),
@@ -153,9 +173,11 @@ struct IssueHeaderGate<Content: View>: View {
         // The pane's own book (a cross-book pane, SPEC-PARTE2 §3.1).
         guard let book = appState.projectBook(for: leaf), let fm = appState.issueFrontmatter(path, in: book) else {
             fields = nil
+            meta = nil
             return
         }
         let v2 = appState.isModel2(book)
+        meta = v2 ? fm : nil
         fields = v2 ? IssueField.fromV2(fm) : IssueField.from(fm)
         registry = v2 ? appState.settings(of: book).projects2.registry : nil
         key = fm.pmString("key") ?? NoteTree.stem(path).split(separator: " ").first.map(String.init)

@@ -155,8 +155,9 @@ extension AppState {
     }
 
     /// The hover card's notice and convert source for a link.
-    func hoverExtras(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> (String?, HoverLinkSource?) {
-        guard let target = wikiTargetOf(href, from: leaf, wiki: wiki), let path = panePath(leaf) else { return (nil, nil) }
+    func hoverExtras(_ href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> (String?, HoverLinkSource?) {
+        guard let target = wikiTargetOf(href, from: leaf, wiki: wiki, context: context),
+              let path = context?.path ?? panePath(leaf) else { return (nil, nil) }
         return (wikiNotice(target, from: path, leaf: leaf), HoverLinkSource(path: path, target: target))
     }
 
@@ -401,8 +402,8 @@ extension AppState {
         return h
     }
 
-    func hoverTarget(href: String, from leaf: PaneLeafID?, wiki: Bool? = nil) -> HoverTarget? {
-        switch classifyLink(href, from: leaf, wiki: wiki) {
+    func hoverTarget(href: String, from leaf: PaneLeafID?, wiki: Bool? = nil, context: LinkContext? = nil) -> HoverTarget? {
+        switch classifyLink(href, from: leaf, wiki: wiki, context: context) {
         case let .note(n): return .note(n, anchor: LinkRouting.anchor(of: href, wiki: wiki ?? false))
         case let .missing(p): return .missing(p)
         case let .external(u): return .external(u)
@@ -410,16 +411,17 @@ extension AppState {
         }
     }
 
-    /// The reader's hover hook for pane `leaf`.
-    func linkHover(from leaf: PaneLeafID?) -> MarkdownLinkHover {
+    /// The reader's hover hook for pane `leaf` (`context`: links written
+    /// in another note, e.g. an issue's comments in a board's panel).
+    func linkHover(from leaf: PaneLeafID?, context: LinkContext? = nil) -> MarkdownLinkHover {
         MarkdownLinkHover { [weak self] url, rect in
             guard let self else { return false }
             guard let url, self.preferences.hoverPreviews, self.hoverCard?.keyboard != true,
-                  let href = self.readerHref(url, leaf: leaf), let target = self.hoverTarget(href: href, from: leaf) else {
+                  let href = self.readerHref(url, leaf: leaf), let target = self.hoverTarget(href: href, from: leaf, context: context) else {
                 self.hoverLinkLeft()
                 return false
             }
-            let (notice, source) = self.hoverExtras(href, from: leaf)
+            let (notice, source) = self.hoverExtras(href, from: leaf, context: context)
             self.hoverIntent.enter(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: false,
                                                 notice: notice, source: source), key: target.key)
             return true

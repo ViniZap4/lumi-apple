@@ -148,10 +148,14 @@ struct P2LiveBodyTests {
         #expect(vm.panelEditing && vm.panelEditorFocus == token + 1)
         vm.leaveBodyEditor()
         #expect(!vm.panelEditing && vm.panelFocused && vm.panelCurrentRow == .body)
-        // e / i from any row go into the body too
+        // on a property row `e` edits the property (SPEC-PROPRIEDADES §9);
+        // `i` from any row goes into the body
         vm.handleKey("K")
         #expect(vm.panelCurrentRow == .field(0))
         vm.handleKey("e")
+        #expect(vm.propEdit == .edit("status") && !vm.panelEditing)
+        vm.endPropEdit()
+        vm.handleKey("i")
         #expect(vm.panelEditing && vm.panelCurrentRow == .body && vm.bodyDraft == nil)
         // a click elsewhere: the editor lets go, the panel keeps its row
         vm.bodyEditorBlurred()

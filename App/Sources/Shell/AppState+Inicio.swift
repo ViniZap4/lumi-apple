@@ -126,23 +126,12 @@ extension AppState {
         return InicioFilter.recents(inicio.recents, book: nil, query: inicio.filter, bookName: { self.bookName($0) })
     }
 
-    /// The books, last opened here first (never opened: switcher order,
-    /// after them), under the `/` filter.
+    /// The books in the device's manual order (books.yaml), grouped by
+    /// account, under the `/` filter. Never last opened (SPEC-PARTE2 §2.1,
+    /// LUMI-292; spec/vectors/home).
     var inicioBookList: [Book] {
-        let last = InicioFilter.lastOpened(inicio.recents)
-        let order = BookSwitcherOrder.flattened(books.books)
-        let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0) })
-        let list = order.sorted { a, b in
-            switch (last[a.id], last[b.id]) {
-            case let (x?, y?) where x != y: return x > y
-            case (.some, nil): return true
-            case (nil, .some): return false
-            default: return rank[a.id, default: 0] < rank[b.id, default: 0]
-            }
-        }.filter { InicioFilter.matches(inicio.filter, $0.name, InicioBooks.groupTitle($0)) }
-        // More than one account: grouped under account headers (§2.2),
-        // the group of the most recently opened book first.
-        return inicioGroupsShown ? InicioBooks.grouped(list) : list
+        InicioBooks.ordered(books.books)
+            .filter { InicioFilter.matches(inicio.filter, $0.name, InicioBooks.groupTitle($0)) }
     }
 
     /// Account headers show with more than one account (§2.1 item 3).

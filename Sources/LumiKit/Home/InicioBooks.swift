@@ -3,7 +3,9 @@ import Foundation
 // Início's book list (SPEC-PARTE2 §2.1, §2.2; LUMI-144, LUMI-165): the
 // access level and read-only seal of a server book, the account groups
 // (headers only with more than one account) and `J`/`K` reorder within
-// an account group (`books.move`, per-device books.yaml order).
+// an account group (`books.move`, per-device books.yaml order). Início
+// lists that same manual order, never last opened (LUMI-292;
+// spec/vectors/home).
 
 /// What the signed-in account may do in a book (§2.2 table; the first
 /// match wins). Local books are always full access (nil).
@@ -57,7 +59,7 @@ public enum InicioBooks {
     }
 
     /// The list grouped by account, keeping its order inside each group;
-    /// the group of the first book (the most recently opened) first.
+    /// the group of the first book first.
     public static func grouped(_ list: [Book]) -> [Book] {
         var order: [String] = []
         var by: [String: [Book]] = [:]
@@ -69,6 +71,13 @@ public enum InicioBooks {
         return order.flatMap { by[$0] ?? [] }
     }
 
+    /// Início's list: the device's manual order (books.yaml: `sort`, then
+    /// id), grouped by account (groups in the order of their first book).
+    /// Never last opened (SPEC-PARTE2 §2.1, LUMI-292).
+    public static func ordered(_ books: [Book]) -> [Book] {
+        grouped(books.sorted(by: Book.registryOrder))
+    }
+
     /// Headers show only with more than one group.
     public static func showsHeaders(_ list: [Book]) -> Bool {
         Set(list.map(groupKey)).count > 1
@@ -76,8 +85,11 @@ public enum InicioBooks {
 
     /// `J` (+1) / `K` (-1): the book swaps places with its neighbour of
     /// the same account group in the registry order (its `g<n>` number).
-    /// The new order (ids, every book), or nil when it cannot move.
-    public static func move(_ id: String, by d: Int, in books: [Book]) -> [String]? {
+    /// The new order (ids, every book), or nil when it cannot move (the
+    /// group's edge, or while the `/` filter is active). Never touches
+    /// `last_opened_at`.
+    public static func move(_ id: String, by d: Int, in books: [Book], filtering: Bool = false) -> [String]? {
+        guard !filtering else { return nil }
         var ids = books.sorted(by: Book.registryOrder).map(\.id)
         let byID = Dictionary(books.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         guard let b = byID[id], let at = ids.firstIndex(of: id), d != 0 else { return nil }

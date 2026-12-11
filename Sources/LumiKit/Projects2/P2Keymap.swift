@@ -74,6 +74,12 @@ public final class P2Keymap {
         b("x", "task.cycle", [:], nil, panel: true, inPanel: true, row: ["task"]),
         b("x", "comment.resolve.toggle", [:], nil, panel: true, inPanel: true, row: ["comment"]),
         b("x", "project.item.toggle", [:], nil, panel: true, inPanel: true, row: ["field"]),
+        // typed properties (SPEC-PROPRIEDADES §9): on a property row
+        // Enter / e open its editor, a adds a property, d d removes it
+        b("<CR>", "prop.edit", [:], nil, panel: true, inPanel: true, row: ["field"]),
+        b("e", "prop.edit", [:], nil, panel: true, inPanel: true, row: ["field"]),
+        b("a", "prop.add", [:], nil, panel: true, inPanel: true, row: ["field"]),
+        b("d d", "prop.remove", [:], nil, panel: true, inPanel: true, row: ["field"]),
         b("X", "task.cancel", [:], nil, panel: true, inPanel: true, row: ["task"]),
         // `Space t c` / `t r` where a task is focused (SPEC-KEYMAP §3):
         // only on a panel task row, so Space stays the shell's leader.
@@ -248,7 +254,8 @@ public final class P2Keymap {
         "project.item.edit", "project.item.add", "project.reports", "project.fold", "history.undo", "history.redo",
         "project.zoom", "project.today", "project.date.shift",
         "card.advance", "task.cancel", "task.cycle", "task.recurrence.edit", "comment.new", "comment.reply",
-        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.props.toggle", "panel.zoom",
+        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.props.toggle", "panel.zoom", "issue.props.toggle",
+        "prop.edit", "prop.add", "prop.remove",
     ]
 
     private var buf: [String] = []

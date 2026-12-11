@@ -164,6 +164,10 @@ struct StructuredPane: View {
         .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: context.leaf))
         .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: context.leaf))
         .environment(\.markdownLinkHover, appState.linkHover(from: context.leaf))
+        // card links drag (SPEC-NAVEGACAO §5.6); a card panel's prose
+        // resolves from its note (SPEC-QUADRO-VIVO §11)
+        .environment(\.markdownLinkDrag, appState.linkDrag(from: context.leaf))
+        .environment(\.markdownLinkScope, appState.linkScope(from: context.leaf))
         .task(id: issueKey.map { "\($0)|\(appState.projectChangeSignal($0))" }) {
             if let k = issueKey { appState.loadProjectIssues(k) }
         }

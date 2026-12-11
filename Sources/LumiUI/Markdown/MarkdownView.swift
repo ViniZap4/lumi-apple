@@ -260,6 +260,7 @@ struct BlockView: View {
     @Environment(\.theme) private var theme
     @Environment(\.markdownScale) private var scale
     @Environment(\.markdownHeadingsCompact) private var compactHeadings
+    @Environment(\.markdownHeadingsCard) private var cardHeadings
     @Environment(\.markdownFontFamily) private var fontFamily
     @Environment(\.markdownHrStyle) private var hrStyle
     @Environment(\.markdownTrackedLinkHover) private var trackedLinks
@@ -273,7 +274,7 @@ struct BlockView: View {
             // LaTeX in italic-code styling.
             if InlineRenderer.containsMath(inline) {
                 KaTeXHeadingView(inline: inline, level: level)
-                    .padding(.top, (level <= 2 && !compactHeadings ? 8 : 4) * scale)
+                    .padding(.top, (level <= 2 && !compactHeadings && !cardHeadings ? 8 : 4) * scale)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 headingView(level: level, inline: inline)
@@ -356,7 +357,7 @@ struct BlockView: View {
                              iconSide: LinkFavicon.side(fontSize: headingSize(level) * scale), iconTint: theme.textDim)
                 .font(headingFont(level))
                 .foregroundStyle(headingColor(level))
-                .padding(.top, (level <= 2 && !compactHeadings ? 8 : 4) * scale)
+                .padding(.top, (level <= 2 && !compactHeadings && !cardHeadings ? 8 : 4) * scale)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -388,7 +389,7 @@ struct BlockView: View {
         proseText(attributed, fontSize: headingSize(level) * scale)
             .font(headingFont(level))
             .foregroundStyle(headingColor(level))
-            .padding(.top, (level <= 2 && !compactHeadings ? 8 : 4) * scale)
+            .padding(.top, (level <= 2 && !compactHeadings && !cardHeadings ? 8 : 4) * scale)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
@@ -415,6 +416,7 @@ struct BlockView: View {
     }
 
     private func headingSize(_ level: Int) -> CGFloat {
+        if cardHeadings { return Self.cardHeading(level) }
         if compactHeadings { return Self.compactHeading(level) }
         switch level {
         case 1: return 30
@@ -437,11 +439,19 @@ struct BlockView: View {
         }
     }
 
+    /// Heading sizes of a note embedded in a board card or canvas node
+    /// (SPEC-QUADRO-VIVO §11 compact embeds): at most one step over the
+    /// 15 pt body, so an embedded `# Title` never reads as a page title.
+    static func cardHeading(_ level: Int) -> CGFloat {
+        level <= 2 ? 16.5 : 15.5
+    }
+
     private func headingColor(_ level: Int) -> Color {
         compactHeadings ? theme.text : Color(MarkdownPalette.shared(theme).heading(level))
     }
 
     private func headingFont(_ level: Int) -> Font {
+        if cardHeadings { return markdownBodyFont(size: Self.cardHeading(level) * scale, weight: .semibold, family: fontFamily) }
         if compactHeadings { return markdownBodyFont(size: Self.compactHeading(level) * scale, weight: .semibold, family: fontFamily) }
         let base: CGFloat
         switch level {

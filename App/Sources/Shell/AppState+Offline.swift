@@ -146,6 +146,12 @@ extension AppState {
         return notes.count + replicas.recovered(account: key).count
     }
 
+    /// The account as sign-out copy names it: `@user`, plus the host when
+    /// another account here shares the username (SPEC-LIVROS §8.1).
+    func accountDisplay(_ key: AccountKey) -> String {
+        key.display(among: accounts.accounts.map(\.key))
+    }
+
     func requestSignOut(_ key: AccountKey) {
         let n = pendingCount(key)
         if n > 0 {

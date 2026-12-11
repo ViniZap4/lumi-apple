@@ -292,6 +292,11 @@ final class AppState {
     @ObservationIgnored var localChangesets: [String: LocalProjectChangeset] = [:]
     /// The issue note a card just opened (its header morphs in).
     var issueMorphPath: String?
+    /// The typed properties rows of an issue note that hold the keyboard
+    /// (SPEC-PROPRIEDADES §9: `j`/`k`, `Enter`/`e`, `a`, `d d`, `Esc`).
+    var propsFocus: PropsFocus?
+    /// Book members by vault (the `@` suggestions; one fetch per session).
+    @ObservationIgnored var propMembers: [String: [String]] = [:]
     /// The calendar / agenda per pane: its cursor (the shared `dates`
     /// cursor follows the focused pane), and the "todos os livros" read.
     var paneCalendarCursors: [PaneLeafID: CalendarCursor] = [:]

@@ -153,6 +153,9 @@ public extension EnvironmentValues {
     /// Headings at a calm, compact scale in the text colour (the panel,
     /// comments; SPEC-QUADRO-VIVO §11).
     @Entry var markdownHeadingsCompact = false
+    /// Headings of a note embedded in a board card or canvas node: at most
+    /// one step over the body (SPEC-QUADRO-VIVO §11 compact embeds).
+    @Entry var markdownHeadingsCard = false
 }
 
 /// The excerpt of a compact embed: the first prose lines of a fragment,
@@ -244,6 +247,7 @@ struct TransclusionView: View {
                     .environment(\.markdownEmbedHost, note?.key ?? host)
                     .environment(\.markdownEmbedChain, effectiveChain + [key])
                     .environment(\.markdownStagger, false)
+                    .environment(\.markdownHeadingsCard, lite && !compact)
                     .frame(maxHeight: lite && !compact ? 160 : nil, alignment: .top)
                     .clipped()
                     .overlay(alignment: .bottom) {

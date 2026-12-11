@@ -286,6 +286,20 @@ public struct BookDateSettings: Equatable, Sendable {
     /// Top-level `.lumi/book.yaml` sections this type does not model,
     /// kept verbatim when the file is rewritten.
     public var otherYAML: [String] = []
+    /// The book's typed-property schema, `properties:` (SPEC-PROPRIEDADES
+    /// §2.3; read only here). From the server JSON, or nil to read the
+    /// local `properties:` block kept in `otherYAML`.
+    public var propertiesJSON: String?
+
+    /// `properties:` as an object (nil when absent or malformed).
+    public var propertiesSchema: JV? {
+        if let t = propertiesJSON, let j = try? JV.parse(t), j.isObj { return j }
+        for block in otherYAML where block.hasPrefix("properties:") {
+            let fm = Ops.readFrontmatter(GS("---\n" + block + (block.hasSuffix("\n") ? "" : "\n") + "---\n"))
+            if let p = fm?["properties"], p.isObj { return p }
+        }
+        return nil
+    }
 
     public static let defaultTimezone = "America/Sao_Paulo"
 
@@ -328,6 +342,7 @@ public struct BookDateSettings: Equatable, Sendable {
         let st = TaskStatus.list(v?["task_statuses"])
         s.taskStatuses = s.taskStatusesCustom ? st : []
         s.projects2 = P2Config.from(json: v)
+        if let p = v?["properties"], p.isObj { s.propertiesJSON = p.description }
         s.folderStyles = FolderStyles.from(json: v)
         return s
     }

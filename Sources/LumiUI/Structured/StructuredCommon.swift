@@ -26,8 +26,28 @@ public final class StructuredLinks {
     public var open: ((URL) -> Void)?
     /// The host's hover card hook.
     public var hover: MarkdownLinkHover?
+    /// The host's link drag (SPEC-NAVEGACAO §5.6), resolved from the
+    /// board's path like `open`.
+    public var drag: MarkdownLinkDrag?
 
     public init() {}
+
+    /// A press that started on the hovered link and moved: the book path
+    /// it drags, nil when the press is not on an internal note link (the
+    /// board's own card drag goes on).
+    public func dragPath() -> String? {
+        guard let url = hovered, let drag else { return nil }
+        return drag.path(url)
+    }
+
+    #if canImport(AppKit)
+    /// Starts the hovered link's drag; true = the press is a link drag.
+    @discardableResult
+    public func beginDrag(ended: (() -> Void)? = nil) -> Bool {
+        guard let path = dragPath(), let drag else { return false }
+        return LinkDragSession.begin(path: path, title: NoteTree.stem(path), detached: { drag.detached($0) }, ended: ended)
+    }
+    #endif
 
     /// What the prose calls.
     public var tracker: MarkdownLinkHover {

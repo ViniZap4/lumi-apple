@@ -615,13 +615,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remove account?"
+            "value" : "Remove %@ from this Mac?"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remover a conta?"
+            "value" : "Remover %@ deste Mac?"
+          }
+        }
+      }
+    },
+    "account.remove.title_device" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@ from this device?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remover %@ deste aparelho?"
           }
         }
       }
@@ -683,13 +700,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign out"
+            "value" : "Sign out of %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sair"
+            "value" : "Sair de %@"
           }
         }
       }

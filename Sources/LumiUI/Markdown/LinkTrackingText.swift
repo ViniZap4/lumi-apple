@@ -1,5 +1,6 @@
 import SwiftUI
 import Foundation
+import LumiKit
 #if canImport(AppKit)
 import AppKit
 #endif
@@ -75,6 +76,13 @@ struct LinkTrackingText: View {
     @State private var box: LinkRunBox
     @State private var global: CGRect = .zero
     @State private var local: CGSize = .zero
+    /// The pointer is on a link: only then do the click / drag below take
+    /// the press (elsewhere the host's own taps keep working).
+    @State private var onLink = false
+    /// The press a link drag already started from (one session per press).
+    @State private var dragFrom: CGPoint?
+    @Environment(\.markdownTrackedLinkOpen) private var open
+    @Environment(\.markdownLinkDrag) private var linkDrag
 
     init(attributed: AttributedString, hover: MarkdownLinkHover, iconSide: CGFloat? = nil, iconTint: Color = .secondary,
          box: LinkRunBox = LinkRunBox()) {
@@ -124,6 +132,7 @@ struct LinkTrackingText: View {
                     if let hit = box.link(at: p) {
                         guard box.current != hit.url else { return }
                         box.current = hit.url
+                        if !onLink { onLink = true }
                         setCursor(link: true)
                         _ = hover.handle(hit.url, toGlobal(hit.rect))
                     } else {
@@ -133,10 +142,27 @@ struct LinkTrackingText: View {
                     leave()
                 }
             }
+            // A click on a link follows it (hosts that set an opener).
+            .gesture(SpatialTapGesture().onEnded { v in
+                if let hit = box.link(at: v.location) { _ = open?(hit.url) }
+            }, including: onLink && open != nil ? .all : .subviews)
+            // A drag from a note link is a lumi link drag (SPEC-NAVEGACAO §5.6).
+            .simultaneousGesture(DragGesture(minimumDistance: LinkDragPayload.threshold).onChanged { v in
+                beginDrag(at: v.startLocation)
+            }, including: onLink && linkDrag != nil ? .all : .subviews)
             .onDisappear { leave() }
     }
 
+    private func beginDrag(at start: CGPoint) {
+        guard dragFrom != start, let linkDrag, let hit = box.link(at: start), let path = linkDrag.path(hit.url) else { return }
+        dragFrom = start
+        #if canImport(AppKit) && !targetEnvironment(macCatalyst)
+        LinkDragSession.begin(path: path, title: NoteTree.stem(path), detached: { linkDrag.detached($0) })
+        #endif
+    }
+
     private func leave() {
+        if onLink { onLink = false }
         guard box.current != nil else { return }
         box.current = nil
         setCursor(link: false)

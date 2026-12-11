@@ -200,6 +200,7 @@ struct NoteDetailView: View {
                     .presentation(live ? appState.livePresentation(baseURL: baseURL, vaultRoot: vaultRoot, live: true) : .source,
                                   onOpenLink: { appState.openLiveLink($0, from: appState.primaryLeaf) })
                     .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: appState.primaryLeaf) }
+                    .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
                     .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
                     .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
                     // Live centres its own reading column.

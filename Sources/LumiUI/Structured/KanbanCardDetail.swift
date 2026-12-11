@@ -95,6 +95,9 @@ struct KanbanCardDetail: View {
             }
         }
         .frame(maxHeight: .infinity, alignment: .top)
+        // a link-only card shows its note: that note's links (body,
+        // comments) resolve, hover and drag from it (SPEC-QUADRO-VIVO §11)
+        .markdownLinks(from: linkedPath, text: linkedText)
         .onAppear(perform: load)
         .onChange(of: meta) { _, _ in load(keepFocused: true) }
         .onChange(of: field) { old, _ in commit(old) }

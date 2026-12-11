@@ -14,8 +14,16 @@ struct P2FlowBoard: View {
     @Bindable var model: P2ViewModel
     /// Width the open panel takes (the board's viewport insets by it, LUMI-250).
     var panelInset: CGFloat = 0
+    /// Offscreen renders only: a card already in flight once the board is
+    /// measured (its origin becomes the card's resting rect).
+    var seedDrag: P2CardDrag? = nil
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
+    /// A card dragged off the board becomes its note's link drag (a pane
+    /// edge splits, outside the app a new window; SPEC-NAVEGACAO §5.6).
+    @Environment(\.markdownLinkDrag) private var linkDrag
+    /// The press was handed to a link drag: the board ignores it until it ends.
+    @State private var handedOff = false
 
     /// Cards in the board's content space (visible: inner scroll included).
     @State private var cardFrames: [String: CGRect] = [:]
@@ -39,6 +47,9 @@ struct P2FlowBoard: View {
     @State private var drag: P2CardDrag?
     @State private var stageBoard: [String: CGRect] = [:]
     @State private var refused: [String: Int] = [:]
+    /// A card dropped in its own stage: it settles from where the ghost
+    /// let go into its new slot (the snappy spring) once it lands.
+    @State private var settling: (path: String, origin: CGPoint)?
 
     static let space = "p2flow"
     static let stepWidth: CGFloat = 264
@@ -60,6 +71,7 @@ struct P2FlowBoard: View {
                     }
                     .padding(.bottom, returns.isEmpty ? 0 : Self.trackFirst + CGFloat(returns.count - 1) * Self.trackGap + 28)
                     ring
+                    insertionMark
                     dragGhost
                 }
                 .coordinateSpace(.named(Self.space))
@@ -113,6 +125,16 @@ struct P2FlowBoard: View {
             }
         }
         .onChange(of: model.returnPulse) { _, p in runPulse(p) }
+        .task {
+            guard let seed = seedDrag else { return }
+            try? await Task.sleep(for: .milliseconds(150))
+            var d = P2CardDrag(path: seed.path, row: seed.row, from: seed.from, origin: cardFrames[seed.path] ?? seed.origin,
+                               verdicts: seed.verdicts)
+            d.translation = seed.translation
+            d.over = seed.over
+            d.slot = seed.slot
+            drag = d
+        }
     }
 
     /// The focused card (or empty stage) scrolls into view, minimally.
@@ -290,6 +312,17 @@ struct P2FlowBoard: View {
     private func cardDrag(_ r: P2Row) -> some Gesture {
         DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.space))
             .onChanged { v in
+                guard !handedOff else { return }
+                #if canImport(AppKit)
+                if let linkDrag, !onBoard(v.location) {
+                    // off the board: the note's link drag takes the press
+                    handedOff = true
+                    drag = nil
+                    LinkDragSession.begin(path: r.path, title: r.title, detached: { linkDrag.detached($0) },
+                                          ended: { handedOff = false })
+                    return
+                }
+                #endif
                 if drag == nil {
                     guard model.canWrite, let origin = cardFrames[r.path] else { return }
                     let from = r.status
@@ -300,12 +333,25 @@ struct P2FlowBoard: View {
                 drag?.translation = v.translation
                 let over = stageBoard.first { $0.value.contains(v.location) }?.key
                 if drag?.over != over { drag?.over = over }
+                // its own stage: the insertion slot among the cards
+                let slot = over == ownStage(r.path) ? reorderSlot(over!, y: v.location.y) : nil
+                if drag?.slot != slot {
+                    withAnimation(motion.animation(.snappy)) { drag?.slot = slot }
+                }
             }
             .onEnded { v in
-                guard let d = drag else { return }
+                guard !handedOff, let d = drag else { return }
                 let target = stageBoard.first { $0.value.contains(v.location) }?.key
                 let verdict = target.flatMap { d.verdicts[$0] }
                 switch verdict {
+                case .same?:
+                    // reorder inside the stage: the keyboard's rank move
+                    // (`issue.move` before / after, one undo)
+                    if let slot = reorderSlot(target!, y: v.location.y), model.dropReorder(d.path, slot: slot) {
+                        settle(d)
+                    } else {
+                        springBack()
+                    }
                 case .inFlow?, .offFlow?:
                     // The card lands in its new stage (the FLIP glide).
                     drag = nil
@@ -318,6 +364,74 @@ struct P2FlowBoard: View {
                     springBack()
                 }
             }
+    }
+
+    /// A board-space point inside the board's visible viewport.
+    private func onBoard(_ p: CGPoint) -> Bool {
+        guard viewport.width > 0 else { return true }
+        let content = CGPoint(x: p.x + LumiSpace.sp4, y: p.y + LumiSpace.sp4)
+        return viewport.insetBy(dx: -4, dy: -4).contains(content)
+    }
+
+    /// The column id holding `path` (its stage).
+    private func ownStage(_ path: String) -> String? {
+        model.columns.first { $0.rows.contains { $0.path == path } }?.id
+    }
+
+    /// The insertion slot under board-space `y` in `stage` (0…count).
+    private func reorderSlot(_ stage: String, y: CGFloat) -> Int? {
+        guard let col = model.columns.first(where: { $0.id == stage }) else { return nil }
+        let frames = col.rows.compactMap { cardFrames[$0.path] }
+        guard frames.count == col.rows.count else { return nil }
+        return P2ReorderSlot.slot(y: Double(y), frames: frames.map { (Double($0.minY), Double($0.maxY)) })
+    }
+
+    /// A reorder drop: the card settles from the ghost into its new slot on
+    /// the snappy spring once it lands; Reduce Motion: in place.
+    private func settle(_ d: P2CardDrag) {
+        if motion.allowed {
+            let ghost = CGPoint(x: d.origin.minX + d.translation.width, y: d.origin.minY + d.translation.height)
+            settling = (d.path, ghost)
+            if let rest = cardFrames[d.path] {
+                // until it lands, the card stays where the ghost let go
+                var t = Transaction()
+                t.disablesAnimations = true
+                withTransaction(t) { flip[d.path] = CGSize(width: ghost.x - rest.minX, height: ghost.y - rest.minY) }
+            }
+            Task { @MainActor in
+                // the write never landed (refused, no change): settle home
+                try? await Task.sleep(for: .milliseconds(900))
+                guard settling?.path == d.path else { return }
+                settling = nil
+                withAnimation(motion.animation(.snappy)) { flip[d.path] = .zero }
+            }
+        }
+        drag = nil
+    }
+
+    /// The insertion line while a card is dragged inside its own stage: an
+    /// accent hairline in the gap it would land in (theme tone, never hex).
+    @ViewBuilder
+    private var insertionMark: some View {
+        if let d = drag, let slot = d.slot, let stage = d.over,
+           let col = model.columns.first(where: { $0.id == stage }),
+           P2ReorderSlot.anchor(order: col.rows.map(\.path), moving: d.path, slot: slot) != nil {
+            let frames = col.rows.compactMap { cardFrames[$0.path] }
+            if let first = frames.first {
+                let y = slot < frames.count ? frames[slot].minY - 4 : (frames.last?.maxY ?? first.maxY) + 4
+                Capsule()
+                    .fill(theme.accent)
+                    .frame(width: first.width, height: 2)
+                    .overlay(alignment: .leading) {
+                        Circle().strokeBorder(theme.accent, lineWidth: 1.5).frame(width: 7, height: 7).offset(x: -3.5)
+                    }
+                    .offset(x: first.minX, y: y - 1)
+                    .allowsHitTesting(false)
+                    .transition(.opacity)
+                    .zIndex(15)
+                    .accessibilityHidden(true)
+            }
+        }
     }
 
     /// A refused or empty drop: the ghost returns to the card's slot.
@@ -392,6 +506,18 @@ struct P2FlowBoard: View {
     /// rect inside its step, or another step) glides (§13); scrolling a
     /// column moves the visible rect alone and never animates.
     private func landed(_ path: String, _ g: P2CardGeo, step: String) {
+        if let s = settling, s.path == path, cardLocal[path].map({ $0.origin != g.local.origin }) ?? false {
+            // a reorder drop landed: from where the ghost let go, on snappy
+            settling = nil
+            cardFrames[path] = g.board
+            cardLocal[path] = g.local
+            cardStep[path] = step
+            var t = Transaction()
+            t.disablesAnimations = true
+            withTransaction(t) { flip[path] = CGSize(width: s.origin.x - g.board.minX, height: s.origin.y - g.board.minY) }
+            withAnimation(motion.animation(.snappy)) { flip[path] = .zero }
+            return
+        }
         let old = cardFrames[path]
         let moved = cardStep[path] != step || cardLocal[path].map { $0.origin != g.local.origin } ?? false
         cardFrames[path] = g.board
@@ -699,4 +825,6 @@ struct P2CardDrag: Equatable {
     var translation: CGSize = .zero
     /// The stage under the pointer.
     var over: String?
+    /// Over its own stage: the insertion slot among its cards (0…count).
+    var slot: Int?
 }

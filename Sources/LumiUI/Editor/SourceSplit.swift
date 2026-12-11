@@ -108,7 +108,7 @@ public struct SourceSplit<Editor: View>: View {
                             .transition(motion ? .move(edge: .trailing).combined(with: .opacity) : .identity)
                     }
                 }
-                .animation(motion ? .smooth(duration: 0.18) : nil, value: enabled)
+                .animation(motion ? LumiSpring.gentle.animation : nil, value: enabled)
             }
             .coordinateSpace(.named("lumi.split"))
             .onAppear {

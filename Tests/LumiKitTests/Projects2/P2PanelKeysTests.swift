@@ -151,6 +151,23 @@ struct P2PanelKeysTests {
         #expect(vm.panelFields.map(\.key) == ["status", "type", "priority", "assignee", "projects", "labels"])
     }
 
+    @Test("Space v p in the panel (always the top line) folds / unfolds its properties like z a")
+    func spaceVP() async throws {
+        let vm = try await Self.open()
+        vm.handleKey("J")
+        #expect(vm.panelFocused)
+        #expect(!vm.panelPropsExpanded)
+        vm.handleKey("<Space>")
+        vm.handleKey("v")
+        vm.handleKey("p")
+        #expect(vm.panelPropsExpanded)
+        #expect(vm.panelCurrentRow == .task(0))
+        vm.handleKey("<Space>")
+        vm.handleKey("v")
+        vm.handleKey("p")
+        #expect(!vm.panelPropsExpanded)
+    }
+
     @Test("x on a body task cycles it on the note; the panel reloads")
     func taskToggle() async throws {
         let vm = try await Self.open()

@@ -349,7 +349,9 @@ extension P2ViewModel {
     /// Load the panel's note text and derive tasks, progress, comments.
     func loadPanelText(_ path: String) async {
         let body = await backend.body(path) ?? ""
+        let meta = await backend.frontmatter(path)
         guard panelPath == path else { return }
+        panelMeta = meta
         panelBody = body
         panelText = body
         panelInfo = Self.panelInfo(body, today: backend.today)

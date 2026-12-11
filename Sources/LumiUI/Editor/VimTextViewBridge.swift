@@ -147,6 +147,7 @@ struct VimTextViewBridge: NSViewRepresentable {
         textView.updateTheme(EditorStyler(theme: theme, fontSize: fontSize))
         textView.onOpenLink = onOpenLink
         textView.onHoverLink = onHoverLink
+        textView.liveLinkDrag = context.environment.markdownLinkDrag
         textView.linkNotice = context.environment.markdownLinkNotice?.href
         textView.linkKinds = context.environment.markdownLinkKinds
         textView.headingAffordance.action = context.environment.markdownHeadingLink
@@ -235,6 +236,11 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     var onOpenLink: ((LiveLink) -> Void)?
     /// Pointer over / off a Live Preview link (hover card).
     var onHoverLink: ((LiveLink?, CGRect) -> Void)?
+    /// Dragging a rendered note link out of Live Preview (SPEC-NAVEGACAO
+    /// §5.6): its `href` hook resolves the link from the note.
+    var liveLinkDrag: MarkdownLinkDrag?
+    /// The note path of the Live link being dragged (this view is its source).
+    private var liveDragPath: String?
     /// Ambiguous-link notices for the Live Preview styler.
     var linkNotice: (@MainActor (String) -> String?)? {
         didSet { live?.linkNotice = linkNotice }
@@ -565,6 +571,66 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         return super.menu(for: event)
     }
 
+    /// The rendered note link under `point` (Live): its href and range.
+    func liveNoteLink(at point: CGPoint) -> (href: String, range: NSRange)? {
+        guard live != nil, let storage = textStorage, storage.length > 0 else { return nil }
+        let idx = characterIndexForInsertion(at: point)
+        guard idx != NSNotFound else { return nil }
+        for c in [idx, idx - 1] where c >= 0 && c < storage.length {
+            var range = NSRange()
+            if let box = storage.attribute(.lumiLiveLink, at: c, longestEffectiveRange: &range,
+                                           in: NSRange(location: 0, length: storage.length)) as? LiveLinkBox,
+               case let .note(href) = box.link, let rect = segmentRect(range), rect.insetBy(dx: -2, dy: -2).contains(point) {
+                return (href, range)
+            }
+        }
+        return nil
+    }
+
+    private func trackLiveLinkDrag(_ event: NSEvent, at point: CGPoint) -> Bool {
+        guard let drag = liveLinkDrag, let resolve = drag.href, let window, let hit = liveNoteLink(at: point),
+              let path = resolve(hit.href) else { return false }
+        while let next = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            if next.type == .leftMouseUp {
+                // A click: the text view's own tracking sees press + release.
+                window.postEvent(next, atStart: true)
+                return false
+            }
+            if LinkDragPayload.started(from: point, to: convert(next.locationInWindow, from: nil)) {
+                onHoverLink?(nil, .zero)
+                lastHoverLinkRange = nil
+                let item = NSPasteboardItem()
+                item.setData(Data(LinkDragPayload.payload(path).utf8), forType: NSPasteboard.PasteboardType(LinkDragPayload.typeIdentifier))
+                let dragging = NSDraggingItem(pasteboardWriter: item)
+                let rect = segmentRect(hit.range) ?? CGRect(origin: point, size: CGSize(width: 1, height: 1))
+                let title = ((textStorage?.string ?? "") as NSString).substring(with: hit.range)
+                let image = LinkDragImage.make(in: self, rect: rect, title: title)
+                dragging.setDraggingFrame(CGRect(origin: rect.origin, size: image.size), contents: image)
+                liveDragPath = path
+                beginDraggingSession(with: [dragging], event: next, source: self)
+                return true
+            }
+        }
+        return false
+    }
+
+    override func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        if liveDragPath != nil { return context == .withinApplication ? [.copy, .generic] : [] }
+        return super.draggingSession(session, sourceOperationMaskFor: context)
+    }
+
+    override func draggingSession(_ session: NSDraggingSession, endedAt screenPoint: NSPoint, operation: NSDragOperation) {
+        guard let path = liveDragPath else {
+            super.draggingSession(session, endedAt: screenPoint, operation: operation)
+            return
+        }
+        liveDragPath = nil
+        let frames = NSApp.windows.filter { $0.isVisible }.map(\.frame)
+        if LinkDragPayload.detached(accepted: !operation.isEmpty, at: screenPoint, windows: frames) {
+            liveLinkDrag?.detached(path)
+        }
+    }
+
     private func handleLiveClick(_ event: NSEvent) -> Bool {
         guard live != nil, let storage = textStorage else { return false }
         let point = convert(event.locationInWindow, from: nil)
@@ -578,6 +644,13 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
                let edits = LivePreview.taskToggleOp(storage.string, at: at, book: live?.options.statusBook) {
                 controller.applyOpEdits(edits)
             }
+            return true
+        }
+        // A press on a rendered note link that moves past the threshold
+        // drags the link (a pane edge splits, outside the app opens a new
+        // window); a click stays a click (the caret goes there).
+        if event.clickCount == 1, !event.modifierFlags.contains(.command), !event.modifierFlags.contains(.shift),
+           trackLiveLinkDrag(event, at: point) {
             return true
         }
         // ⌘-click links.

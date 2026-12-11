@@ -403,6 +403,7 @@ struct SecondaryNotePane: View {
                                                                noteKey: docKey, statusBook: appState.paneBookSettings(leaf)) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: leaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
+                .environment(\.markdownLinkDrag, appState.linkDrag(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
                 .readableEditorWidth(!live)
@@ -431,6 +432,7 @@ struct SecondaryNotePane: View {
                                                           statusBook: appState.paneBookSettings(leaf)) : .source,
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })
             .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
+            .environment(\.markdownLinkDrag, appState.linkDrag(from: leaf))
             .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
             .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
             .readableEditorWidth(!live)

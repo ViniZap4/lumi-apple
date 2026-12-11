@@ -301,6 +301,8 @@ extension AppState {
         if showPalette { return false }
         // The template picker owns its keys (fields and list).
         if templatePicker != nil { return false }
+        // Typed property rows with the keyboard (an issue note's rail).
+        if propsFocus != nil, handlePropsKey(k) { return true }
         if projectSheet != nil { return handleProjectKey(k) }
         if hintSession != nil { return handleHintKey(k) }
         if bookSwitcher != nil, !showHelp { return handleBookSwitcherKey(k) }

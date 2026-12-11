@@ -28,6 +28,23 @@ extension Ops {
     /// Keys an op can never change.
     static let immutableKeys: Set<GS> = ["id", "created_at"]
 
+    /// A user property key (registry 1.11.0, SPEC-PROPRIEDADES §5): ASCII,
+    /// the unquoted top-level form the frontmatter scanner finds again.
+    static let reUserPropKey = GoRegexp(#"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"#)
+
+    /// meta.go UserPropKey: outside the allow-list, matches reUserPropKey,
+    /// not `lumi` / `lumi-*` / `lumi_*` / `lumi.*`, not immutable and not a
+    /// YAML keyword. Its value is a scalar or a flat list of scalars.
+    public static func userPropKey(_ k: GS) -> Bool {
+        if metaKeys.contains(k) || immutableKeys.contains(k) || !reUserPropKey.matches(k) { return false }
+        let l = k.str.lowercased()
+        if l == "lumi" || l.hasPrefix("lumi-") || l.hasPrefix("lumi_") || l.hasPrefix("lumi.") { return false }
+        switch l {
+        case "true", "false", "yes", "no", "on", "off", "null", "y", "n": return false
+        default: return true
+        }
+    }
+
     static func findFrontmatter(_ t: GS) -> FmBlock {
         let ls = splitLinesK(t)
         if ls.isEmpty || !reFMOpen.matches(ls[0].s) { return FmBlock(eol: eolOf(t)) }
@@ -256,14 +273,15 @@ extension Ops {
         for kv in p.sets.obj.sorted(by: { $0.k < $1.k }) {
             let k = kv.k
             if immutableKeys.contains(k) { throw errf(errImmutable, "\(k) is immutable") }
-            if !metaKeys.contains(k) { throw errf(errInvalidArgs, "key \"\(k)\" is not allowed") }
+            if !metaKeys.contains(k) && !userPropKey(k) { throw errf(errInvalidArgs, "key \"\(k)\" is not allowed") }
+            if kv.v.isObj && !metaKeys.contains(k) { throw errf(errInvalidArgs, "unsupported value for \"\(k)\"") }
             guard let s = renderMetaKey(k, kv.v, "\n") else { throw errf(errInvalidArgs, "unsupported value for \"\(k)\"") }
             size += s.count
         }
         if size > 4096 { throw errf(errInvalidArgs, "meta values exceed 4 KB") }
         for k in p.unset {
             if immutableKeys.contains(k) { throw errf(errImmutable, "\(k) is immutable") }
-            if !metaKeys.contains(k) { throw errf(errInvalidArgs, "key \"\(k)\" is not allowed") }
+            if !metaKeys.contains(k) && !userPropKey(k) { throw errf(errInvalidArgs, "key \"\(k)\" is not allowed") }
             if p.sets.has(k) { throw errf(errInvalidArgs, "key \"\(k)\" both set and unset") }
         }
     }

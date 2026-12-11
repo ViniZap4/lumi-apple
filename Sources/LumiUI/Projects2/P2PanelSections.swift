@@ -16,27 +16,50 @@ struct P2PanelSections: View {
     @Environment(\.theme) private var theme
     @Environment(\.panelNoteEditor) private var noteEditor
     @Environment(\.panelEditorConfig) private var editorConfig
+    @Environment(\.lumiMotionPolicy) private var motion
 
     /// The body is the note's live editor (a host provides it and the
     /// person can write); else the rendered body with tasks as rows.
     private var live: Bool { noteEditor != nil && model.canWrite && model.panelPath != nil }
 
+    /// The device's whole-note preference (the host's `issue_props`).
+    @Environment(\.issuePropsFull) private var fullPrefs
+    @State private var width: CGFloat = 0
+
+    /// Docked / floating: always the top line (the panel is already a side
+    /// column); full screen is a whole note and follows the preference
+    /// (SPEC-QUADRO-VIVO §11).
+    private var context: IssuePropsPlacement.Context {
+        IssuePropsPlacement.context(inPanel: true, zoomed: model.panelZoomed, width: Double(width))
+    }
+    private var propsHidden: Bool { context == .full && fullPrefs.hidden }
+    private var railOn: Bool { !propsHidden && fullPrefs.placement.effective(context) == .rail }
+
     var body: some View {
         let ramp = theme.ramp
         let cur = model.panelCurrentRow
         ScrollViewReader { proxy in
-            IPPanelLayout(zoomed: model.panelZoomed, liveBody: live) {
-                header
-                IPChips(fields: model.panelFields, focused: Self.fieldIndex(cur), hidden: model.panelHiddenFields,
-                        expanded: model.panelPropsExpanded, hintPrefix: P2PanelHints.prefix(model),
-                        tap: { [model] i in model.panelFieldClicked(i) }, toggle: { [model] in model.togglePanelProps() })
-                    .padding(.top, 10)
-                if live { flowStrip(cur) }
-            } content: {
-                if live { liveBody(cur) } else { noteBody(cur) }
-            } footer: {
-                if !live { flowStrip(cur) }
-                timeline(cur)
+            HStack(alignment: .top, spacing: 0) {
+                layout(cur)
+                if railOn {
+                    IPRail(fields: model.panelFields, focused: Self.fieldIndex(cur), hidden: model.panelHiddenFields,
+                           expanded: model.panelPropsExpanded, hintPrefix: P2PanelHints.prefix(model),
+                           tap: { [model] i in model.panelFieldClicked(i) }, toggle: { [model] in model.togglePanelProps() },
+                           toTop: { fullPrefs.setPlacement(.top) }, hide: { fullPrefs.setHidden(true) })
+                        .popover(isPresented: Binding(get: { model.propEdit != nil }, set: { [model] in if !$0 { model.endPropEdit() } }),
+                                 arrowEdge: .leading) { propEditor }
+                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                }
+            }
+            .overlay(alignment: .topTrailing) {
+                if propsHidden {
+                    Button { fullPrefs.setHidden(false) } label: {
+                        Image(systemName: "sidebar.trailing").font(.system(size: 11)).padding(6)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(ramp.ink3)
+                    .help(L("projects2.props.show") + " (␣vp)")
+                    .padding(.top, 4).padding(.trailing, 8)
+                }
             }
             .onChange(of: model.panelField) { _, _ in
                 guard let c = model.panelCurrentRow else { return }
@@ -51,13 +74,55 @@ struct P2PanelSections: View {
             .onChange(of: model.composerOpen) { _, open in if open { withAnimation { proxy.scrollTo("composer") } } }
         }
         .frame(maxHeight: .infinity)
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .animation(motion.animation(.glide), value: railOn)
         .foregroundStyle(ramp.ink2)
         // links in the panel open like the reader's, from the issue note (§11)
         .environment(\.markdownLinkAction, MarkdownLinkAction { [model] url in
             model.onLink?(url, model.panelPath ?? "") ?? false
         })
+        // hover, click and drag too, from the issue note (§11, LUMI Mac A)
+        .markdownLinks(from: model.panelPath, text: model.panelText)
         .onAppear { model.panelLiveBody = live }
         .onChange(of: live) { _, l in model.panelLiveBody = l }
+    }
+
+    @ViewBuilder
+    private func layout(_ cur: P2PanelRow?) -> some View {
+        IPPanelLayout(zoomed: model.panelZoomed, liveBody: live) {
+            header
+            if !railOn, !propsHidden {
+                IPChips(fields: model.panelFields, focused: Self.fieldIndex(cur), hidden: model.panelHiddenFields,
+                        expanded: model.panelPropsExpanded, hintPrefix: P2PanelHints.prefix(model),
+                        tap: { [model] i in model.panelFieldClicked(i) }, toggle: { [model] in model.togglePanelProps() })
+                    .padding(.top, 10)
+                    // the typed editor of the property under the cursor
+                    // (SPEC-PROPRIEDADES §9: Enter / e, a, Esc)
+                    .popover(isPresented: Binding(get: { model.propEdit != nil }, set: { [model] in if !$0 { model.endPropEdit() } }),
+                             arrowEdge: .bottom) { propEditor }
+            }
+            if live { flowStrip(cur) }
+        } content: {
+            if live { liveBody(cur) } else { noteBody(cur) }
+        } footer: {
+            if !live { flowStrip(cur) }
+            timeline(cur)
+        }
+    }
+
+    @ViewBuilder
+    private var propEditor: some View {
+        let sources = model.panelPropSources
+        switch model.propEdit {
+        case let .edit(key)?:
+            let r = model.panelPropRow(key)
+            PropEditorView(row: r, sources: sources, commit: { [model] in model.writePanelProp(r, $0) }, cancel: { [model] in model.endPropEdit() })
+        case .add?:
+            PropAddKeyEditor(present: Set(model.panelPropRows.filter { !$0.isEmpty }.map(\.key)), sources: sources,
+                             accept: { [model] in model.propAddKey($0) }, cancel: { [model] in model.endPropEdit() })
+        case nil:
+            EmptyView()
+        }
     }
 
     static func fieldIndex(_ cur: P2PanelRow?) -> Int? {

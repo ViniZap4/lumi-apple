@@ -350,6 +350,7 @@ struct RemoteNoteDetailView: View {
                 .presentation(appState.noteRoute == .editor(live: true) ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true) : .source,
                               onOpenLink: { appState.openLiveLink($0, from: appState.primaryLeaf) })
                 .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: appState.primaryLeaf) }
+                .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
                 .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
                 .readableEditorWidth(appState.noteRoute != .editor(live: true))

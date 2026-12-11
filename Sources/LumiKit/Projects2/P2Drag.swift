@@ -56,3 +56,50 @@ extension P2ViewModel {
         }
     }
 }
+
+/// Where a card dropped inside its own stage lands (SPEC-QUADRO-VIVO §3
+/// "while dragging"): the insertion slot among the stage's cards becomes
+/// the keyboard reorder's `issue.move` anchor (`before` / `after`, the
+/// rank op of `K` / `J`). Pure, so the slot math is tested apart from the
+/// view.
+public enum P2ReorderSlot {
+    /// The anchor for moving `path` to insertion slot `slot` (0…count,
+    /// counted over `order` as shown, the moving card included). Nil when
+    /// the slot is the card's own place (nothing moves).
+    public static func anchor(order: [String], moving path: String, slot: Int) -> (anchor: String, before: Bool)? {
+        guard let from = order.firstIndex(of: path) else { return nil }
+        let slot = max(0, min(slot, order.count))
+        // the card's own slots (just above or just below it) keep it put
+        if slot == from || slot == from + 1 { return nil }
+        let rest = order.filter { $0 != path }
+        let at = slot > from ? slot - 1 : slot
+        if at < rest.count { return (rest[at], true) }
+        guard let last = rest.last else { return nil }
+        return (last, false)
+    }
+
+    /// The insertion slot for a pointer at `y` over cards whose resting
+    /// rects span `frames` (minY, maxY), top to bottom: past a card's
+    /// middle the slot is below it.
+    public static func slot(y: Double, frames: [(minY: Double, maxY: Double)]) -> Int {
+        for (i, f) in frames.enumerated() where y < (f.minY + f.maxY) / 2 { return i }
+        return frames.count
+    }
+}
+
+extension P2ViewModel {
+    /// A card dropped in its own stage at insertion slot `slot`: the same
+    /// `issue.move` (rank) the keyboard reorder sends, one changeset = one
+    /// undo. False when nothing moves or the board is read-only.
+    @discardableResult
+    public func dropReorder(_ path: String, slot: Int) -> Bool {
+        guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return false }
+        guard let r = row(path) else { return false }
+        let order = siblings(of: r).map(\.path)
+        guard let a = P2ReorderSlot.anchor(order: order, moving: path, slot: slot) else { return false }
+        click(path)
+        let c = call("issue.move", [("issue", .str(GS(path))), (a.before ? "before" : "after", .str(GS(a.anchor)))])
+        Task { await write([c], L("projects2.toast.reordered"), select: path) }
+        return true
+    }
+}

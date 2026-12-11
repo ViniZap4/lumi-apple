@@ -311,10 +311,15 @@ public struct StructuredNoteView: View {
             board
                 .environment(\.structuredLinks, state.links)
                 .environment(\.markdownTrackedLinkHover, state.links.tracker)
+                // a card link drags through the board's own gesture (it
+                // knows the hovered link); panels re-scope it (§11)
+                .environment(\.markdownLinkDrag, nil)
         } else {
             board
         }
     }
+
+    @Environment(\.markdownLinkDrag) private var linkDrag
 
     @ViewBuilder
     private var board: some View {
@@ -328,6 +333,7 @@ public struct StructuredNoteView: View {
     private func wire() {
         state.links.open = onLinkURL
         state.links.hover = linkHover
+        state.links.drag = linkDrag
         if let k = state.kanban {
             k.externalMeta = meta?.jv
             k.onMetaPatch = onMetaPatch

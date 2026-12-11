@@ -3847,6 +3847,74 @@
           }
         }
       }
+    },
+    "settings.issue_props" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue properties"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Propriedades da issue"
+          }
+        }
+      }
+    },
+    "settings.issue_props.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where an issue opened as a whole note (a wide pane or the panel in full screen) shows its properties. The issue side panel and narrow panes always use the top. ␣vp shows or hides them."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Onde uma issue aberta como nota inteira (uma divisão larga ou o painel em tela cheia) mostra as propriedades. O painel lateral da issue e divisões estreitas usam sempre o topo. ␣vp mostra ou oculta."
+          }
+        }
+      }
+    },
+    "settings.issue_props.rail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Side (default)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lateral (padrão)"
+          }
+        }
+      }
+    },
+    "settings.issue_props.top" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Topo"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
