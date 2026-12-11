@@ -140,8 +140,8 @@ extension AppState {
         case .edit:
             if let cur = ex.nav.current, cur.kind == .note { floatingOpen(cur, .current, edit: true) }
         case .parent:
-            // Up from the book root: the book switcher under the chip
-            // (owner 2026-12-04; the explorer has no books level).
+            // Up from the book root: Início on the open book's row
+            // (LUMI-144; the explorer has no books level).
             if ex.nav.dir.isEmpty { openBookSwitcher() } else { ex.nav.left() }
         case .books:
             openBookSwitcher()

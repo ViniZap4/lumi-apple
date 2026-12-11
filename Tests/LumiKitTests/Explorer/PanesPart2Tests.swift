@@ -264,6 +264,7 @@ struct PanesPart2Tests {
         #expect(hides == 0, "300 ms grace")
         timers.advance(0.1)
         #expect(hides == 1 && intent.shownKey == nil)
+        timers.advance(0.2) // past the 150 ms handoff (§4.1)
         intent.enter("b", key: "b")
         intent.leave()
         timers.advance(1)

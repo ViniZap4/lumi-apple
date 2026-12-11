@@ -41,8 +41,17 @@ public struct InicioBookCard: Identifiable, Equatable {
     public let when: String
     /// The `g<n>` number (0: none).
     public let number: Int
+    /// The account header this row sits under ("" = no headers, §2.2).
+    public var group: String
+    /// The access level word when it is not full ("edição", "espelho",
+    /// "comentários"; "" otherwise) and the read-only seal (§2.2).
+    public var access: String
+    public var sealed: Bool
     public init(id: String, name: String, isLocal: Bool, badge: String = "", isOpen: Bool = false, account: String = "",
-                when: String = "", number: Int = 0) {
+                when: String = "", number: Int = 0, group: String = "", access: String = "", sealed: Bool = false) {
+        self.group = group
+        self.access = access
+        self.sealed = sealed
         self.id = id
         self.name = name
         self.isLocal = isLocal
@@ -77,6 +86,8 @@ public struct InicioCallbacks {
     public var agenda: () -> Void
     public var newBook: () -> Void
     public var linkBook: () -> Void
+    /// "Contas e servidores" (`s`, `accounts.open`).
+    public var accounts: () -> Void
     /// A click moved the cursor.
     public var select: (InicioNav) -> Void
     /// A row of the open menu was clicked.
@@ -86,7 +97,8 @@ public struct InicioCallbacks {
     public init(openRecent: @escaping (Int) -> Void = { _ in }, openBook: @escaping (String) -> Void = { _ in },
                 agenda: @escaping () -> Void = {}, newBook: @escaping () -> Void = {}, linkBook: @escaping () -> Void = {},
                 select: @escaping (InicioNav) -> Void = { _ in }, menuPick: @escaping (InicioMenuAction) -> Void = { _ in },
-                way: @escaping (BookBackdropView.Way) -> Void = { _ in }) {
+                way: @escaping (BookBackdropView.Way) -> Void = { _ in }, accounts: @escaping () -> Void = {}) {
+        self.accounts = accounts
         self.openRecent = openRecent
         self.openBook = openBook
         self.agenda = agenda
@@ -150,6 +162,11 @@ public struct InicioView: View {
                 list
                     .padding(.top, 14)
                     .lumiEnter(.rise, spring: .gentle, delay: 0.06)
+                // The book actions (LUMI-144): not cursor rows; the filter
+                // never hides them.
+                actionsLine
+                    .padding(.top, 6)
+                    .lumiEnter(.rise, spring: .gentle, delay: 0.07)
                 WaysOutLine(ways: BookBackdropView.inicioWays, onWay: callbacks.way)
                     .padding(.top, 10)
                     .lumiEnter(.rise, spring: .gentle, delay: 0.08)
@@ -207,6 +224,9 @@ public struct InicioView: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 2) {
                         ForEach(Array(books.enumerated()), id: \.element.id) { i, b in
+                            if !b.group.isEmpty, i == 0 || books[i - 1].group != b.group {
+                                groupHeader(b.group, first: i == 0)
+                            }
                             bookRow(b, i)
                         }
                         ForEach(Array(recents.enumerated()), id: \.element.id) { i, r in
@@ -222,6 +242,40 @@ public struct InicioView: View {
                 }
             }
         }
+    }
+
+    /// An account header (§2.2): not a row, the cursor skips it.
+    private func groupHeader(_ title: String, first: Bool) -> some View {
+        Text(title)
+            .font(ShellFont.small)
+            .foregroundStyle(theme.ramp.ink3)
+            .lineLimit(1)
+            .padding(.leading, 10)
+            .padding(.top, first ? 0 : 10)
+            .padding(.bottom, 2)
+            .accessibilityAddTraits(.isHeader)
+    }
+
+    /// `a` Novo livro · `u` Ligar livro de um servidor · `s` Contas e servidores.
+    private var actionsLine: some View {
+        HStack(spacing: 14) {
+            action("a", L("home.books.actions.new"), hint: "inicio.acao.novo-livro", run: callbacks.newBook)
+            action("u", L("home.books.actions.link"), hint: "inicio.acao.ligar-livro", run: callbacks.linkBook)
+            action("s", L("home.books.actions.accounts"), hint: "inicio.acao.contas", run: callbacks.accounts)
+        }
+        .font(ShellFont.chrome)
+    }
+
+    private func action(_ key: String, _ label: String, hint: String, run: @escaping @MainActor () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 6) {
+                KeyCap(key)
+                Text(label).foregroundStyle(theme.ramp.ink2)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .lumiHint(hint, action: run)
     }
 
     private var emptyDevice: some View {
@@ -251,7 +305,7 @@ public struct InicioView: View {
             Button { callbacks.openBook(b.id) } label: {
                 DenseBookRow(name: b.name, badge: b.badge, when: b.when, symbol: b.isLocal ? "folder" : "book.closed",
                              selected: selected(.livros, i), isOpen: b.isOpen, key: b.number > 0 ? "g\(b.number)" : nil,
-                             account: b.account)
+                             account: b.account, access: b.access, sealed: b.sealed)
             }
             .buttonStyle(LiftButtonStyle(enabled: motion.allowed))
             .simultaneousGesture(TapGesture().onEnded { callbacks.select(at) })

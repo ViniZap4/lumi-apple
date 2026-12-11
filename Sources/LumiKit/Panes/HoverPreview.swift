@@ -150,11 +150,14 @@ public enum HoverPreview {
     }
 }
 
-/// Injectable one-shot timers (tests drive them by hand).
+/// Injectable one-shot timers (tests drive them by hand) and the clock
+/// they run on.
 @MainActor
 public protocol HoverTimers {
     func schedule(_ seconds: TimeInterval, _ fire: @escaping @MainActor () -> Void) -> AnyObject
     func cancel(_ handle: AnyObject)
+    /// Seconds on the timers' clock (monotonic).
+    var now: TimeInterval { get }
 }
 
 @MainActor
@@ -164,6 +167,8 @@ public final class MainQueueHoverTimers: HoverTimers {
     }
 
     public init() {}
+
+    public var now: TimeInterval { ProcessInfo.processInfo.systemUptime }
 
     public func schedule(_ seconds: TimeInterval, _ fire: @escaping @MainActor () -> Void) -> AnyObject {
         let h = Handle()
@@ -179,19 +184,35 @@ public final class MainQueueHoverTimers: HoverTimers {
     }
 }
 
-/// Hover timing: show after `delay` on one link, keep while the pointer
-/// is on the link OR the card, hide after `grace` once it left both.
+/// The hover card lifecycle of SPEC-PARTE2 §4.1 (LUMI-179): one owner per
+/// window, at most one card. `idle → pending(link) → shown(link) →
+/// closing(grace) → idle`. The shown card IS `shownKey` (one value), a new
+/// card replaces the old one in the same call (never two), a card opened
+/// from the keyboard ignores the pointer, and `close()` is the
+/// close-at-once path (click, navigation, scroll, typing, blur, layers).
 /// While the pointer is on the card, link events from the text under it
 /// (its tracking areas still see the moves) are ignored.
 @MainActor
 public final class HoverIntent<Target> {
+    public enum State: String, Sendable { case idle, pending, shown, closing }
+
+    /// Rule 3: a scroll of more than this many points closes the card.
+    public static var scrollThreshold: CGFloat { 4 }
+    /// A pointer card that closed (grace) less than this ago hands off at
+    /// once to the next link (no delay).
+    public static var handoff: TimeInterval { 0.15 }
+
     private var showTimer: AnyObject?
     private var hideTimer: AnyObject?
     private var pendingKey: String?
     /// Key of the target whose card is showing.
     public private(set) var shownKey: String?
+    /// The shown card was opened from the keyboard (`K`, `gh`).
+    public private(set) var keyboard = false
     /// The pointer is over the card.
     public private(set) var pointerOnCard = false
+    /// When the last pointer card closed after its grace (handoff).
+    private var lastGraceClose: TimeInterval?
 
     private let onShow: (Target) -> Void
     private let onHide: () -> Void
@@ -209,31 +230,63 @@ public final class HoverIntent<Target> {
         self.onHide = onHide
     }
 
+    public var state: State {
+        if shownKey != nil { return hideTimer != nil ? .closing : .shown }
+        return pendingKey != nil ? .pending : .idle
+    }
+
     /// The pointer entered a link.
     public func enter(_ target: Target, key: String) {
+        // A keyboard card ignores the pointer (no intent starts).
+        if keyboard, shownKey != nil { return }
         // The text under the card still reports its links: not ours.
         if pointerOnCard, shownKey != nil { return }
-        clearHide()
-        if key == shownKey || key == pendingKey { return }
+        if key == shownKey {
+            clearHide()
+            clearShow()
+            pendingKey = nil
+            return
+        }
+        if key == pendingKey { return }
         clearShow()
         pendingKey = key
-        showTimer = timers.schedule(delay) { [weak self] in
-            guard let self else { return }
-            self.showTimer = nil
-            self.pendingKey = nil
-            self.shownKey = key
-            self.onShow(target)
+        // Handoff: the previous card just closed, so this one shows now.
+        if shownKey == nil, let t = lastGraceClose, timers.now - t < Self.handoff - 1e-9 {
+            fire(target, key: key)
+            return
         }
+        showTimer = timers.schedule(delay) { [weak self] in
+            self?.fire(target, key: key)
+        }
+    }
+
+    /// The pending link's delay ran out: its card replaces any other.
+    private func fire(_ target: Target, key: String) {
+        clearShow()
+        clearHide()
+        pendingKey = nil
+        shownKey = key
+        keyboard = false
+        lastGraceClose = nil
+        onShow(target)
     }
 
     /// The pointer left the link (or the card).
     public func leave() {
         clearShow()
         pendingKey = nil
-        guard !pointerOnCard, shownKey != nil, hideTimer == nil else { return }
+        guard !keyboard, !pointerOnCard, shownKey != nil, hideTimer == nil else { return }
         hideTimer = timers.schedule(grace) { [weak self] in
-            self?.hideTimer = nil
-            self?.hide()
+            guard let self else { return }
+            self.hideTimer = nil
+            // The grace ran out: only the card goes; a link the pointer
+            // moved to keeps its own pending delay (never two cards).
+            self.pointerOnCard = false
+            if self.shownKey != nil {
+                self.shownKey = nil
+                self.onHide()
+            }
+            self.lastGraceClose = self.timers.now
         }
     }
 
@@ -242,6 +295,7 @@ public final class HoverIntent<Target> {
 
     /// The pointer entered the card.
     public func cardEnter() {
+        guard shownKey != nil else { return }
         pointerOnCard = true
         clearHide()
         clearShow()
@@ -254,21 +308,39 @@ public final class HoverIntent<Target> {
         leave()
     }
 
-    /// Shown without hovering (`K`): no delay.
+    /// Shown without hovering (`K`, `gh`): no delay, ignores the pointer.
+    /// A second `K` on the same link closes it (toggle).
     public func showNow(_ target: Target, key: String) {
+        if keyboard, shownKey == key {
+            close()
+            return
+        }
         cancel()
         shownKey = key
+        keyboard = true
+        pointerOnCard = false
+        lastGraceClose = nil
         onShow(target)
     }
 
-    public func hide() {
+    /// A scroll of `delta` points outside the card (rule 3).
+    public func scrolled(_ delta: CGFloat) {
+        if abs(delta) > Self.scrollThreshold { close() }
+    }
+
+    /// Close at once (§4.1 close-at-once list); pending timers go too.
+    public func close() {
         cancel()
         pointerOnCard = false
+        keyboard = false
         if shownKey != nil {
             shownKey = nil
             onHide()
         }
     }
+
+    /// Kept for callers: same as `close()`.
+    public func hide() { close() }
 
     /// Drop pending timers; the card state is unchanged.
     public func cancel() {
@@ -285,5 +357,26 @@ public final class HoverIntent<Target> {
     private func clearHide() {
         if let t = hideTimer { timers.cancel(t) }
         hideTimer = nil
+    }
+}
+
+/// What a key does while a hover card shows (SPEC-PARTE2 §4.1 rule 4):
+/// the card's own keys stay with it, modifiers alone are ignored, `Esc`
+/// closes, `Enter` follows (and closes), `K` toggles, anything else
+/// closes the card and then runs normally.
+public enum HoverCardKeys {
+    public enum Action: Equatable, Sendable { case card, follow, close, toggle, modifier, other }
+
+    /// `key` in the vectors' notation (`j`, `<CR>`, `<Esc>`, `<Shift>`,
+    /// `<C-w>`, `K`).
+    public static func classify(_ key: String) -> Action {
+        switch key {
+        case "j", "k", "<Down>", "<Up>", "<C-w>": return .card
+        case "<CR>", "<Enter>": return .follow
+        case "<Esc>": return .close
+        case "K": return .toggle
+        case "<Shift>", "<Ctrl>", "<Alt>", "<Cmd>", "<Meta>", "<Option>": return .modifier
+        default: return .other
+        }
     }
 }

@@ -23,13 +23,15 @@ struct P2PanelSections: View {
                 VStack(alignment: .leading, spacing: 0) {
                     header
                     props(cur)
-                    Rectangle().fill(ramp.hairlineSoft).frame(height: 1).padding(.vertical, 12)
+                    Rectangle().fill(ramp.hairlineSoft).frame(height: 1).padding(.top, 12).padding(.bottom, 10)
                     noteBody(cur)
                     flowStrip(cur)
-                    comments(cur)
-                    composer
+                    timeline(cur)
                 }
-                .padding(.horizontal, 14).padding(.top, 4).padding(.bottom, 14)
+                .padding(.horizontal, model.panelZoomed ? 28 : 16).padding(.top, 4).padding(.bottom, 16)
+                // full screen: the reading measure, centred (§11)
+                .frame(maxWidth: model.panelZoomed ? 760 : .infinity, alignment: .leading)
+                .frame(maxWidth: .infinity)
             }
             .onChange(of: model.panelField) { _, _ in
                 guard let c = model.panelCurrentRow else { return }
@@ -44,6 +46,10 @@ struct P2PanelSections: View {
         }
         .frame(maxHeight: .infinity)
         .foregroundStyle(ramp.ink2)
+        // links in the panel open like the reader's, from the issue note (§11)
+        .environment(\.markdownLinkAction, MarkdownLinkAction { [model] url in
+            model.onLink?(url, model.panelPath ?? "") ?? false
+        })
     }
 
     // MARK: header
@@ -60,8 +66,8 @@ struct P2PanelSections: View {
                              tone: st.map(P2ViewModel.stageTone) ?? "muted")
                 Spacer(minLength: 0)
             }
-            Text(row.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
-                .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+            Text(row.title).font(.system(size: model.panelZoomed ? LumiType.lg : LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
+                .lineLimit(model.panelZoomed ? 4 : 3).fixedSize(horizontal: false, vertical: true)
             if let p = model.panelInfo.progress, p.counts.total > 0 || p.counts.canceled > 0 {
                 IPProgressLine(counts: p.counts, late: p.late)
             }
@@ -71,7 +77,7 @@ struct P2PanelSections: View {
     // MARK: properties
 
     private func props(_ cur: P2PanelRow?) -> some View {
-        P2FlowWrap(spacing: 5) {
+        P2FlowWrap(spacing: 2) {
             ForEach(Array(model.panelFields.enumerated()), id: \.offset) { i, f in
                 IPPropChip(label: f.label, value: f.value, focused: cur == .field(i))
                     .contentShape(Rectangle())
@@ -82,28 +88,37 @@ struct P2PanelSections: View {
             if model.panelHiddenFields > 0 || model.panelPropsExpanded {
                 Button { model.togglePanelProps() } label: {
                     Text(model.panelPropsExpanded ? L("projects2.ipanel.less") : L("projects2.ipanel.more", model.panelHiddenFields))
-                        .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(theme.accent)
-                        .padding(.horizontal, 7).frame(height: 22)
+                        .font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)
+                        .padding(.horizontal, 6).frame(height: 22)
                 }
                 .buttonStyle(.plain)
                 .help(L("projects2.ipanel.props_help"))
                 .lumiHintTarget("\(P2PanelHints.prefix(model)).props", action: { [model] in model.togglePanelProps() })
             }
         }
-        .padding(.top, 10)
+        .padding(.top, 10).padding(.leading, -6)
     }
 
-    // MARK: the note body (tasks inside it)
+    // MARK: the note body (tasks inside it; edited in place)
 
+    @ViewBuilder
     private func noteBody(_ cur: P2PanelRow?) -> some View {
-        var focused: Int?
-        if case let .task(i)? = cur { focused = i }
-        return IPBody(segments: model.panelInfo.segments, tasks: model.panelInfo.tasks, today: model.panelToday,
-                      focusedTask: focused, editable: model.canWrite, hintPrefix: P2PanelHints.prefix(model),
-                      emptyText: model.panelBody.isEmpty && model.panelText.isEmpty ? " " : L("nav.panel.empty"),
-                      cycle: { [model] i in model.panelRowClicked(.task(i)); model.runPanelTask(i, .cycle) },
-                      pick: { [model] i, ch in model.panelRowClicked(.task(i)); model.runPanelTask(i, ch) },
-                      focus: { [model] i in model.panelRowClicked(.task(i)) })
+        if model.bodyDraft != nil {
+            P2BodyEditor(model: model)
+        } else {
+            IPBody(segments: model.panelInfo.segments, tasks: model.panelInfo.tasks, today: model.panelToday,
+                   focusedTask: Self.taskIndex(cur), editable: model.canWrite, hintPrefix: P2PanelHints.prefix(model),
+                   emptyText: model.panelBody.isEmpty && model.panelText.isEmpty ? " " : L("nav.panel.empty"),
+                   cycle: { [model] i in model.panelRowClicked(.task(i)); model.runPanelTask(i, .cycle) },
+                   pick: { [model] i, ch in model.panelRowClicked(.task(i)); model.runPanelTask(i, ch) },
+                   focus: { [model] i in model.panelRowClicked(.task(i)) })
+                .environment(\.markdownScale, model.panelZoomed ? 1.0 : 0.94)
+        }
+    }
+
+    static func taskIndex(_ cur: P2PanelRow?) -> Int? {
+        if case let .task(i)? = cur { return i }
+        return nil
     }
 
     // MARK: flow strip
@@ -111,8 +126,8 @@ struct P2PanelSections: View {
     @ViewBuilder
     private func flowStrip(_ cur: P2PanelRow?) -> some View {
         if let t = model.panelTargets {
-            IPHead(L("projects2.panel.goes_to"))
-            P2FlowWrap(spacing: 6) {
+            IPHead(L("projects2.panel.goes_to_head"))
+            P2FlowWrap(spacing: 4) {
                 ForEach(t.forward, id: \.self) { target("L", $0, cur) }
                 ForEach(t.branch, id: \.self) { target("J", $0, cur) }
                 ForEach(t.ret, id: \.self) { target("H", $0, cur, ret: true) }
@@ -129,7 +144,7 @@ struct P2PanelSections: View {
                     }
                 }
             }
-            caminho
+            .padding(.leading, -6)
         }
     }
 
@@ -138,12 +153,11 @@ struct P2PanelSections: View {
         return Button { model.panelFlowClicked(id) } label: {
             HStack(spacing: 6) {
                 P2Kbd(key)
-                Circle().fill(theme.toneIcon(model.tone(ofStatus: id))).frame(width: 7, height: 7)
+                Circle().fill(theme.toneIcon(model.tone(ofStatus: id))).frame(width: 6, height: 6)
                 Text((ret ? "↺ " : "") + model.statusLabel(id)).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink1)
             }
-            .padding(.horizontal, 7).frame(height: 24)
-            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? theme.accent.opacity(0.08) : theme.ramp.surface3))
-            .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(on ? theme.accent.opacity(0.55) : .clear, lineWidth: 1))
+            .padding(.horizontal, 6).frame(height: 24)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? theme.accent.opacity(0.10) : .clear))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -151,159 +165,232 @@ struct P2PanelSections: View {
         .lumiHintTarget("\(P2PanelHints.prefix(model)).flow.\(id)", action: { [model] in model.panelFlowClicked(id) })
     }
 
-    @ViewBuilder
-    private var caminho: some View {
-        if let v = model.panelTrail, !v.shown.isEmpty {
-            let ramp = theme.ramp
-            P2FlowWrap(spacing: 5) {
-                Text(L("projects2.panel.path") + ":").font(.system(size: 11)).foregroundStyle(ramp.ink3)
-                if v.before > 0 {
-                    Text(L("projects2.panel.path_before", v.before)).italic().font(.system(size: 11, design: .monospaced)).foregroundStyle(ramp.ink3)
-                }
-                ForEach(Array(v.shown.enumerated()), id: \.offset) { i, id in
-                    if i > 0 {
-                        Text(i < v.returnHops.count + 1 && v.returnHops.indices.contains(i - 1) && v.returnHops[i - 1] ? "→ ↺" : "→")
-                            .font(.system(size: 11, design: .monospaced))
-                            .foregroundStyle(v.returnHops.indices.contains(i - 1) && v.returnHops[i - 1] ? theme.toneIcon("warning") : ramp.ink3)
-                    }
-                    Text(model.statusLabel(id)).font(.system(size: 11, design: .monospaced)).foregroundStyle(ramp.ink2)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(RoundedRectangle(cornerRadius: 4).fill(ramp.surface3))
-                }
-            }
-            .padding(.top, 8)
-            if v.before > 0, !v.visits.isEmpty {
-                P2FlowWrap(spacing: 10) {
-                    ForEach(v.visits, id: \.id) { vis in
-                        HStack(spacing: 5) {
-                            Circle().fill(theme.toneIcon(model.tone(ofStatus: vis.id))).frame(width: 6, height: 6)
-                            Text("\(model.statusLabel(vis.id)) ×\(vis.n)")
-                        }
-                        .font(.system(size: 11, design: .monospaced)).foregroundStyle(ramp.ink3)
-                    }
-                }
-                .padding(.top, 8)
-            }
-        }
-    }
-
-    // MARK: comments
+    // MARK: the timeline (§11: trail hops + comments, one rule)
 
     @ViewBuilder
-    private func comments(_ cur: P2PanelRow?) -> some View {
+    private func timeline(_ cur: P2PanelRow?) -> some View {
         let info = model.panelInfo
-        IPHead(L("projects2.panel.comments") + (info.comments.isEmpty ? "" : " · \(info.comments.count)"),
+        let events = model.panelTimeline
+        IPHead(L("projects2.panel.activity"),
                trailing: info.comments.isEmpty ? nil : AnyView(
                 Button(model.showRawComments ? L("projects2.panel.hide_raw") : L("projects2.panel.show_raw")) { model.toggleRawComments() }
-                    .buttonStyle(.plain).font(.system(size: 10.5, design: .monospaced)).foregroundStyle(theme.accent)))
+                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)))
         if model.showRawComments {
             Text(model.rawComments).font(.system(size: 11, design: .monospaced)).foregroundStyle(theme.ramp.ink2)
                 .textSelection(.enabled)
                 .padding(10).frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 8).fill(theme.ramp.surfaceSunk))
-                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(theme.ramp.hairline, lineWidth: 1))
-        } else if info.comments.isEmpty {
-            Text(L("projects2.panel.no_comments")).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink3)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 10).padding(.horizontal, 10)
-                .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-                    .strokeBorder(theme.ramp.hairline, style: StrokeStyle(lineWidth: 1, dash: [4, 3])))
         } else {
-            VStack(alignment: .leading, spacing: 10) {
-                ForEach(info.threads, id: \.root) { t in thread(t, cur) }
+            VStack(alignment: .leading, spacing: 0) {
+                ForEach(Array(events.enumerated()), id: \.offset) { _, e in event(e, cur) }
+                if info.comments.isEmpty {
+                    P2TimelineRow(marker: .dot(theme.ramp.hairline)) {
+                        Text(L("projects2.panel.no_comments")).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink3)
+                            .padding(.vertical, 6)
+                    }
+                }
+                P2TimelineRow(marker: .avatar(model.commentAuthor, agent: false, size: 22), last: true) {
+                    P2Composer(model: model).id("composer")
+                }
+                .padding(.top, 6)
             }
+            .padding(.top, 2)
         }
     }
 
+    @ViewBuilder
+    private func event(_ e: P2TimelineEvent, _ cur: P2PanelRow?) -> some View {
+        let ramp = theme.ramp
+        switch e {
+        case let .before(n):
+            P2TimelineRow(marker: .dot(ramp.hairline)) {
+                Text(L("projects2.timeline.before", n)).font(.system(size: 11.5)).foregroundStyle(ramp.ink3).padding(.vertical, 5)
+            }
+        case let .start(id):
+            P2TimelineRow(marker: .dot(theme.toneIcon(model.tone(ofStatus: id)))) {
+                hopText(L("projects2.timeline.start", model.statusLabel(id)), at: nil, ret: false)
+            }
+        case let .hop(to, ret, at):
+            P2TimelineRow(marker: .dot(theme.toneIcon(model.tone(ofStatus: to)))) {
+                hopText(L(ret ? "projects2.timeline.returned" : "projects2.timeline.moved", model.statusLabel(to)), at: at, ret: ret)
+            }
+        case let .thread(root):
+            if let t = model.panelInfo.threads.first(where: { $0.root == root }) { thread(t, cur) }
+        }
+    }
+
+    private func hopText(_ s: String, at: String?, ret: Bool) -> some View {
+        let ramp = theme.ramp
+        return HStack(spacing: 5) {
+            if ret { Text("↺").foregroundStyle(theme.toneIcon("warning")) }
+            Text(P2CommentTime.markdown(s, theme: theme)).foregroundStyle(ramp.ink2)
+            if let at { Text("· " + P2CommentTime.relative(at)).foregroundStyle(ramp.ink3) }
+        }
+        .font(.system(size: 11.5))
+        .padding(.vertical, 5)
+    }
+
+    @ViewBuilder
     private func thread(_ t: QVCommentThread, _ cur: P2PanelRow?) -> some View {
         let ramp = theme.ramp
         let folded = t.resolved && !model.expandedThreads.contains(t.root)
         let root = model.comment(t.root)
         let n = (root == nil ? 0 : 1) + t.replies.count
-        return VStack(alignment: .leading, spacing: 0) {
-            if folded, let root {
+        if folded, let root {
+            P2TimelineRow(marker: .symbol("checkmark.circle.fill", theme.toneIcon("success"))) {
                 Button { model.toggleThread(t.root) } label: {
-                    Text("✓ " + L("projects2.comment.resolved_line", root.author, String(root.body.replacingOccurrences(of: "\n", with: " ").prefix(48)), n))
-                        .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
+                    Text(L("projects2.comment.resolved_line", root.author, String(root.body.replacingOccurrences(of: "\n", with: " ").prefix(48)), n))
+                        .font(.system(size: 11.5)).foregroundStyle(ramp.ink3).lineLimit(1)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.horizontal, 10).padding(.vertical, 8)
+                        .padding(.vertical, 6).padding(.horizontal, 4)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(cur == .comment(t.root) ? theme.accent.opacity(0.10) : .clear))
+                        .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
-                .background(RoundedRectangle(cornerRadius: 8).fill(cur == .comment(t.root) ? theme.accent.opacity(0.08) : .clear))
-                .id("row-c-" + t.root)
-            } else {
-                if t.rootMissing {
-                    Text(L("projects2.comment.root_missing")).font(.system(size: LumiType.xxs)).italic().foregroundStyle(ramp.ink3).padding(.bottom, 4)
-                } else if let root {
-                    message(root, reply: false, on: cur == .comment(root.id), resolved: t.resolved)
+            }
+            .id("row-c-" + t.root)
+        } else {
+            if t.rootMissing {
+                P2TimelineRow(marker: .dot(ramp.hairline)) {
+                    Text(L("projects2.comment.root_missing")).font(.system(size: 11.5)).italic().foregroundStyle(ramp.ink3).padding(.vertical, 5)
                 }
-                ForEach(t.replies, id: \.self) { id in
-                    if let c = model.comment(id) { message(c, reply: true, on: cur == .comment(id), resolved: t.resolved) }
-                }
+            } else if let root {
+                message(root, reply: false, on: cur == .comment(root.id), resolved: t.resolved)
+            }
+            ForEach(t.replies, id: \.self) { id in
+                if let c = model.comment(id) { message(c, reply: true, on: cur == .comment(id), resolved: t.resolved) }
             }
         }
-        .padding(folded ? 0 : 10)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(folded ? .clear : ramp.surface3))
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(ramp.hairline, style: StrokeStyle(lineWidth: 1, dash: folded ? [4, 3] : [])))
     }
 
     private func message(_ c: QVComment, reply: Bool, on: Bool, resolved: Bool) -> some View {
         let ramp = theme.ramp
         let agentTone = theme.toneIcon("secondary")
-        return VStack(alignment: .leading, spacing: 2) {
-            HStack(alignment: .top, spacing: 9) {
-                Text(String(c.author.prefix(1)).uppercased())
-                    .font(.system(size: 11, weight: .semibold))
-                    .foregroundStyle(theme.background)
-                    .frame(width: 24, height: 24)
-                    .background(Circle().fill(c.agent ? agentTone : theme.accent))
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(alignment: .firstTextBaseline, spacing: 7) {
-                        Text("@" + c.author).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
-                        if c.agent {
-                            Text(L("projects2.comment.agent")).font(.system(size: 10, design: .monospaced)).foregroundStyle(agentTone)
-                                .padding(.horizontal, 4)
-                                .overlay(RoundedRectangle(cornerRadius: 4).strokeBorder(agentTone.opacity(0.4), lineWidth: 1))
+        return P2TimelineRow(marker: .avatar(c.author, agent: c.agent, size: reply ? 18 : 22)) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text("@" + c.author).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
+                    if c.agent {
+                        Text(L("projects2.comment.agent")).font(.system(size: 10.5)).foregroundStyle(agentTone)
+                    }
+                    if reply { Text(L("projects2.timeline.replied")).font(.system(size: 11.5)).foregroundStyle(ramp.ink3) }
+                    Text("· " + P2CommentTime.relative(c.at)).font(.system(size: 11.5)).foregroundStyle(ramp.ink3)
+                    if c.edited { Text("· " + L("projects2.comment.edited")).font(.system(size: 11.5)).foregroundStyle(ramp.ink3) }
+                    Spacer(minLength: 0)
+                }
+                // the body renders like a note (headings, lists, code)
+                CompactProse(text: c.body, scale: model.panelZoomed ? 0.96 : 0.88)
+                    .environment(\.markdownEmbedCompact, true)
+                    .environment(\.markdownHeadingsCompact, true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 12) {
+                    Button(L("projects2.comment.reply")) { model.replyClicked(c.id) }
+                        .lumiHintTarget("\(P2PanelHints.prefix(model)).reply.\(c.id)", action: { [model] in model.replyClicked(c.id) })
+                    if !reply {
+                        Button(resolved ? L("projects2.comment.reopen") : L("projects2.comment.resolve")) {
+                            model.resolveThread(c.id, reopen: resolved)
                         }
-                        if c.edited { Text(L("projects2.comment.edited")).font(.system(size: 10)).foregroundStyle(ramp.ink3) }
-                        Spacer(minLength: 0)
-                        Text(P2CommentTime.relative(c.at)).font(.system(size: 11)).foregroundStyle(ramp.ink3)
+                        .lumiHintTarget("\(P2PanelHints.prefix(model)).resolve.\(c.id)", action: { [model] in model.resolveThread(c.id, reopen: resolved) })
                     }
-                    Text(P2CommentTime.markdown(c.body, theme: theme))
-                        .font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
                 }
+                .buttonStyle(.plain)
+                .font(.system(size: 11)).foregroundStyle(on ? ramp.ink2 : ramp.ink3.opacity(0.8))
             }
-            HStack(spacing: 12) {
-                Button(L("projects2.comment.reply")) { model.replyClicked(c.id) }
-                    .lumiHintTarget("\(P2PanelHints.prefix(model)).reply.\(c.id)", action: { [model] in model.replyClicked(c.id) })
-                if !reply {
-                    Button(resolved ? L("projects2.comment.reopen") : L("projects2.comment.resolve")) {
-                        model.resolveThread(c.id, reopen: resolved)
-                    }
-                    .lumiHintTarget("\(P2PanelHints.prefix(model)).resolve.\(c.id)", action: { [model] in model.resolveThread(c.id, reopen: resolved) })
-                }
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 11.5)).foregroundStyle(ramp.ink3)
-            .padding(.leading, 33)
+            .padding(.vertical, 5).padding(.horizontal, 6)
+            .background(RoundedRectangle(cornerRadius: 8).fill(on ? theme.accent.opacity(0.08) : .clear))
+            .padding(.leading, -6)
+            .contentShape(Rectangle())
+            .onTapGesture { model.panelRowClicked(.comment(c.id)) }
         }
-        .padding(.vertical, 4)
-        .padding(.leading, reply ? 12 : 0)
-        .overlay(alignment: .leading) { if reply { Rectangle().fill(ramp.hairline).frame(width: 2) } }
-        .padding(.leading, reply ? 16 : 0)
-        .background(RoundedRectangle(cornerRadius: 6).fill(on ? theme.accent.opacity(0.08) : .clear).padding(-3))
-        .contentShape(Rectangle())
-        .onTapGesture { model.panelRowClicked(.comment(c.id)) }
         .id("row-c-" + c.id)
     }
+}
 
-    // MARK: composer
+/// One row of the timeline: its marker sits on the vertical rule that
+/// connects every event (§11); the content beside it.
+struct P2TimelineRow<Content: View>: View {
+    enum Marker {
+        case dot(Color)
+        case symbol(String, Color)
+        case avatar(String, agent: Bool, size: CGFloat)
+    }
 
-    private var composer: some View {
-        P2Composer(model: model).id("composer").padding(.top, 12)
+    let marker: Marker
+    var last = false
+    @ViewBuilder var content: () -> Content
+    @Environment(\.theme) private var theme
+
+    static var gutter: CGFloat { 30 }
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            markerView
+                .frame(width: Self.gutter - 8, height: 24, alignment: .center)
+            content().frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(alignment: .topLeading) {
+            // the rule runs through every row (the last stops at its marker)
+            Rectangle().fill(theme.ramp.hairline)
+                .frame(width: 1)
+                .frame(maxHeight: last ? 12 : .infinity, alignment: .top)
+                .padding(.leading, (Self.gutter - 8) / 2)
+        }
+    }
+
+    @ViewBuilder
+    private var markerView: some View {
+        switch marker {
+        case let .dot(c):
+            Circle().fill(c).frame(width: 7, height: 7)
+                .padding(3).background(Circle().fill(theme.background))
+        case let .symbol(name, c):
+            Image(systemName: name).font(.system(size: 12)).foregroundStyle(c)
+                .background(Circle().fill(theme.background).padding(-2))
+        case let .avatar(author, agent, size):
+            Text(String(author.prefix(1)).uppercased())
+                .font(.system(size: size * 0.46, weight: .semibold))
+                .foregroundStyle(theme.background)
+                .frame(width: size, height: size)
+                .background(Circle().fill(agent ? theme.toneIcon("secondary") : theme.accent))
+                .background(Circle().fill(theme.background).padding(-2))
+        }
+    }
+}
+
+/// The body edited in place (LUMI-245): the note's prose without its
+/// comments; ⌘⏎ saves one minimal edit, Esc cancels.
+struct P2BodyEditor: View {
+    @Bindable var model: P2ViewModel
+    @FocusState private var focused: Bool
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        VStack(alignment: .leading, spacing: 6) {
+            TextEditor(text: Binding(get: { model.bodyDraft ?? "" }, set: { model.bodyDraft = $0 }))
+                .font(.system(size: LumiType.sm, design: .monospaced))
+                .scrollContentBackground(.hidden)
+                .frame(minHeight: 180, maxHeight: model.panelZoomed ? 640 : 420)
+                .focused($focused)
+                .onKeyPress(.return, phases: .down) { press in
+                    guard press.modifiers.contains(.command) else { return .ignored }
+                    model.saveBodyEdit()
+                    return .handled
+                }
+                .onExitCommand { model.cancelBodyEdit() }
+                .padding(.vertical, 6).padding(.horizontal, 4)
+                .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ramp.surfaceSunk.opacity(0.6)))
+            HStack(spacing: 10) {
+                Text(L("projects2.panel.edit_hint")).font(.system(size: 11)).foregroundStyle(ramp.ink3)
+                Spacer()
+                Button(L("projects2.panel.edit_cancel")) { model.cancelBodyEdit() }
+                    .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(ramp.ink3)
+                Button(L("projects2.panel.edit_save")) { model.saveBodyEdit() }
+                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.accent)
+                    .lumiHintTarget("\(P2PanelHints.prefix(model)).save", action: { [model] in model.saveBodyEdit() })
+            }
+        }
+        .onAppear { focused = true }
     }
 }
 
@@ -332,7 +419,8 @@ struct P2Composer: View {
                 TextEditor(text: $model.composerText)
                     .font(.system(size: LumiType.xs))
                     .scrollContentBackground(.hidden)
-                    .frame(minHeight: 44, maxHeight: 120)
+                    .frame(minHeight: model.panelZoomed && model.composerFocused ? 220 : 44,
+                           maxHeight: model.panelZoomed ? 420 : 120)
                     .focused($focused)
                     .onKeyPress(.return, phases: .down) { press in
                         guard press.modifiers.contains(.command) else { return .ignored }
@@ -343,22 +431,30 @@ struct P2Composer: View {
             }
             HStack {
                 Text(model.commentAuthor.isEmpty ? "" : L("projects2.comment.as", model.commentAuthor))
-                    .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(ramp.ink3)
+                    .font(.system(size: 11)).foregroundStyle(ramp.ink3)
                 Spacer()
+                if !model.panelZoomed {
+                    Button { model.composerFullScreen() } label: {
+                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .medium))
+                            .foregroundStyle(ramp.ink3).frame(width: 20, height: 20).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("projects2.comment.expand"))
+                    .accessibilityLabel(L("projects2.comment.expand"))
+                    .lumiHintTarget("\(P2PanelHints.prefix(model)).composer.full", action: { [model] in model.composerFullScreen() })
+                }
                 Button(L("projects2.comment.send")) { model.sendComment() }
                     .buttonStyle(.plain)
-                    .font(.system(size: 12, weight: .semibold))
-                    .foregroundStyle(theme.background)
-                    .padding(.horizontal, 12).frame(height: 22)
-                    .background(RoundedRectangle(cornerRadius: 6).fill(theme.accent.opacity(model.composerText.isEmpty ? 0.5 : 1)))
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(theme.accent.opacity(model.composerText.isEmpty ? 0.45 : 1))
+                    .padding(.horizontal, 6).frame(height: 20)
                     .disabled(model.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                     .lumiHintTarget("\(P2PanelHints.prefix(model)).send", action: { [model] in model.sendComment() })
             }
         }
         .padding(8)
-        .background(RoundedRectangle(cornerRadius: 10, style: .continuous).fill(ramp.surfaceSunk))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(focused ? theme.accent.opacity(0.55) : ramp.hairline, lineWidth: 1))
+            .strokeBorder(focused ? theme.accent.opacity(0.45) : ramp.hairline, lineWidth: 1))
         .contentShape(Rectangle())
         .onTapGesture { model.focusComposer(); focused = true }
         .onChange(of: model.composerFocused) { _, f in if focused != f { focused = f } }

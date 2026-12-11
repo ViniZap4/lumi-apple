@@ -92,10 +92,15 @@ public struct DenseBookRow: View {
     let isOpen: Bool
     let key: String?
     let account: String
+    /// The access level word (§2.2; "" = full access) and the seal.
+    let access: String
+    let sealed: Bool
     @Environment(\.theme) private var theme
 
     public init(name: String, badge: String, when: String, symbol: String = "book.closed", selected: Bool,
-                isOpen: Bool = false, key: String? = nil, account: String = "") {
+                isOpen: Bool = false, key: String? = nil, account: String = "", access: String = "", sealed: Bool = false) {
+        self.access = access
+        self.sealed = sealed
         self.account = account
         self.name = name
         self.badge = badge
@@ -120,7 +125,15 @@ public struct DenseBookRow: View {
             if isOpen {
                 Text(L("books.hero.open")).font(ShellFont.small).foregroundStyle(theme.primary)
             }
+            if sealed {
+                // The read-only seal (SPEC-PARTE2 §2.2): one glyph everywhere.
+                Image(systemName: "lock.fill")
+                    .font(.system(size: 9))
+                    .foregroundStyle(ramp.ink3)
+                    .accessibilityLabel(L("home.access.seal"))
+            }
             Spacer(minLength: 12)
+            if !access.isEmpty { Text(access).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1) }
             if !account.isEmpty { Text(account).font(ShellFont.small).foregroundStyle(ramp.ink4).lineLimit(1) }
             if !badge.isEmpty { Text(badge).font(ShellFont.small).foregroundStyle(ramp.ink3).lineLimit(1) }
             Text(when).font(ShellFont.small).foregroundStyle(ramp.ink3)

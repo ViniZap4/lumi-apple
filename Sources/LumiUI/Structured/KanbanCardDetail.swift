@@ -95,11 +95,11 @@ struct KanbanCardDetail: View {
 
     private var topBar: some View {
         HStack(spacing: 6) {
-            Text(L("projects2.ipanel.kind_card")).font(.system(size: 10.5, design: .monospaced)).tracking(0.6)
+            Text(L("projects2.ipanel.kind_card")).font(.system(size: 11))
                 .foregroundStyle(theme.ramp.ink3)
             if model.lanes.indices.contains(cur.card.lane) {
                 Text("· " + model.lanes[cur.card.lane].lane.title)
-                    .font(.system(size: 10.5, design: .monospaced)).foregroundStyle(theme.ramp.ink3).lineLimit(1)
+                    .font(.system(size: 11)).foregroundStyle(theme.ramp.ink3).lineLimit(1)
             }
             Spacer(minLength: 4)
             // Always offered, box shown or not (owner decision 2026-12-03).
@@ -112,6 +112,14 @@ struct KanbanCardDetail: View {
 
     private func header(_ tasks: [P2PanelTask]) -> some View {
         VStack(alignment: .leading, spacing: 7) {
+            if let target = model.linkedNote(cur) {
+                // LUMI-235: the linked note's title, not the raw link
+                HStack(spacing: 7) {
+                    KindIconView(model.supportPath(target).map { LumiIcon.forPath($0) } ?? .note, tone: "ink", size: 13)
+                    Text(noteTitle(target, model.supportPath(target)))
+                        .font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1).lineLimit(3)
+                }
+            } else {
             TextField(L("board.card.title"), text: $title, axis: .vertical)
                 .textFieldStyle(.plain)
                 .font(.system(size: LumiType.md, weight: .semibold))
@@ -120,6 +128,7 @@ struct KanbanCardDetail: View {
                 .focused($field, equals: .title)
                 .onSubmit { commit(.title) }
                 .disabled(!editable)
+            }
             if let p = model.cardProgress(cur) {
                 IPProgressLine(counts: p.counts, late: p.late)
             }
@@ -356,6 +365,30 @@ struct KanbanCardDetail: View {
     // MARK: - Description: rendered, tasks in place, edit in place
 
     private func description(_ tasks: [P2PanelTask]) -> AnyView {
+        if !editingBody, let target = model.linkedNote(cur) {
+            // a card that is only a link / embed: the panel shows that
+            // note, rendered and interactive (LUMI-235)
+            let path = model.supportPath(target)
+            return AnyView(VStack(alignment: .leading, spacing: 8) {
+                HStack(spacing: 6) {
+                    Text(L("board.cardpanel.linked")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.ramp.ink3)
+                    Spacer(minLength: 0)
+                    if model.detailCurrentRow == .note(target) { P2Kbd("↵") }
+                    if let path {
+                        Button(L("board.cardpanel.open_linked")) { model.onOpenNote?(path, false) }
+                            .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.accent)
+                            .help(L("board.cardpanel.open_linked") + " (⏎)")
+                    }
+                }
+                // the note's body (its `# Title` is the panel's title above)
+                MarkdownView(ProseCache.shared.document("![[" + target + "]]"))
+                    .environment(\.markdownScale, 0.94)
+                    .environment(\.markdownHeadingsCompact, true)
+                    .environment(\.markdownStagger, false)
+                    .environment(\.markdownLite, false)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            })
+        }
         if editingBody {
             return AnyView(VStack(alignment: .leading, spacing: 6) {
                 TextEditor(text: $body_)

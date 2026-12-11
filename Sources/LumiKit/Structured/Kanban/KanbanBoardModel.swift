@@ -331,7 +331,9 @@ public final class KanbanBoardModel {
     public func cardClicked(_ vm: CardVM) {
         if vm.issue != nil, project != nil {
             openIssuePanel(vm)
-        } else if isEditable {
+        } else if isEditable || linkedNote(vm) != nil {
+            // a card that is only a link / embed opens its note in the
+            // panel, read-only boards too (LUMI-235)
             openDetail(vm)
         }
     }
@@ -1082,7 +1084,7 @@ public final class KanbanBoardModel {
             // Enter opens the card's detail panel; `i` edits inline.
             if let vm {
                 if e.key == "Enter", let project, project.openIssue(vm.card.text) { break }
-                if e.key == "Enter" && isEditable { openDetail(vm) } else { startEdit(vm) }
+                if e.key == "Enter" && (isEditable || linkedNote(vm) != nil) { openDetail(vm) } else { startEdit(vm) }
             }
         case .toggle:
             // E16: x / gt advance the card's next task; no task = concluir

@@ -17,9 +17,9 @@ struct IPChrome<Content: View>: View {
         VStack(alignment: .leading, spacing: 0, content: content)
             .background(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous).fill(theme.background))
             .overlay(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous)
-                .strokeBorder(focused ? theme.primary.opacity(0.6) : theme.text.opacity(0.12), lineWidth: focused ? 1 : 0.5))
+                .strokeBorder(focused ? theme.accent.opacity(0.35) : theme.text.opacity(0.10), lineWidth: 0.5))
             .clipShape(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous))
-            .shadow(color: .black.opacity(0.18), radius: 14, y: 4)
+            .shadow(color: .black.opacity(theme.isDark ? 0.28 : 0.12), radius: 16, y: 4)
     }
 }
 
@@ -53,13 +53,13 @@ struct IPHead: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline) {
-            Text(text.uppercased())
-                .font(.system(size: 10.5, design: .monospaced)).tracking(0.8)
+            Text(text)
+                .font(.system(size: LumiType.xs, weight: .medium))
                 .foregroundStyle(theme.ramp.ink3)
             Spacer(minLength: 0)
             if let trailing { trailing }
         }
-        .padding(.top, 18).padding(.bottom, 7)
+        .padding(.top, 20).padding(.bottom, 6)
     }
 }
 
@@ -77,8 +77,8 @@ struct IPStatusPill: View {
             Text(name).font(.system(size: 11, weight: .medium)).lineLimit(1)
         }
         .foregroundStyle(c)
-        .padding(.horizontal, 7).frame(height: 18)
-        .background(Capsule().fill(c.opacity(0.12)))
+        .padding(.horizontal, 6).frame(height: 18)
+        .background(Capsule().fill(c.opacity(0.10)))
     }
 }
 
@@ -129,14 +129,12 @@ struct IPPropChip: View {
     @Environment(\.theme) private var theme
 
     var body: some View {
-        HStack(spacing: 6) {
-            Text(label).font(.system(size: 10.5)).foregroundStyle(theme.ramp.ink3)
-            Text(value).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.ramp.ink1).lineLimit(1)
+        HStack(spacing: 5) {
+            Text(label).font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)
+            Text(value).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink1).lineLimit(1)
         }
-        .padding(.horizontal, 8).frame(height: 22)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(focused ? theme.primary.opacity(0.14) : theme.ramp.surface3))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .strokeBorder(focused ? theme.primary.opacity(0.55) : .clear, lineWidth: 1))
+        .padding(.horizontal, 6).frame(height: 22)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(focused ? theme.accent.opacity(0.10) : .clear))
     }
 }
 
@@ -243,8 +241,7 @@ struct IPTaskRow: View {
         }
         .padding(.leading, CGFloat(task.depth) * 18)
         .padding(.horizontal, 6).padding(.vertical, 4)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(focused ? theme.accent.opacity(0.08) : .clear))
-        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).strokeBorder(focused ? theme.accent.opacity(0.55) : .clear, lineWidth: 1))
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(focused ? theme.accent.opacity(0.10) : .clear))
         .contentShape(Rectangle())
         .onTapGesture { focus() }
         .contextMenu {
@@ -290,6 +287,8 @@ struct IPBody: View {
                     }
                 }
             }
+            .environment(\.markdownEmbedCompact, true)
+            .environment(\.markdownHeadingsCompact, true)
         }
     }
 

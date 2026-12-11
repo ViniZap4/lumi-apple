@@ -20,6 +20,7 @@ final class KeyRouter {
     nonisolated(unsafe) private var token: Any?
     nonisolated(unsafe) private var mouseToken: Any?
     nonisolated(unsafe) private var otherMouseToken: Any?
+    nonisolated(unsafe) private var scrollToken: Any?
 
     init() {
         token = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -37,12 +38,29 @@ final class KeyRouter {
         otherMouseToken = NSEvent.addLocalMonitorForEvents(matching: .otherMouseDown) { [weak self] event in
             self?.otherMouseDown(event) ?? event
         }
+        // A scroll outside the hover card closes it (SPEC-PARTE2 §4.1
+        // rule 3). Observes only.
+        scrollToken = NSEvent.addLocalMonitorForEvents(matching: .scrollWheel) { event in
+            if let window = event.window, let appState = AppWindows.shared.state(for: window), appState.hoverCard != nil {
+                appState.hoverScrolled(event.scrollingDeltaY, at: Self.shellPoint(event, in: window, appState))
+            }
+            return event
+        }
+    }
+
+    /// An event's location in the shell's (top-left) space, the space of
+    /// the hover card's frame.
+    static func shellPoint(_ event: NSEvent, in window: NSWindow, _ appState: AppState) -> CGPoint {
+        let h = window.contentView?.bounds.height ?? 0
+        let p = event.locationInWindow
+        return CGPoint(x: p.x - appState.hintRegistry.globalOrigin.x, y: h - p.y - appState.hintRegistry.globalOrigin.y)
     }
 
     deinit {
         if let token { NSEvent.removeMonitor(token) }
         if let mouseToken { NSEvent.removeMonitor(mouseToken) }
         if let otherMouseToken { NSEvent.removeMonitor(otherMouseToken) }
+        if let scrollToken { NSEvent.removeMonitor(scrollToken) }
     }
 
     private func otherMouseDown(_ event: NSEvent) -> NSEvent? {
@@ -60,6 +78,11 @@ final class KeyRouter {
     /// follows the link / selects the card. Once the click was handled,
     /// the keyboard is moved into the pane if nothing there took it.
     private func mouseDown(_ event: NSEvent) {
+        // A click outside the hover card (the link itself included)
+        // closes it before the click acts (§4.1 rules 1 and 6).
+        if let window = event.window, let appState = AppWindows.shared.state(for: window), appState.hoverCard != nil {
+            appState.hoverMouseDown(at: Self.shellPoint(event, in: window, appState))
+        }
         guard let window = event.window, window.sheetParent == nil, !(window is NSPanel),
               let appState = AppWindows.shared.state(for: window),
               let leaf = appState.paneUnderClick(event.locationInWindow, in: window) else { return }
@@ -111,7 +134,12 @@ final class KeyRouter {
             appState.startHints()
             return nil
         }
-        if let text = window.firstResponder as? NSText, text.isEditable { return event }
+        if let text = window.firstResponder as? NSText, text.isEditable {
+            // Typing closes the hover card, then types (§4.1 rule 4);
+            // Esc closes only the card.
+            if appState.hoverCard != nil, appState.hoverEditorKey(isEscape: event.keyCode == 53) { return nil }
+            return event
+        }
 
         // ⌘C in the reader also flashes the yank highlight; the copy
         // itself still runs through the responder chain.

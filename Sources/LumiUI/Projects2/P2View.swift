@@ -288,6 +288,9 @@ public struct P2ProjectView: View {
         if model.mode == .composer {
             return [("⌘⏎", L("projects2.legend.send")), ("Esc", L("projects2.legend.leave_composer"))]
         }
+        if model.mode == .bodyEdit {
+            return [("⌘⏎", L("projects2.legend.save")), ("Esc", L("projects2.legend.cancel"))]
+        }
         if model.panelOpen, model.panelFocused {
             let kind = model.panelRowKind
             if kind == "task" {
@@ -299,6 +302,7 @@ public struct P2ProjectView: View {
                         ("⏎", L("projects2.legend.expand")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
             }
             return [("j/k", L("projects2.legend.move")), ("J/K", L("projects2.legend.panel_fields") + "/" + L("projects2.legend.panel_body")),
+                    ("e", L("projects2.legend.edit_here")), ("^w z", L("projects2.legend.zoom")),
                     ("^d/^u", L("projects2.legend.panel_scroll")), ("f", L("projects2.legend.panel_hints")),
                     ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close")), ("?", L("projects2.legend.help"))]
         }

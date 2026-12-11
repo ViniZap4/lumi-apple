@@ -17,8 +17,14 @@ struct P2FlowBoard: View {
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
 
+    /// Cards in the board's content space (visible: inner scroll included).
     @State private var cardFrames: [String: CGRect] = [:]
+    /// Cards in their step's own content space (the resting rect, LUMI-290).
+    @State private var cardLocal: [String: CGRect] = [:]
+    @State private var cardStep: [String: String] = [:]
+    /// Stages in their step's content space (branch arrows, reveal).
     @State private var stageFrames: [String: CGRect] = [:]
+    /// Steps' visible column rects in the board's content space.
     @State private var stepFrames: [String: CGRect] = [:]
     @State private var flip: [String: CGSize] = [:]
     @State private var dealt = false
@@ -37,7 +43,9 @@ struct P2FlowBoard: View {
     var body: some View {
         let returns = model.flowArrows.filter { $0.kind == "return" }
         ScrollViewReader { proxy in
-            ScrollView([.horizontal, .vertical]) {
+            // LUMI-290: the board scrolls sideways; each step sizes to its
+            // cards up to the visible height and scrolls inside itself.
+            ScrollView(.horizontal) {
                 ZStack(alignment: .topLeading) {
                     arrows
                     HStack(alignment: .top, spacing: 14) {
@@ -106,18 +114,18 @@ struct P2FlowBoard: View {
     /// they fit, is made fully visible (nearest edge); vertically the card.
     private func reveal(_ proxy: ScrollViewProxy, glide: Bool = false) {
         let pad = LumiSpace.sp4
-        let focusRect: CGRect? = model.cursorPath.flatMap { cardFrames[$0] }
-            ?? (model.columns.indices.contains(model.boardCol) ? stageFrames[model.columns[model.boardCol].id] : nil)
+        let stepID: String? = model.cursorPath.flatMap { cardStep[$0] }
+            ?? (model.columns.indices.contains(model.boardCol) ? stepOf(model.columns[model.boardCol].id) : nil)
+        let focusRect: CGRect? = stepID.flatMap { stepFrames[$0] }
         guard let f = focusRect, viewport.width > 0 else {
             let id = model.cursorPath.map { "card-" + $0 } ?? (model.columns.indices.contains(model.boardCol) ? "stage-" + model.columns[model.boardCol].id : nil)
             if let id { withAnimation(motion.animation(.snappy)) { proxy.scrollTo(id) } }
             return
         }
-        let step = stepFrames.values.first { $0.minX <= f.midX && $0.maxX >= f.midX } ?? f
-        var want = step
+        var want = f
         if let t = model.panelOpen ? model.panelTargets : nil {
             for id in t.forward + t.branch + t.ret {
-                guard let r = stageFrames[id] else { continue }
+                guard let r = stepOf(id).flatMap({ stepFrames[$0] }) else { continue }
                 let u = want.union(r)
                 if u.width + 2 * pad <= viewport.width { want = u }
             }
@@ -127,13 +135,22 @@ struct P2FlowBoard: View {
         if want.maxX + pad > x + viewport.width { x = want.maxX + pad - viewport.width }
         if want.minX - pad < x { x = want.minX - pad }
         x = max(0, min(x, max(0, contentSize.width - viewport.width)))
-        let card = f.offsetBy(dx: pad, dy: pad)
-        var y = viewport.minY
-        if card.maxY + pad > y + viewport.height { y = card.maxY + pad - viewport.height }
-        if card.minY - pad < y { y = card.minY - pad }
-        y = max(0, min(y, max(0, contentSize.height - viewport.height)))
-        guard abs(x - viewport.minX) > 0.5 || abs(y - viewport.minY) > 0.5 else { return }
-        withAnimation(motion.animation(glide ? .glide : .snappy)) { scroll.scrollTo(point: CGPoint(x: x, y: y)) }
+        guard abs(x - viewport.minX) > 0.5 else { return }
+        withAnimation(motion.animation(glide ? .glide : .snappy)) { scroll.scrollTo(x: x) }
+    }
+
+    /// The step (column) a stage sits in.
+    private func stepOf(_ stage: String) -> String? {
+        model.steps.first { st in st.stages.contains { model.columns.indices.contains($0) && model.columns[$0].id == stage } }?.id
+    }
+
+    /// The tallest a step may be: the visible board minus its padding and
+    /// the return-arrow tracks under it (LUMI-290).
+    private var stepCap: CGFloat {
+        guard viewport.height > 0 else { return .infinity }
+        let returns = model.flowArrows.filter { $0.kind == "return" }.count
+        let tracks = returns == 0 ? 0 : Self.trackFirst + CGFloat(returns - 1) * Self.trackGap + 28
+        return max(160, viewport.height - 2 * LumiSpace.sp4 - tracks)
     }
 
     // MARK: steps and stages
@@ -143,16 +160,54 @@ struct P2FlowBoard: View {
         return Group {
             if let only, only.collapsed {
                 collapsedStrip(only)
+            } else if let only {
+                // one stage: its header stays, only the cards scroll (LUMI-290)
+                stage(st.stages[0], only, last: true, stacked: false, step: st.id, cap: stepCap)
+                    .frame(width: Self.stepWidth)
             } else {
-                VStack(alignment: .leading, spacing: 12) {
-                    ForEach(Array(st.stages.enumerated()), id: \.element) { k, ci in
-                        stage(ci, model.columns[ci], last: k == st.stages.count - 1, stacked: st.stages.count > 1)
+                let space = "p2step." + st.id
+                let focus: CGRect? = model.cursorPath.flatMap { p in cardStep[p] == st.id ? cardLocal[p] : nil }
+                    ?? (model.columns.indices.contains(model.boardCol) && st.stages.contains(model.boardCol)
+                        ? stageFrames[model.columns[model.boardCol].id] : nil)
+                ColumnFitScroll(maxHeight: stepCap, space: space, focus: focus, animation: motion.animation(.snappy)) {
+                    ZStack(alignment: .topLeading) {
+                        VStack(alignment: .leading, spacing: 12) {
+                            ForEach(Array(st.stages.enumerated()), id: \.element) { k, ci in
+                                stage(ci, model.columns[ci], last: k == st.stages.count - 1, stacked: st.stages.count > 1, step: st.id)
+                            }
+                        }
+                        branchArrows(st)
                     }
                 }
                 .frame(width: Self.stepWidth)
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stepFrames[st.id] = $0 }
+    }
+
+    /// The branch arrow between stacked stages, inside the step's scroller.
+    @ViewBuilder
+    private func branchArrows(_ st: P2FlowStep) -> some View {
+        let ids = Set(st.stages.compactMap { model.columns.indices.contains($0) ? model.columns[$0].id : nil })
+        let hot = model.focusedStage
+        let list = model.flowArrows.filter { $0.kind == "branch" && ids.contains($0.from) && ids.contains($0.to) }
+        ZStack(alignment: .topLeading) {
+            ForEach(Array(list.enumerated()), id: \.offset) { i, a in
+                if let f = stageFrames[a.from], let t = stageFrames[a.to] {
+                    let upper = f.minY < t.minY ? f : t, lower = f.minY < t.minY ? t : f
+                    let x = max(f.maxX, t.maxX) - 12
+                    let p = P2FlowArrowPath(points: f.minY < t.minY ? [CGPoint(x: x, y: upper.maxY + 1), CGPoint(x: x, y: lower.minY - 1)]
+                                                                    : [CGPoint(x: x, y: lower.minY - 1), CGPoint(x: x, y: upper.maxY + 1)])
+                    let tone = theme.toneIcon(model.tone(ofStatus: a.to))
+                    let dim = hot == nil || hot == a.from ? 1.0 : 0.28
+                    p.trim(from: 0, to: drawn ? 1 : 0)
+                        .stroke(tone.opacity(0.5 * dim), style: StrokeStyle(lineWidth: hot == a.from ? 2.2 : 1.5, lineCap: .round))
+                        .animation(motion.allowed ? .easeOut(duration: 0.52).delay(Double(i) * 0.09) : nil, value: drawn)
+                    P2ArrowHead(path: p).fill(tone.opacity(0.5 * dim)).opacity(drawn ? 1 : 0)
+                }
+            }
+        }
+        .allowsHitTesting(false)
     }
 
     private func collapsedStrip(_ col: P2Column) -> some View {
@@ -168,10 +223,9 @@ struct P2FlowBoard: View {
         }
         .buttonStyle(.plain)
         .help(L("projects2.board.expand_backlog"))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stageFrames[col.id] = $0 }
     }
 
-    private func stage(_ ci: Int, _ col: P2Column, last: Bool, stacked: Bool) -> some View {
+    private func stage(_ ci: Int, _ col: P2Column, last: Bool, stacked: Bool, step: String, cap: CGFloat? = nil) -> some View {
         let ramp = theme.ramp
         let tone = theme.toneIcon(col.tone)
         let focusedStage = model.boardCol == ci
@@ -200,10 +254,14 @@ struct P2FlowBoard: View {
                     .contentShape(Rectangle())
                     .onTapGesture { model.focusStage(ci) }
             }
-            VStack(spacing: 8) {
-                ForEach(Array(col.rows.enumerated()), id: \.element.path) { i, r in
-                    card(r, index: i)
+            if let cap {
+                let focus = model.cursorPath.flatMap { p in cardStep[p] == step ? cardLocal[p] : nil }
+                ColumnFitScroll(maxHeight: cap - 56, space: "p2step." + step, focus: focus, animation: motion.animation(.snappy)) {
+                    cards(col, step: step).padding(.bottom, 2)
                 }
+                .padding(.horizontal, -10)
+            } else {
+                cards(col, step: step)
             }
         }
         .padding(.horizontal, 10).padding(.top, 12).padding(.bottom, 10)
@@ -211,12 +269,21 @@ struct P2FlowBoard: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ramp.surface1))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(focusedStage ? theme.accent.opacity(0.32) : ramp.hairlineSoft, lineWidth: 1))
-        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stageFrames[col.id] = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("p2step." + step)) } action: { stageFrames[col.id] = $0 }
     }
 
     // MARK: cards (FLIP)
 
-    private func card(_ r: P2Row, index: Int) -> some View {
+    private func cards(_ col: P2Column, step: String) -> some View {
+        VStack(spacing: 8) {
+            ForEach(Array(col.rows.enumerated()), id: \.element.path) { i, r in
+                card(r, index: i, step: step)
+            }
+        }
+        .padding(.horizontal, model.steps.first { $0.id == step }?.stages.count == 1 ? 10 : 0)
+    }
+
+    private func card(_ r: P2Row, index: Int, step: String) -> some View {
         P2FlowCard(model: model, row: r)
             .opacity(dealt ? 1 : 0)
             .offset(y: dealt ? 0 : 10)
@@ -224,14 +291,22 @@ struct P2FlowBoard: View {
             .offset(flip[r.path] ?? .zero)
             .id("card-" + r.path)
             // measured outside the FLIP offset: the resting rect
-            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { landed(r.path, $0) }
+            .onGeometryChange(for: P2CardGeo.self) {
+                P2CardGeo(board: $0.frame(in: .named(Self.space)), local: $0.frame(in: .named("p2step." + step)))
+            } action: { landed(r.path, $0, step: step) }
     }
 
-    /// A card's resting rect changed: it glides from where it was (§13).
-    private func landed(_ path: String, _ new: CGRect) {
+    /// A card's rect changed. Only a change of its resting place (its
+    /// rect inside its step, or another step) glides (§13); scrolling a
+    /// column moves the visible rect alone and never animates.
+    private func landed(_ path: String, _ g: P2CardGeo, step: String) {
         let old = cardFrames[path]
-        cardFrames[path] = new
-        guard dealt, motion.allowed, let old, old.origin != new.origin else { return }
+        let moved = cardStep[path] != step || cardLocal[path].map { $0.origin != g.local.origin } ?? false
+        cardFrames[path] = g.board
+        cardLocal[path] = g.local
+        cardStep[path] = step
+        let new = g.board
+        guard moved, dealt, motion.allowed, let old, old.origin != new.origin else { return }
         var t = Transaction()
         t.disablesAnimations = true
         withTransaction(t) { flip[path] = CGSize(width: old.minX - new.minX, height: old.minY - new.minY) }
@@ -247,7 +322,8 @@ struct P2FlowBoard: View {
             guard model.columns.indices.contains(model.boardCol) else { return nil }
             return nil
         }()
-        if let f = target, model.view == .board {
+        if let f = target, model.view == .board, let p = model.cursorPath {
+            let clip = cardStep[p].flatMap { stepFrames[$0] }?.insetBy(dx: -8, dy: -2) ?? f.insetBy(dx: -8, dy: -8)
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(theme.accent, lineWidth: 1.5)
                 .background(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(theme.accent.opacity(0.14), lineWidth: 5).padding(-2))
@@ -255,7 +331,12 @@ struct P2FlowBoard: View {
                 .frame(width: f.width, height: f.height)
                 .offset(x: f.minX, y: f.minY)
                 .allowsHitTesting(false)
-                .animation(motion.animation(.glide), value: f)
+                // glides between resting places; a column scroll snaps (§13)
+                .animation(motion.animation(.glide), value: P2RingKey(path: p, local: cardLocal[p] ?? .zero))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                .mask(alignment: .topLeading) {
+                    Rectangle().frame(width: clip.width, height: clip.height).offset(x: clip.minX, y: clip.minY)
+                }
         }
     }
 
@@ -264,19 +345,14 @@ struct P2FlowBoard: View {
     private var arrows: some View {
         let list = model.flowArrows
         let hot = model.focusedStage
-        let bottom = stageFrames.values.map(\.maxY).max() ?? 0
+        let bottom = stepFrames.values.map(\.maxY).max() ?? 0
         var returnIndex = 0
         var shapes: [(P2FlowArrowPath, QVFlowArrow, Int)] = []
-        for a in list {
-            guard let f = stageFrames[a.from], let t = stageFrames[a.to] else { continue }
-            if a.kind == "branch" {
-                let upper = f.minY < t.minY ? f : t, lower = f.minY < t.minY ? t : f
-                let x = max(f.maxX, t.maxX) - 12
-                let down = f.minY < t.minY
-                let p = P2FlowArrowPath(points: down ? [CGPoint(x: x, y: upper.maxY + 1), CGPoint(x: x, y: lower.minY - 1)]
-                                                    : [CGPoint(x: x, y: lower.minY - 1), CGPoint(x: x, y: upper.maxY + 1)])
-                shapes.append((p, a, 0))
-            } else {
+        for a in list where a.kind != "branch" {
+            // returns run from the steps' visible bottoms (branches live
+            // inside their step's scroller)
+            guard let f = stepOf(a.from).flatMap({ stepFrames[$0] }), let t = stepOf(a.to).flatMap({ stepFrames[$0] }) else { continue }
+            do {
                 let y = bottom + Self.trackFirst + CGFloat(returnIndex) * Self.trackGap
                 let sx = f.midX + 14, tx = t.midX - 14
                 let p = P2FlowArrowPath(points: [CGPoint(x: sx, y: f.maxY), CGPoint(x: sx, y: y), CGPoint(x: tx, y: y), CGPoint(x: tx, y: t.maxY + 1)])
@@ -326,6 +402,18 @@ struct P2FlowBoard: View {
             if pulse == p { pulse = nil }
         }
     }
+}
+
+/// A card's rects: visible in the board, resting in its step.
+struct P2CardGeo: Equatable {
+    var board: CGRect
+    var local: CGRect
+}
+
+/// What moves the focus ring with a glide: another card or resting place.
+struct P2RingKey: Equatable {
+    var path: String
+    var local: CGRect
 }
 
 /// The stage header's status icon token (dashed circle, circle, half,

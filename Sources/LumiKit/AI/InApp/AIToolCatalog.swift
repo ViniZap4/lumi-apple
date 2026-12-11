@@ -21,7 +21,39 @@ public enum AIToolCatalog {
     public static func tools(access: AIAccess, compact: Bool, supported: (String) -> Bool = { _ in true }) -> [AIToolSpec] {
         all.filter { t in
             (access == .write || t.read) && (!compact || compactOps.contains(t.op)) && supported(t.op)
+        }.map { compact ? compactSpec($0) : $0 }
+    }
+
+    /// Optional args the on-device model never needs (the full catalog keeps them).
+    static let compactDrop: [String: Set<String>] = [
+        "note.create": ["meta", "template", "rules"],
+        "task.add": ["after"],
+    ]
+
+    /// The leaner rendering for the ~4 096-token window: same required args,
+    /// no per-property prose, patterns or length bounds, and the heavy
+    /// optional args in `compactDrop` removed.
+    static func compactSpec(_ t: AIToolSpec) -> AIToolSpec {
+        guard let v = try? JV.parse(t.inputSchema), v.isObj else { return t }
+        let drop = compactDrop[t.op] ?? []
+        let props = JV.emptyObj()
+        for (k, x) in v["properties"]?.obj ?? [] where !drop.contains(k.str) { props.set(k, strip(x)) }
+        let out = JV.emptyObj()
+        for (k, x) in v.obj { out.set(k, k.str == "properties" ? props : x) }
+        var desc = t.description
+        if let r = desc.range(of: " [lumi-ops/1") { desc = String(desc[..<r.lowerBound]) }
+        if let dot = desc.range(of: ". ") { desc = String(desc[..<dot.lowerBound]) + "." }
+        return AIToolSpec(name: t.name, op: t.op, description: desc, inputSchema: JSONText.stringify(out, indent: "").str,
+                          read: t.read, destructive: t.destructive, scope: t.scope)
+    }
+
+    private static func strip(_ v: JV) -> JV {
+        guard v.isObj else { return v }
+        let out = JV.emptyObj()
+        for (k, x) in v.obj where !["description", "pattern", "maxLength", "minLength"].contains(k.str) {
+            out.set(k, k.str == "properties" ? strip(x) : x)
         }
+        return out
     }
 
     public static func spec(named name: String) -> AIToolSpec? { byName[name] }

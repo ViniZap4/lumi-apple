@@ -361,12 +361,14 @@ struct AIGateTests {
 
 // MARK: - Tool catalog
 
-@Suite("AI tool catalog (registry 1.9.0)")
+@Suite("AI tool catalog (the embedded ops registry)")
 struct AIToolCatalogTests {
     @Test("one tool per registry op, MCP alias names, byte-stable, $defs inlined")
     func catalog() {
         #expect(AIToolCatalog.all.count == OpsRegistry.entries.count)
-        #expect(OpsRegistry.version == "1.9.0")
+        // The registry version is pinned in one place: the drift test
+        // (OpsRegistryTests) against lumi-spec ops/registry.json.
+        #expect(OpsRegistry.version.hasPrefix("1."))
         #expect(AIToolCatalog.spec(named: "lumi_read_note")?.op == "note.read")
         let again = OpsRegistry.entries.map(AIToolCatalog.spec)
         #expect(again == AIToolCatalog.all)
@@ -386,6 +388,13 @@ struct AIToolCatalogTests {
         #expect(Set(compact.map(\.op)) == Set(AIToolCatalog.compactOps))
         let tokens = compact.reduce(0) { $0 + AIText.estimateTokens($1.description + $1.inputSchema) }
         #expect(tokens < 1_200)
+        // Compact keeps every required arg of the full spec.
+        for c in compact {
+            let full = try? #require(AIToolCatalog.spec(named: c.name))
+            let req = (try? JV.parse(full?.inputSchema ?? ""))?["required"]?.arr.map { $0.s.str } ?? []
+            for r in req { #expect(c.inputSchema.contains("\"\(r)\"")) }
+            #expect(c.inputSchema.contains("\"required\""))
+        }
     }
 
     @Test("split: note selector out, args in")

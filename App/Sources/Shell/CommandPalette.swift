@@ -439,6 +439,9 @@ struct CommandPalette: View {
             appState.preferences.hoverPreviews.toggle()
         }
         cmd("new-book", L("palette.cmd.new_book"), aliases: "create book vault") { appState.showNewBook = true }
+        // Início's book actions (LUMI-144): books.link, accounts.open.
+        cmd("link-book", L("home.books.actions.link"), aliases: "ligar link book server servidor") { appState.inicioLinkBook() }
+        cmd("accounts", L("home.books.actions.accounts"), aliases: "contas accounts servers servidores") { appState.inicioAccounts() }
         cmd("link-folder", L("palette.cmd.link_folder"), aliases: "local folder open add") { appState.showLinkFolder = true }
         cmd("manage-books", L("palette.cmd.manage_books"), aliases: "books servers servidores livros :livros :books remove reorder") { appState.showManageBooks = true }
         cmd("add-server", L("palette.cmd.add_server"), aliases: "sign in login account") {

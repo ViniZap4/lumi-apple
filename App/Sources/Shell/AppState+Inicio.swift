@@ -132,14 +132,72 @@ extension AppState {
         let last = InicioFilter.lastOpened(inicio.recents)
         let order = BookSwitcherOrder.flattened(books.books)
         let rank = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1.id, $0) })
-        return order.sorted { a, b in
+        let list = order.sorted { a, b in
             switch (last[a.id], last[b.id]) {
             case let (x?, y?) where x != y: return x > y
             case (.some, nil): return true
             case (nil, .some): return false
             default: return rank[a.id, default: 0] < rank[b.id, default: 0]
             }
-        }.filter { InicioFilter.matches(inicio.filter, $0.name) }
+        }.filter { InicioFilter.matches(inicio.filter, $0.name, InicioBooks.groupTitle($0)) }
+        // More than one account: grouped under account headers (§2.2),
+        // the group of the most recently opened book first.
+        return inicioGroupsShown ? InicioBooks.grouped(list) : list
+    }
+
+    /// Account headers show with more than one account (§2.1 item 3).
+    var inicioGroupsShown: Bool { accounts.accounts.count > 1 }
+
+    /// A server book's access level for this account (§2.2); nil: local.
+    func bookAccess(_ book: Book) -> BookAccessLevel? {
+        guard book.kind == .bound else { return nil }
+        let v = sync.remote[book.id]
+        return BookAccessLevel.of(role: v?.role, canEdit: sync.canEdit[book.id] ?? v?.canEdit,
+                                  mirror: v?.isMirror == true)
+    }
+
+    // MARK: Book actions and reorder (LUMI-144)
+
+    /// `u` / "Ligar livro de um servidor": the existing link flow.
+    func inicioLinkBook() {
+        signInPrefill = nil
+        showAddServer = true
+    }
+
+    /// `s` / "Contas e servidores".
+    func inicioAccounts() {
+        showManageBooks = true
+    }
+
+    /// `J` / `K` (`books.move`): the book under the cursor swaps with its
+    /// neighbour of the same account group in the per-device order; the
+    /// cursor stays on it. Off while the filter is active.
+    func inicioMoveBook(_ d: Int) {
+        guard !inicioFiltering else {
+            showToast(L("home.books.reorder_filtering"))
+            return
+        }
+        let n = inicio.nav
+        let list = inicioBookList
+        guard n.section == .livros, list.indices.contains(n.index) else { return }
+        let id = list[n.index].id
+        guard let ids = InicioBooks.move(id, by: d, in: books.books) else { return }
+        withMotion(.travel) { _ = books.reorder(ids) }
+        inicio.cursorKey = id
+        inicio.cursorTouched = true
+        settleInicioNav()
+    }
+
+    /// `gb`, the chip, palette "Livros", `h` at the explorer's book root
+    /// (`books.open`, LUMI-144): Início with the cursor on the open
+    /// book's row and the filter empty. The dropdown switcher is gone.
+    func openInicioOnOpenBook() {
+        if let id = openBook?.id {
+            inicio.cursorKey = id
+            inicio.cursorTouched = true
+            inicio.nav = InicioNav(section: .livros, index: 0)
+        }
+        showInicio()
     }
 
     private func inicioFetches(today: String) -> [InicioAgendaCache.Fetch] {
@@ -331,11 +389,14 @@ extension AppState {
         case .split: touchInicioNav(); openInicioInSplit()
         case .refresh: reloadInicio(force: true)
         case .explore:
-            if openBook != nil { hideInicio(); openFloatingExplorer() } else { openBookSwitcher() }
+            if openBook != nil { hideInicio(); openFloatingExplorer() }
         case .menu: openInicioMenu()
         case .hints: startHints()
         case .back:
             if !inicioBack() { leaveInicio() }
+        case .linkBook: inicioLinkBook()
+        case .accounts: inicioAccounts()
+        case let .moveBook(d): inicioMoveBook(d)
         case let .shell(action):
             return runInicioShell(action, counts: counts)
         }
@@ -362,10 +423,17 @@ extension AppState {
             let d = action == .nextMatch ? 1 : -1
             if inicioFiltering { withMotion(.travel) { inicio.nav.cycleItem(d, counts) }; touchInicioNav() }
         case .books:
-            if counts[.livros, default: 0] > 0 {
+            // `gb` on Início: clear the filter, back to the open book's row.
+            if inicioFiltering {
+                inicio.filter = ""
+                inicio.filterTyping = false
+            }
+            if let id = openBook?.id {
+                inicio.cursorKey = id
+                inicio.cursorTouched = true
+                settleInicioNav()
+            } else if counts[.livros, default: 0] > 0 {
                 setInicioNav(InicioNav(section: .livros, index: 0))
-            } else {
-                openBookSwitcher()
             }
         case .create: showNewBook = true
         case .refresh: reloadInicio(force: true)
@@ -389,8 +457,16 @@ extension AppState {
         case .livros: title = inicioBookList.indices.contains(n.index) ? inicioBookList[n.index].name : L("home.section.books")
         case .hoje, .acoes: return
         }
-        let entries = InicioMenu.entries(n.section)
+        var entries = InicioMenu.entries(n.section)
         guard !entries.isEmpty else { return }
+        // A server book: "Acesso: <level> (<role>)", read-only (§2.2).
+        if n.section == .livros, inicioBookList.indices.contains(n.index) {
+            let book = inicioBookList[n.index]
+            if let level = bookAccess(book) {
+                let role = sync.remote[book.id]?.role ?? "—"
+                entries.insert(InicioMenuEntry(.open, L("home.access.menu", level.word, role), key: "", disabled: true), at: 0)
+            }
+        }
         keymap.reset()
         withMotion(.fast) { inicio.menu = InicioMenuState(title: title, entries: entries, anchor: n) }
     }
@@ -582,7 +658,7 @@ struct InicioHost: View {
                     openBook: { appState.openInicioBook($0) },
                     agenda: { appState.openInicioAgenda() },
                     newBook: { appState.showNewBook = true },
-                    linkBook: { appState.showLinkFolder = true },
+                    linkBook: { appState.inicioLinkBook() },
                     select: { n in appState.inicio.menu = nil; appState.setInicioNav(n) },
                     menuPick: { appState.runInicioMenu($0) },
                     way: { way in
@@ -593,7 +669,8 @@ struct InicioHost: View {
                         case .help: appState.showHelp = true
                         case .inicio, .create: break
                         }
-                    }
+                    },
+                    accounts: { appState.inicioAccounts() }
                 ),
                 filter: s.filter, filterTyping: s.filterTyping, menu: s.menu
             )
@@ -634,15 +711,20 @@ struct InicioHost: View {
     private func cards(now: Date) -> [InicioBookCard] {
         let lastOpened = InicioFilter.lastOpened(appState.inicio.recents)
         let number = Dictionary(uniqueKeysWithValues: BookSwitcherOrder.flattened(appState.books.books).prefix(9).enumerated().map { ($1.id, $0 + 1) })
-        let several = appState.accounts.accounts.count > 1
+        let grouped = appState.inicioGroupsShown
         return appState.inicioBookList.map { book in
             let st = appState.sync.status(for: book)
+            let access = appState.bookAccess(book)
+            // Read-only reads as the seal, not a "somente leitura" badge.
+            let quiet = st == .upToDate || st == .local || (st == .readOnly && access?.readOnly == true)
             return InicioBookCard(id: book.id, name: book.name, isLocal: book.kind == .local,
-                                  badge: st == .upToDate || st == .local ? "" : Self.statusPT(st),
+                                  badge: quiet ? "" : Self.statusPT(st),
                                   isOpen: book.id == appState.openBook?.id,
-                                  account: several ? (book.accountKey?.description ?? "") : "",
                                   when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "",
-                                  number: number[book.id] ?? 0)
+                                  number: number[book.id] ?? 0,
+                                  group: grouped ? InicioBooks.groupTitle(book) : "",
+                                  access: access?.rowWord ?? "",
+                                  sealed: access?.readOnly == true)
         }
     }
 }

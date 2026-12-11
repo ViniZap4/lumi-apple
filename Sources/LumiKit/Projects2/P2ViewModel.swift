@@ -101,6 +101,8 @@ public enum P2Mode: Equatable, Sendable {
     case confirmFlow(path: String, to: String)
     /// The panel's comment composer owns the keys (§12).
     case composer
+    /// The panel body's in-place editor owns the keys (§11, LUMI-245).
+    case bodyEdit
 }
 
 /// The last command a key resolved to (tests, the legend).
@@ -172,6 +174,12 @@ public final class P2ViewModel {
     /// The keyboard is in the panel (`Tab` toggles it back to the list).
     public internal(set) var panelFocused = false
     public var panelDock: PanelDock = .right
+    /// The panel fills the window as the note (`Ctrl-w z`, §11 full screen).
+    public internal(set) var panelZoomed = false
+    /// The body's in-place editor: its draft (nil = not editing).
+    public var bodyDraft: String?
+    /// A link clicked in the panel (the host routes it from the issue note).
+    @ObservationIgnored public var onLink: ((URL, String) -> Bool)?
     /// The issue the panel shows (it follows the cursor while the board has focus).
     public internal(set) var panelPath: String?
     public internal(set) var panelBody = ""
@@ -616,6 +624,10 @@ public final class P2ViewModel {
             if tok == "<D-CR>" { sendComment(); return true }
             if tok == "<Esc>" { leaveComposer(); return true }
             return false
+        case .bodyEdit:
+            if tok == "<D-CR>" { saveBodyEdit(); return true }
+            if tok == "<Esc>" { cancelBodyEdit(); return true }
+            return false
         case .normal: break
         }
         if showReports {
@@ -649,6 +661,15 @@ public final class P2ViewModel {
         let handled = run(res)
         syncPanel()   // an open panel follows the cursor
         return handled
+    }
+
+    /// Lands a held tab digit now, as the chord timeout would; false when
+    /// nothing is held (the timeout already took it).
+    @discardableResult
+    public func flushPendingTab() -> Bool {
+        guard let r = keymap.takeTab() else { return false }
+        _ = run(r)
+        return true
     }
 
     func clearTransient() -> Bool {
@@ -694,7 +715,8 @@ public final class P2ViewModel {
         case "project.display": cycleView(1)
         case "panel.toggle": togglePanel()
         case "panel.focus": panelOpen ? (panelFocused.toggle()) : togglePanel()
-        case "panel.close": closePanel()
+        case "panel.close": if panelZoomed { setPanelZoom(false) } else { closePanel() }
+        case "panel.zoom": setPanelZoom(!panelZoomed)
         case "panel.dock": setDock(argStr(r, "side") == "left" ? .left : .right)
         case "project.tab.next": cycleView(1)
         case "project.tab.prev": cycleView(-1)
@@ -722,7 +744,7 @@ public final class P2ViewModel {
         case "project.select": toggleSelecting()
         case "project.item.delete": askCancel()
         case "project.item.yank": if let p = cursorPath { onCopyLink?(p) }
-        case "project.item.edit": openRow(split: false)
+        case "project.item.edit": if panelOpen, panelFocused, canWrite { beginBodyEdit() } else { openRow(split: false) }
         case "project.item.add":
             if case .bool(true)? = r.args["child"] { beginCapture(child: true) } else { beginCapture(child: false) }
         case "project.reports": showReports.toggle()

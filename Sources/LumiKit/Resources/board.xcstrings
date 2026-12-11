@@ -2554,13 +2554,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "supporting notes"
+            "value": "Supporting notes"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "notas de apoio"
+            "value": "Notas de apoio"
           }
         }
       }
@@ -2724,13 +2724,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "actions"
+            "value": "Actions"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "ações"
+            "value": "Ações"
           }
         }
       }
@@ -2816,6 +2816,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Promover"
+          }
+        }
+      }
+    },
+    "board.cardpanel.linked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Linked note"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nota vinculada"
+          }
+        }
+      }
+    },
+    "board.cardpanel.open_linked": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Open note"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Abrir nota"
           }
         }
       }

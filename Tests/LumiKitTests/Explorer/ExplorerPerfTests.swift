@@ -7,7 +7,7 @@ import Foundation
 /// Budget proxy: docs/PERF-BUDGETS.md keystroke -> paint p95 <= 8.3 ms;
 /// the model work of one move (column derivation) must stay a small
 /// fraction of that for 1000 entries.
-@Suite("Explorer — cursor move cost (LUMI-214)")
+@Suite("Explorer — cursor move cost (LUMI-214)", .serialized)
 struct ExplorerPerfTests {
     private func entries(_ n: Int) -> [ExplorerEntry] {
         (0..<n).map { i in
@@ -40,8 +40,7 @@ struct ExplorerPerfTests {
         var nav = MillerNav(tree: NoteTree.build(notes, extraFolders: ["Issues", "Issues/2026", "Issues/2026/12"]))
         _ = nav.right(); _ = nav.right(); _ = nav.right()
         let clock = ContinuousClock()
-        var samples: [Double] = []
-        for _ in 0..<60 {
+        func step() -> Double {
             let t = clock.measure {
                 nav.move(1)
                 let es = nav.entries
@@ -49,11 +48,22 @@ struct ExplorerPerfTests {
                 _ = ExplorerDisplayNames.make(es) { _ in .markdown }
                 _ = nav.current
             }
-            samples.append(Double(t.components.attoseconds) / 1e15)
+            return Double(t.components.attoseconds) / 1e15
         }
-        samples.sort()
-        let p95 = samples[Int(Double(samples.count) * 0.95) - 1]
-        print("explorer move p95 ms:", p95)
+        // Warm-up (caches, first allocations), then three rounds of 60
+        // moves; the verdict is the median round's p95, so one round
+        // slowed by a sibling suite on a busy machine does not decide.
+        // The budget itself is unchanged.
+        for _ in 0..<20 { _ = step() }
+        var p95s: [Double] = []
+        for _ in 0..<3 {
+            var samples = (0..<60).map { _ in step() }
+            samples.sort()
+            p95s.append(samples[Int(Double(samples.count) * 0.95) - 1])
+        }
+        p95s.sort()
+        let p95 = p95s[1]
+        print("explorer move p95 ms (median of 3 rounds):", p95, p95s)
         #expect(p95 <= 8.3)
     }
 
@@ -61,9 +71,11 @@ struct ExplorerPerfTests {
     func quadraticVsLinear() {
         let es = entries(1000)
         let clock = ContinuousClock()
-        let once = clock.measure { _ = ExplorerDisplayNames.make(es) { _ in .markdown } }
+        _ = ExplorerDisplayNames.make(es) { _ in .markdown } // warm-up
+        // Best of 3 each: a preempted run does not decide.
+        let once = (0..<3).map { _ in clock.measure { _ = ExplorerDisplayNames.make(es) { _ in .markdown } } }.min()!
         // The old shape: every visible row (about 40) re-derived all names.
-        let perRow = clock.measure { for _ in 0..<40 { _ = ExplorerDisplayNames.make(es) { _ in .markdown } } }
+        let perRow = (0..<3).map { _ in clock.measure { for _ in 0..<40 { _ = ExplorerDisplayNames.make(es) { _ in .markdown } } } }.min()!
         print("names once:", once, "40 rows (old):", perRow)
         #expect(perRow > once * 10)
     }

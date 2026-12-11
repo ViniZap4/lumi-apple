@@ -168,7 +168,7 @@ extension KanbanBoardModel {
         if issuePanelKey != nil { closeIssuePanel(); return }
         if detailKey != nil { detailFocused.toggle(); return }
         guard let vm = focusedCard else { return }
-        if vm.issue != nil, project != nil { openIssuePanel(vm) } else if isEditable { openDetail(vm) }
+        if vm.issue != nil, project != nil { openIssuePanel(vm) } else if isEditable || linkedNote(vm) != nil { openDetail(vm) }
     }
 
     /// `C`: comments live in the issue note; a linked card opens its panel.

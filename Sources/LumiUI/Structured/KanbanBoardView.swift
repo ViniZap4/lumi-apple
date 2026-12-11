@@ -41,6 +41,8 @@ public struct KanbanBoardView: View {
     @State private var laneW: CGFloat = 272
     /// The board's width (the card panel takes the issue panel's width, §4.2).
     @State private var boardW: CGFloat = 1000
+    /// Cards in their lane's own content space (the column scroller, LUMI-290).
+    @State private var cardLocal: [String: CGRect] = [:]
     /// Bumped per card when it lands: the drop bounce.
     @State private var landed: [String: Int] = [:]
     /// The press did not start on a draggable thing: ignore the rest.
@@ -270,6 +272,9 @@ public struct KanbanBoardView: View {
         return VStack(alignment: .leading, spacing: 8) {
             laneHeader(lane, index: li, focused: focusedLane)
             if model.confirmLane == li { laneDeleteConfirm(lane, index: li) }
+            ColumnFitScroll(maxHeight: laneCap(li), space: "kanbanLane." + lane.id,
+                            focus: focusedLane ? model.focusedCard.flatMap { cardLocal[$0.id] } : nil,
+                            animation: StructuredStyle.animation(animates)) {
             VStack(spacing: 8) {
                 ForEach(Array(slots.enumerated()), id: \.element.id) { pos, slot in
                     if case let .new(nl, _, idx) = model.editing, nl == li, idx == pos { newCardField }
@@ -295,6 +300,7 @@ public struct KanbanBoardView: View {
                 }
             }
             .animation(StructuredStyle.animation(animates), value: slots.map(\.id))
+            }
             if model.isEditable, !isAddingHere(li) {
                 Button {
                     model.startNew(lane: li, index: lane.total)
@@ -323,6 +329,20 @@ public struct KanbanBoardView: View {
         )
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.laneFrames[lane.id] = $0 }
         .opacity(model.drag?.kind == .lane && model.drag?.key == lane.id ? 0 : 1)
+    }
+
+    /// The tallest a lane's cards may be (LUMI-290): the visible board
+    /// minus its padding, the return-arrow tracks and the lane's chrome;
+    /// stacked lanes of a flow step share it.
+    private func laneCap(_ li: Int) -> CGFloat {
+        let h = scrollGeo.container.height
+        guard h > 0 else { return .infinity }
+        let returns = model.flowArrows.filter { $0.kind == "return" }.count
+        let tracks: CGFloat = returns == 0 ? 0 : 40 + 24 * CGFloat(returns)
+        let stack = model.flow != nil ? max(1, model.flowSteps.first { $0.contains(li) }?.count ?? 1) : 1
+        let chrome: CGFloat = 20 + 32 + (model.isEditable ? 34 : 0) + (model.confirmLane == li ? 60 : 0)
+        let room = (h - 32 - tracks - 12 * CGFloat(stack - 1)) / CGFloat(stack)
+        return max(120, room - chrome)
     }
 
     private func isAddingHere(_ li: Int) -> Bool {
@@ -562,6 +582,7 @@ public struct KanbanBoardView: View {
                     }
                 }
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.cardFrames[vm.id] = $0 }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("kanbanLane." + (model.lanes.indices.contains(li) ? model.lanes[li].id : ""))) } action: { cardLocal[vm.id] = $0 }
                 .contentShape(Rectangle())
                 .onTapGesture(count: 2) { model.setCursor(KanbanCursor(lane: li, card: ci)); model.startEdit(vm) }
                 .onTapGesture {

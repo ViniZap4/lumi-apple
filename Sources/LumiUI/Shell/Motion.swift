@@ -107,3 +107,59 @@ public struct OpenMorphView: View, Animatable {
             .position(x: r.midX, y: r.midY)
     }
 }
+
+/// Keeps a lazy list's cursor row in view (LUMI-137). A `LazyVStack` has
+/// not laid out a far row when the list appears, so `scrollTo(id)` on
+/// appear lands on the top rows and the cursor (row 100 of a shard
+/// folder) is off screen: the column showed rows without its selection.
+/// The rows have one fixed height, so the first placement is computed
+/// (cursor row centred) once the scroll view has its size; later moves
+/// use the proxy (the rows near the cursor are laid out by then).
+public struct ExplorerCursorScroll: ViewModifier {
+    let proxy: ScrollViewProxy
+    let keys: [String]
+    let cursor: Int
+    let rowHeight: CGFloat
+    let topInset: CGFloat
+    @State private var position = ScrollPosition()
+    @State private var settled = false
+
+    public init(proxy: ScrollViewProxy, keys: [String], cursor: Int, rowHeight: CGFloat, topInset: CGFloat = 4) {
+        self.proxy = proxy
+        self.keys = keys
+        self.cursor = cursor
+        self.rowHeight = rowHeight
+        self.topInset = topInset
+    }
+
+    /// The first offset: the cursor row centred, clamped to the content.
+    public static func initialOffset(cursor: Int, count: Int, rowHeight: CGFloat, topInset: CGFloat, viewport: CGFloat) -> CGFloat {
+        guard cursor > 0, count > 0, viewport > 0 else { return 0 }
+        let content = CGFloat(count) * rowHeight + 2 * topInset
+        let rowTop = topInset + CGFloat(cursor) * rowHeight
+        let y = rowTop - (viewport - rowHeight) / 2
+        return max(0, min(y, content - viewport))
+    }
+
+    public func body(content: Content) -> some View {
+        content
+            .scrollPosition($position)
+            // Placed once the scroll view knows both its viewport and the
+            // content height (a lazy stack measures after appearing).
+            .onScrollGeometryChange(for: CGSize.self) { g in
+                CGSize(width: g.containerSize.height, height: g.contentSize.height)
+            } action: { _, g in
+                guard !settled, g.width > 0, g.height > 0 else { return }
+                let y = Self.initialOffset(cursor: cursor, count: keys.count, rowHeight: rowHeight, topInset: topInset, viewport: g.width)
+                guard g.height >= y + g.width - 1 else { return }
+                settled = true
+                if y > 0 { position.scrollTo(y: y) }
+            }
+            .onChange(of: cursor) { _, _ in scroll() }
+            .onChange(of: keys.first) { _, _ in scroll() }
+    }
+
+    private func scroll() {
+        if cursor >= 0, cursor < keys.count { proxy.scrollTo(keys[cursor], anchor: nil) }
+    }
+}

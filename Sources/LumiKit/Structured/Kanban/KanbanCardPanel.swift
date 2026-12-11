@@ -72,12 +72,38 @@ extension KanbanBoardModel {
     /// The notes a card links (title line included), in order.
     public func supportNotes(_ vm: CardVM) -> [String] { PanelText.links(vm.card.text) }
 
+    /// The note a card is only a link to (`[[nota]]`, `![[nota]]`,
+    /// `[t](nota.md)`; LUMI-235): its target as written, else nil.
+    public func linkedNote(_ vm: CardVM) -> String? { Self.soleLink(vm.card.text) }
+
+    /// The target when the whole (trimmed) text is one note link or embed.
+    public nonisolated static func soleLink(_ text: String) -> String? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty, !t.contains("\n") else { return nil }
+        let wiki = #"^!?\[\[([^\]|#^]+)(?:[#^][^\]|]*)?(?:\|[^\]]*)?\]\]$"#
+        if let r = t.range(of: wiki, options: .regularExpression), r == t.startIndex..<t.endIndex,
+           let m = try? NSRegularExpression(pattern: wiki).firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+           let g = Range(m.range(at: 1), in: t) {
+            return String(t[g]).trimmingCharacters(in: .whitespaces)
+        }
+        let md = #"^!?\[[^\]]*\]\(<?([^)>#]+\.md)(?:#[^)>]*)?>?\)$"#
+        if let m = try? NSRegularExpression(pattern: md).firstMatch(in: t, range: NSRange(t.startIndex..., in: t)),
+           let g = Range(m.range(at: 1), in: t) {
+            let raw = String(t[g])
+            return raw.removingPercentEncoding ?? raw
+        }
+        return nil
+    }
+
     /// A supporting note's book path, when it resolves.
     public func supportPath(_ target: String) -> String? { PanelText.resolve(target, paths: notes.map(\.path)) }
 
     /// The panel's rows in order: tasks → supporting notes → actions.
     public func panelRows(_ vm: CardVM) -> [CardPanelRow] {
-        var out: [CardPanelRow] = panelTasks(vm).indices.map { .task($0) }
+        var out: [CardPanelRow] = []
+        // a link-only card: its note is the first row (Enter / o open it, LUMI-235)
+        if let t = linkedNote(vm), !supportNotes(vm).contains(t) { out.append(.note(t)) }
+        out += panelTasks(vm).indices.map { .task($0) }
         out += supportNotes(vm).map { .note($0) }
         if isEditable { out += ["link", "create", "promote"].map { .action($0) } }
         return out

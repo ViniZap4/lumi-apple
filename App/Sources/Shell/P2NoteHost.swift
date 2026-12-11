@@ -133,6 +133,11 @@ struct P2ProjectPane: View {
             }
         }
         m.onCopyLink = { [weak appState] p in appState?.copyProjectLink(p) }
+        // links in the panel resolve from the issue note (SPEC-QUADRO-VIVO §11)
+        m.onLink = { [weak appState, weak m] url, path in
+            guard let appState else { return false }
+            return appState.routeReaderURL(url, from: leaf, context: path.isEmpty ? nil : LinkContext(path: path, text: m?.panelText ?? ""))
+        }
         // Bound books: projects, the overview and issues get their kind
         // icons from the index the view already loaded (LUMI-273).
         if case .remote = book.source, !book.isForeign {

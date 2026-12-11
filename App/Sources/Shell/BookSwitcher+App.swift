@@ -60,16 +60,11 @@ extension AppState {
 
     // MARK: Open / close
 
+    /// `books.open` (`gb`, the chip, palette "Livros", `h` at the
+    /// explorer's book root): Início with the cursor on the open book
+    /// (LUMI-144: the dropdown switcher is gone).
     func openBookSwitcher() {
-        if showFloatingExplorer { closeFloatingExplorer(restore: false) }
-        if showPalette { showPalette = false }
-        if bookSwitcher == nil { floatingReturnSlot = currentSlot }
-        bookChipFrame = chipFrameInShell()
-        hoverIntentStore?.hide()
-        resignTextResponder()
-        keymap.reset()
-        let model = BookSwitcher(groups: switcherGroups, openBookID: openBook?.id)
-        withMotion(.fast) { bookSwitcher = model }
+        openInicioOnOpenBook()
     }
 
     func closeBookSwitcher(restore: Bool = true) {

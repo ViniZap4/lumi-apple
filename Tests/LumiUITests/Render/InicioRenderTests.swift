@@ -49,6 +49,23 @@ struct InicioRenderTests {
                                     size: CGSize(width: 1000, height: 640), theme: .tokyoNight, name: "home3-mac-empty-dark")
     }
 
+    @Test("LUMI-144 / LUMI-165: account groups, access level, read-only seal, the book actions line")
+    func groupsAndActions() throws {
+        let cards: [InicioBookCard] = [
+            .init(id: "proj", name: "lumi (projeto)", isLocal: false, isOpen: true, when: "agora", number: 3, group: "vinizap@lumi-api", access: ""),
+            .init(id: "ex", name: "Exemplos", isLocal: false, when: "há 2 h", number: 2, group: "vinizap@lumi-api", access: "edição"),
+            .init(id: "esp", name: "Espelho do time", isLocal: false, when: "ontem", number: 4, group: "ana@outro.example", access: "espelho", sealed: true),
+            .init(id: "rev", name: "Revisão", isLocal: false, when: "12 nov", number: 5, group: "ana@outro.example", access: "", sealed: true),
+            .init(id: "docs", name: "docs", isLocal: true, when: "há 3 dias", number: 1, group: "Este aparelho"),
+        ]
+        for (theme, tag) in [(LumiTheme.tokyoNight, "dark"), (LumiTheme.defaultLight, "light")] {
+            let status = InicioStatus(label: "atualizado", color: theme.tokens.ramp.ink3, books: cards.count, tasks: 2)
+            let v = InicioView(status: status, books: cards, recents: [], nav: InicioNav(section: .livros, index: 0), callbacks: InicioCallbacks())
+                .environment(\.lumiMotionPolicy, .reduced)
+            try PanesRenderTests.render(v, size: CGSize(width: 1100, height: 760), theme: theme, name: "mb-inicio-\(tag)")
+        }
+    }
+
     @Test("HOME2: books level, quiet book backdrop")
     func home2() throws {
         for (theme, n) in [(LumiTheme.tokyoNight, "dark"), (.defaultLight, "light")] {

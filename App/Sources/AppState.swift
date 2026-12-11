@@ -488,6 +488,8 @@ final class AppState {
     @ObservationIgnored let hoverCoordinator = ReadModeCoordinator()
     @ObservationIgnored var hoverReturnSlot: FocusSlot?
     @ObservationIgnored var hoverPendingCtrlW = false
+    /// Scroll travelled outside the card since it showed (§4.1 rule 3).
+    @ObservationIgnored var hoverScrollAccum: CGFloat = 0
     /// The heading / block the shown hover card's link names.
     @ObservationIgnored var hoverAnchor: String?
     /// The hovered note's full text (links inside the card resolve

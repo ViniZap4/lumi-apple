@@ -675,8 +675,30 @@ extension Ops {
         let p = MetaPatch(set: try a.map("set") ?? .emptyObj(), unset: try a.strList("unset") ?? [])
         if ctx.kind == "canvas" { throw errf(errWrongKind, "canvases have no frontmatter") }
         try validateMetaPatch(p)
+        try checkIssueType(text, ctx, p)
         let plan = Plan(result: .obj(["keys": .int(p.sets.obj.count + p.unset.count)]))
         withMeta(text, ctx, plan, p)
         return plan
+    }
+
+    /// markdown.go checkIssueType (registry 1.10.0, LUMI-289,
+    /// SPEC-PROJECTS-V2 §4.2): `type` on an issue (`lumi: issue`, already
+    /// or in the same patch) must name a type of the book's issue_types
+    /// (the defaults when unset) and is written as its id; on any other
+    /// note it is a free string.
+    static func checkIssueType(_ text: GS, _ ctx: OpCtx, _ p: MetaPatch) throws {
+        guard let v = p.sets["type"] else { return }
+        guard v.isStr, !v.s.str.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            throw errf(errInvalidArgs, "type is a non-empty string")
+        }
+        var lumi = currentMeta(text, ctx)?["lumi"].flatMap { $0.isStr ? $0.s.str : nil } ?? ""
+        if let l = p.sets["lumi"], l.isStr { lumi = l.s.str }
+        guard lumi == "issue" else { return }
+        let (reg, msg) = P2Registry.make(statuses: ctx.p2?.statuses ?? [], types: ctx.p2?.types ?? [])
+        guard let reg else { throw errf(errInvalidArgs, "ctx.issue_types: \(msg)") }
+        guard let t = reg.type(v.s.str) else {
+            throw errf(errInvalidArgs, "type \"\(v.s.str)\" is not one of the book's issue types")
+        }
+        p.sets.set("type", .str(GS(t.id)))
     }
 }

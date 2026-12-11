@@ -31,6 +31,13 @@ public enum InicioCommand: Equatable, Sendable {
     case hints
     /// `q`: like Esc (clear, then back to the open book).
     case back
+    /// `u`: link a book from a server (`books.link`, LUMI-144).
+    case linkBook
+    /// `s`: Contas e servidores (`accounts.open`, LUMI-144).
+    case accounts
+    /// `J` (+1) / `K` (-1): move the book within its account group
+    /// (`books.move`, LUMI-144).
+    case moveBook(Int)
     /// A count or a chord prefix: consumed.
     case pending
 }
@@ -56,6 +63,10 @@ public enum InicioKeys {
                 case "m": return .menu
                 case "f", "F": return .hints
                 case "q": return .back
+                case "u": return .linkBook
+                case "s": return .accounts
+                case "J": return .moveBook(1)
+                case "K": return .moveBook(-1)
                 default: break
                 }
             }

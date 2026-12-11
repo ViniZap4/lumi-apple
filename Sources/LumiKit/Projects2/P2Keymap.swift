@@ -125,6 +125,8 @@ public final class P2Keymap {
         b("J", "panel.body", [:], nil, panel: true, inPanel: true),
         b("K", "panel.fields", [:], nil, panel: true, inPanel: true),
         b("<C-w> P", "panel.toggle"),
+        // §11 full screen: the vim "zoom this window" key, on the panel
+        b("<C-w> z", "panel.zoom", [:], nil, panel: true, inPanel: true),
         b("<C-w> L", "panel.dock", ["side": .str("right")], nil, panel: true),
         b("<C-w> H", "panel.dock", ["side": .str("left")], nil, panel: true),
         b("<C-w> v", "pane.split", ["dir": .str("vertical")]),
@@ -244,7 +246,7 @@ public final class P2Keymap {
         "project.item.edit", "project.item.add", "project.reports", "project.fold", "history.undo", "history.redo",
         "project.zoom", "project.today", "project.date.shift",
         "card.advance", "task.cancel", "task.cycle", "task.recurrence.edit", "comment.new", "comment.reply",
-        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.props.toggle",
+        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.props.toggle", "panel.zoom",
     ]
 
     private var buf: [String] = []

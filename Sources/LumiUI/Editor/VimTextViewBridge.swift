@@ -1000,6 +1000,9 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         let lineHeight = ceil(font.ascender - font.descender + font.leading)
         let origin = textContainerOrigin
         let padding = textContainer?.lineFragmentPadding ?? 5
+        if range.length == 0, let gap = gapCell(at: loc, in: string as NSString, cellWidth: cellWidth, cell: cellRect(for:)) {
+            return gap
+        }
         guard let start = tcm.location(tcm.documentRange.location, offsetBy: loc) else { return nil }
         let len = min(range.length, length - loc)
         let end = len > 0 ? tcm.location(start, offsetBy: len) : start
@@ -1835,6 +1838,9 @@ final class VimUIKitTextView: UITextView, EditorTextSurface {
         let cellWidth = ("0" as NSString).size(withAttributes: [.font: font]).width
         let origin = CGPoint(x: textContainerInset.left, y: textContainerInset.top)
         let padding = textContainer.lineFragmentPadding
+        if range.length == 0, let gap = gapCell(at: loc, in: textStorage.string as NSString, cellWidth: cellWidth, cell: cellRect(for:)) {
+            return gap
+        }
         guard let start = tcm.location(tcm.documentRange.location, offsetBy: loc) else { return nil }
         let len = min(range.length, length - loc)
         let end = len > 0 ? tcm.location(start, offsetBy: len) : start
@@ -2092,3 +2098,29 @@ final class VimUIKitTextView: UITextView, EditorTextSurface {
 }
 
 #endif
+
+/// LUMI-260: TextKit 2 places an EMPTY-range segment (the insert bar, the
+/// gap before a character) on a soft-wrapped row of a paragraph with a
+/// hanging indent (`headIndent` > `firstLineHeadIndent`, Live lists and
+/// tasks) without that indent, so the bar was drawn behind the real
+/// insertion point. A one-character segment is placed right: the gap
+/// cell takes the x of the character after it, or the end of the one
+/// before it at the end of a line. Nil: the caller's general path (empty
+/// text, the empty line after a newline).
+@MainActor
+func gapCell(at loc: Int, in text: NSString, cellWidth: CGFloat, cell: (NSRange) -> CGRect?) -> CGRect? {
+    let n = text.length
+    if loc < n, text.character(at: loc) != 10 {
+        let r = text.rangeOfComposedCharacterSequence(at: loc)
+        if r.location == loc, let c = cell(r) {
+            return CGRect(x: c.minX, y: c.minY, width: cellWidth, height: c.height)
+        }
+    }
+    if loc > 0, loc <= n, text.character(at: loc - 1) != 10 {
+        let r = text.rangeOfComposedCharacterSequence(at: loc - 1)
+        if let c = cell(r) {
+            return CGRect(x: c.maxX, y: c.minY, width: cellWidth, height: c.height)
+        }
+    }
+    return nil
+}

@@ -183,6 +183,8 @@ extension AppState {
     @discardableResult
     func openLink(_ href: String, where target: LinkOpenWhere, from leaf: PaneLeafID?, wiki: Bool? = nil,
                   context: LinkContext? = nil) -> Bool {
+        // Activating any link closes the hover card first (§4.1 rule 1).
+        if hoverCard != nil { closeHoverCard(restoreFocus: false) }
         // A loose file follows a relative link to a sibling .md / .txt as
         // another loose file; the rest is inert (SPEC-NAVEGACAO §7.1).
         if let loose = looseFile {
@@ -274,6 +276,7 @@ extension AppState {
     /// rendered note of pane `leaf`. True = handled (no system fallback).
     func routeReaderURL(_ url: URL, where target: LinkOpenWhere? = nil, from leaf: PaneLeafID?,
                         context: LinkContext? = nil) -> Bool {
+        if hoverCard != nil { closeHoverCard(restoreFocus: false) }
         guard let href = readerHref(url, leaf: leaf) else {
             // A note link with no local book root to resolve against (a
             // server book renders without one): resolve it by name inside
@@ -491,6 +494,7 @@ extension AppState {
     }
 
     private func showHoverCard(_ req: HoverRequest) {
+        hoverScrollAccum = 0
         let anchor = req.rect.offsetBy(dx: -hintRegistry.globalOrigin.x, dy: -hintRegistry.globalOrigin.y)
         var card = HoverCardState(target: req.target, anchor: anchor, fromLeaf: req.fromLeaf, keyboard: req.keyboard)
         card.notice = req.notice
@@ -502,13 +506,16 @@ extension AppState {
 
     private func dismissHoverCard() {
         withMotion(.fast) { hoverCard = nil }
+        hoverPendingCtrlW = false
     }
 
     /// Close the card; a keyboard card hands the keys back.
     func closeHoverCard(restoreFocus: Bool = true) {
         let wasKeyboard = hoverCard?.keyboard == true
-        hoverIntentStore?.hide()
-        hoverCard = nil
+        hoverIntentStore?.close()
+        hoverPendingCtrlW = false
+        hoverScrollAccum = 0
+        if hoverCard != nil { hoverCard = nil }
         if wasKeyboard, restoreFocus { focusSlot(hoverReturnSlot) }
     }
 
@@ -598,14 +605,14 @@ extension AppState {
         }
     }
 
-    /// Keys while a keyboard-opened card shows: j/k d/u scroll, Enter
-    /// opens, `⌃w f`/`v` split, `⌃w F`/`s` stacked, Esc/q close.
+    /// Keys while a card shows (SPEC-PARTE2 §4.1 rule 4): the card's own
+    /// keys (j/k d/u scroll, Enter/o opens, `⌃w f`/`v` split, `⌃w F`/`s`
+    /// stacked, Esc/q/K close) stay with it; any other key closes the card
+    /// and then runs normally (returns false).
     func handleHoverKey(_ k: KeyStroke) -> Bool {
-        guard let card = hoverCard else { return false }
-        if k.command { return false }
-        if !card.keyboard {
-            // A mouse card: only Esc touches it.
-            if k.special == .escape { closeHoverCard(); return true }
+        guard hoverCard != nil else { return false }
+        if k.command {
+            closeHoverCard(restoreFocus: false)
             return false
         }
         if hoverPendingCtrlW {
@@ -627,8 +634,58 @@ extension AppState {
         case ("u", _): c.scrollHalfPage(direction: -1)
         case (_, .enter?), ("o", _): hoverOpen(.current)
         case ("q", _), (_, .escape?), ("K", _): closeHoverCard()
-        default: break
+        default:
+            closeHoverCard(restoreFocus: false)
+            return false
         }
         return true
+    }
+
+    // MARK: Close at once (SPEC-PARTE2 §4.1)
+
+    /// A key while an editable text view has the keyboard: `Esc` closes
+    /// only the card (consumed); typing closes it and then types.
+    func hoverEditorKey(isEscape: Bool) -> Bool {
+        guard hoverCard != nil else { return false }
+        closeHoverCard(restoreFocus: false)
+        return isEscape
+    }
+
+    /// A mouse-down anywhere outside the card closes it (rule 1 and 6);
+    /// the click then does what it would. `point` is in shell space.
+    func hoverMouseDown(at point: CGPoint) {
+        guard hoverCard != nil else { return }
+        if let frame = hoverCardFrame, frame.contains(point) { return }
+        closeHoverCard(restoreFocus: false)
+    }
+
+    /// A wheel / trackpad scroll outside the card (rule 3): more than the
+    /// threshold since the card showed closes it.
+    func hoverScrolled(_ dy: CGFloat, at point: CGPoint) {
+        guard hoverCard != nil else { hoverScrollAccum = 0; return }
+        if let frame = hoverCardFrame, frame.contains(point) { return }
+        hoverScrollAccum += abs(dy)
+        if hoverScrollAccum > HoverIntent<HoverRequest>.scrollThreshold { closeHoverCard(restoreFocus: false) }
+    }
+
+    /// Navigation, focus and layers (rules 2 and 9): any change of this
+    /// value closes the card.
+    var hoverCloseSignature: Int {
+        var h = Hasher()
+        h.combine(noteLayout)
+        h.combine(focusedLeaf)
+        h.combine(primaryLeaf)
+        h.combine(noteViewMode)
+        h.combine(openBook?.id)
+        h.combine(inicio.shown)
+        h.combine(showPalette)
+        h.combine(showFloatingExplorer)
+        h.combine(hintSession != nil)
+        h.combine(showHelp)
+        h.combine(projectSheet != nil)
+        h.combine(bookSwitcher != nil)
+        h.combine(selectedEntry?.relativePath)
+        h.combine(selectedRemoteNoteID)
+        return h.finalize()
     }
 }

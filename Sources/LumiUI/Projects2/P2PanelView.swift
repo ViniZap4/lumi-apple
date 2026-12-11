@@ -20,14 +20,16 @@ struct P2PanelOverlay: View {
             let width: CGFloat? = { if case let .side(w) = placement { return CGFloat(w) }; return nil }()
             ZStack {
                 if model.panelOpen, model.panelRow != nil {
+                    let full = model.panelZoomed
                     panel(model.panelRow!)
-                        .frame(width: isSheet ? nil : width,
-                               height: isSheet ? geo.size.height * 0.5 : nil)
+                        // full screen (§11): the panel grows to the window
+                        .frame(width: full ? geo.size.width - 20 : (isSheet ? nil : width),
+                               height: full ? geo.size.height - 20 - 26 : (isSheet ? geo.size.height * 0.5 : nil))
                         .frame(maxWidth: isSheet ? .infinity : nil,
                                maxHeight: .infinity,
                                alignment: isSheet ? .bottom : .center)
                         .frame(maxWidth: .infinity, maxHeight: .infinity,
-                               alignment: isSheet ? .bottom : (model.panelDock == .left ? .leading : .trailing))
+                               alignment: full ? .top : isSheet ? .bottom : (model.panelDock == .left ? .leading : .trailing))
                         .padding(10)
                         .transition(motion.transition(.asymmetric(
                             insertion: .move(edge: isSheet ? .bottom : (model.panelDock == .left ? .leading : .trailing)).combined(with: .opacity),
@@ -38,6 +40,7 @@ struct P2PanelOverlay: View {
             // the panel slides on glide (§13), the board insets on the same spring
             .animation(model.panelOpen ? motion.animation(.glide) : motion.exit, value: model.panelOpen)
             .animation(motion.animation(.snappy), value: model.panelDock)
+            .animation(motion.animation(.glide), value: model.panelZoomed)
         }
         .allowsHitTesting(model.panelOpen)
     }
@@ -45,10 +48,19 @@ struct P2PanelOverlay: View {
     private func panel(_ r: P2Row) -> some View {
         IPChrome(focused: model.panelFocused) {
             HStack(spacing: 2) {
-                Text(L("projects2.ipanel.kind_issue")).font(.system(size: 10.5, design: .monospaced)).tracking(0.6)
+                Text(L("projects2.ipanel.kind_issue")).font(.system(size: 11))
                     .foregroundStyle(theme.ramp.ink3)
                 Spacer(minLength: 4)
-                IPBarButton(symbol: "square.and.pencil", help: L("projects2.ipanel.edit_note")) { model.openPanelNote() }
+                if model.canWrite, model.bodyDraft == nil {
+                    IPBarButton(symbol: "pencil", help: L("projects2.ipanel.edit_here")) { model.beginBodyEdit() }
+                        .lumiHintTarget("\(P2PanelHints.prefix(model)).edit", action: { [model] in model.beginBodyEdit() })
+                }
+                IPBarButton(symbol: model.panelZoomed ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right",
+                            help: model.panelZoomed ? L("projects2.ipanel.unzoom") : L("projects2.ipanel.zoom")) {
+                    model.setPanelZoom(!model.panelZoomed)
+                }
+                .lumiHintTarget("\(P2PanelHints.prefix(model)).zoom", action: { [model] in model.setPanelZoom(!model.panelZoomed) })
+                IPBarButton(symbol: "arrow.up.forward.square", help: L("projects2.ipanel.edit_note")) { model.openPanelNote() }
                     .lumiHintTarget("\(P2PanelHints.prefix(model)).full", action: { [model] in model.openPanelNote() },
                                     elsewhere: { [model] in model.openPanelNote(split: true) })
                 IPBarButton(symbol: model.panelDock == .left ? "sidebar.right" : "sidebar.left", help: L("nav.panel.flip")) {

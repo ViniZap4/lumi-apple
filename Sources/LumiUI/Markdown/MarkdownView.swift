@@ -259,6 +259,7 @@ struct BlockView: View {
     let block: MarkdownBlock
     @Environment(\.theme) private var theme
     @Environment(\.markdownScale) private var scale
+    @Environment(\.markdownHeadingsCompact) private var compactHeadings
     @Environment(\.markdownFontFamily) private var fontFamily
     @Environment(\.markdownHrStyle) private var hrStyle
     @Environment(\.markdownTrackedLinkHover) private var trackedLinks
@@ -272,7 +273,7 @@ struct BlockView: View {
             // LaTeX in italic-code styling.
             if InlineRenderer.containsMath(inline) {
                 KaTeXHeadingView(inline: inline, level: level)
-                    .padding(.top, (level <= 2 ? 8 : 4) * scale)
+                    .padding(.top, (level <= 2 && !compactHeadings ? 8 : 4) * scale)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 headingView(level: level, inline: inline)
@@ -354,8 +355,8 @@ struct BlockView: View {
             LinkTrackingText(attributed: InlineRenderer.cachedRender(inline, theme: theme), hover: trackedLinks,
                              iconSide: LinkFavicon.side(fontSize: headingSize(level) * scale), iconTint: theme.textDim)
                 .font(headingFont(level))
-                .foregroundStyle(Color(MarkdownPalette.shared(theme).heading(level)))
-                .padding(.top, (level <= 2 ? 8 : 4) * scale)
+                .foregroundStyle(headingColor(level))
+                .padding(.top, (level <= 2 && !compactHeadings ? 8 : 4) * scale)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
@@ -386,8 +387,8 @@ struct BlockView: View {
     private func plainHeading(level: Int, attributed: AttributedString) -> some View {
         proseText(attributed, fontSize: headingSize(level) * scale)
             .font(headingFont(level))
-            .foregroundStyle(Color(MarkdownPalette.shared(theme).heading(level)))
-            .padding(.top, (level <= 2 ? 8 : 4) * scale)
+            .foregroundStyle(headingColor(level))
+            .padding(.top, (level <= 2 && !compactHeadings ? 8 : 4) * scale)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
@@ -412,6 +413,7 @@ struct BlockView: View {
     }
 
     private func headingSize(_ level: Int) -> CGFloat {
+        if compactHeadings { return Self.compactHeading(level) }
         switch level {
         case 1: return 30
         case 2: return 24
@@ -422,7 +424,23 @@ struct BlockView: View {
         }
     }
 
+    /// Heading sizes of a compact surface (the floating panel, comments):
+    /// a calm hierarchy, never a page title (SPEC-QUADRO-VIVO §11).
+    static func compactHeading(_ level: Int) -> CGFloat {
+        switch level {
+        case 1: return 18
+        case 2: return 16.5
+        case 3: return 15.5
+        default: return 15
+        }
+    }
+
+    private func headingColor(_ level: Int) -> Color {
+        compactHeadings ? theme.text : Color(MarkdownPalette.shared(theme).heading(level))
+    }
+
     private func headingFont(_ level: Int) -> Font {
+        if compactHeadings { return markdownBodyFont(size: Self.compactHeading(level) * scale, weight: .semibold, family: fontFamily) }
         let base: CGFloat
         switch level {
         case 1: base = 30

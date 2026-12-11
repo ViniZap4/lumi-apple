@@ -37,12 +37,25 @@ struct HoverCardOverlay: View {
                 }
                 .offset(x: frame.minX, y: frame.minY)
                 .id(card.id)
+                // No exit fade: a replaced card is gone in the frame its
+                // successor appears, so two cards never show (§4.1).
                 .transition(appState.transition(.asymmetric(
                     insertion: .scale(scale: 0.96, anchor: anchorPoint).combined(with: .opacity),
-                    removal: .opacity.animation(appState.motionPolicy.exit))))
+                    removal: .identity)))
             }
         }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { appState.hoverShellSize = $0 }
+        // Navigation, pane / view / book change and other layers close
+        // the card at once (§4.1 rules 2 and 9).
+        .onChange(of: appState.hoverCloseSignature) { _, _ in
+            if appState.hoverCard != nil || appState.hoverIntentStore?.state != .idle { appState.closeHoverCard(restoreFocus: false) }
+        }
+        #if canImport(AppKit)
+        // Window blur / app deactivation (rule 7).
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            appState.closeHoverCard(restoreFocus: false)
+        }
+        #endif
         .animation(appState.animation(.fast), value: appState.hoverCard?.id)
     }
 

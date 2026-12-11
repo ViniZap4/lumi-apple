@@ -75,6 +75,8 @@ extension P2ViewModel {
 
     /// `Esc` / `q`: the panel closes and the keyboard returns to the card.
     public func closePanel() {
+        panelZoomed = false
+        bodyDraft = nil
         panelOpen = false
         panelFocused = false
         panelPath = nil
@@ -82,7 +84,7 @@ extension P2ViewModel {
         panelText = ""
         panelInfo = P2PanelInfo()
         panelInBody = false
-        if mode == .composer { mode = .normal }
+        if mode == .composer || mode == .bodyEdit { mode = .normal }
         composerFocused = false
         composerOpen = false
         replyTo = nil
@@ -235,4 +237,73 @@ extension P2ViewModel {
 
     /// How many properties are folded ("+N").
     public var panelHiddenFields: Int { panelPropsExpanded ? 0 : panelAllFields.filter { !$0.primary }.count }
+}
+
+extension P2ViewModel {
+    // MARK: full screen (§11, LUMI-291)
+
+    /// `Ctrl-w z` / the expand button: the panel fills the window as the
+    /// note; `Esc` leaves full screen before it closes the panel.
+    public func setPanelZoom(_ on: Bool) {
+        guard panelOpen || !on else { return }
+        panelZoomed = on
+        if on { panelFocused = true }
+    }
+
+    /// The composer's expand button: full screen with the composer focused.
+    public func composerFullScreen() {
+        setPanelZoom(true)
+        focusComposer()
+    }
+
+    // MARK: the body edited in place (LUMI-245)
+
+    /// The editable part of the panel's note (comments excluded).
+    public var panelEditableBody: String { P2BodyEdit.editable(panelBody, comments: panelInfo.comments) }
+
+    /// `e` / `i` / the pencil in the panel: the body becomes an editor.
+    public func beginBodyEdit() {
+        guard panelPath != nil else { return }
+        guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
+        if composerOpen { leaveComposer() }
+        bodyDraft = panelEditableBody
+        panelFocused = true
+        mode = .bodyEdit
+    }
+
+    /// `Esc`: the draft is dropped, the body reads again.
+    public func cancelBodyEdit() {
+        bodyDraft = nil
+        if mode == .bodyEdit { mode = .normal }
+    }
+
+    /// `⌘⏎`: one minimal `note.edit` of the changed span, then reload.
+    public func saveBodyEdit() {
+        guard let draft = bodyDraft, let path = panelPath else { cancelBodyEdit(); return }
+        let old = panelEditableBody
+        cancelBodyEdit()
+        guard let r = P2BodyEdit.replacement(old: old, new: draft, full: panelBody) else { return }
+        let args: JV = .obj(pairs: [("edits", .arr([.obj(pairs: [("old_text", .str(GS(r.old))), ("new_text", .str(GS(r.new)))])]))])
+        let backend = backend
+        Task { @MainActor [weak self] in
+            do {
+                _ = try await backend.runNote("note.edit", path: path, args: args)
+                let token = backend.undoToken()
+                guard let self else { return }
+                await self.reload()
+                if self.panelPath == path { await self.loadPanelText(path) }
+                self.onWrote?()
+                self.onFlash?(L("projects2.panel.saved"), false, token)
+            } catch {
+                self?.onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
+            }
+        }
+    }
+
+    /// The panel's timeline: trail hops and comment threads (§11).
+    public var panelTimeline: [P2TimelineEvent] {
+        let at = panelRow?.extras.trail?["at"].flatMap { $0.isStr ? $0.s.str : nil }
+        return P2Timeline.events(trail: panelTrail, lastAt: P2Timeline.floating(at),
+                                 threads: panelInfo.threads, comments: panelInfo.comments)
+    }
 }

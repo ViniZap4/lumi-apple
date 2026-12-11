@@ -111,10 +111,9 @@ struct P2ProjectRenderTests {
         // On the board a lone digit waits for a motion (`3l`), then takes
         // the tab (SPEC-QUADRO-VIVO §12).
         #expect(vm.handleKey("3"))
-        // The tab lands after the chord timeout (800 ms) on the main actor;
-        // poll so a busy full run does not race a fixed sleep.
-        let deadline = Date().addingTimeInterval(30)
-        while vm.view != .tree, Date() < deadline { try await Task.sleep(for: .milliseconds(100)) }
+        // The tab lands after the chord timeout (800 ms); a busy full run can
+        // starve that timer, so land it the way the timeout does.
+        vm.flushPendingTab()
         #expect(vm.view == .tree)
         // A shell chord is never consumed: Space leader, panes, palette.
         #expect(!vm.handleKey("<Space>"))

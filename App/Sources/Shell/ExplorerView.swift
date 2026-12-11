@@ -183,6 +183,7 @@ struct ExplorerColumn: View {
 
     @Environment(\.theme) private var theme
     @Environment(AppState.self) private var appState
+    @Environment(\.lumiDensity) private var density
     @State private var dropTarget: String?
     @State private var hovered: String?
     @Namespace private var slab
@@ -226,9 +227,9 @@ struct ExplorerColumn: View {
                     }
                 }
                 .scrollIndicators(.never)
-                .onAppear { scrollToCursor(proxy, animated: false) }
-                .onChange(of: cursor) { _, _ in scrollToCursor(proxy, animated: false) }
-                .onChange(of: entries.first?.key) { _, _ in scrollToCursor(proxy, animated: false) }
+                // The cursor row is on screen from the first frame, even
+                // deep in a long lazy column (LUMI-137).
+                .modifier(ExplorerCursorScroll(proxy: proxy, keys: entries.map(\.key), cursor: cursor, rowHeight: density.rowHeight))
             }
         }
     }
@@ -314,11 +315,6 @@ struct ExplorerColumn: View {
             onClear: { _ = appState.handleFolderPickKey(KeyStroke("x")) },
             onCancel: { appState.closeFolderPick() }
         )
-    }
-
-    private func scrollToCursor(_ proxy: ScrollViewProxy, animated: Bool) {
-        guard cursor >= 0, cursor < entries.count else { return }
-        proxy.scrollTo(entries[cursor].key, anchor: nil)
     }
 
     @ViewBuilder

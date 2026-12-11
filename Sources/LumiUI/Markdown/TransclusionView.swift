@@ -146,6 +146,39 @@ public extension EnvironmentValues {
     /// `Transclusion.chainKey`s of the fragments rendered around this
     /// point, outermost first (cycle detection).
     @Entry var markdownEmbedChain: [String] = []
+    /// Note embeds draw compact (the floating panel, SPEC-QUADRO-VIVO §11):
+    /// one linked title line and a two-line excerpt, expandable in place;
+    /// never the target's `# Title` as a heading.
+    @Entry var markdownEmbedCompact = false
+    /// Headings at a calm, compact scale in the text colour (the panel,
+    /// comments; SPEC-QUADRO-VIVO §11).
+    @Entry var markdownHeadingsCompact = false
+}
+
+/// The excerpt of a compact embed: the first prose lines of a fragment,
+/// as plain text (no headings, embeds, tables, callouts or rules).
+enum TransclusionExcerpt {
+    static func of(_ fragment: String, limit: Int = 180) -> String {
+        var out: [String] = []
+        var fence = false
+        for raw in fragment.components(separatedBy: "\n") {
+            let t = raw.trimmingCharacters(in: .whitespaces)
+            if t.hasPrefix("```") || t.hasPrefix("~~~") { fence.toggle(); continue }
+            if fence || t.isEmpty || t.hasPrefix("#") || t.hasPrefix("![[") || t.hasPrefix(">") || t.hasPrefix("|")
+                || t.hasPrefix("---") || t.hasPrefix("%%") { continue }
+            var line = t
+            for p in ["- [ ] ", "- [x] ", "- [X] ", "- [/] ", "- [-] ", "- ", "* ", "+ "] where line.hasPrefix(p) {
+                line = String(line.dropFirst(p.count)); break
+            }
+            line = line.replacingOccurrences(of: #"\[\[([^\]|]*\|)?([^\]]*)\]\]"#, with: "$2", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"\[([^\]]*)\]\([^)]*\)"#, with: "$1", options: .regularExpression)
+            line = line.replacingOccurrences(of: #"[*_`=~]"#, with: "", options: .regularExpression)
+            out.append(line)
+            if out.joined(separator: " ").count >= limit || out.count >= 3 { break }
+        }
+        let s = out.joined(separator: " ")
+        return s.count > limit ? String(s.prefix(limit)).trimmingCharacters(in: .whitespaces) + "…" : s
+    }
 }
 
 /// One block transclusion.
@@ -162,7 +195,10 @@ struct TransclusionView: View {
     @Environment(\.markdownLite) private var lite
     @Environment(\.markdownScale) private var scale
     @Environment(\.markdownTransclusionBudget) private var budget
+    @Environment(\.markdownEmbedCompact) private var compact
     @State private var center = TransclusionCenter.shared
+    @State private var expanded = false
+    @State private var excerpt = ""
     @State private var state: LoadState = .loading
     @State private var hovering = false
 
@@ -199,6 +235,8 @@ struct TransclusionView: View {
                     .foregroundStyle(theme.textDim)
                     .frame(maxWidth: .infinity, minHeight: 28, alignment: .leading)
             }
+        case let .fragment(_, note, _) where compact && !expanded:
+            compactLine(note)
         case let .fragment(doc, note, key):
             frame(header: true) {
                 MarkdownView(doc)
@@ -206,17 +244,18 @@ struct TransclusionView: View {
                     .environment(\.markdownEmbedHost, note?.key ?? host)
                     .environment(\.markdownEmbedChain, effectiveChain + [key])
                     .environment(\.markdownStagger, false)
-                    .frame(maxHeight: lite ? 160 : nil, alignment: .top)
+                    .frame(maxHeight: lite && !compact ? 160 : nil, alignment: .top)
                     .clipped()
                     .overlay(alignment: .bottom) {
-                        if lite {
+                        if lite && !compact {
                             LinearGradient(colors: [theme.background.opacity(0), theme.background],
                                            startPoint: .top, endPoint: .bottom)
                                 .frame(height: 28)
                                 .allowsHitTesting(false)
                         }
                     }
-                    .allowsHitTesting(!lite)
+                    .allowsHitTesting(!lite || compact)
+                    .environment(\.markdownLite, compact ? false : lite)
             }
         case .missing:
             chip(L("markdown.transclusion.not_found", written), symbol: "questionmark.circle", note: nil)
@@ -225,6 +264,52 @@ struct TransclusionView: View {
         case .limit:
             chip(embed.label(), symbol: "link", note: resolvedNote)
         }
+    }
+
+    /// The compact embed (§11): kind icon, the title as a link, a quiet
+    /// chevron that expands the fragment in place, then the excerpt.
+    private func compactLine(_ note: TransclusionSource.Note?) -> some View {
+        VStack(alignment: .leading, spacing: 3 * scale) {
+            HStack(spacing: 6) {
+                Button(action: open) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "doc.text").font(.system(size: 10.5 * scale)).foregroundStyle(theme.textDim)
+                        Text(label).lineLimit(1).truncationMode(.middle)
+                            .foregroundStyle(hovering ? theme.accent : theme.text.opacity(0.88))
+                        Image(systemName: "arrow.up.right").font(.system(size: 8.5 * scale, weight: .semibold))
+                            .foregroundStyle(theme.textDim)
+                    }
+                    .font(.system(size: 12.5 * scale, weight: .medium))
+                    .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .onHover { hovering = $0 }
+                .help(L("markdown.transclusion.open_help", label))
+                .accessibilityLabel(L("markdown.transclusion.a11y", label))
+                Spacer(minLength: 4)
+                Button { expanded = true } label: {
+                    Image(systemName: "chevron.down").font(.system(size: 9 * scale, weight: .semibold))
+                        .foregroundStyle(theme.textDim).frame(width: 18, height: 16).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .help(L("markdown.transclusion.expand"))
+                .accessibilityLabel(L("markdown.transclusion.expand"))
+            }
+            if !excerpt.isEmpty {
+                Text(excerpt)
+                    .font(.system(size: 12 * scale))
+                    .foregroundStyle(theme.textDim)
+                    .lineLimit(2)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(.leading, 10 * scale)
+        .padding(.vertical, 2)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(theme.text.opacity(0.16)).frame(width: 1)
+        }
+        .accessibilityElement(children: .contain)
     }
 
     /// `nota#Título` as written (missing chip).
@@ -257,7 +342,9 @@ struct TransclusionView: View {
                         Text(label)
                             .lineLimit(1)
                             .truncationMode(.middle)
-                        if lite {
+                        if compact {
+                            Spacer(minLength: 6)
+                        } else if lite {
                             // Compact (Kanban card, canvas node): say it opens.
                             Spacer(minLength: 6)
                             Text(L("markdown.transclusion.open"))
@@ -276,6 +363,16 @@ struct TransclusionView: View {
                 .onHover { hovering = $0 }
                 .help(L("markdown.transclusion.open_help", label))
                 .accessibilityLabel(L("markdown.transclusion.a11y", label))
+                .overlay(alignment: .trailing) {
+                    if compact {
+                        Button { expanded = false } label: {
+                            Image(systemName: "chevron.up").font(.system(size: 9 * scale, weight: .semibold))
+                                .foregroundStyle(theme.textDim).frame(width: 18, height: 16).contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        .help(L("markdown.transclusion.collapse"))
+                    }
+                }
             }
             body()
         }
@@ -356,6 +453,7 @@ struct TransclusionView: View {
             doc = await Task.detached(priority: .userInitiated) { MarkdownParser.parse(fragment, baseURL: base) }.value
         }
         guard !Task.isCancelled else { return }
+        excerpt = TransclusionExcerpt.of(fragment)
         state = .fragment(doc, note: note, chainKey: key)
     }
 }
