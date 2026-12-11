@@ -34,6 +34,11 @@ struct P2FlowBoard: View {
     @State private var scroll = ScrollPosition()
     @State private var viewport = CGRect.zero
     @State private var contentSize = CGSize.zero
+    /// Drag and drop (SPEC-QUADRO-VIVO §3 "while dragging"): the card in
+    /// flight, every stage's verdict for it and the stages' board rects.
+    @State private var drag: P2CardDrag?
+    @State private var stageBoard: [String: CGRect] = [:]
+    @State private var refused: [String: Int] = [:]
 
     static let space = "p2flow"
     static let stepWidth: CGFloat = 264
@@ -55,6 +60,7 @@ struct P2FlowBoard: View {
                     }
                     .padding(.bottom, returns.isEmpty ? 0 : Self.trackFirst + CGFloat(returns.count - 1) * Self.trackGap + 28)
                     ring
+                    dragGhost
                 }
                 .coordinateSpace(.named(Self.space))
                 .padding(LumiSpace.sp4)
@@ -269,7 +275,90 @@ struct P2FlowBoard: View {
         .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(ramp.surface1))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
             .strokeBorder(focusedStage ? theme.accent.opacity(0.32) : ramp.hairlineSoft, lineWidth: 1))
+        .overlay { dropTint(col.id) }
+        .opacity(drag?.verdicts[col.id] == .blocked ? 0.45 : 1)
+        .lumiShake(trigger: refused[col.id] ?? 0)
+        .animation(motion.animation(.snappy), value: drag?.over)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("p2step." + step)) } action: { stageFrames[col.id] = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { stageBoard[col.id] = $0 }
+    }
+
+    // MARK: drag and drop (SPEC-QUADRO-VIVO §3, §4.1)
+
+    /// A card picked up with the pointer: the same move as `m` / `L` / `H`
+    /// on drop (`issue.move`, one undo), the flow policy included.
+    private func cardDrag(_ r: P2Row) -> some Gesture {
+        DragGesture(minimumDistance: 5, coordinateSpace: .named(Self.space))
+            .onChanged { v in
+                if drag == nil {
+                    guard model.canWrite, let origin = cardFrames[r.path] else { return }
+                    let from = r.status
+                    var verdicts: [String: P2DropVerdict] = [:]
+                    for c in model.columns { verdicts[c.id] = model.dropVerdict(r.path, to: c.id) }
+                    drag = P2CardDrag(path: r.path, row: r, from: from, origin: origin, verdicts: verdicts)
+                }
+                drag?.translation = v.translation
+                let over = stageBoard.first { $0.value.contains(v.location) }?.key
+                if drag?.over != over { drag?.over = over }
+            }
+            .onEnded { v in
+                guard let d = drag else { return }
+                let target = stageBoard.first { $0.value.contains(v.location) }?.key
+                let verdict = target.flatMap { d.verdicts[$0] }
+                switch verdict {
+                case .inFlow?, .offFlow?:
+                    // The card lands in its new stage (the FLIP glide).
+                    drag = nil
+                    model.dropCard(d.path, to: target!)
+                case .blocked?:
+                    refused[target!, default: 0] += 1
+                    model.dropCard(d.path, to: target!)
+                    springBack()
+                default:
+                    springBack()
+                }
+            }
+    }
+
+    /// A refused or empty drop: the ghost returns to the card's slot.
+    private func springBack() {
+        guard motion.allowed else { drag = nil; return }
+        withAnimation(motion.animation(.snappy)) {
+            drag?.translation = .zero
+            drag?.over = nil
+        } completion: {
+            drag = nil
+        }
+    }
+
+    /// A stage's tint while a card is dragged: in-flow highlighted,
+    /// out-of-flow a warning edge, the one under the pointer stronger.
+    @ViewBuilder
+    private func dropTint(_ stage: String) -> some View {
+        if let d = drag, let v = d.verdicts[stage], v != .same, v != .blocked {
+            let tone = v == .inFlow ? theme.accent : theme.toneIcon("warning")
+            let over = d.over == stage
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(tone.opacity(over ? 0.10 : 0.04))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(tone.opacity(over ? 0.75 : 0.4), style: StrokeStyle(lineWidth: over ? 1.5 : 1, dash: v == .inFlow ? [] : [5, 3])))
+                .allowsHitTesting(false)
+        }
+    }
+
+    /// The card under the pointer, above every step.
+    @ViewBuilder
+    private var dragGhost: some View {
+        if let d = drag {
+            P2FlowCard(model: model, row: d.row)
+                .frame(width: d.origin.width)
+                .scaleEffect(motion.allowed ? 1.03 : 1)
+                .rotationEffect(.degrees(motion.allowed ? max(-2, min(2, d.translation.width / 160)) : 0))
+                .shadow(color: .black.opacity(0.22), radius: 12, y: 6)
+                .offset(x: d.origin.minX + d.translation.width, y: d.origin.minY + d.translation.height)
+                .allowsHitTesting(false)
+                .zIndex(20)
+        }
     }
 
     // MARK: cards (FLIP)
@@ -285,6 +374,9 @@ struct P2FlowBoard: View {
 
     private func card(_ r: P2Row, index: Int, step: String) -> some View {
         P2FlowCard(model: model, row: r)
+            // in flight: the ghost carries it, its slot stays as a placeholder
+            .opacity(drag?.path == r.path ? 0.35 : 1)
+            .gesture(cardDrag(r))
             .opacity(dealt ? 1 : 0)
             .offset(y: dealt ? 0 : 10)
             .animation(motion.allowed ? motion.animation(.glide)?.delay(Double(index) * 0.032) : nil, value: dealt)
@@ -593,4 +685,18 @@ struct P2ProgressBar: View {
 enum P2FlowText {
     static func late(_ n: Int) -> String { L(n == 1 ? "projects2.flow.late.one" : "projects2.flow.late.other", n) }
     static func returns(_ n: Int) -> String { L(n == 1 ? "projects2.flow.returns.one" : "projects2.flow.returns.other", n) }
+}
+
+/// The flow board's card in flight.
+struct P2CardDrag: Equatable {
+    let path: String
+    let row: P2Row
+    let from: String
+    /// Its resting rect in the board's space when picked up.
+    let origin: CGRect
+    /// Every stage's drop verdict, computed once at pick-up.
+    let verdicts: [String: P2DropVerdict]
+    var translation: CGSize = .zero
+    /// The stage under the pointer.
+    var over: String?
 }

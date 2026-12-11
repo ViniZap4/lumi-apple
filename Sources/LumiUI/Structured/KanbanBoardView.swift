@@ -47,6 +47,8 @@ public struct KanbanBoardView: View {
     @State private var landed: [String: Int] = [:]
     /// The press did not start on a draggable thing: ignore the rest.
     @State private var dragRejected = false
+    /// Lanes that refused a dropped card (`lumi-flow` block): each bump shakes it.
+    @State private var refusedLane: [String: Int] = [:]
     @State private var scroll = ScrollPosition()
     @State private var scrollGeo = ScrollMetrics()
     @Environment(\.lumiMotionPolicy) private var policy
@@ -327,8 +329,34 @@ public struct KanbanBoardView: View {
             RoundedRectangle(cornerRadius: 12, style: .continuous)
                 .stroke(focusedLane ? theme.accent.opacity(0.35) : theme.border.opacity(0.6), lineWidth: focusedLane ? 1 : 0.5)
         )
+        .overlay { flowDropTint(li) }
+        .opacity(flowDropVerdict(li) == .blocked ? 0.45 : 1)
+        .lumiShake(trigger: refusedLane[lane.id] ?? 0)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .named(Self.space)) } action: { model.laneFrames[lane.id] = $0 }
         .opacity(model.drag?.kind == .lane && model.drag?.key == lane.id ? 0 : 1)
+    }
+
+    /// While a card is dragged on a `lumi-flow` board: this lane's verdict
+    /// (SPEC-QUADRO-VIVO §3 "while dragging"); nil otherwise.
+    private func flowDropVerdict(_ li: Int) -> P2DropVerdict? {
+        guard model.flow != nil, let d = model.drag, d.kind == .card else { return nil }
+        return model.laneDropVerdict(from: d.fromLane, to: li)
+    }
+
+    /// In-flow lanes highlighted, out-of-flow ones a dashed warning edge;
+    /// the lane under the card stronger. Theme tones only.
+    @ViewBuilder
+    private func flowDropTint(_ li: Int) -> some View {
+        if let v = flowDropVerdict(li), v == .inFlow || v == .offFlow {
+            let tone = v == .inFlow ? theme.accent : theme.toneIcon("warning")
+            let over = model.drag?.toLane == li
+            RoundedRectangle(cornerRadius: 12, style: .continuous)
+                .fill(tone.opacity(over ? 0.08 : 0.03))
+                .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous)
+                    .strokeBorder(tone.opacity(over ? 0.7 : 0.35), style: StrokeStyle(lineWidth: over ? 1.5 : 1, dash: v == .inFlow ? [] : [5, 3])))
+                .allowsHitTesting(false)
+                .animation(StructuredStyle.animation(animates), value: over)
+        }
     }
 
     /// The tallest a lane's cards may be (LUMI-290): the visible board
@@ -639,8 +667,13 @@ public struct KanbanBoardView: View {
             .onEnded { _ in
                 dragRejected = false
                 guard let d = model.drag else { return }
-                withAnimation(StructuredStyle.animation(animates)) { model.endDrag() }
-                if d.kind == .card { landed[d.key, default: 0] += 1 }
+                var refused: Int?
+                withAnimation(StructuredStyle.animation(animates)) { refused = model.endFlowDrag() }
+                if let li = refused, model.lanes.indices.contains(li) {
+                    refusedLane[model.lanes[li].id, default: 0] += 1
+                } else if d.kind == .card {
+                    landed[d.key, default: 0] += 1
+                }
                 focused = true
             }
     }
