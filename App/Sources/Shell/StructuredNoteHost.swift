@@ -163,6 +163,7 @@ struct StructuredPane: View {
         // note edits in place (SPEC-QUADRO-VIVO §11)
         .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: context.leaf))
         .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: context.leaf))
+        .environment(\.markdownLinkHover, appState.linkHover(from: context.leaf))
         .task(id: issueKey.map { "\($0)|\(appState.projectChangeSignal($0))" }) {
             if let k = issueKey { appState.loadProjectIssues(k) }
         }

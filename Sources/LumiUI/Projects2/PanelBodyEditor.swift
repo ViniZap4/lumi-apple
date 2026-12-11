@@ -23,11 +23,20 @@ public struct PanelEditorConfig {
     public var presentation: EditorPresentation
     /// ⌘-click / `gf` on a Live link inside the panel.
     public var onOpenLink: ((LiveLink) -> Void)?
+    /// The pointer over / off a Live link (window-content rect): the app's
+    /// hover card, with its delay and lifecycle (SPEC-PARTE2 §4.1).
+    public var onHoverLink: ((LiveLink?, CGRect) -> Void)?
+    /// `K` in the editor: the hover card of the link under the cursor
+    /// (nil: no link there).
+    public var onKeyHover: ((LinkAt?) -> Void)?
+    /// Other ex / host commands from the editor (`:settings`, …).
+    public var onHostCommand: ((String) -> Void)?
 
     public init(vimEnabled: Bool = true, options: VimEditorOptions = VimEditorOptions(), vimrc: ParsedVimrc? = nil,
                 blockCursor: Bool = true, jjEscape: Bool = false,
                 presentation: EditorPresentation = .live(LivePreviewOptions(scale: 0.94, readingWidth: 2000)),
-                onOpenLink: ((LiveLink) -> Void)? = nil) {
+                onOpenLink: ((LiveLink) -> Void)? = nil, onHoverLink: ((LiveLink?, CGRect) -> Void)? = nil,
+                onKeyHover: ((LinkAt?) -> Void)? = nil, onHostCommand: ((String) -> Void)? = nil) {
         self.vimEnabled = vimEnabled
         self.options = options
         self.vimrc = vimrc
@@ -35,6 +44,9 @@ public struct PanelEditorConfig {
         self.jjEscape = jjEscape
         self.presentation = presentation
         self.onOpenLink = onOpenLink
+        self.onHoverLink = onHoverLink
+        self.onKeyHover = onKeyHover
+        self.onHostCommand = onHostCommand
     }
 }
 
@@ -131,17 +143,28 @@ public struct PanelBodyEditorView: View {
     private var editor: some View {
         switch source {
         case let .document(doc):
-            VimEditor(document: doc, vimEnabled: config.vimEnabled, jjEscapeEnabled: config.jjEscape,
+            VimEditor(document: doc, vimEnabled: config.vimEnabled, onEffect: effect, jjEscapeEnabled: config.jjEscape,
                       options: config.options, vimrc: config.vimrc, blockCursor: config.blockCursor)
                 .presentation(config.presentation, onOpenLink: config.onOpenLink)
+                .onHoverLink(config.onHoverLink)
         case let .text(binding):
             if config.vimEnabled {
-                VimEditor(text: binding, jjEscapeEnabled: config.jjEscape, options: config.options, vimrc: config.vimrc,
+                VimEditor(text: binding, onEffect: effect, jjEscapeEnabled: config.jjEscape, options: config.options, vimrc: config.vimrc,
                           blockCursor: config.blockCursor)
                     .presentation(config.presentation, onOpenLink: config.onOpenLink)
+                    .onHoverLink(config.onHoverLink)
             } else {
                 PlainTextEditor(text: binding)
             }
+        }
+    }
+
+    /// `K` (`:hover`) and the other host commands of the editor.
+    private var effect: (VimEffect) -> Void {
+        let box = box, config = config
+        return { e in
+            guard case let .host(command) = e else { return }
+            if command == "hover" { config.onKeyHover?(box.controller?.linkUnderCursor) } else { config.onHostCommand?(command) }
         }
     }
 

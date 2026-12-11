@@ -79,6 +79,8 @@ struct P2ProjectPane: View {
                     // the panel's body is the note's own editor (SPEC-QUADRO-VIVO §11)
                     .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: leaf))
                     .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: leaf))
+                    // links in the panel's prose (rendered body, comments) hover like the reader's
+                    .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
             } else {
                 NoteSkeleton()
             }

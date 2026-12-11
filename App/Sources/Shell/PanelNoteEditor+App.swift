@@ -17,7 +17,25 @@ extension AppState {
                           blockCursor: preferences.vimBlockCursor, jjEscape: preferences.jjEscapeMapping,
                           presentation: livePresentation(baseURL: nil, vaultRoot: paneSource(leaf)?.localRoot, live: true,
                                                          statusBook: paneBookSettings(leaf)),
-                          onOpenLink: { [weak self] in self?.openLiveLink($0, from: leaf) })
+                          onOpenLink: { [weak self] in self?.openLiveLink($0, from: leaf) },
+                          // the hover card: the pane's delay and lifecycle (SPEC-PARTE2 §4.1)
+                          onHoverLink: { [weak self] link, rect in self?.liveLinkHovered(link, rect: rect, from: leaf) },
+                          onKeyHover: { [weak self] link in self?.hoverPanelLink(link, leaf: leaf) },
+                          onHostCommand: { [weak self] in self?.performHostCommand($0) })
+    }
+
+    /// `K` in a panel body: the hover card of the link under the cursor,
+    /// as `K` in a pane's editor (keyboard card, focus returns after it).
+    func hoverPanelLink(_ link: LinkAt?, leaf: PaneLeafID) {
+        guard let link else { showToast(L("links.toast.no_link_cursor"), tone: .warning); return }
+        guard let target = hoverTarget(href: link.href, from: leaf, wiki: link.wiki) else { return }
+        let extras = hoverExtras(link.href, from: leaf, wiki: link.wiki)
+        let frame = paneGlobalFrames[leaf] ?? CGRect(origin: hintRegistry.globalOrigin, size: hintRegistry.bounds.size)
+        let rect = CGRect(x: frame.maxX - 420, y: frame.minY + 120, width: 1, height: 1)
+        hoverReturnSlot = currentSlot
+        resignTextResponder()
+        hoverIntent.showNow(HoverRequest(target: target, rect: rect, fromLeaf: leaf, keyboard: true,
+                                         notice: extras.0, source: extras.1), key: target.key)
     }
 
     /// The note editor factory of a project pane's issue panel.
