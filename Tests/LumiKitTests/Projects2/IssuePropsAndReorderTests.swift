@@ -2,71 +2,58 @@ import Foundation
 import Testing
 @testable import LumiKit
 
-/// v0.4.2 gaps on the Mac: `Space v p` everywhere an issue shows its
-/// properties, the per-device placement (rail | top), and the Quadro's
+/// v0.4.2 gaps on the Mac: `Space v p` everywhere a note shows its
+/// properties, the per-device placement (line | lateral), and the Quadro's
 /// drag reorder inside a stage (the keyboard's rank move, one undo).
 @MainActor
 @Suite("Issue properties placement and Quadro drag reorder")
 struct IssuePropsAndReorderTests {
-    // MARK: placement (SPEC-QUADRO-VIVO §11)
+    // MARK: placement (SPEC-QUADRO-VIVO §11.1, SPEC-PROPRIEDADES §7)
 
-    @Test("rail by default, top when stored; only a whole note (a pane >= 1100 pt, a full-screen panel) gets the rail")
+    @Test("line by default (old rail / top too); lateral only in a whole note: a pane >= 1100 pt, a full-screen panel >= 720 pt")
     func placement() {
-        #expect(IssuePropsPlacement(stored: nil) == .rail)
-        #expect(IssuePropsPlacement(stored: "rail") == .rail)
-        #expect(IssuePropsPlacement(stored: "junk") == .rail)
-        #expect(IssuePropsPlacement(stored: "top") == .top)
-        #expect(IssuePropsPlacement.rail.effective(width: 1400) == .rail)
-        #expect(IssuePropsPlacement.rail.effective(width: 1100) == .rail)
-        #expect(IssuePropsPlacement.rail.effective(width: 1099) == .top)
-        #expect(IssuePropsPlacement.rail.effective(width: 800) == .top)
-        #expect(IssuePropsPlacement.top.effective(width: 1400) == .top)
-        #expect(IssuePropsPlacement.rail.next == .top && IssuePropsPlacement.top.next == .rail)
-    }
-
-    @Test("the issue panel is always the top line; full screen is a whole note")
-    func panelContext() {
         typealias P = IssuePropsPlacement
-        // docked / floating: never a second side column, however wide
-        #expect(P.context(inPanel: true, zoomed: false, width: 2000) == .panel)
-        #expect(P.rail.effective(P.context(inPanel: true, zoomed: false, width: 2000)) == .top)
-        // full screen (Ctrl-w z): the preference applies
-        #expect(P.context(inPanel: true, zoomed: true, width: 900) == .full)
-        #expect(P.rail.effective(P.context(inPanel: true, zoomed: true, width: 900)) == .rail)
-        #expect(P.top.effective(P.context(inPanel: true, zoomed: true, width: 900)) == .top)
-        // a tiny window keeps the top line even in full screen
-        #expect(P.context(inPanel: true, zoomed: true, width: 719) == .panel)
-        // panes
-        #expect(P.context(inPanel: false, zoomed: false, width: 1100) == .full)
-        #expect(P.context(inPanel: false, zoomed: false, width: 1099) == .panel)
+        #expect(P(stored: nil) == .line)
+        #expect(P(stored: "rail") == .line && P(stored: "top") == .line && P(stored: "junk") == .line)
+        #expect(P(stored: "lateral") == .lateral)
+        #expect(P.lateral.rail(inPanel: false, zoomed: false, width: 1100))
+        #expect(!P.lateral.rail(inPanel: false, zoomed: false, width: 1099))
+        #expect(!P.line.rail(inPanel: false, zoomed: false, width: 1600))
+        // the docked / floating panel never shows the rail
+        #expect(!P.lateral.rail(inPanel: true, zoomed: false, width: 2000))
+        #expect(P.lateral.rail(inPanel: true, zoomed: true, width: 720))
+        #expect(!P.lateral.rail(inPanel: true, zoomed: true, width: 719))
+        #expect(P.line.next == .lateral && P.lateral.next == .line)
     }
 
     @Test("the settings row's labels ship in pt-BR and English")
     func labels() {
         L10n.$override.withValue(.ptBR) {
-            #expect(L("settings.issue_props") == "Propriedades da issue")
-            #expect(IssuePropsPlacement.rail.label == "Lateral (padrão)")
-            #expect(IssuePropsPlacement.top.label == "Topo")
+            #expect(L("settings.issue_props") == "Propriedades da nota")
+            #expect(IssuePropsPlacement.line.label == "Linha (padrão)")
+            #expect(IssuePropsPlacement.lateral.label == "Lateral")
         }
         L10n.$override.withValue(.en) {
-            #expect(L("settings.issue_props") == "Issue properties")
-            #expect(IssuePropsPlacement.rail.label == "Side (default)")
-            #expect(IssuePropsPlacement.top.label == "Top")
+            #expect(L("settings.issue_props") == "Note properties")
+            #expect(IssuePropsPlacement.line.label == "Line (default)")
+            #expect(IssuePropsPlacement.lateral.label == "Side")
         }
     }
 
-    @Test("the placement persists per device in apple.yaml (issue_props)")
+    @Test("the placement and the open grid persist per device in apple.yaml")
     func persisted() throws {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lumi-issueprops-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: dir) }
         let file = dir.appendingPathComponent("apple.yaml")
         let a = LumiPreferences(store: PreferencesStore(fileURL: file))
-        #expect(a.issueProps == "rail")
-        a.issueProps = IssuePropsPlacement.rail.next.rawValue
-        #expect(try String(contentsOf: file, encoding: .utf8).contains("issue_props: top"))
+        #expect(a.issueProps == "line" && !a.propsOpenPanel && !a.propsOpenNote)
+        a.issueProps = IssuePropsPlacement.line.next.rawValue
+        a.propsOpenNote = true
+        #expect(try String(contentsOf: file, encoding: .utf8).contains("issue_props: lateral"))
         let b = LumiPreferences(store: PreferencesStore(fileURL: file))
-        #expect(IssuePropsPlacement(stored: b.issueProps) == .top)
+        #expect(IssuePropsPlacement(stored: b.issueProps) == .lateral)
+        #expect(b.propsOpenNote && !b.propsOpenPanel)
     }
 
     // MARK: Space v p (SPEC-KEYMAP §4.10 row `Space v p`)

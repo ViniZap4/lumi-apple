@@ -2,34 +2,10 @@ import Foundation
 import Testing
 @testable import LumiKit
 
-/// LUMI-291 / LUMI-245 / LUMI-235: the panel's timeline order, the body's
-/// minimal in-place edit, the full-screen key and link-only cards.
-@Suite("Panel timeline, body edit, full screen, linked cards")
-struct P2TimelineTests {
-    static func comment(_ id: String, _ at: String) -> QVComment {
-        QVComment(line: 1, endLine: 1, malformed: false, id: id, author: "a", agent: false, at: at, edited: false,
-                  fold: "", re: "", body: "x", header: "")
-    }
-
-    @Test("trail hops first, the last hop sorted by its instant among the threads")
-    func order() {
-        let v = QVTrailView(shown: ["todo", "doing", "review", "doing"], before: 0, returnHops: [false, false, true], visits: [], returns: 1)
-        let cs = [Self.comment("c1", "2026-12-07 21:02"), Self.comment("c3", "2026-12-08 10:10")]
-        let ts = [QVCommentThread(root: "c1", replies: [], resolved: false, rootMissing: false),
-                  QVCommentThread(root: "c3", replies: [], resolved: false, rootMissing: false)]
-        let ev = P2Timeline.events(trail: v, lastAt: "2026-12-08 09:20", threads: ts, comments: cs)
-        #expect(ev == [.start("todo"), .hop(to: "doing", ret: false, at: nil), .hop(to: "review", ret: false, at: nil),
-                       .thread("c1"), .hop(to: "doing", ret: true, at: "2026-12-08 09:20"), .thread("c3")])
-        // no instant: every hop before the comments
-        let ev2 = P2Timeline.events(trail: v, lastAt: nil, threads: ts, comments: cs)
-        #expect(ev2.last == .thread("c3"))
-        #expect(ev2[3] == .hop(to: "doing", ret: true, at: nil))
-        // a folded trail: "… N antes", then its first shown stop as a hop
-        let f = QVTrailView(shown: ["doing", "review"], before: 7, returnHops: [false], visits: [], returns: 0)
-        #expect(P2Timeline.events(trail: f, lastAt: nil, threads: [], comments: [])
-            == [.before(7), .hop(to: "doing", ret: false, at: nil), .hop(to: "review", ret: false, at: nil)])
-    }
-
+/// LUMI-291 / LUMI-245 / LUMI-235: the body's minimal in-place edit, the
+/// full-screen key and link-only cards.
+@Suite("Panel body edit, full screen, linked cards")
+struct P2PanelEditTests {
     @Test("the editable body stops before the comments heading")
     func editable() {
         let body = "Texto\n\n- [ ] a\n\n## Comentários\n\n> [!comment] @a · 2026-12-08 10:10 ^c1\n> oi\n"

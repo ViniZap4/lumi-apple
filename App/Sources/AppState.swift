@@ -295,6 +295,12 @@ final class AppState {
     /// The typed properties rows of an issue note that hold the keyboard
     /// (SPEC-PROPRIEDADES §9: `j`/`k`, `Enter`/`e`, `a`, `d d`, `Esc`).
     var propsFocus: PropsFocus?
+    /// The conversation of each pane's note (SPEC-QUADRO-VIVO §10.5).
+    var noteConversations: [PaneLeafID: NoteConversation] = [:]
+    #if canImport(AppKit)
+    /// The editor each pane's sheet took the keyboard from.
+    @ObservationIgnored var sheetEditor: [PaneLeafID: SheetEditorRef] = [:]
+    #endif
     /// Book members by vault (the `@` suggestions; one fetch per session).
     @ObservationIgnored var propMembers: [String: [String]] = [:]
     /// The calendar / agenda per pane: its cursor (the shared `dates`

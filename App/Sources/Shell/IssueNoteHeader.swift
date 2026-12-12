@@ -78,18 +78,8 @@ extension AppState {
     }
 }
 
-extension AppState {
-    /// The device's whole-note properties preference for the panel in
-    /// full screen (SPEC-QUADRO-VIVO §11; `issue_props`, `issue_props_hidden`).
-    var issuePropsFull: IssuePropsFullPrefs {
-        let prefs = preferences
-        return IssuePropsFullPrefs(placement: IssuePropsPlacement(stored: prefs.issueProps), hidden: prefs.issuePropsHidden,
-                                   setPlacement: { prefs.issueProps = $0.rawValue; if $0 == .rail { prefs.issuePropsHidden = false } },
-                                   setHidden: { prefs.issuePropsHidden = $0 })
-    }
-}
-
-/// The reader of an issue note: its header, then the body.
+/// The reader of a note: an issue note's properties line (or grid) above
+/// the body; every note's conversation line and sheet at the bottom.
 struct IssueHeaderGate<Content: View>: View {
     let leaf: PaneLeafID
     let path: String
@@ -105,36 +95,34 @@ struct IssueHeaderGate<Content: View>: View {
     @State private var width: CGFloat = 1000
     @State private var registry: P2Registry?
     /// A model-2 issue's frontmatter: its properties are typed
-    /// (SPEC-PROPRIEDADES); nil = the model-1 header.
+    /// (SPEC-PROPRIEDADES); nil = the model-1 grid.
     @State private var meta: JV?
+    /// The issue's frontmatter, either model (the quiet line).
+    @State private var fm: JV?
+    /// The body's task counts, once per text revision.
+    @State private var tasks = NoteLine.Tasks()
 
     var body: some View {
         let prefs = appState.preferences
-        let hidden = prefs.issuePropsHidden
-        // The rail only when the pane is a whole note (>= 1100 pt,
-        // SPEC-QUADRO-VIVO §11); narrower panes use the top line.
-        let rail = IssuePropsPlacement(stored: prefs.issueProps).effective(width: Double(width)) == .rail
+        let open = prefs.propsOpenNote
+        // Lateral: the open grid in a right rail on a whole note (>= 1100 pt, §11.1)
+        let rail = open && fields != nil
+            && IssuePropsPlacement(stored: prefs.issueProps).rail(inPanel: false, zoomed: false, width: Double(width))
         HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
-                if !hidden, !rail, fields != nil { header(.top) }
+                if !rail { header(open: open, rail: false) }
                 content
             }
-            if !hidden, rail, fields != nil { header(.rail) }
-        }
-        .overlay(alignment: .topTrailing) {
-            if hidden, fields != nil {
-                Button { prefs.issuePropsHidden = false } label: {
-                    Image(systemName: "sidebar.trailing").font(.system(size: 11))
-                        .padding(6)
-                }
-                .buttonStyle(.plain).foregroundStyle(.secondary)
-                .help(L("projects2.props.show") + " (␣vp)")
-                .padding(.top, 6).padding(.trailing, 10)
+            if rail {
+                header(open: true, rail: true)
+                    .transition(appState.motionPolicy.transition(.move(edge: .trailing).combined(with: .opacity)))
             }
         }
+        // every note: the conversation line and its sheet (§10.5)
+        .modifier(QuietNoteColumn(leaf: leaf, path: path, revision: revision))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .animation(appState.animation(.standard), value: fields == nil)
-        .animation(appState.animation(.standard), value: hidden)
+        .animation(appState.animation(.standard), value: open)
         .onAppear { morph = appState.issueMorphPath == path }
         .task(id: "\(path)#\(revision)#\(appState.paneBookID(leaf) ?? "")") {
             if let book = appState.projectBook(for: leaf) { await appState.ensureFrontmatter(path: path, in: book) }
@@ -143,21 +131,34 @@ struct IssueHeaderGate<Content: View>: View {
     }
 
     @ViewBuilder
-    private func header(_ layout: IssuePropsLayout) -> some View {
-        if let meta {
-            TypedIssueProps(leaf: leaf, path: path, issueKey: key, meta: meta, layout: layout, onChanged: { load() })
+    private func header(open: Bool, rail: Bool) -> some View {
+        if !open, let fm {
+            // the quiet line, both models (§11.1)
+            IssuePropLine(leaf: leaf, meta: fm, registry: registry, tasks: tasks,
+                          labels: (fields ?? []).filter { !$0.value.isEmpty }.map { ($0.key, $0.label) }) { _ in
+                appState.preferences.propsOpenNote = true
+            }
+            .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
+                       spring: morph ? .bouncy : .gentle)
+            .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
+        } else if let meta {
+            TypedIssueProps(leaf: leaf, path: path, issueKey: key, meta: meta, registry: registry, rail: rail,
+                            onChanged: { load() })
                 .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
                            spring: morph ? .bouncy : .gentle)
                 .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
         } else if let fields {
-            let prefs = appState.preferences
-            IssuePropertiesHeader(path: path, issueKey: key, fields: fields,
-                                  readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf)),
-                                  registry: registry, layout: layout,
-                                  onHide: { prefs.issuePropsHidden = true },
-                                  onLayout: layout == .rail ? { prefs.issueProps = $0.rawValue } : nil) { field, raw in
+            // a model-1 issue: its fields as the grid (one `issue.set` each)
+            let grid = IssuePropertiesHeader(path: path, issueKey: key, fields: fields,
+                                             readOnly: !appState.can("note.edit", inBook: appState.paneBookID(leaf)),
+                                             registry: registry) { field, raw in
                 Task { @MainActor in
                     if await appState.setIssueField(path, field: field, raw: raw, in: appState.projectBook(for: leaf)) { load() }
+                }
+            }
+            Group {
+                if rail { PropRail { grid } } else {
+                    grid.padding(.horizontal, 22).padding(.top, 6).frame(maxWidth: 808, alignment: .leading).frame(maxWidth: .infinity)
                 }
             }
             // Opened from its card: the card morphs into the header
@@ -174,12 +175,16 @@ struct IssueHeaderGate<Content: View>: View {
         guard let book = appState.projectBook(for: leaf), let fm = appState.issueFrontmatter(path, in: book) else {
             fields = nil
             meta = nil
+            self.fm = nil
             return
         }
         let v2 = appState.isModel2(book)
         meta = v2 ? fm : nil
+        self.fm = fm
+        let p = QVTasks.progress(appState.paneText(leaf), today: DateChips.today())
+        tasks = NoteLine.Tasks(total: p.counts.total, done: p.counts.done, late: p.late)
         fields = v2 ? IssueField.fromV2(fm) : IssueField.from(fm)
-        registry = v2 ? appState.settings(of: book).projects2.registry : nil
+        registry = appState.settings(of: book).projects2.registry
         key = fm.pmString("key") ?? NoteTree.stem(path).split(separator: " ").first.map(String.init)
     }
 }

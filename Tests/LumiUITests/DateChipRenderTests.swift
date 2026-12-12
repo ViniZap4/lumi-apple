@@ -86,19 +86,11 @@ struct DateChipRenderTests {
         fm.set("lumi", .str("issue")); fm.set("status", .str("review")); fm.set("type", .str("task")); fm.set("priority", .str("p2"))
         fm.set("assignee", .str("vinizap")); fm.set("due", .str("2026-12-15"))
         let fields = IssueField.fromV2(fm)
-        for layout in [IssuePropsLayout.top, .rail] {
-            let reader = MarkdownReader(title: "Página de lançamento", text: Self.issueBody, readingWidth: 640, showsHeader: false)
-            let header = IssuePropertiesHeader(path: "Issues/LUMI-1.md", issueKey: "LUMI-1", fields: fields, registry: reg, layout: layout,
-                                               onHide: {}, onLayout: { _ in }) { _, _ in }
-            let view = Group {
-                if layout == .rail {
-                    HStack(alignment: .top, spacing: 0) { reader; header }
-                } else {
-                    VStack(spacing: 0) { header; reader }
-                }
-            }
-            try await DateIconRenderTests.shoot(view.background(theme.tokens.background), theme: theme, size: NSSize(width: 1000, height: 1150), name: "mac-issue-note-\(layout.rawValue)-\(mode)")
-        }
+        let reader = MarkdownReader(title: "Página de lançamento", text: Self.issueBody, readingWidth: 640, showsHeader: false)
+        let header = IssuePropertiesHeader(path: "Issues/LUMI-1.md", issueKey: "LUMI-1", fields: fields, registry: reg) { _, _ in }
+            .padding(16).frame(width: 260)
+        let view = HStack(alignment: .top, spacing: 0) { reader; header }
+        try await DateIconRenderTests.shoot(view.background(theme.tokens.background), theme: theme, size: NSSize(width: 1000, height: 1150), name: "mac-issue-note-grid-\(mode)")
         let m = CanvasBoardModel(doc: MemoryLiveText(Self.timelineCanvas))
         let h = StructuredRenderTests.host(CanvasBoardView(model: m, title: "Linha do tempo", motion: false, embedded: true)
                                            .environment(\.lumiMotionClock, 30), theme: theme, size: NSSize(width: 1400, height: 760))

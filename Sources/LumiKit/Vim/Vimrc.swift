@@ -575,9 +575,10 @@ public extension VimState {
         VimrcMap(mode: .normal, lhs: "<Space>nd", rhs: ":lumi nd<CR>", noremap: true, line: 0, leader: false),
         // `Space g h`: back to Início (HOME.md); also `:inicio`.
         VimrcMap(mode: .normal, lhs: "<Space>gh", rhs: ":lumi gh<CR>", noremap: true, line: 0, leader: false),
-        // `Space v p`: show / hide an issue note's properties rail
-        // (`issue.props.toggle`, SPEC-QUADRO-VIVO §11) from the editor.
+        // `Space v p` / `Space v c`: the properties grid and the
+        // conversation sheet (SPEC-QUADRO-VIVO §10.5, §11.1); vim's `C` stays.
         VimrcMap(mode: .normal, lhs: "<Space>vp", rhs: ":lumi vp<CR>", noremap: true, line: 0, leader: false),
+        VimrcMap(mode: .normal, lhs: "<Space>vc", rhs: ":lumi vc<CR>", noremap: true, line: 0, leader: false),
         // `Space a …`: the Mac's AI (SPEC-KEYMAP §3.1; inert with AI off
         // beyond the one "IA não configurada" line).
         VimrcMap(mode: .normal, lhs: "<Space>aa", rhs: ":lumi aa<CR>", noremap: true, line: 0, leader: false),

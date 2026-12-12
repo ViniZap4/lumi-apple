@@ -116,17 +116,21 @@ public final class LumiPreferences {
         didSet { store.set(Keys.showLinkFavicons, showLinkFavicons) }
     }
 
-    /// Where an issue note shows its properties (`issue_props`): `rail`
-    /// (a right side rail, GitHub-like; the default) or `top` (one
-    /// compact line above the body). Narrow panes always use `top`.
+    /// Where a note's open properties grid sits (`issue_props`,
+    /// SPEC-QUADRO-VIVO §11.1): `line` (in place of the line; the
+    /// default) or `lateral` (a right rail in a wide whole note).
     public var issueProps: String {
         didSet { store.set(Keys.issueProps, issueProps) }
     }
 
-    /// `issue_props_hidden`: the properties are hidden (`Space v p`,
-    /// command `issue.props.toggle`), remembered per device.
-    public var issuePropsHidden: Bool {
-        didSet { store.set(Keys.issuePropsHidden, issuePropsHidden) }
+    /// The properties grid is open (`Space v p`), per device and per
+    /// context: the issue panel, and a whole note (`props_open_panel`,
+    /// `props_open_note`). Closed by default.
+    public var propsOpenPanel: Bool {
+        didSet { store.set(Keys.propsOpenPanel, propsOpenPanel) }
+    }
+    public var propsOpenNote: Bool {
+        didSet { store.set(Keys.propsOpenNote, propsOpenNote) }
     }
 
     /// `appearance.kind-tones` "Cores por tipo" (SPEC-CORES-TIPOS §11):
@@ -482,8 +486,9 @@ public final class LumiPreferences {
         self.density = ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable
         self.hrStyle = MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line
         self.showLinkFavicons = store.bool(Keys.showLinkFavicons) ?? true
-        self.issueProps = store.string(Keys.issueProps) == "top" ? "top" : "rail"
-        self.issuePropsHidden = store.bool(Keys.issuePropsHidden) ?? false
+        self.issueProps = IssuePropsPlacement(stored: store.string(Keys.issueProps)).rawValue
+        self.propsOpenPanel = store.bool(Keys.propsOpenPanel) ?? false
+        self.propsOpenNote = store.bool(Keys.propsOpenNote) ?? false
         self.kindTones = store.settings.value(Keys.kindTonesID) != .bool(false)
         self.linkKindIcons = store.settings.value(Keys.linkKindIconsID) != .bool(false)
         var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
@@ -550,8 +555,9 @@ public final class LumiPreferences {
         adopt(\.density, ShellDensity(rawValue: store.string(Keys.density) ?? "") ?? .comfortable)
         adopt(\.hrStyle, MarkdownHrStyle(rawValue: store.string(Keys.hrStyle) ?? "") ?? .line)
         adopt(\.showLinkFavicons, store.bool(Keys.showLinkFavicons) ?? true)
-        adopt(\.issueProps, store.string(Keys.issueProps) == "top" ? "top" : "rail")
-        adopt(\.issuePropsHidden, store.bool(Keys.issuePropsHidden) ?? false)
+        adopt(\.issueProps, IssuePropsPlacement(stored: store.string(Keys.issueProps)).rawValue)
+        adopt(\.propsOpenPanel, store.bool(Keys.propsOpenPanel) ?? false)
+        adopt(\.propsOpenNote, store.bool(Keys.propsOpenNote) ?? false)
         adopt(\.kindTones, store.settings.value(Keys.kindTonesID) != .bool(false))
         adopt(\.linkKindIcons, store.settings.value(Keys.linkKindIconsID) != .bool(false))
         var level = MotionLevel(rawValue: store.string(Keys.motionLevel) ?? "") ?? .full
@@ -653,7 +659,8 @@ public final class LumiPreferences {
         static let hrStyle = "hr_style"
         static let showLinkFavicons = "link_favicons"
         static let issueProps = "issue_props"
-        static let issuePropsHidden = "issue_props_hidden"
+        static let propsOpenPanel = "props_open_panel"
+        static let propsOpenNote = "props_open_note"
         /// SPEC-CORES-TIPOS §11 registry rows with no `apple.yaml` key.
         static let kindTonesID = "appearance.kind-tones"
         static let linkKindIconsID = "appearance.link-kind-icons"

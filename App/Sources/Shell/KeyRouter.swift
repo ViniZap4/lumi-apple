@@ -134,6 +134,12 @@ final class KeyRouter {
             appState.startHints()
             return nil
         }
+        // A pane's conversation sheet reads its keys before any editor
+        // (SPEC-QUADRO-VIVO §10.5); its composer types like any field.
+        if appState.paneSheetHasKeys, appState.hintSession == nil, !appState.showPalette, let stroke = KeyStroke(event: event),
+           appState.handleConversationKey(stroke) {
+            return nil
+        }
         if let text = window.firstResponder as? NSText, text.isEditable {
             // Typing closes the hover card, then types (§4.1 rule 4);
             // Esc closes only the card.

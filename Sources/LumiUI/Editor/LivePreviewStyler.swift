@@ -39,6 +39,11 @@ public struct LivePreviewOptions: Equatable, Sendable {
     /// cross-book pane, SPEC-PARTE2 §3.1): task markers draw, cycle and
     /// pick with its registry. nil = the open book's.
     public var statusBook: BookDateSettings?
+    /// The comments section folds away (it reads in the conversation
+    /// sheet, SPEC-QUADRO-VIVO §10.5); the cursor reveals it.
+    public var hideComments = true
+    /// The book's `comments.heading` (the section's own name, §10.1).
+    public var commentsHeading = ""
 
     public init(scale: Double = 1, fontFamily: MarkdownFontFamily = .system, baseURL: URL? = nil, vaultRoot: URL? = nil, readingWidth: Double = 760,
                 hrStyle: MarkdownHrStyle = .line, noteKey: String? = nil, statusBook: BookDateSettings? = nil) {
@@ -313,7 +318,7 @@ final class LivePreviewStyler {
         let ns = storage.string as NSString
         lines = LivePreview.scan(ns, statuses: statusSet)
         active = LivePreview.activeLines(selection, in: lines)
-        keys = computeKeys(lines: lines, active: active)
+        keys = computeKeys(lines: lines, active: active, text: ns)
         storage.beginEditing()
         for i in lines.indices { apply(i, storage: storage, text: ns) }
         storage.endEditing()
@@ -328,7 +333,7 @@ final class LivePreviewStyler {
         let oldKeys = keys
         let newLines = LivePreview.scan(ns, statuses: statusSet)
         let newActive = LivePreview.activeLines(selection, in: newLines)
-        let newKeys = computeKeys(lines: newLines, active: newActive)
+        let newKeys = computeKeys(lines: newLines, active: newActive, text: ns)
         // Edited span in the new text (UTF-16), over-approximated for a
         // list of sequential edits; every line-count change lies inside
         // it, so lines below shift by the line-count delta.
@@ -366,7 +371,7 @@ final class LivePreviewStyler {
         guard !lines.isEmpty, (storage.string as NSString).length == (lines.last.map { $0.start + $0.length } ?? 0) else { return false }
         let newActive = LivePreview.activeLines(selection, in: lines)
         guard newActive != active else { return false }
-        let newKeys = computeKeys(lines: lines, active: newActive)
+        let newKeys = computeKeys(lines: lines, active: newActive, text: storage.string as NSString)
         var dirty: [Int] = []
         for i in lines.indices where newKeys[i] != keys[i] { dirty.append(i) }
         active = newActive
@@ -418,17 +423,48 @@ final class LivePreviewStyler {
         var groupAfter: Int
         var active: Bool
         var revealed: Bool
+        /// In the comments section Live does not show (SPEC-QUADRO-VIVO §10.5).
+        var hidden = false
     }
 
-    private func computeKeys(lines: [LiveLine], active: Set<Int>) -> [LineKey] {
+    /// The comments section, wherever it sits: Live folds it as one
+    /// atomic range the cursor never enters (Source shows it). Only
+    /// heading and fence lines are read.
+    static func hiddenComments(_ lines: [LiveLine], text: NSString, heading: String) -> Range<Int>? {
+        let probe = lines.map { l -> String in
+            guard l.length > 0 else { return "" }
+            var j = l.start
+            while j < l.start + l.length, text.character(at: j) == 0x20 { j += 1 }
+            guard j < l.start + l.length else { return "" }
+            let c = text.character(at: j)
+            // headings, fences and the frontmatter fences
+            return c == 0x23 || c == 0x60 || c == 0x7E || c == 0x2D || c == 0x2E ? text.substring(with: NSRange(location: l.start, length: l.length)) : ""
+        }
+        return NoteLine.commentSection(probe, heading: heading)
+    }
+
+    /// The folded section's UTF-16 range (its lines and their breaks), for
+    /// the caret clamp and the read-only guard.
+    private(set) var hiddenRange: NSRange?
+
+    private func computeKeys(lines: [LiveLine], active: Set<Int>, text: NSString) -> [LineKey] {
         let revealed = LivePreview.revealedGroups(active, in: lines)
+        let hidden = options.hideComments ? Self.hiddenComments(lines, text: text, heading: options.commentsHeading) : nil
+        hiddenRange = hidden.map { r in
+            let a = lines[r.lowerBound].start
+            let last = lines[r.upperBound - 1]
+            // with the break before it when it is the tail, so the end is out too
+            let start = r.upperBound == lines.count && a > 0 ? a - 1 : a
+            return NSRange(location: start, length: min(text.length, last.start + last.length + 1) - start)
+        }
         return lines.indices.map { i in
             let l = lines[i]
             return LineKey(kind: l.kind, quote: l.quote,
                            groupBefore: l.group.map { i - $0.first } ?? -1,
                            groupAfter: l.group.map { $0.last - i } ?? -1,
                            active: active.contains(i),
-                           revealed: !widgetsEnabled || (l.group.map(revealed.contains) ?? false))
+                           revealed: !widgetsEnabled || (l.group.map(revealed.contains) ?? false),
+                           hidden: hidden?.contains(i) ?? false)
         }
     }
 
@@ -515,6 +551,7 @@ final class LivePreviewStyler {
         let line = lines[i]
         let isActive = active.contains(i)
         var plan = LivePreview.plan(i, lines: lines, text: text, active: isActive, groupRevealed: isRevealed(i))
+        if i < keys.count, keys[i].hidden { plan.style = .collapsed }
         // A widget whose source cannot render (an unsafe image, a broken
         // table) stays plain text.
         var widgetPayload: MarkdownBlockAttachment.Payload?

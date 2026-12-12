@@ -1,11 +1,11 @@
 import SwiftUI
 import LumiKit
 
-// The typed properties of a note (SPEC-PROPRIEDADES §7): the rail (a
-// two-column grid, labels in ink3 in a fixed left column, values in ink1,
-// 28 pt rows) or the top line (compact `label value` chips). Hover shows
-// a faint wash and the type glyph; the focused row gets the accent wash.
-// Empty values read `—`. Tones by name only.
+// The typed properties of a note (SPEC-PROPRIEDADES §7): the grid, a
+// two-column list (labels in ink3 in a fixed left column, values in ink1,
+// 28 pt rows) that opens in place of the properties line or in the
+// Lateral rail (SPEC-QUADRO-VIVO §11.1). Hover shows a faint wash and the
+// type glyph; the focused row gets the accent wash. Tones by name only.
 
 /// A property value, display only.
 public struct PropValueView: View {
@@ -160,19 +160,10 @@ public struct PropValueView: View {
     }
 }
 
-/// Where the rows sit.
-public enum PropRowsLayout: Sendable {
-    /// The side rail: label column + value.
-    case rail
-    /// The compact top line: `label value` chips that wrap.
-    case top
-}
-
 /// The editable rows of a note's properties. The host owns the state
 /// (cursor, the open editor) and the writes; this draws and reports.
 public struct PropRowsView: View {
     let rows: [PropRow]
-    let layout: PropRowsLayout
     let sources: PropSources
     let readOnly: Bool
     /// The row under the keyboard (nil: the rows don't have it).
@@ -181,20 +172,22 @@ public struct PropRowsView: View {
     let editing: String?
     /// The `a` key box is open.
     let adding: Bool
-    /// Empty rows show (the rail always; the top line on "+N").
+    /// Empty rows show (the grid holds only the set ones, §11.1).
     let showEmpty: Bool
+    /// Hint-mode ids `<prefix>.prop.<key>` (nil: none).
+    var hintPrefix: String?
     let tap: (Int) -> Void
     let commit: (PropRow, PropInput) -> Void
     let addKey: (String) -> Void
     let cancel: () -> Void
     let add: () -> Void
 
-    public init(rows: [PropRow], layout: PropRowsLayout, sources: PropSources, readOnly: Bool = false, cursor: Int? = nil,
-                editing: String? = nil, adding: Bool = false, showEmpty: Bool = true,
+    public init(rows: [PropRow], sources: PropSources, readOnly: Bool = false, cursor: Int? = nil,
+                editing: String? = nil, adding: Bool = false, showEmpty: Bool = false, hintPrefix: String? = nil,
                 tap: @escaping (Int) -> Void, commit: @escaping (PropRow, PropInput) -> Void,
                 addKey: @escaping (String) -> Void, cancel: @escaping () -> Void, add: @escaping () -> Void) {
         self.rows = rows
-        self.layout = layout
+        self.hintPrefix = hintPrefix
         self.sources = sources
         self.readOnly = readOnly
         self.cursor = cursor
@@ -218,27 +211,22 @@ public struct PropRowsView: View {
     }
 
     public var body: some View {
-        switch layout {
-        case .rail: rail
-        case .top: top
-        }
-    }
-
-    private var rail: some View {
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(visible, id: \.1.id) { i, r in railRow(i, r) }
-            addButton.padding(.top, 6)
+            // rows rise on snappy, 4 pt, staggered 16 ms (at most 6; §11.1)
+            ForEach(Array(visible.enumerated()), id: \.element.1.id) { n, e in
+                row(e.0, e.1).lumiEnter(MotionFrom(y: -4, opacity: 0), spring: .snappy, delay: Double(min(n, 6)) * 0.016)
+            }
+            addButton.padding(.top, 2)
         }
     }
 
-    private var top: some View {
-        P2FlowWrap(spacing: 4) {
-            ForEach(visible, id: \.1.id) { i, r in topChip(i, r) }
-            addButton
-        }
+    @ViewBuilder
+    private func row(_ i: Int, _ r: PropRow) -> some View {
+        let v = gridRow(i, r)
+        if let hintPrefix { v.lumiHintTarget("\(hintPrefix).prop.\(r.key)", action: { tap(i) }) } else { v }
     }
 
-    private func railRow(_ i: Int, _ r: PropRow) -> some View {
+    private func gridRow(_ i: Int, _ r: PropRow) -> some View {
         let ramp = theme.ramp
         let on = cursor == i
         return HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -262,23 +250,6 @@ public struct PropRowsView: View {
         .id("prop-\(r.key)")
     }
 
-    private func topChip(_ i: Int, _ r: PropRow) -> some View {
-        let ramp = theme.ramp
-        let on = cursor == i
-        return HStack(spacing: 5) {
-            Text(r.label).font(.system(size: 11)).foregroundStyle(ramp.ink3)
-            value(r, inline: true)
-        }
-        .padding(.horizontal, 6).frame(height: 24)
-        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
-            .fill(on ? ramp.accentWash : hover == r.key ? ramp.surface2.opacity(0.7) : .clear))
-        .contentShape(Rectangle())
-        .onHover { hover = $0 ? r.key : (hover == r.key ? nil : hover) }
-        .onTapGesture { tap(i) }
-        .popover(isPresented: binding(r.key), arrowEdge: .bottom) { editor(r) }
-        .id("prop-\(r.key)")
-    }
-
     @ViewBuilder
     private func value(_ r: PropRow, inline: Bool) -> some View {
         PropValueView(row: r, sources: sources, inline: inline)
@@ -288,12 +259,9 @@ public struct PropRowsView: View {
     private var addButton: some View {
         if !readOnly {
             Button(action: add) {
-                HStack(spacing: 4) {
-                    Image(systemName: "plus").font(.system(size: 9, weight: .semibold))
-                    Text(L("props.add")).font(.system(size: 11))
-                }
-                .foregroundStyle(theme.ramp.ink3)
-                .padding(.horizontal, 6).frame(height: 24)
+                Text(L("note.grid.add")).font(.system(size: LumiType.xs))
+                    .foregroundStyle(theme.ramp.ink3)
+                    .padding(.horizontal, 6).frame(height: 28)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)

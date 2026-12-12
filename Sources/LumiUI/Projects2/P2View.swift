@@ -285,8 +285,12 @@ public struct P2ProjectView: View {
     }
 
     private var legendKeys: [(String, String)] {
-        if model.mode == .composer {
+        if model.conversation.composing {
             return [("⌘⏎", L("projects2.legend.send")), ("Esc", L("projects2.legend.leave_composer"))]
+        }
+        if model.panelOpen, model.panelFocused, model.conversation.isOpen {
+            return [("j/k", L("projects2.legend.move")), ("⏎", L("projects2.legend.expand")), ("r", L("projects2.legend.reply")),
+                    ("x", L("projects2.legend.resolve")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
         }
         if model.mode == .bodyEdit {
             return [("⌘⏎", L("projects2.legend.save")), ("Esc", L("projects2.legend.cancel"))]
@@ -298,10 +302,9 @@ public struct P2ProjectView: View {
                         ("C", L("projects2.legend.comment")), ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close"))]
             }
             if kind == "comment" {
-                return [("j/k", L("projects2.legend.move")), ("r", L("projects2.legend.reply")), ("x", L("projects2.legend.resolve")),
-                        ("⏎", L("projects2.legend.expand")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
+                return [("j/k", L("projects2.legend.move")), ("⏎", L("projects2.legend.expand")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
             }
-            return [("j/k", L("projects2.legend.move")), ("J/K", L("projects2.legend.panel_fields") + "/" + L("projects2.legend.panel_body")),
+            return [("j/k", L("projects2.legend.move")), ("␣vp", L("projects2.legend.panel_fields")), ("␣vc", L("note.sheet.title")),
                     ("e", L("projects2.legend.edit_here")), ("^w z", L("projects2.legend.zoom")),
                     ("^d/^u", L("projects2.legend.panel_scroll")), ("f", L("projects2.legend.panel_hints")),
                     ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close")), ("?", L("projects2.legend.help"))]

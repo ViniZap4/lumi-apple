@@ -683,7 +683,7 @@ private struct ThemeRow: View {
     }
 }
 
-/// "Propriedades da issue" (the LumiUI row over the per-device preference).
+/// "Propriedades da nota" (the LumiUI row over the per-device preference).
 private struct IssuePropsRow: View {
     @Environment(AppState.self) private var appState
 

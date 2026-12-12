@@ -6,10 +6,10 @@ import LumiKit
 @testable import LumiUI
 
 /// LUMI-290 / LUMI-291 / LUMI-235 offscreen: columns that size to their
-/// cards and scroll inside, the calm panel with its timeline, full screen,
-/// compact embeds and a link-only note-board card. PNGs land in
-/// `LUMI_RENDER_DIR` (m2-*).
-@Suite("Panel timeline, full screen and fitted columns (offscreen)", .serialized)
+/// cards and scroll inside, the quiet panel (SPEC-QUADRO-VIVO §10.5,
+/// §11.1) with its line, grid, conversation sheet and full screen, compact
+/// embeds and a link-only note-board card. PNGs land in `LUMI_RENDER_DIR`.
+@Suite("The quiet panel, full screen and fitted columns (offscreen)", .serialized)
 @MainActor
 struct PanelTimelineRenderTests {
     static let issueText = """
@@ -121,62 +121,70 @@ struct PanelTimelineRenderTests {
         for _ in 0..<200 where vm.panelInfo.comments.isEmpty { try await Task.sleep(nanoseconds: 10_000_000) }
     }
 
-    @Test("the issue panel: calm, compact embed, timeline, full screen", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    @Test("the quiet issue panel: line, grid, conversation line and sheet, full screen", arguments: [LumiTheme.tokyoNight, .tokyoDay])
     func panel(theme: LumiTheme) async throws {
-        let vm = await Self.model()
-        let tag = theme.tokens.isDark ? "dark" : "light"
-        vm.click("Issues/LUMI-222.md")
-        let h = P2FlowRenderTests.host(vm, theme: theme, size: NSSize(width: 1280, height: 900))
-        P2ProjectRenderTests.settle(h)
-        vm.handleKey("<Tab>")
-        try await Self.waitPanel(vm)
-        #expect(vm.panelInfo.comments.count == 4)
-        // the timeline: start, hops, the last hop by its instant among the threads
-        let ev = vm.panelTimeline
-        #expect(ev.first == .start("todo"))
-        #expect(ev.contains(.hop(to: "review", ret: false, at: nil)))
-        #expect(ev.contains { if case let .hop(to, ret, at) = $0 { return to == "doing" && ret && at != nil }; return false })
-        try await Task.sleep(for: .milliseconds(300))
-        P2ProjectRenderTests.settle(h)
-        P2ProjectRenderTests.settle(h)
-        try P2ProjectRenderTests.png(h, "m2-panel-\(tag)")
-        // the timeline: the last rows (comments, composer)
-        vm.handleKey("G")
-        try await Task.sleep(for: .milliseconds(200))
-        P2ProjectRenderTests.settle(h)
-        P2ProjectRenderTests.settle(h)
-        try P2ProjectRenderTests.png(h, "m2-timeline-\(tag)")
-        // full screen: Ctrl-w z; Esc leaves it before closing
-        vm.handleKey("<C-w>")
-        vm.handleKey("z")
-        #expect(vm.panelZoomed)
-        vm.handleKey("g")
-        vm.handleKey("g")
-        try await Task.sleep(for: .milliseconds(200))
-        P2ProjectRenderTests.settle(h)
-        P2ProjectRenderTests.settle(h)
-        try P2ProjectRenderTests.png(h, "m2-full-\(tag)")
-        // the composer full screen
-        vm.composerFullScreen()
-        vm.composerText = "## Nota\nTexto em **markdown** com lista:\n- um\n- dois"
-        try await Task.sleep(for: .milliseconds(200))
-        P2ProjectRenderTests.settle(h)
-        P2ProjectRenderTests.settle(h)
-        try P2ProjectRenderTests.png(h, "m2-composer-full-\(tag)")
-        vm.leaveComposer()
-        vm.handleKey("<Esc>")
-        #expect(!vm.panelZoomed)
-        #expect(vm.panelOpen)
-        // the body edited in place
-        vm.handleKey("i")
-        #expect(vm.mode == .bodyEdit)
-        #expect(vm.bodyDraft?.contains("## Comentários") == false)
-        try await Task.sleep(for: .milliseconds(150))
-        P2ProjectRenderTests.settle(h)
-        try P2ProjectRenderTests.png(h, "m2-edit-\(tag)")
-        vm.handleKey("<Esc>")
-        #expect(vm.bodyDraft == nil)
-        h.window?.contentView = nil
+        // pt-BR copy, whatever other suites bind meanwhile (L10n is task-local)
+        try await L10n.$override.withValue(.ptBR) { @MainActor in
+            let vm = await Self.model()
+            let tag = theme.tokens.isDark ? "dark" : "light"
+            vm.click("Issues/LUMI-222.md")
+            let h = P2FlowRenderTests.host(vm, theme: theme, size: NSSize(width: 1280, height: 900))
+            P2ProjectRenderTests.settle(h)
+            vm.handleKey("<Tab>")
+            try await Self.waitPanel(vm)
+            #expect(vm.panelInfo.comments.count == 4)
+            // the quiet note (SPEC-QUADRO-VIVO §10.5, §11.1): the line, the flow line, the conversation line
+            #expect(vm.panelRows.first == .props && vm.panelRows.contains(.flow) && vm.panelRows.last == .conversation)
+            #expect(vm.conversation.conv.open == 1 && vm.conversation.conv.resolved == 1)
+            @MainActor func shot(_ name: String) async throws {
+                try await Task.sleep(for: .milliseconds(250))
+                P2ProjectRenderTests.settle(h)
+                P2ProjectRenderTests.settle(h)
+                try P2ProjectRenderTests.png(h, name + "-\(tag)")
+            }
+            try await shot("quiet-panel")
+            // the grid in place of the line (Space v p)
+            vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("p")
+            #expect(vm.panelPropsOpen)
+            try await shot("quiet-panel-grid")
+            vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("p")
+            // the sheet: the list, then a thread
+            vm.handleKey("G")
+            vm.handleKey("<CR>")
+            #expect(vm.conversation.isOpen)
+            try await shot("quiet-panel-sheet")
+            vm.handleKey("<CR>")
+            #expect(vm.conversation.level == .thread("c1") || vm.conversation.level == .thread("c3"))
+            try await shot("quiet-panel-thread")
+            // the composer, replying
+            vm.handleKey("r")
+            #expect(vm.conversation.composing)
+            vm.conversation.draft = "Conferi: **ok** agora."
+            try await shot("quiet-panel-composer")
+            vm.conversation.leaveComposer()
+            vm.handleKey("<Esc>")
+            #expect(!vm.conversation.isOpen)
+            // full screen: Ctrl-w z; Esc leaves it before closing
+            vm.handleKey("<C-w>")
+            vm.handleKey("z")
+            #expect(vm.panelZoomed)
+            vm.handleKey("g")
+            vm.handleKey("g")
+            try await shot("quiet-full")
+            vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("c")
+            try await shot("quiet-full-sheet")
+            vm.handleKey("<Esc>")   // the sheet
+            vm.handleKey("<Esc>")   // full screen
+            #expect(!vm.panelZoomed)
+            #expect(vm.panelOpen)
+            // the body edited in place
+            vm.handleKey("i")
+            #expect(vm.mode == .bodyEdit)
+            #expect(vm.bodyDraft?.contains("## Comentários") == false)
+            vm.handleKey("<Esc>")
+            #expect(vm.bodyDraft == nil)
+            h.window?.contentView = nil
+        }
     }
 
     @Test("a long Quadro column sizes to the screen and scrolls inside", arguments: [LumiTheme.tokyoNight, .tokyoDay])

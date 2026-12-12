@@ -2,8 +2,8 @@ import SwiftUI
 import LumiKit
 import LumiUI
 
-// Typed properties of an issue note (SPEC-PROPRIEDADES): the rail or the
-// top line of a model-2 issue note shows every property typed (built-ins
+// Typed properties of an issue note (SPEC-PROPRIEDADES §7): the quiet
+// line of a model-2 issue note, and its grid of set properties (built-ins
 // first, then the note's other keys), each with its editor. A built-in
 // field writes through `issue.set`, any other key through
 // `note.meta.set`: one op, one changeset, "Desfazer" on the toast.
@@ -166,19 +166,21 @@ extension AppState {
     }
 }
 
-/// The typed properties of a model-2 issue note: the rail (label column,
-/// values, the layout / hide buttons) or the top line.
+/// The open grid of a model-2 issue note (SPEC-QUADRO-VIVO §11.1): in place
+/// of the quiet line (`Space v p`, a click on the line) or in the Lateral
+/// rail; typed editors per row.
 struct TypedIssueProps: View {
     let leaf: PaneLeafID
     let path: String
     let issueKey: String?
     let meta: JV
-    let layout: IssuePropsLayout
+    let registry: P2Registry?
+    /// The grid sits in the right rail.
+    let rail: Bool
     let onChanged: () -> Void
 
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    @State private var showEmpty = false
     /// A key just added (its editor opens on a fresh row).
     @State private var pendingKey: String?
 
@@ -188,7 +190,7 @@ struct TypedIssueProps: View {
         book.map { appState.propSources(for: $0) } ?? PropSources(today: DateChips.today())
     }
 
-    private var rows: [PropRow] {
+    private var allRows: [PropRow] {
         let s = sources
         var r = PropRows.rows(meta, ctx: PropCtx(issue: true, schema: s.schema, notes: s.notePaths))
         if let k = pendingKey, !r.contains(where: { $0.key == k }) {
@@ -198,19 +200,51 @@ struct TypedIssueProps: View {
         return r
     }
 
+    /// The grid's rows: the set ones (and a key being added).
+    private var rows: [PropRow] { allRows.filter { !$0.isEmpty || $0.key == pendingKey } }
+
     private var focus: PropsFocus? {
         guard let f = appState.propsFocus, f.leaf == leaf, f.path == path else { return nil }
         return f
     }
 
     var body: some View {
+        Group {
+            if rail {
+                PropRail { gridWithTrail }
+            } else {
+                gridWithTrail.padding(.horizontal, 22).padding(.top, 6)
+                    .frame(maxWidth: 808, alignment: .leading).frame(maxWidth: .infinity)
+            }
+        }
+        .task(id: appState.paneBookID(leaf) ?? "") { if let book { await appState.loadPropMembers(book) } }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(L("projects.issue.properties"))
+    }
+
+    /// The grid, then its read-only `Caminho` when the trail has two or
+    /// more stops (§11.1).
+    private var gridWithTrail: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            grid
+            if let registry, let t = QVTrail.display(registry.statuses, trail: meta["trail"]), t.shown.count >= 2 {
+                PropTrailRow(stops: t.shown.enumerated().map { i, id in
+                    let s = registry.status(id)
+                    return (s?.name ?? id, s.map(P2ViewModel.stageTone) ?? "muted",
+                            i > 0 && t.returnHops.indices.contains(i - 1) && t.returnHops[i - 1])
+                })
+            }
+        }
+    }
+
+    private var grid: some View {
         let rows = rows
         let f = focus
         let readOnly = !appState.can("note.edit", inBook: appState.paneBookID(leaf))
-        let view = PropRowsView(
-            rows: rows, layout: layout == .rail ? .rail : .top, sources: sources, readOnly: readOnly,
+        return PropRowsView(
+            rows: rows, sources: sources, readOnly: readOnly,
             cursor: f?.keys.cursor, editing: f?.editing, adding: f?.adding ?? false,
-            showEmpty: layout == .rail || showEmpty,
+            hintPrefix: "note.\(leaf.raw)",
             tap: { i in tap(i, rows) },
             commit: { r, input in commit(r, input) },
             addKey: { k in addKey(k) },
@@ -218,80 +252,6 @@ struct TypedIssueProps: View {
             add: { take().adding = true })
             .onChange(of: rows) { _, r in focus?.rows = r }
             .onAppear { focus?.rows = rows }
-            .task(id: appState.paneBookID(leaf) ?? "") { if let book { await appState.loadPropMembers(book) } }
-        Group {
-            if layout == .rail {
-                rail(view)
-            } else {
-                top(view, empties: rows.filter(\.isEmpty).count)
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(L("projects.issue.properties"))
-    }
-
-    private func rail(_ content: some View) -> some View {
-        let ramp = theme.ramp
-        let prefs = appState.preferences
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 8) {
-                HStack(spacing: 6) {
-                    if let issueKey {
-                        Text(issueKey).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
-                    }
-                    Text(L("props.title")).font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
-                    Spacer(minLength: 0)
-                    Button { prefs.issueProps = IssuePropsLayout.top.rawValue } label: {
-                        Image(systemName: "rectangle.topthird.inset.filled").font(.system(size: 10.5))
-                    }
-                    .buttonStyle(.plain).foregroundStyle(ramp.ink3)
-                    .help(L("projects2.props.layout_top"))
-                    hideButton
-                }
-                content
-                if focus != nil {
-                    Text(L("props.hint_edit")).font(.system(size: 10.5)).foregroundStyle(ramp.ink3).padding(.top, 4)
-                }
-            }
-            .padding(.horizontal, 12).padding(.vertical, 16)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(width: 268)
-        .overlay(alignment: .leading) { Rectangle().fill(ramp.hairlineSoft).frame(width: 1) }
-    }
-
-    private func top(_ content: some View, empties: Int) -> some View {
-        let ramp = theme.ramp
-        return HStack(alignment: .top, spacing: 8) {
-            if let issueKey {
-                Text(issueKey).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
-                    .padding(.vertical, 5)
-            }
-            content
-            if empties > 0 || showEmpty {
-                Button { showEmpty.toggle() } label: {
-                    Text(showEmpty ? L("projects2.props.fewer") : "+\(empties)")
-                        .font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3).padding(.vertical, 5)
-                }
-                .buttonStyle(.plain)
-                .help(L("projects2.props.more_help"))
-            }
-            Spacer(minLength: 0)
-            hideButton.padding(.vertical, 5)
-        }
-        .padding(.horizontal, 28).padding(.top, 8).padding(.bottom, 7)
-        .frame(maxWidth: 860, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
-    }
-
-    private var hideButton: some View {
-        let prefs = appState.preferences
-        return Button { prefs.issuePropsHidden = true } label: {
-            Image(systemName: "sidebar.trailing").font(.system(size: 10.5))
-        }
-        .buttonStyle(.plain).foregroundStyle(theme.ramp.ink3)
-        .help(L("projects2.props.hide") + " (␣vp)")
     }
 
     /// The focus of these rows (created on first use).
@@ -347,5 +307,36 @@ struct TypedIssueProps: View {
         focus?.editing = nil
         focus?.adding = false
         pendingKey = nil
+    }
+}
+
+/// The quiet properties line of an issue note, either model (§11.1): the
+/// frontmatter through `NoteLine.compose`; tasks counted once per text
+/// revision by the host. A click opens the grid (on that row's key).
+struct IssuePropLine: View {
+    let leaf: PaneLeafID
+    let meta: JV
+    let registry: P2Registry?
+    let tasks: NoteLine.Tasks
+    let labels: [(key: String, label: String)]
+    let open: (String?) -> Void
+
+    var body: some View {
+        let today = DateChips.today()
+        let st = meta.pmString("status") ?? ""
+        let closed = [P2Category.done, P2Category.canceled].contains(registry?.status(st)?.category ?? "")
+            || ["done", "canceled", "cancelled"].contains(st)
+        let props = meta.isObj ? meta.obj.map { NoteLine.Prop($0.k.str, $0.v) } : []
+        let line = NoteLine.compose(NoteLine.Input(today: today, closed: closed, props: props, tasks: tasks))
+        if !line.items.isEmpty || line.more > 0 {
+            PropLineView(line: line, today: today, status: status, labels: labels, hintID: "note.\(leaf.raw).props", open: open)
+                .padding(.horizontal, 28).padding(.top, 10)
+                .frame(maxWidth: 816, alignment: .leading).frame(maxWidth: .infinity)
+        }
+    }
+
+    private func status(_ id: String) -> (name: String, tone: String) {
+        guard let s = registry?.status(id) else { return (id, "muted") }
+        return (s.name, P2ViewModel.stageTone(s))
     }
 }

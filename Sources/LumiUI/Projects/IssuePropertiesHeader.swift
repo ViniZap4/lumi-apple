@@ -83,11 +83,6 @@ public struct IssueField: Identifiable, Equatable, Sendable {
     }
 }
 
-/// Where an issue note shows its properties (`issue_props`).
-public enum IssuePropsLayout: String, Sendable {
-    case rail, top
-}
-
 /// The header itself — shared by the issue note's reader and the issue
 /// panel of a project card. Keyboard: the host moves `cursor` (j/k) and
 /// bumps `editTick` (e / ↩) to edit the field under it; ↩ commits (one
@@ -107,19 +102,10 @@ public struct IssuePropertiesHeader: View {
 
     /// The book's issue registry (display names and tones); nil = raw values.
     let registry: P2Registry?
-    /// The issue note's layout (ignored when `compact`).
-    let layout: IssuePropsLayout
-    let onHide: (() -> Void)?
-    let onLayout: ((IssuePropsLayout) -> Void)?
-
     public init(path: String, issueKey: String?, fields: [IssueField], cursor: Int? = nil, editTick: Int = 0,
-                compact: Bool = false, readOnly: Bool = false, registry: P2Registry? = nil, layout: IssuePropsLayout = .top,
-                onHide: (() -> Void)? = nil, onLayout: ((IssuePropsLayout) -> Void)? = nil,
+                compact: Bool = false, readOnly: Bool = false, registry: P2Registry? = nil,
                 onCommit: @escaping (String, String) -> Void) {
         self.registry = registry
-        self.layout = layout
-        self.onHide = onHide
-        self.onLayout = onLayout
         self.path = path
         self.issueKey = issueKey
         self.fields = fields
@@ -138,13 +124,7 @@ public struct IssuePropertiesHeader: View {
     @State private var showEmpty = false
 
     public var body: some View {
-        if compact {
-            grid
-        } else if layout == .rail {
-            rail
-        } else {
-            topLine
-        }
+        if compact { grid } else { list }
     }
 
     // MARK: Issue note layouts (calm: no tiles, display names, tones)
@@ -157,59 +137,15 @@ public struct IssuePropertiesHeader: View {
         fields.enumerated().filter { $0.element.value.isEmpty && editing != $0.element.key }.map { ($0.offset, $0.element) }
     }
 
-    /// One compact borderless wrapping line above the body.
-    private var topLine: some View {
-        let ramp = theme.ramp
-        return P2FlowWrap(spacing: 14) {
-            if let issueKey {
-                Text(issueKey).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
-                    .padding(.vertical, 3)
-            }
-            ForEach(filled, id: \.1.id) { i, f in item(f, focused: cursor == i, inline: true) }
-            if showEmpty { ForEach(empties, id: \.1.id) { i, f in item(f, focused: cursor == i, inline: true) } }
+    /// The open grid of a model-1 issue note (SPEC-QUADRO-VIVO §11.1, in
+    /// place of the quiet line or in the Lateral rail): label above value.
+    private var list: some View {
+        VStack(alignment: .leading, spacing: 13) {
+            ForEach(filled, id: \.1.id) { i, f in railRow(f, focused: cursor == i) }
+            if showEmpty { ForEach(empties, id: \.1.id) { i, f in railRow(f, focused: cursor == i) } }
             moreButton
-            if let onHide { hideButton(onHide) }
         }
-        .padding(.horizontal, 28).padding(.top, 10).padding(.bottom, 9)
-        .frame(maxWidth: 860, alignment: .leading)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
-        .onChange(of: editTick) { _, _ in
-            if let cursor, fields.indices.contains(cursor) { begin(fields[cursor]) }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(L("projects.issue.properties"))
-    }
-
-    /// The GitHub-like side rail: label above value.
-    private var rail: some View {
-        let ramp = theme.ramp
-        return ScrollView {
-            VStack(alignment: .leading, spacing: 13) {
-                HStack(spacing: 6) {
-                    if let issueKey {
-                        Text(issueKey).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
-                    }
-                    Text(L("projects2.props.title")).font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
-                    Spacer(minLength: 0)
-                    if let onLayout {
-                        Button { onLayout(.top) } label: {
-                            Image(systemName: "rectangle.topthird.inset.filled").font(.system(size: 10.5))
-                        }
-                        .buttonStyle(.plain).foregroundStyle(ramp.ink3)
-                        .help(L("projects2.props.layout_top"))
-                    }
-                    if let onHide { hideButton(onHide) }
-                }
-                ForEach(filled, id: \.1.id) { i, f in railRow(f, focused: cursor == i) }
-                if showEmpty { ForEach(empties, id: \.1.id) { i, f in railRow(f, focused: cursor == i) } }
-                moreButton
-            }
-            .padding(.horizontal, 16).padding(.vertical, 18)
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(width: 236)
-        .overlay(alignment: .leading) { Rectangle().fill(ramp.hairlineSoft).frame(width: 1) }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .onChange(of: editTick) { _, _ in
             if let cursor, fields.indices.contains(cursor) { begin(fields[cursor]) }
         }
@@ -236,14 +172,6 @@ public struct IssuePropertiesHeader: View {
             .buttonStyle(.plain)
             .help(L("projects2.props.more_help"))
         }
-    }
-
-    private func hideButton(_ hide: @escaping () -> Void) -> some View {
-        Button(action: hide) {
-            Image(systemName: "sidebar.trailing").font(.system(size: 10.5))
-        }
-        .buttonStyle(.plain).foregroundStyle(theme.ramp.ink3)
-        .help(L("projects2.props.hide") + " (␣vp)")
     }
 
     /// One property, borderless: its value in its tone (tap edits in place).

@@ -84,6 +84,8 @@ extension AppState {
     /// Delete replicas + listing caches; pending texts become export-only
     /// records and the user is asked to export or discard them.
     func purgeOffline(account: AccountKey, vaultID: UUID?, reason: RecoveredNote.Reason, why: String) {
+        // conversation drafts and read markers (D4): memory first, then files
+        wipeNoteState(account: account, vaultID: vaultID)
         remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason)
         // LGPD: cached attachment bytes and temp media copies go too.
         AttachmentCenter.shared.purge()
@@ -174,8 +176,10 @@ extension AppState {
     /// the same account.
     func performSignOut(_ key: AccountKey) async {
         if remoteVaultsStore.replicaAccount == key { remoteVaultsStore.destroyOpenSession() }
-        // Início's recents of this account leave the device (LGPD).
+        // Início's recents and the conversation drafts / read markers of
+        // this account leave the device (LGPD, D4); the replicas stay.
         inicioRecents.clear(account: key.description)
+        wipeNoteState(account: key, vaultID: nil)
         await accounts.signOut(key)
         await accountsChanged()
         reloadInicio()
@@ -184,6 +188,7 @@ extension AppState {
     /// Account removal wipes everything of the account on this device
     /// (LGPD); `export` first writes pending texts to Documents.
     func performRemoveAccount(_ key: AccountKey, export: Bool) async {
+        wipeNoteState(account: key, vaultID: nil)
         remoteVaultsStore.purgeReplicas(account: key, reason: .accountRemoved)
         let recovered = replicas?.recovered(account: key) ?? []
         if export {

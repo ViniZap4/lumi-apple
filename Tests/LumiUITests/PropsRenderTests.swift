@@ -73,22 +73,24 @@ struct PropsRenderTests {
         try P2ProjectRenderTests.png(h, name)
     }
 
-    @Test("rail and top line", arguments: [LumiTheme.tokyoNight, .tokyoDay])
-    func rail(theme: LumiTheme) throws {
+    @Test("the grid (set rows) and the line", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func grid(theme: LumiTheme) throws {
         let tag = theme.tokens.isDark ? "dark" : "light"
         let rows = Self.rows
         #expect(rows.map(\.key).contains("cliente"))
         #expect(rows.first { $0.key == "contexto" }?.desc.type == .raw)
         #expect(rows.first { $0.key == "reuniao" }?.desc.type == .datetime)
         #expect(rows.first { $0.key == "revisor" }?.desc.type == .person)
-        let rail = PropRowsView(rows: rows, layout: .rail, sources: Self.sources, cursor: 3,
+        let grid = PropRowsView(rows: rows, sources: Self.sources, cursor: 3, showEmpty: true,
                                 tap: { _ in }, commit: { _, _ in }, addKey: { _ in }, cancel: {}, add: {})
             .padding(14).frame(width: 300)
-        try Self.shot(rail, "props-rail-\(tag)", theme: theme, size: NSSize(width: 300, height: 640))
-        let top = PropRowsView(rows: rows, layout: .top, sources: Self.sources, showEmpty: false,
-                               tap: { _ in }, commit: { _, _ in }, addKey: { _ in }, cancel: {}, add: {})
+        try Self.shot(grid, "props-grid-\(tag)", theme: theme, size: NSSize(width: 300, height: 640))
+        let line = NoteLine.compose(NoteLine.Input(today: Self.sources.today, props: rows.map { NoteLine.Prop($0.key, $0.value) },
+                                                   tasks: NoteLine.Tasks(total: 4, done: 1, late: 1)))
+        #expect(!line.items.isEmpty)
+        let view = PropLineView(line: line, today: Self.sources.today, status: { ($0, "info") }) { _ in }
             .padding(14)
-        try Self.shot(top, "props-top-\(tag)", theme: theme, size: NSSize(width: 860, height: 140))
+        try Self.shot(view, "props-line-\(tag)", theme: theme, size: NSSize(width: 860, height: 60))
     }
 
     @Test("editors: date picker, tags combobox, note picker, key box", arguments: [LumiTheme.tokyoNight, .tokyoDay])

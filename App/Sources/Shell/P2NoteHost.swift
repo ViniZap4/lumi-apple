@@ -79,9 +79,8 @@ struct P2ProjectPane: View {
                     // the panel's body is the note's own editor (SPEC-QUADRO-VIVO §11)
                     .environment(\.panelNoteEditor, appState.panelNoteEditor(leaf: leaf))
                     .environment(\.panelEditorConfig, appState.panelEditorConfig(leaf: leaf))
-                    // full screen, the panel is a whole note: the device's
-                    // placement applies (SPEC-QUADRO-VIVO §11)
-                    .environment(\.issuePropsFull, appState.issuePropsFull)
+                    // full screen, the open grid may sit in the Lateral rail (§11.1)
+                    .environment(\.issuePropsPlacement, IssuePropsPlacement(stored: appState.preferences.issueProps))
                     // links in the panel's prose (rendered body, comments) hover like the reader's
                     .environment(\.markdownLinkHover, appState.linkHover(from: leaf))
                     // the panel's prose resolves, hovers and drags its links
@@ -132,7 +131,29 @@ struct P2ProjectPane: View {
         m.panelDock = appState.panelDockPreference
         // typed properties: the book's notes, tags, members and schema (SPEC-PROPRIEDADES §3)
         m.propSources = { [weak appState] in appState?.propSources(for: book) ?? PropSources(today: PMDate.today()) }
-        Task { [weak appState] in await appState?.loadPropMembers(book) }
+        Task { [weak appState, weak m] in
+            await appState?.loadPropMembers(book)
+            m?.conversation.members = appState?.propSources(for: book).members ?? []
+        }
+        // the quiet note (SPEC-QUADRO-VIVO §10.5, §11.1): the device state
+        // of each note (D4), the grid remembered open or closed
+        m.noteStateKey = { [weak appState] p in appState?.noteStateKey(book, path: p) }
+        m.panelPropsOpen = appState.preferences.propsOpenPanel
+        m.onPropsOpen = { [weak appState] open in appState?.preferences.propsOpenPanel = open }
+        // the panel's editor lets go of the keyboard while the sheet is open
+        // and takes it back, caret kept, when it closes (§10.5)
+        let opened = m.conversation.onOpen, closed = m.conversation.onClose
+        m.conversation.onOpen = { [weak appState] in appState?.takeKeysFromEditor(leaf); opened?() }
+        m.conversation.onClose = { [weak appState] in closed?(); appState?.returnKeysToEditor(leaf) }
+        m.conversation.onReplay = { [weak appState, weak m] toks in
+            // the panel's own keys first (`Space v p`), else the shell's
+            guard let m else { return }
+            let rest = toks.drop { m.handleKey($0) }
+            if !rest.isEmpty { appState?.replayKeysToShell(Array(rest)) }
+        }
+        m.conversation.onShell = { [weak appState] cmd in
+            if cmd == "hints.start" { appState?.startHints() } else { appState?.showHelp = true }
+        }
         m.onDockChange = { [weak appState] side in appState?.panelDockPreference = side }
         let leaf = self.leaf
         m.onOpen = { [weak appState] p, split in

@@ -50,25 +50,30 @@ public struct P2PanelInfo: Equatable, Sendable {
     public init() {}
 }
 
-/// A row of the panel's one list (§11): `j`/`k` walk them all.
+/// A row of the panel's one list (§11, the quiet note §10.5 / §11.1):
+/// `j`/`k` walk the properties line (or the open grid's rows), the flow
+/// line, the body (or its tasks) and the conversation line.
 public enum P2PanelRow: Equatable, Sendable {
+    /// The properties line (closed); `Enter` opens the grid.
+    case props
+    /// A row of the open grid (index into `panelGridRows`).
     case field(Int)
     case task(Int)
     /// The note body itself (the live editor, §11): `e` / `i` / `Enter`
     /// put the keyboard in it.
     case body
-    /// A target of "daqui vai para" (a status id): `x` / `Enter` moves there.
-    case flow(String)
-    /// A comment by id; a folded (resolved) thread is its root's row.
-    case comment(String)
+    /// The flow line: `x` / `Enter` open the move picker.
+    case flow
+    /// The conversation line: `Enter` opens the sheet.
+    case conversation
 
     public var kind: String {
         switch self {
-        case .field: return "field"
+        case .props, .field: return "field"
         case .task: return "task"
         case .body: return "body"
         case .flow: return "flow"
-        case .comment: return "comment"
+        case .conversation: return "comment"
         }
     }
 }
@@ -77,6 +82,8 @@ extension P2ViewModel {
     // MARK: flow data
 
     var flowPolicy: String { book?.config.flowPolicy ?? QVFlowPolicy.free }
+    /// The book's `comments.heading` (§10.1).
+    public var commentsHeading: String { book?.config.commentsHeading ?? "" }
     var statusList: [P2Status] { registry.statuses }
 
     func statusName(_ id: String) -> String { registry.status(id)?.name ?? id }
@@ -312,23 +319,16 @@ extension P2ViewModel {
     // MARK: panel rows (§11)
 
     public var panelRows: [P2PanelRow] {
-        var out = panelFields.indices.map { P2PanelRow.field($0) }
-        let flows = panelTargets.map { ($0.forward + $0.branch + $0.ret).map { P2PanelRow.flow($0) } } ?? []
+        var out: [P2PanelRow] = panelPropsOpen ? panelGridRows.indices.map { .field($0) } : (panelHasPropLine ? [.props] : [])
+        if panelTargets != nil { out.append(.flow) }
         if panelLiveBody {
-            // the header holds "daqui vai para"; the body is the note's
-            // editor: one row, its tasks inside it (§11)
-            out += flows
             out.append(.body)
         } else {
             // the body's tasks in document order (the segments' order)
             for s in panelInfo.segments { if case let .task(i) = s { out.append(.task(i)) } }
-            out += flows
         }
-        for t in panelInfo.threads {
-            let folded = t.resolved && !expandedThreads.contains(t.root)
-            if !t.rootMissing { out.append(.comment(t.root)) }
-            if !folded || t.rootMissing { out += t.replies.map { .comment($0) } }
-        }
+        let c = conversation.conv
+        if c.show || c.hint { out.append(.conversation) }
         return out
     }
 
@@ -354,12 +354,13 @@ extension P2ViewModel {
         panelMeta = meta
         panelBody = body
         panelText = body
-        panelInfo = Self.panelInfo(body, today: backend.today)
+        panelInfo = Self.panelInfo(body, today: backend.today, heading: commentsHeading)
+        conversation.update(text: body)
     }
 
     /// Tasks, progress, comments and the body segments of a note text
     /// (pure; tests and renders).
-    public static func panelInfo(_ text: String, today: String) -> P2PanelInfo {
+    public static func panelInfo(_ text: String, today: String, heading: String = "") -> P2PanelInfo {
         var info = P2PanelInfo()
         let p = QVTasks.progress(text, today: today)
         info.progress = p
@@ -376,25 +377,22 @@ extension P2ViewModel {
         info.threads = threads
         var lines: [Int: Int] = [:]
         for (i, t) in info.tasks.enumerated() { lines[t.line] = i }
-        info.segments = PanelText.segments(text, taskLines: lines, drop: PanelText.commentLines(text, info.comments))
+        info.segments = PanelText.segments(text, taskLines: lines, drop: PanelText.commentLines(text, info.comments, heading: heading))
         return info
     }
 
-    public func comment(_ id: String) -> QVComment? { panelInfo.comments.first { $0.id == id } }
-    public func thread(of id: String) -> QVCommentThread? { panelInfo.threads.first { $0.root == id || $0.replies.contains(id) } }
-
-    /// `x` / `Enter` on a "daqui vai para" row: move the issue there
-    /// (checked against the flow policy like any status change).
+    /// `x` / `Enter` on the flow line: the flow-aware move picker (§11.1).
     func panelFlowGo() {
-        guard case let .flow(id)? = panelCurrentRow, let r = panelRow else { return }
-        guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
-        flowStatusChange(r, to: id)
+        guard panelCurrentRow == .flow, panelRow != nil else { return }
+        openFlowPicker()
     }
 
-    /// A click on a "daqui vai para" row.
+    /// A click on a flow target of the line: move there.
     public func panelFlowClicked(_ id: String) {
-        panelRowClicked(.flow(id))
-        panelFlowGo()
+        panelRowClicked(.flow)
+        guard let r = panelRow else { return }
+        guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
+        flowStatusChange(r, to: id)
     }
 
     /// `x` on a panel task row: the task's click cycle.
@@ -418,118 +416,31 @@ extension P2ViewModel {
         Task { await runTaskOp(path, req, toast: L("projects2.flow.task_changed")) }
     }
 
-    // MARK: comments (§10, §11)
+    // MARK: comments (§10.5: the conversation line and sheet)
 
-    /// `C`: the panel opens focused in the composer.
-    func commentNew() {
+    /// `C` / `c`: the sheet opens with the composer.
+    public func commentNew() {
         guard selectedRow != nil || panelRow != nil else { return }
         if !panelOpen { openPanel() }
         panelFocused = true
-        replyTo = nil
-        openComposer()
+        conversation.open(compose: true)
     }
 
-    /// `r` on a comment row: reply to its thread.
-    func commentReply() {
-        guard case let .comment(id)? = panelCurrentRow else { return }
-        replyTo = thread(of: id)?.root ?? id
-        openComposer()
-    }
-
-    func openComposer() {
-        guard canWrite || backend.canComment else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
-        composerOpen = true
-        composerText = panelPath.flatMap { drafts[$0] } ?? composerText
-        composerFocused = true
-        mode = .composer
-    }
-
-    /// `Esc` in the composer: leave it, keeping the draft (per note).
-    public func leaveComposer() {
-        if let p = panelPath { drafts[p] = composerText }
-        composerFocused = false
-        if mode == .composer { mode = .normal }
-        if composerText.isEmpty { composerOpen = false; replyTo = nil }
-    }
-
-    /// A click in the composer.
-    public func focusComposer() {
-        composerOpen = true
-        composerFocused = true
+    /// `Enter` / `r` / `x` on the conversation line, `Space v c`: the sheet.
+    public func commentSheet() {
+        guard panelOpen else { return }
         panelFocused = true
-        mode = .composer
+        conversation.toggle()
     }
 
-    public func cancelReply() { replyTo = nil }
-
-    /// `⌘⏎`: `comment.add` / `comment.reply` (the author comes from the
-    /// session on bound books, from `comments.author` on local ones).
-    public func sendComment() {
-        let body = composerText.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !body.isEmpty, let path = panelPath else { return }
-        var args: [(String, JV)] = [("body", .str(GS(body)))]
-        let op: String
-        if let re = replyTo { op = "comment.reply"; args.append(("re", .str(GS(re)))) } else { op = "comment.add" }
-        composerText = ""
-        drafts[path] = nil
-        replyTo = nil
-        composerFocused = false
-        composerOpen = false
-        if mode == .composer { mode = .normal }
-        Task { await runCommentOp(path, op, args, toast: L("projects2.comment.sent")) }
-    }
-
-    /// `x` on a comment row: resolve or reopen its thread.
-    func commentResolveToggle() {
-        guard case let .comment(id)? = panelCurrentRow, let t = thread(of: id), let path = panelPath else { return }
-        let op = t.resolved ? "comment.reopen" : "comment.resolve"
-        Task { await runCommentOp(path, op, [("id", .str(GS(t.root)))], toast: L(t.resolved ? "projects2.comment.reopened" : "projects2.comment.resolved")) }
-    }
-
-    /// `Enter` on a folded thread: expand it (or fold it back).
-    func commentExpand() {
-        guard case let .comment(id)? = panelCurrentRow, let t = thread(of: id), t.resolved else { return }
-        if expandedThreads.contains(t.root) { expandedThreads.remove(t.root) } else { expandedThreads.insert(t.root) }
-    }
-
-    public func toggleThread(_ root: String) {
-        if expandedThreads.contains(root) { expandedThreads.remove(root) } else { expandedThreads.insert(root) }
-    }
-
-    public func toggleRawComments() { showRawComments.toggle() }
-
-    public func resolveThread(_ root: String, reopen: Bool) {
-        guard let path = panelPath else { return }
-        Task { await runCommentOp(path, reopen ? "comment.reopen" : "comment.resolve", [("id", .str(GS(root)))],
-                                  toast: L(reopen ? "projects2.comment.reopened" : "projects2.comment.resolved")) }
-    }
-
-    public func replyClicked(_ id: String) {
-        panelFocused = true
-        replyTo = thread(of: id)?.root ?? id
-        openComposer()
-    }
-
-    func runCommentOp(_ path: String, _ op: String, _ args: [(String, JV)], toast: String) async {
-        do {
-            _ = try await backend.runNote(op, path: path, args: .obj(pairs: args.map { (GS($0.0), $0.1) }))
-            let token = backend.undoToken()
-            await reload()
-            if panelPath == path { await loadPanelText(path) }
-            onWrote?()
-            onFlash?(toast, false, token)
-        } catch {
-            onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
-        }
-    }
-
-    /// The raw callout text of the comments section ("ver no arquivo").
-    public var rawComments: String {
-        let lines = panelText.components(separatedBy: "\n")
-        return panelInfo.comments.map { c in
-            let a = max(0, c.line - 1), b = min(lines.count, c.endLine)
-            return a < b ? lines[a..<b].joined(separator: "\n") : ""
-        }.joined(separator: "\n\n")
+    /// Runs one `comment.*` op on the panel's note, then reloads it.
+    func runCommentOp(_ path: String, _ op: String, _ args: [(String, JV)]) async throws -> String? {
+        _ = try await backend.runNote(op, path: path, args: .obj(pairs: args.map { (GS($0.0), $0.1) }))
+        let token = backend.undoToken()
+        await reload()
+        if panelPath == path { await loadPanelText(path) }
+        onWrote?()
+        return token
     }
 }
 

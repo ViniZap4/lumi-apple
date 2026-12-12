@@ -15,6 +15,8 @@ struct IPChrome<Content: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0, content: content)
+            // the conversation sheet takes the panel's own surface (§10.5)
+            .environment(\.noteColumnSurface, theme.background)
             .background(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous).fill(theme.background))
             .overlay(RoundedRectangle(cornerRadius: CGFloat(PanelLayout.cornerRadius), style: .continuous)
                 .strokeBorder(focused ? theme.accent.opacity(0.35) : theme.text.opacity(0.10), lineWidth: 0.5))

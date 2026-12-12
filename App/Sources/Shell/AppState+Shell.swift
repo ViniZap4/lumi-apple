@@ -305,6 +305,8 @@ extension AppState {
         if propsFocus != nil, handlePropsKey(k) { return true }
         if projectSheet != nil { return handleProjectKey(k) }
         if hintSession != nil { return handleHintKey(k) }
+        // A pane's conversation sheet (context `comments`, §10.5).
+        if handleConversationKey(k) { return true }
         if bookSwitcher != nil, !showHelp { return handleBookSwitcherKey(k) }
         if hoverCard != nil, handleHoverKey(k) { return true }
         if showFloatingExplorer, !showHelp { return handleFloatingKey(k) }
@@ -403,6 +405,7 @@ extension AppState {
         case .palette: openPalette()
         case .command: openPalette(commands: true)
         case .help: showHelp = true
+        case .commentNew: commentNewInPane()
         case let .book(n): selectBook(number: n)
         case .prevBook: cycleBook(-1)
         case .nextBook: cycleBook(1)

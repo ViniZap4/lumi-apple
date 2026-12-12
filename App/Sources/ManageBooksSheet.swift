@@ -225,6 +225,7 @@ struct ManageBooksSheet: View {
             appState.sync.forgetBook(book.id)
             refresh()
         case .remove:
+            appState.wipeNoteState(book: book)
             appState.books.remove(book.id)
             refresh()
         }

@@ -99,8 +99,6 @@ public enum P2Mode: Equatable, Sendable {
     case confirmCancel(String)
     /// The flow policy `confirm` (§4.1): "A → B não está no fluxo. Mover? y/n".
     case confirmFlow(path: String, to: String)
-    /// The panel's comment composer owns the keys (§12).
-    case composer
     /// The panel body's in-place editor owns the keys (§11, LUMI-245).
     case bodyEdit
 }
@@ -207,18 +205,14 @@ public final class P2ViewModel {
     /// The panel's whole note text (tasks, comments) and what it derives.
     public internal(set) var panelText = ""
     public internal(set) var panelInfo = P2PanelInfo()
-    /// The secondary properties of the panel are shown (`z a`, "+N").
-    public internal(set) var panelPropsExpanded = false
-    /// Expanded resolved threads (by root id) and the raw-callout toggle.
-    public internal(set) var expandedThreads: Set<String> = []
-    public internal(set) var showRawComments = false
-    /// The comment composer: open, its draft, the reply target.
-    public var composerText = ""
-    public internal(set) var composerOpen = false
-    public internal(set) var replyTo: String?
-    /// The composer's text view has the keyboard.
-    public var composerFocused = false
-    @ObservationIgnored var drafts: [String: String] = [:]
+    /// The properties grid is open in place of the line (§11.1; the
+    /// host restores it per device with `onPropsOpen`).
+    public var panelPropsOpen = false
+    @ObservationIgnored public var onPropsOpen: ((Bool) -> Void)?
+    /// The panel note's conversations (the line, the sheet, the composer).
+    public let conversation = NoteConversation()
+    /// Where a note's draft and read marker live on this device (nil: not kept).
+    @ObservationIgnored public var noteStateKey: ((String) -> NoteStateKey?)?
     /// Tests: the panel row kind the keymap sees (`state.row`).
     @ObservationIgnored var keyRowOverride: String?
     /// The local comment author (local books; bound books use the session).
@@ -245,6 +239,40 @@ public final class P2ViewModel {
         self.backend = backend
         self.scope = scope
         self.loader = loader
+        wireConversation()
+    }
+
+    /// The sheet runs its ops on the panel's note and hands the keyboard
+    /// back to the conversation line's row on close.
+    private func wireConversation() {
+        let c = conversation
+        c.run = { [weak self] path, op, args in
+            guard let self else { return nil }
+            return try await self.runCommentOp(path, op, args)
+        }
+        // "não verificado" (§10.5): the ledger's word, on bound books
+        c.onOpen = { [weak self, weak c] in
+            c?.verify { path in try? await self?.backend.runNote("comment.list", path: path, args: .obj([:])) }
+        }
+        // a chord the sheet held and that broke goes to the panel's keys
+        c.onReplay = { [weak self] toks in for t in toks { self?.handleKey(t) } }
+        c.undo = { [weak self] token in
+            guard let self else { return }
+            do {
+                try await self.backend.revertWrite(token)
+                await self.reload()
+                if let p = self.panelPath { await self.loadPanelText(p) }
+                self.onFlash?(L("projects2.toast.undone"), false, nil)
+            } catch {
+                self.onFlash?(ProjectError.message(error, fallback: L("projects2.error.undo")), true, nil)
+            }
+        }
+        c.onFlash = { [weak self] text, warn in self?.onFlash?(text, warn, nil) }
+        c.onClose = { [weak self] in
+            guard let self, let i = self.panelRows.firstIndex(of: .conversation) else { return }
+            self.panelFocused = self.panelOpen
+            self.panelField = i
+        }
     }
 
     /// A model over an in-memory book (tests, offscreen renders).
@@ -608,7 +636,7 @@ public final class P2ViewModel {
     /// keymap vectors run this) and remember it as the last command.
     @discardableResult
     public func resolve(_ tok: String) -> P2KeyResult? {
-        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, composer: mode == .composer)
+        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, composer: conversation.composing)
         lastCommand = P2LastCommand(id: r?.command, args: r?.args ?? [:], pending: r?.pending ?? "")
         return r
     }
@@ -634,18 +662,14 @@ public final class P2ViewModel {
             mode = .normal
             if tok == "y" || tok == "<CR>" { confirmFlowMove(path, to) }
             return true
-        case .composer:
-            // every key is text while the composer has the keyboard (§12);
-            // only comment.send and Esc act
-            if tok == "<D-CR>" { sendComment(); return true }
-            if tok == "<Esc>" { leaveComposer(); return true }
-            return false
         case .bodyEdit:
             if tok == "<D-CR>" { saveBodyEdit(); return true }
             if tok == "<Esc>" { cancelBodyEdit(); return true }
             return false
         case .normal: break
         }
+        // the conversation sheet has the keyboard (context `comments`, §10.5)
+        if panelOpen, panelFocused, conversation.isOpen { return conversation.handle(tok) }
         if showReports {
             if tok == "<Esc>" || tok == "R" || tok == "q" { showReports = false }
             return true
@@ -719,11 +743,9 @@ public final class P2ViewModel {
         case "scroll.half": if panelFocused { panelMove(argInt(r, "n") * 5) } else { moveCursor(argInt(r, "n") * 10) }
         case "panel.body": panelJump(body: true)
         case "panel.fields": panelJump(body: false)
-        case "panel.props.toggle": togglePanelProps()
-        // `Space v p` in the floating panel: the panel is always the top
-        // line (SPEC-QUADRO-VIVO §11), so it folds the properties like the
-        // web's fallback (`z a`); the pane's rail is the shell's.
-        case "issue.props.toggle": togglePanelProps()
+        // `Space v p`: open / close the properties grid (§11.1)
+        case "issue.props.toggle": togglePanelGrid()
+        case "comment.sheet.toggle": commentSheet()
         case "panel.flow.go": panelFlowGo()
         case "cursor.left": left()
         case "cursor.right": right()
@@ -755,10 +777,8 @@ public final class P2ViewModel {
         case "task.cycle": panelTaskCycle()
         case "task.recurrence.edit": onFlash?(L("projects2.flow.recurrence_soon"), false, nil)
         case "comment.new": commentNew()
-        case "comment.reply": commentReply()
-        case "comment.resolve.toggle": commentResolveToggle()
-        case "comment.expand": commentExpand()
-        case "comment.send": sendComment()
+        // on the conversation line every comment key opens the sheet
+        case "comment.reply", "comment.resolve.toggle", "comment.expand": commentSheet()
         case "task.status.pick": openFlowPicker()
         case "issue.type": openPicker(.type)
         case "issue.projects": openPicker(.projects)
@@ -776,7 +796,7 @@ public final class P2ViewModel {
         case "project.fold": fold(argStr(r, "op"))
         case "history.undo": Task { await undo() }
         case "history.redo": Task { await redo() }
-        case "prop.edit": beginPropEdit()
+        case "prop.edit": if panelCurrentRow == .props { setPanelGrid(true) } else { beginPropEdit() }
         case "prop.add": beginPropAdd()
         case "prop.remove": removePanelProp()
         case "project.zoom", "project.today", "project.date.shift": break

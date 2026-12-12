@@ -704,13 +704,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Show/hide issue properties"
+            "value" : "View note properties"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mostrar/ocultar propriedades da issue"
+            "value" : "Ver propriedades da nota"
           }
         }
       }
@@ -1731,6 +1731,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "este aparelho"
+          }
+        }
+      }
+    },
+    "palette.cmd.comments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "View conversations"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ver conversas"
           }
         }
       }

@@ -48,14 +48,17 @@ struct PanelPropsTests {
         let (vm, _) = try await Self.open()
         let user = try #require(vm.panelPropRows.first { $0.key == "cliente" })
         #expect(!user.builtin && user.desc.type == .text)
-        #expect(vm.panelAllFields.last?.key == "cliente")
+        #expect(vm.panelGridRows.last?.key == "cliente")
         #expect(vm.panelPropRows.first?.key == "status")
     }
 
     @Test("Enter edits, a adds, d d removes on a property row")
     func keys() async throws {
         let (vm, mem) = try await Self.open()
-        #expect(vm.panelCurrentRow == .field(0))
+        // the line, then Enter opens the grid on its first row (§11.1)
+        #expect(vm.panelCurrentRow == .props)
+        vm.handleKey("<CR>")
+        #expect(vm.panelPropsOpen && vm.panelCurrentRow == .field(0))
         #expect(vm.resolve("<CR>")?.command == "prop.edit")
         vm.handleKey("<CR>")
         #expect(vm.propEdit == .edit("status"))
@@ -71,6 +74,7 @@ struct PanelPropsTests {
         try await Self.waitText(mem) { $0.contains("cliente: Beta") }
         #expect(mem.texts["Issues/LUMI-271.md"]?.contains("cliente: Beta") == true)
         // d d on priority (a built-in that can be unset)
+        vm.handleKey("g"); vm.handleKey("g")
         for _ in 0..<5 where vm.panelPropUnderCursor?.key != "priority" { vm.handleKey("j") }
         #expect(vm.panelPropUnderCursor?.key == "priority")
         vm.handleKey("d")

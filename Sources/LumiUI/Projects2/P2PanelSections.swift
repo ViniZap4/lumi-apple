@@ -1,14 +1,13 @@
 import SwiftUI
 import LumiKit
 
-// The floating panel of a note issue (SPEC-QUADRO-VIVO §11): the panel
-// IS the note. Top to bottom: the compact header (type icon, key, status,
-// title, progress on one line), the properties as chips (secondary ones
-// fold), the note body rendered with its tasks as interactive rows inside
-// it, the flow strip (daqui vai para + a bounded caminho), then the
-// comments GitHub-style with the composer at the very bottom. One scroll;
-// `j`/`k` walk one list of rows (properties → tasks → flow → comments),
-// highlighted here; the keys live in the view model.
+// The floating panel of a note issue (SPEC-QUADRO-VIVO §11, the quiet
+// note §10.5 / §11.1): the panel IS the note. Top to bottom: the kind icon
+// and key, the title, the properties line (or the open grid in its
+// place), the flow line, the body; the conversation line pinned to the
+// bottom with the sheet rising over it. `j`/`k` walk one list of rows
+// (line → flow → body → conversation), highlighted here; the keys live in
+// the view model.
 
 struct P2PanelSections: View {
     @Bindable var model: P2ViewModel
@@ -17,66 +16,57 @@ struct P2PanelSections: View {
     @Environment(\.panelNoteEditor) private var noteEditor
     @Environment(\.panelEditorConfig) private var editorConfig
     @Environment(\.lumiMotionPolicy) private var motion
+    @Environment(\.issuePropsPlacement) private var placement
+    @State private var width: CGFloat = 0
 
     /// The body is the note's live editor (a host provides it and the
     /// person can write); else the rendered body with tasks as rows.
     private var live: Bool { noteEditor != nil && model.canWrite && model.panelPath != nil }
 
-    /// The device's whole-note preference (the host's `issue_props`).
-    @Environment(\.issuePropsFull) private var fullPrefs
-    @State private var width: CGFloat = 0
-
-    /// Docked / floating: always the top line (the panel is already a side
-    /// column); full screen is a whole note and follows the preference
-    /// (SPEC-QUADRO-VIVO §11).
-    private var context: IssuePropsPlacement.Context {
-        IssuePropsPlacement.context(inPanel: true, zoomed: model.panelZoomed, width: Double(width))
+    /// Lateral: the open grid in a right rail (full screen only, §11.1).
+    private var railOn: Bool {
+        model.panelPropsOpen && placement.rail(inPanel: true, zoomed: model.panelZoomed, width: Double(width))
     }
-    private var propsHidden: Bool { context == .full && fullPrefs.hidden }
-    private var railOn: Bool { !propsHidden && fullPrefs.placement.effective(context) == .rail }
+
+    private var prefix: String { P2PanelHints.prefix(model) }
 
     var body: some View {
-        let ramp = theme.ramp
         let cur = model.panelCurrentRow
         ScrollViewReader { proxy in
             HStack(alignment: .top, spacing: 0) {
-                layout(cur)
-                if railOn {
-                    IPRail(fields: model.panelFields, focused: Self.fieldIndex(cur), hidden: model.panelHiddenFields,
-                           expanded: model.panelPropsExpanded, hintPrefix: P2PanelHints.prefix(model),
-                           tap: { [model] i in model.panelFieldClicked(i) }, toggle: { [model] in model.togglePanelProps() },
-                           toTop: { fullPrefs.setPlacement(.top) }, hide: { fullPrefs.setHidden(true) })
-                        .popover(isPresented: Binding(get: { model.propEdit != nil }, set: { [model] in if !$0 { model.endPropEdit() } }),
-                                 arrowEdge: .leading) { propEditor }
-                        .transition(.move(edge: .trailing).combined(with: .opacity))
+                IPPanelLayout(zoomed: model.panelZoomed, liveBody: live) {
+                    header
+                    props(cur).padding(.top, 6)
+                    flowLine(cur)
+                } content: {
+                    if live { liveBody(cur) } else { noteBody(cur) }
+                } footer: {
+                    EmptyView()
                 }
-            }
-            .overlay(alignment: .topTrailing) {
-                if propsHidden {
-                    Button { fullPrefs.setHidden(false) } label: {
-                        Image(systemName: "sidebar.trailing").font(.system(size: 11)).padding(6)
-                    }
-                    .buttonStyle(.plain).foregroundStyle(ramp.ink3)
-                    .help(L("projects2.props.show") + " (␣vp)")
-                    .padding(.top, 4).padding(.trailing, 8)
+                if railOn {
+                    PropRail { grid(cur) }
+                        .transition(motion.transition(.move(edge: .trailing).combined(with: .opacity)))
                 }
             }
             .onChange(of: model.panelField) { _, _ in
-                guard let c = model.panelCurrentRow else { return }
-                switch c {
-                case let .task(i): proxy.scrollTo("row-task-\(i)")
-                case let .comment(id): proxy.scrollTo("row-c-" + id)
-                case let .field(i): proxy.scrollTo("row-f-\(i)")
-                case let .flow(id): proxy.scrollTo("row-flow-" + id)
-                case .body: break
+                switch model.panelCurrentRow {
+                case let .task(i)?: proxy.scrollTo("row-task-\(i)")
+                case let .field(i)?: if let r = model.panelGridRows[safe: i] { proxy.scrollTo("prop-" + r.key) }
+                case .props?, .flow?: proxy.scrollTo("row-props")
+                default: break
                 }
             }
-            .onChange(of: model.composerOpen) { _, open in if open { withAnimation { proxy.scrollTo("composer") } } }
         }
+        .modifier(ConversationColumn(conversation: model.conversation, lineFocused: cur == .conversation,
+                                     keyboard: model.panelFocused, hintPrefix: prefix, measure: model.panelZoomed ? 760 : nil,
+                                     tapLine: { [model] in
+                                         model.panelRowClicked(.conversation)
+                                         if model.conversation.conv.show { model.conversation.open() } else { model.conversation.open(compose: true) }
+                                     }))
         .frame(maxHeight: .infinity)
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .animation(motion.animation(.glide), value: railOn)
-        .foregroundStyle(ramp.ink2)
+        .animation(motion.animation(.snappy) ?? .linear(duration: 0.1), value: model.panelPropsOpen)
+        .foregroundStyle(theme.ramp.ink2)
         // links in the panel open like the reader's, from the issue note (§11)
         .environment(\.markdownLinkAction, MarkdownLinkAction { [model] url in
             model.onLink?(url, model.panelPath ?? "") ?? false
@@ -87,42 +77,59 @@ struct P2PanelSections: View {
         .onChange(of: live) { _, l in model.panelLiveBody = l }
     }
 
-    @ViewBuilder
-    private func layout(_ cur: P2PanelRow?) -> some View {
-        IPPanelLayout(zoomed: model.panelZoomed, liveBody: live) {
-            header
-            if !railOn, !propsHidden {
-                IPChips(fields: model.panelFields, focused: Self.fieldIndex(cur), hidden: model.panelHiddenFields,
-                        expanded: model.panelPropsExpanded, hintPrefix: P2PanelHints.prefix(model),
-                        tap: { [model] i in model.panelFieldClicked(i) }, toggle: { [model] in model.togglePanelProps() })
-                    .padding(.top, 10)
-                    // the typed editor of the property under the cursor
-                    // (SPEC-PROPRIEDADES §9: Enter / e, a, Esc)
-                    .popover(isPresented: Binding(get: { model.propEdit != nil }, set: { [model] in if !$0 { model.endPropEdit() } }),
-                             arrowEdge: .bottom) { propEditor }
+    // MARK: header: kind icon + key, the title
+
+    private var header: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 6) {
+                P2TypeIcon(type: row.type, registry: model.registry, size: 12)
+                Text(row.key).font(.system(size: 11, design: .monospaced)).foregroundStyle(theme.ramp.ink3)
             }
-            if live { flowStrip(cur) }
-        } content: {
-            if live { liveBody(cur) } else { noteBody(cur) }
-        } footer: {
-            if !live { flowStrip(cur) }
-            timeline(cur)
+            Text(row.title).font(.system(size: model.panelZoomed ? LumiType.xl : LumiType.lg, weight: .semibold))
+                .foregroundStyle(theme.ramp.ink1)
+                .lineLimit(model.panelZoomed ? 4 : 3).fixedSize(horizontal: false, vertical: true)
         }
     }
 
+    // MARK: the properties line, or the grid in its place (§11.1)
+
     @ViewBuilder
-    private var propEditor: some View {
-        let sources = model.panelPropSources
-        switch model.propEdit {
-        case let .edit(key)?:
-            let r = model.panelPropRow(key)
-            PropEditorView(row: r, sources: sources, commit: { [model] in model.writePanelProp(r, $0) }, cancel: { [model] in model.endPropEdit() })
-        case .add?:
-            PropAddKeyEditor(present: Set(model.panelPropRows.filter { !$0.isEmpty }.map(\.key)), sources: sources,
-                             accept: { [model] in model.propAddKey($0) }, cancel: { [model] in model.endPropEdit() })
-        case nil:
-            EmptyView()
+    private func props(_ cur: P2PanelRow?) -> some View {
+        if model.panelPropsOpen, !railOn {
+            grid(cur).transition(.opacity)
+        } else if model.panelHasPropLine {
+            PropLineView(line: model.panelLine, today: model.panelToday,
+                         status: { [model] in (model.statusLabel($0), model.tone(ofStatus: $0)) },
+                         labels: model.panelGridRows.map { ($0.key, $0.label) },
+                         focused: cur == .props, hintID: prefix + ".props") { [model] key in
+                model.panelRowClicked(.props)
+                model.setPanelGrid(true, focus: key)
+                if key != nil { model.beginPropEdit() }
+            }
+            .id("row-props")
+            .transition(.opacity.animation(motion.exit ?? .linear(duration: 0.1)))
         }
+    }
+
+    private func grid(_ cur: P2PanelRow?) -> some View {
+        let rows = model.panelGridRows
+        let editing: String? = { if case let .edit(k)? = model.propEdit { return k }; return nil }()
+        return VStack(alignment: .leading, spacing: 0) {
+            PropRowsView(rows: rows, sources: model.panelPropSources, readOnly: !model.canWrite,
+                         cursor: Self.fieldIndex(cur), editing: editing, adding: model.propEdit == .add, hintPrefix: prefix,
+                         tap: { [model] i in model.panelRowClicked(.field(i)); model.beginPropEdit() },
+                         commit: { [model] r, v in model.writePanelProp(r, v) },
+                         addKey: { [model] in model.propAddKey($0) },
+                         cancel: { [model] in model.endPropEdit() },
+                         add: { [model] in model.beginPropAdd() })
+            if let t = model.panelTrail, t.shown.count >= 2 {
+                PropTrailRow(stops: t.shown.enumerated().map { i, id in
+                    (model.statusLabel(id), model.tone(ofStatus: id), i > 0 && t.returnHops.indices.contains(i - 1) && t.returnHops[i - 1])
+                })
+            }
+        }
+        .padding(.horizontal, -6)
+        .id("row-props")
     }
 
     static func fieldIndex(_ cur: P2PanelRow?) -> Int? {
@@ -130,19 +137,46 @@ struct P2PanelSections: View {
         return nil
     }
 
-    // MARK: header
+    static func taskIndex(_ cur: P2PanelRow?) -> Int? {
+        if case let .task(i)? = cur { return i }
+        return nil
+    }
 
-    private var header: some View {
-        let st = model.registry.status(row.status)
-        return IPHeaderBlock(key: row.key,
-                             status: (st?.name ?? row.status, P2StatusIcon.symbol(st?.icon ?? "", category: row.category),
-                                      st.map(P2ViewModel.stageTone) ?? "muted"),
-                             progress: model.panelInfo.progress) {
-            P2TypeIcon(type: row.type, registry: model.registry, size: 13)
-        } title: {
-            Text(row.title).font(.system(size: model.panelZoomed ? LumiType.lg : LumiType.md, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
-                .lineLimit(model.panelZoomed ? 4 : 3).fixedSize(horizontal: false, vertical: true)
+    // MARK: the flow line (§11.1): `→ Testando L   ↺ Fazendo H`
+
+    @ViewBuilder
+    private func flowLine(_ cur: P2PanelRow?) -> some View {
+        if let t = model.panelTargets, !(t.forward + t.branch + t.ret).isEmpty {
+            let ramp = theme.ramp
+            let on = cur == .flow
+            HStack(spacing: 16) {
+                ForEach(t.forward, id: \.self) { target("→", $0, key: "L") }
+                ForEach(t.branch, id: \.self) { target("→", $0, key: "J") }
+                ForEach(t.ret, id: \.self) { target("↺", $0, key: "H") }
+                Spacer(minLength: 0)
+            }
+            .font(.system(size: LumiType.xs))
+            .foregroundStyle(on ? ramp.ink2 : ramp.ink3)
+            .lineLimit(1)
+            .padding(.horizontal, 6).frame(height: 22)
+            .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(on ? ramp.accentWash : .clear))
+            .padding(.horizontal, -6).padding(.top, 2)
+            .contentShape(Rectangle())
+            .onTapGesture { [model] in model.panelRowClicked(.flow) }
         }
+    }
+
+    @ViewBuilder
+    private func target(_ glyph: String, _ id: String, key: String) -> some View {
+        let b = Button { [model] in model.panelFlowClicked(id) } label: {
+            HStack(spacing: 4) {
+                Text(glyph).foregroundStyle(glyph == "↺" ? theme.toneIcon("warning") : theme.ramp.ink3)
+                Text(model.statusLabel(id))
+                P2Kbd(key)
+            }
+        }
+        .buttonStyle(.plain)
+        b.lumiHintTarget("\(prefix).flow.\(id)", action: { [model] in model.panelFlowClicked(id) })
     }
 
     // MARK: the note body: the live editor (§11), else rendered
@@ -155,7 +189,7 @@ struct P2PanelSections: View {
                 .id(path)
                 .padding(.vertical, 4)
                 .modifier(IPBodyFocus(on: on))
-                .lumiHintTarget("\(P2PanelHints.prefix(model)).body", action: { [model] in model.beginBodyEdit() })
+                .lumiHintTarget("\(prefix).body", action: { [model] in model.beginBodyEdit() })
         }
     }
 
@@ -183,180 +217,23 @@ struct P2PanelSections: View {
             P2BodyEditor(model: model)
         } else {
             IPBody(segments: model.panelInfo.segments, tasks: model.panelInfo.tasks, today: model.panelToday,
-                   focusedTask: Self.taskIndex(cur), editable: model.canWrite, hintPrefix: P2PanelHints.prefix(model),
+                   focusedTask: Self.taskIndex(cur), editable: model.canWrite, hintPrefix: prefix,
                    emptyText: model.panelBody.isEmpty && model.panelText.isEmpty ? " " : L("nav.panel.empty"),
                    cycle: { [model] i in model.panelRowClicked(.task(i)); model.runPanelTask(i, .cycle) },
                    pick: { [model] i, ch in model.panelRowClicked(.task(i)); model.runPanelTask(i, ch) },
                    focus: { [model] i in model.panelRowClicked(.task(i)) })
                 .environment(\.markdownScale, model.panelZoomed ? 1.0 : 0.94)
+                .padding(.top, 12)
         }
-    }
-
-    static func flowID(_ cur: P2PanelRow?) -> String? {
-        if case let .flow(id)? = cur { return id }
-        return nil
-    }
-
-    static func taskIndex(_ cur: P2PanelRow?) -> Int? {
-        if case let .task(i)? = cur { return i }
-        return nil
-    }
-
-    // MARK: flow strip
-
-    @ViewBuilder
-    private func flowStrip(_ cur: P2PanelRow?) -> some View {
-        if let t = model.panelTargets {
-            IPFlowStrip(targets: IPFlowTargets(forward: t.forward, branch: t.branch, ret: t.ret, start: t.start),
-                        focused: Self.flowID(cur), hintPrefix: P2PanelHints.prefix(model),
-                        label: { [model] in model.statusLabel($0) }, tone: { [model] in model.tone(ofStatus: $0) },
-                        go: { [model] in model.panelFlowClicked($0) })
-        }
-    }
-
-    // MARK: the timeline (§11: trail hops + comments, one rule)
-
-    @ViewBuilder
-    private func timeline(_ cur: P2PanelRow?) -> some View {
-        let info = model.panelInfo
-        let events = model.panelTimeline
-        IPHead(L("projects2.panel.activity"),
-               trailing: info.comments.isEmpty ? nil : AnyView(
-                Button(model.showRawComments ? L("projects2.panel.hide_raw") : L("projects2.panel.show_raw")) { model.toggleRawComments() }
-                    .buttonStyle(.plain).font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)))
-        if model.showRawComments {
-            Text(model.rawComments).font(.system(size: 11, design: .monospaced)).foregroundStyle(theme.ramp.ink2)
-                .textSelection(.enabled)
-                .padding(10).frame(maxWidth: .infinity, alignment: .leading)
-                .background(RoundedRectangle(cornerRadius: 8).fill(theme.ramp.surfaceSunk))
-        } else {
-            VStack(alignment: .leading, spacing: 0) {
-                ForEach(Array(events.enumerated()), id: \.offset) { _, e in event(e, cur) }
-                if info.comments.isEmpty {
-                    P2TimelineRow(marker: .dot(theme.ramp.hairline)) {
-                        Text(L("projects2.panel.no_comments")).font(.system(size: LumiType.xs)).foregroundStyle(theme.ramp.ink3)
-                            .padding(.vertical, 6)
-                    }
-                }
-                P2TimelineRow(marker: .avatar(model.commentAuthor, agent: false, size: 22), last: true) {
-                    P2Composer(model: model).id("composer")
-                }
-                .padding(.top, 6)
-            }
-            .padding(.top, 2)
-        }
-    }
-
-    @ViewBuilder
-    private func event(_ e: P2TimelineEvent, _ cur: P2PanelRow?) -> some View {
-        let ramp = theme.ramp
-        switch e {
-        case let .before(n):
-            P2TimelineRow(marker: .dot(ramp.hairline)) {
-                Text(L("projects2.timeline.before", n)).font(.system(size: 11.5)).foregroundStyle(ramp.ink3).padding(.vertical, 5)
-            }
-        case let .start(id):
-            P2TimelineRow(marker: .dot(theme.toneIcon(model.tone(ofStatus: id)))) {
-                hopText(L("projects2.timeline.start", model.statusLabel(id)), at: nil, ret: false)
-            }
-        case let .hop(to, ret, at):
-            P2TimelineRow(marker: .dot(theme.toneIcon(model.tone(ofStatus: to)))) {
-                hopText(L(ret ? "projects2.timeline.returned" : "projects2.timeline.moved", model.statusLabel(to)), at: at, ret: ret)
-            }
-        case let .thread(root):
-            if let t = model.panelInfo.threads.first(where: { $0.root == root }) { thread(t, cur) }
-        }
-    }
-
-    private func hopText(_ s: String, at: String?, ret: Bool) -> some View {
-        let ramp = theme.ramp
-        return HStack(spacing: 5) {
-            if ret { Text("↺").foregroundStyle(theme.toneIcon("warning")) }
-            Text(P2CommentTime.markdown(s, theme: theme)).foregroundStyle(ramp.ink2)
-            if let at { Text("· " + P2CommentTime.relative(at)).foregroundStyle(ramp.ink3) }
-        }
-        .font(.system(size: 11.5))
-        .padding(.vertical, 5)
-    }
-
-    @ViewBuilder
-    private func thread(_ t: QVCommentThread, _ cur: P2PanelRow?) -> some View {
-        let ramp = theme.ramp
-        let folded = t.resolved && !model.expandedThreads.contains(t.root)
-        let root = model.comment(t.root)
-        let n = (root == nil ? 0 : 1) + t.replies.count
-        if folded, let root {
-            P2TimelineRow(marker: .symbol("checkmark.circle.fill", theme.toneIcon("success"))) {
-                Button { model.toggleThread(t.root) } label: {
-                    Text(L("projects2.comment.resolved_line", root.author, String(root.body.replacingOccurrences(of: "\n", with: " ").prefix(48)), n))
-                        .font(.system(size: 11.5)).foregroundStyle(ramp.ink3).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .padding(.vertical, 6).padding(.horizontal, 4)
-                        .background(RoundedRectangle(cornerRadius: 6).fill(cur == .comment(t.root) ? theme.accent.opacity(0.10) : .clear))
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(.plain)
-            }
-            .id("row-c-" + t.root)
-        } else {
-            if t.rootMissing {
-                P2TimelineRow(marker: .dot(ramp.hairline)) {
-                    Text(L("projects2.comment.root_missing")).font(.system(size: 11.5)).italic().foregroundStyle(ramp.ink3).padding(.vertical, 5)
-                }
-            } else if let root {
-                message(root, reply: false, on: cur == .comment(root.id), resolved: t.resolved)
-            }
-            ForEach(t.replies, id: \.self) { id in
-                if let c = model.comment(id) { message(c, reply: true, on: cur == .comment(id), resolved: t.resolved) }
-            }
-        }
-    }
-
-    private func message(_ c: QVComment, reply: Bool, on: Bool, resolved: Bool) -> some View {
-        let ramp = theme.ramp
-        let agentTone = theme.toneIcon("secondary")
-        return P2TimelineRow(marker: .avatar(c.author, agent: c.agent, size: reply ? 18 : 22)) {
-            VStack(alignment: .leading, spacing: 3) {
-                HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text("@" + c.author).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
-                    if c.agent {
-                        Text(L("projects2.comment.agent")).font(.system(size: 10.5)).foregroundStyle(agentTone)
-                    }
-                    if reply { Text(L("projects2.timeline.replied")).font(.system(size: 11.5)).foregroundStyle(ramp.ink3) }
-                    Text("· " + P2CommentTime.relative(c.at)).font(.system(size: 11.5)).foregroundStyle(ramp.ink3)
-                    if c.edited { Text("· " + L("projects2.comment.edited")).font(.system(size: 11.5)).foregroundStyle(ramp.ink3) }
-                    Spacer(minLength: 0)
-                }
-                // the body renders like a note (headings, lists, code)
-                CompactProse(text: c.body, scale: model.panelZoomed ? 0.96 : 0.88)
-                    .environment(\.markdownEmbedCompact, true)
-                    .environment(\.markdownHeadingsCompact, true)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                HStack(spacing: 12) {
-                    Button(L("projects2.comment.reply")) { model.replyClicked(c.id) }
-                        .lumiHintTarget("\(P2PanelHints.prefix(model)).reply.\(c.id)", action: { [model] in model.replyClicked(c.id) })
-                    if !reply {
-                        Button(resolved ? L("projects2.comment.reopen") : L("projects2.comment.resolve")) {
-                            model.resolveThread(c.id, reopen: resolved)
-                        }
-                        .lumiHintTarget("\(P2PanelHints.prefix(model)).resolve.\(c.id)", action: { [model] in model.resolveThread(c.id, reopen: resolved) })
-                    }
-                }
-                .buttonStyle(.plain)
-                .font(.system(size: 11)).foregroundStyle(on ? ramp.ink2 : ramp.ink3.opacity(0.8))
-            }
-            .padding(.vertical, 5).padding(.horizontal, 6)
-            .background(RoundedRectangle(cornerRadius: 8).fill(on ? theme.accent.opacity(0.08) : .clear))
-            .padding(.leading, -6)
-            .contentShape(Rectangle())
-            .onTapGesture { model.panelRowClicked(.comment(c.id)) }
-        }
-        .id("row-c-" + c.id)
     }
 }
 
-/// One row of the timeline: its marker sits on the vertical rule that
-/// connects every event (§11); the content beside it.
+private extension Array {
+    subscript(safe i: Int) -> Element? { indices.contains(i) ? self[i] : nil }
+}
+
+/// One row of the card panel's activity (`KanbanCardDetail`): its marker
+/// sits on a vertical rule that connects the events; the content beside it.
 struct P2TimelineRow<Content: View>: View {
     enum Marker {
         case dot(Color)
@@ -440,78 +317,6 @@ struct P2BodyEditor: View {
             }
         }
         .onAppear { focused = true }
-    }
-}
-
-/// The comment composer (§11): markdown, ⌘⏎ sends, Esc leaves (the draft stays).
-struct P2Composer: View {
-    @Bindable var model: P2ViewModel
-    @FocusState private var focused: Bool
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        let ramp = theme.ramp
-        VStack(alignment: .leading, spacing: 4) {
-            if let re = model.replyTo {
-                HStack {
-                    Text(L("projects2.comment.replying", model.comment(re)?.author ?? "")).font(.system(size: 11.5)).foregroundStyle(theme.accent)
-                    Spacer()
-                    Button { model.cancelReply() } label: { Image(systemName: "xmark").font(.system(size: 10)) }
-                        .buttonStyle(.plain).foregroundStyle(ramp.ink3)
-                }
-            }
-            ZStack(alignment: .topLeading) {
-                if model.composerText.isEmpty {
-                    Text(L("projects2.comment.prompt")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).padding(.top, 1).padding(.leading, 5)
-                        .allowsHitTesting(false)
-                }
-                TextEditor(text: $model.composerText)
-                    .font(.system(size: LumiType.xs))
-                    .scrollContentBackground(.hidden)
-                    .frame(minHeight: model.panelZoomed && model.composerFocused ? 220 : 44,
-                           maxHeight: model.panelZoomed ? 420 : 120)
-                    .focused($focused)
-                    .onKeyPress(.return, phases: .down) { press in
-                        guard press.modifiers.contains(.command) else { return .ignored }
-                        model.sendComment()
-                        return .handled
-                    }
-                    .onExitCommand { model.leaveComposer(); focused = false }
-            }
-            HStack {
-                Text(model.commentAuthor.isEmpty ? "" : L("projects2.comment.as", model.commentAuthor))
-                    .font(.system(size: 11)).foregroundStyle(ramp.ink3)
-                Spacer()
-                if !model.panelZoomed {
-                    Button { model.composerFullScreen() } label: {
-                        Image(systemName: "arrow.up.left.and.arrow.down.right").font(.system(size: 10, weight: .medium))
-                            .foregroundStyle(ramp.ink3).frame(width: 20, height: 20).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    .help(L("projects2.comment.expand"))
-                    .accessibilityLabel(L("projects2.comment.expand"))
-                    .lumiHintTarget("\(P2PanelHints.prefix(model)).composer.full", action: { [model] in model.composerFullScreen() })
-                }
-                Button(L("projects2.comment.send")) { model.sendComment() }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 11.5, weight: .semibold))
-                    .foregroundStyle(theme.accent.opacity(model.composerText.isEmpty ? 0.45 : 1))
-                    .padding(.horizontal, 6).frame(height: 20)
-                    .disabled(model.composerText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
-                    .lumiHintTarget("\(P2PanelHints.prefix(model)).send", action: { [model] in model.sendComment() })
-            }
-        }
-        .padding(8)
-        .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous)
-            .strokeBorder(focused ? theme.accent.opacity(0.45) : ramp.hairline, lineWidth: 1))
-        .contentShape(Rectangle())
-        .onTapGesture { model.focusComposer(); focused = true }
-        .onChange(of: model.composerFocused) { _, f in if focused != f { focused = f } }
-        .onChange(of: focused) { _, f in
-            if f, !model.composerFocused { model.focusComposer() }
-        }
-        .onAppear { if model.composerFocused { focused = true } }
-        .lumiHintTarget("\(P2PanelHints.prefix(model)).composer", action: { [model] in model.focusComposer() })
     }
 }
 

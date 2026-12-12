@@ -757,6 +757,15 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
 
     func showSelection(_ range: NSRange, scroll: Bool) {
         let length = (string as NSString).length
+        var range = range
+        // The folded comments section is atomic (SPEC-QUADRO-VIVO §10.5):
+        // a motion that would land in it (`G`, `j` past it) stops before it.
+        if let h = live?.hiddenRange, let controller, range.length == 0,
+           NSLocationInRange(range.location, h) || (range.location == NSMaxRange(h) && NSMaxRange(h) >= length) {
+            let target = h.location > 0 ? h.location - 1 : min(NSMaxRange(h), length)
+            controller.userMovedSelection(to: NSRange(location: target, length: 0))
+            range = NSRange(location: controller.cursorUTF16Offset, length: 0)
+        }
         let clamped = NSRange(location: min(range.location, length), length: min(range.length, max(0, length - min(range.location, length))))
         settingSelection = true
         setSelectedRange(clamped)
@@ -927,6 +936,8 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     // MARK: Edits AppKit makes itself (paste, cut, drop, dictation, Writing Tools, plain typing)
 
     override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        // the folded comments section is read-only here (its ops edit it)
+        if !applyingEngineChange, let h = live?.hiddenRange, NSIntersectionRange(h, affectedCharRange).length > 0 { return false }
         if applyingEngineChange || updatingMarkedText { return super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) }
         guard let controller, controller.isEditable else { return false }
         guard super.shouldChangeText(in: affectedCharRange, replacementString: replacementString) else { return false }

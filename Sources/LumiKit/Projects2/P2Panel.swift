@@ -39,9 +39,9 @@ public enum P2HintLayer: Equatable, Sendable {
     case panel
 }
 
-/// One property of the panel (a chip in the compact grid): its key
-/// (`status`, `type`, …), its localized label and value. Primary
-/// properties always show; the rest fold behind "+N" (`z a`).
+/// One property of a card panel (a chip of `KanbanCardDetail`): its key
+/// (`due`, `lane`, …), its localized label and value. Primary properties
+/// always show; the rest fold behind "+N".
 public struct P2PanelField: Equatable, Sendable {
     public var key: String
     public var label: String
@@ -95,10 +95,9 @@ extension P2ViewModel {
         panelInBody = false
         panelMeta = nil
         propEdit = nil
-        if mode == .composer || mode == .bodyEdit { mode = .normal }
-        composerFocused = false
-        composerOpen = false
-        replyTo = nil
+        if mode == .bodyEdit { mode = .normal }
+        conversation.close()
+        conversation.flush()
         panelLoad?.cancel()
     }
 
@@ -115,30 +114,45 @@ extension P2ViewModel {
     }
 
     /// `j`/`k` with the panel focused: one list of rows in document order
-    /// (properties → the body's tasks → daqui vai para → comments, §11);
-    /// the panel scrolls with the row.
+    /// (the properties line → the flow line → the body → the conversation
+    /// line, §11.1); the panel scrolls with the row.
     func panelMove(_ d: Int) {
         panelInBody = false
         moveField(d)
     }
 
-    /// `J`: the first task of the body (else the first row after the
-    /// properties); `K`: back to the first property.
+    /// `J`: the body (the live editor or its first task); `K`: back to
+    /// the properties line.
     func panelJump(body: Bool) {
         panelInBody = false
         let rows = panelRows
         if body {
-            panelField = rows.firstIndex(of: .body) ?? rows.firstIndex { $0.kind != "field" } ?? panelField
+            panelField = rows.firstIndex(of: .body) ?? rows.firstIndex { $0.kind == "task" }
+                ?? rows.firstIndex { $0.kind != "field" && $0 != .flow } ?? panelField
         } else {
             panelField = 0
         }
     }
 
-    /// `z a` in the panel / the "+N" chip: show or fold the secondary properties.
-    public func togglePanelProps() {
-        let cur = panelCurrentRow
-        panelPropsExpanded.toggle()
-        if let cur, let i = panelRows.firstIndex(of: cur) { panelField = i } else { panelField = min(panelField, max(0, panelRows.count - 1)) }
+    /// `Space v p`, `Enter` / a click on the properties line: the grid
+    /// opens in place of the line (or closes back to it), remembered per
+    /// device for the panel (§11.1).
+    public func togglePanelGrid() {
+        setPanelGrid(!panelPropsOpen)
+    }
+
+    public func setPanelGrid(_ open: Bool, focus key: String? = nil) {
+        propEdit = nil
+        panelPropsOpen = open
+        onPropsOpen?(open)
+        guard panelFocused else { return }
+        if open, let key, let i = panelGridRows.firstIndex(where: { $0.key == key }) {
+            panelField = i
+        } else if let i = panelRows.firstIndex(where: { $0 == .props || $0 == .field(0) }) {
+            panelField = i
+        } else {
+            panelField = 0
+        }
     }
 
     /// A checkbox of the panel body (click or hint): the N-th task of the
@@ -191,7 +205,6 @@ extension P2ViewModel {
             return
         }
         guard path != panelPath else { return }
-        if let old = panelPath, composerOpen { drafts[old] = composerText }
         panelPath = path
         panelEditing = false
         panelMeta = nil
@@ -200,10 +213,9 @@ extension P2ViewModel {
         panelText = ""
         panelInfo = P2PanelInfo()
         panelInBody = false
-        expandedThreads = []
-        replyTo = nil
-        composerText = drafts[path] ?? ""
-        composerOpen = !composerText.isEmpty
+        conversation.bind(path: path, key: noteStateKey?(path))
+        conversation.canComment = canWrite || backend.canComment
+        conversation.me = commentAuthor
         panelLoad?.cancel()
         panelLoad = Task { @MainActor [weak self] in
             guard let self, !Task.isCancelled else { return }
@@ -221,40 +233,29 @@ extension P2ViewModel {
 
     public var panelRow: P2Row? { panelPath.flatMap { row($0) } }
 
-    /// Every property of the panel (SPEC-PROJECTS-V2 §6.1), primary first.
-    public var panelAllFields: [P2PanelField] {
-        guard let r = panelRow else { return [] }
-        var f: [P2PanelField] = [
-            P2PanelField(key: "status", value: status(of: r)?.name ?? r.status, primary: true),
-            P2PanelField(key: "type", value: registry.type(r.type)?.name ?? r.type, primary: true),
-        ]
-        if !r.priority.isEmpty { f.append(P2PanelField(key: "priority", value: r.priority, primary: true)) }
-        if !r.assignee.isEmpty { f.append(P2PanelField(key: "assignee", value: "@" + r.assignee, primary: true)) }
-        if !r.projects.isEmpty { f.append(P2PanelField(key: "projects", value: r.projects.map(projectTitle).joined(separator: ", "), primary: true)) }
-        if !r.due.isEmpty { f.append(P2PanelField(key: "due", value: r.due, primary: false)) }
-        if let e = r.est { f.append(P2PanelField(key: "est", value: e == e.rounded() ? String(Int(e)) : String(e), primary: false)) }
-        if let c = r.cycle { f.append(P2PanelField(key: "cycle", value: cycleTitle(c), primary: false)) }
-        if let rel = r.release { f.append(P2PanelField(key: "release", value: releaseTitle(rel), primary: false)) }
-        if !r.labels.isEmpty { f.append(P2PanelField(key: "labels", value: r.labels.map { "#" + $0 }.joined(separator: " "), primary: false)) }
-        // the note's other properties, in file order (SPEC-PROPRIEDADES §7)
-        for p in panelPropRows where !p.builtin {
-            f.append(P2PanelField(key: p.key, label: p.label, value: PropDisplay.text(p, notes: []), primary: false))
-        }
-        return f
+    /// The open grid's rows: only the set properties (§11.1), plus a key
+    /// just added (its editor opens on a fresh row).
+    public var panelGridRows: [PropRow] {
+        var rows = panelPropRows.filter { !$0.isEmpty }
+        if case let .edit(k)? = propEdit, !rows.contains(where: { $0.key == k }) { rows.append(panelPropRow(k)) }
+        return rows
     }
 
-    /// The properties on screen (and in the row list): the primary ones,
-    /// plus the rest while expanded.
-    public var panelFields: [P2PanelField] {
-        let all = panelAllFields
-        return panelPropsExpanded ? all : all.filter(\.primary)
+    /// The properties line of the panel's note (§11.1, `NoteLine.compose`).
+    public var panelLine: NoteLine.Line {
+        let closed = panelRow.map { [P2Category.done, P2Category.canceled].contains(status(of: $0)?.category ?? "") } ?? false
+        let c = panelInfo.progress
+        return NoteLine.compose(NoteLine.Input(today: backend.today, closed: closed,
+                                               props: panelPropRows.map { NoteLine.Prop($0.key, $0.value) },
+                                               tasks: NoteLine.Tasks(total: c?.counts.total ?? 0, done: c?.counts.done ?? 0, late: c?.late ?? 0)))
     }
+
+    /// The line has something to show.
+    public var panelHasPropLine: Bool { let l = panelLine; return !l.items.isEmpty || l.more > 0 }
 
     /// The day overdue is measured against (the backend's today).
     public var panelToday: String { backend.today }
 
-    /// How many properties are folded ("+N").
-    public var panelHiddenFields: Int { panelPropsExpanded ? 0 : panelAllFields.filter { !$0.primary }.count }
 }
 
 extension P2ViewModel {
@@ -268,16 +269,10 @@ extension P2ViewModel {
         if on { panelFocused = true }
     }
 
-    /// The composer's expand button: full screen with the composer focused.
-    public func composerFullScreen() {
-        setPanelZoom(true)
-        focusComposer()
-    }
-
     // MARK: the body edited in place (LUMI-245)
 
     /// The editable part of the panel's note (comments excluded).
-    public var panelEditableBody: String { P2BodyEdit.editable(panelBody, comments: panelInfo.comments) }
+    public var panelEditableBody: String { P2BodyEdit.editable(panelBody, comments: panelInfo.comments, heading: commentsHeading) }
 
     /// `e` / `i` / the pencil in the panel: the body becomes an editor.
     /// With the live body (§11) the keyboard goes into the note's own
@@ -285,7 +280,7 @@ extension P2ViewModel {
     public func beginBodyEdit() {
         guard panelPath != nil else { return }
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
-        if composerOpen { leaveComposer() }
+        if conversation.composing { conversation.leaveComposer() }
         if panelLiveBody {
             panelFocused = true
             if let i = panelRows.firstIndex(of: .body) { panelField = i }
@@ -326,7 +321,8 @@ extension P2ViewModel {
         let cur = panelCurrentRow
         panelBody = text
         panelText = text
-        panelInfo = Self.panelInfo(text, today: backend.today)
+        panelInfo = Self.panelInfo(text, today: backend.today, heading: commentsHeading)
+        conversation.update(text: text)
         if let cur, let i = panelRows.firstIndex(of: cur) { panelField = i }
     }
 
@@ -357,12 +353,5 @@ extension P2ViewModel {
                 self?.onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
             }
         }
-    }
-
-    /// The panel's timeline: trail hops and comment threads (§11).
-    public var panelTimeline: [P2TimelineEvent] {
-        let at = panelRow?.extras.trail?["at"].flatMap { $0.isStr ? $0.s.str : nil }
-        return P2Timeline.events(trail: panelTrail, lastAt: P2Timeline.floating(at),
-                                 threads: panelInfo.threads, comments: panelInfo.comments)
     }
 }

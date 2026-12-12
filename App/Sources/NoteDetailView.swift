@@ -96,11 +96,13 @@ struct NoteDetailView: View {
         case .reader:
             TableViewGate(leaf: appState.primaryLeaf, path: entry.relativePath, revision: editor.currentText.count) {
             ReadModeScroll(jkEnabled: appState.preferences.jkScrollInView) {
+                // the comments section reads in the conversation sheet (SPEC-QUADRO-VIVO §10.5)
+                let shown = NoteLine.reading(editor.currentText, heading: appState.commentsHeading(appState.openProjectBook))
                 MarkdownReader(
                     title: displayTitle,
                     tags: displayTags,
-                    text: editor.currentText,
-                    noteURL: entry.url,
+                    text: shown.text,
+                    noteURL: shown.hides ? nil : entry.url,
                     baseURL: baseURL,
                     vaultRoot: vaultRoot,
                     isDirty: editor.isDirty,
@@ -110,12 +112,12 @@ struct NoteDetailView: View {
                     readingWidth: appState.preferences.readingWidth,
                     onInAppLink: handleInAppLink,
                     yankFlashTrigger: appState.yankFlashAt,
-                    onToggleTask: { appState.toggleTask($0) },
-                    onTableEdit: { appState.applyTableRequest($0) }
+                    onToggleTask: { appState.toggleTask(shown.task($0)) },
+                    onTableEdit: { appState.applyTableRequest(shown.table($0)) }
                 )
                 .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
                 .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
-            .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
+            .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus(shown.task($0), $1) })
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
                 .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
                 // An outside edit flashes where it landed.

@@ -259,6 +259,7 @@ struct BookUnavailableView: View {
             case .error where appState.sync.revoked.contains(book.id):
                 message(L("sync.unavailable.revoked"))
                 Button(L("books.manage.remove")) {
+                    appState.wipeNoteState(book: book)
                     appState.books.remove(book.id)
                     appState.sync.forgetBook(book.id)
                     appState.selectedRemoteVaultID = nil

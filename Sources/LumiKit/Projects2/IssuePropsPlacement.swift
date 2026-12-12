@@ -1,63 +1,34 @@
 import Foundation
 
-/// Where an issue shows its properties (SPEC-QUADRO-VIVO §11,
-/// SPEC-PROPRIEDADES §9.1). Two contexts:
+/// Where a note's open properties grid sits (SPEC-QUADRO-VIVO §11.1,
+/// SPEC-PROPRIEDADES §7). Closed, the properties are always one quiet line
+/// under the title. Open (`Space v p`), the grid replaces the line in
+/// place (`line`, the default), or, with `lateral`, sits in a 280 pt right
+/// rail when the note is a whole note wide enough: a pane at least
+/// `paneRailMinWidth`, or the full-screen panel at least `zoomRailMinWidth`.
+/// The docked / floating panel never shows the rail.
 ///
-/// - `panel`: the issue panel (docked or floating) is already a side
-///   column, so the properties are **always** the compact top line
-///   (wrapping chips), never a second column. `Space v p` there folds /
-///   unfolds the secondary properties (`z a`).
-/// - `full` ("nota inteira"): the issue open as a whole note: the panel in
-///   full screen (`Ctrl-w z`) or a pane at least `paneRailMinWidth` wide.
-///   Here the preference applies: a right side rail (the default,
-///   GitHub-like) or the top line. `Space v p` hides / shows them.
-///
-/// The preference is stored per device as `issue_props` in `apple.yaml`
-/// ("Ajustes → Aparência → Propriedades da issue", or the rail's button);
-/// it only ever applies to the `full` context.
+/// Stored per device as `issue_props` in `apple.yaml` (Ajustes →
+/// Aparência → Propriedades da nota). Older values (`rail`, `top`) read
+/// as the default.
 public enum IssuePropsPlacement: String, CaseIterable, Sendable {
-    case rail, top
+    case line, lateral
 
-    /// A pane at least this wide (pt) is a whole note: the rail is allowed.
     public static let paneRailMinWidth: Double = 1100
-    /// A full-screen panel narrower than this (a small window) keeps the
-    /// top line.
     public static let zoomRailMinWidth: Double = 720
 
-    /// The stored value, read leniently: anything but `top` is the rail.
-    public init(stored: String?) { self = stored == "top" ? .top : .rail }
+    public init(stored: String?) { self = stored == "lateral" ? .lateral : .line }
 
-    /// The context an issue is shown in.
-    public enum Context: String, Sendable {
-        case panel, full
-    }
-
-    /// `inPanel`: the issue panel (docked / floating); `zoomed`: that
-    /// panel in full screen; `width`: the surface's width in pt.
-    public static func context(inPanel: Bool, zoomed: Bool, width: Double) -> Context {
-        if inPanel { return zoomed && width >= zoomRailMinWidth ? .full : .panel }
-        return width >= paneRailMinWidth ? .full : .panel
-    }
-
-    /// What a surface shows for this preference: the rail only in the
-    /// `full` context with the rail preferred; the top line otherwise.
-    public func effective(_ context: Context) -> IssuePropsPlacement {
-        context == .full && self == .rail ? .rail : .top
-    }
-
-    /// A pane `width` pt wide (not the panel).
-    public func effective(width: Double) -> IssuePropsPlacement {
-        effective(Self.context(inPanel: false, zoomed: false, width: width))
+    /// `inPanel`: the issue panel (docked / floating); `zoomed`: that panel
+    /// in full screen; `width`: the surface's width in pt.
+    public func rail(inPanel: Bool, zoomed: Bool, width: Double) -> Bool {
+        guard self == .lateral else { return false }
+        if inPanel { return zoomed && width >= Self.zoomRailMinWidth }
+        return width >= Self.paneRailMinWidth
     }
 
     /// The other placement (the settings row cycles on `l` / Enter).
-    public var next: IssuePropsPlacement { self == .rail ? .top : .rail }
+    public var next: IssuePropsPlacement { self == .line ? .lateral : .line }
 
-    /// The settings row's value label.
-    public var label: String {
-        switch self {
-        case .rail: return L("settings.issue_props.rail")
-        case .top: return L("settings.issue_props.top")
-        }
-    }
+    public var label: String { L("settings.issue_props." + rawValue) }
 }

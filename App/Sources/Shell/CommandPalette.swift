@@ -269,7 +269,9 @@ struct CommandPalette: View {
                     aliases: "modelo template criar create nova nota new obsidian templates") { appState.runLeader(.newFromTemplate) }
             }
             cmd("issue.props.toggle", L("palette.cmd.issue_props"), LeaderCommand.issueProps.hint,
-                aliases: "issue propriedades properties campos fields lateral rail ocultar hide mostrar show") { appState.runLeader(.issueProps) }
+                aliases: "issue propriedades properties campos fields grade grid lateral") { appState.runLeader(.issueProps) }
+            cmd("comment.sheet.toggle", L("palette.cmd.comments"), LeaderCommand.comments.hint,
+                aliases: "comentários comments conversas conversations") { appState.runLeader(.comments) }
             if appState.focusedTemplateEditor != nil {
                 cmd("insert-template", L("palette.cmd.insert_template"), LeaderCommand.insertTemplate.hint,
                     aliases: "modelo template inserir insert cursor obsidian templates") { appState.runLeader(.insertTemplate) }

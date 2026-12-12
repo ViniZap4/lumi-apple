@@ -45,6 +45,23 @@ struct CommentsVectorTests {
         }
     }
 
+    @Test("section: ops.CommentSectionLines (comments.heading, fences, frontmatter)")
+    func section() throws {
+        let d = try Self.load()
+        let cases = d["section"]?.arr ?? []
+        #expect(cases.count >= 14)
+        for c in cases {
+            let name = c["name"]?.s.str ?? "?"
+            let got = NoteLine.commentSection(text: c["text"]?.s.str ?? "", heading: c["heading"]?.s.str ?? "")
+            let e = c["expect"]
+            if let e, e.isObj, let s = e["start"].map({ Int($0.n) }), let en = e["end"].map({ Int($0.n) }) {
+                #expect(got == s..<en, "section \(name): got \(String(describing: got)), want \(s)..<\(en)")
+            } else {
+                #expect(got == nil, "section \(name): got \(String(describing: got)), want none")
+            }
+        }
+    }
+
     @Test("serialize and parse back")
     func serialize() throws {
         let d = try Self.load()

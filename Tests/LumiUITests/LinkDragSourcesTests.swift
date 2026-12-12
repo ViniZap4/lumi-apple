@@ -105,13 +105,13 @@ struct LinkDragSourcesTests {
 
     // MARK: offscreen renders (LUMI_RENDER_DIR)
 
-    @Test("Ajustes: Propriedades da issue (Lateral / Topo), pt-BR and English", arguments: [ResolvedLanguage.ptBR, .en])
+    @Test("Ajustes: Propriedades da nota (Linha / Lateral), pt-BR and English", arguments: [ResolvedLanguage.ptBR, .en])
     func settingsRow(lang: ResolvedLanguage) throws {
         for theme in [LumiTheme.tokyoNight, .tokyoDay] {
             try L10n.$override.withValue(lang) {
                 let root = VStack(spacing: 8) {
-                    IssuePropsSettingsRow(selection: .constant(.rail))
-                    IssuePropsSettingsRow(selection: .constant(.top))
+                    IssuePropsSettingsRow(selection: .constant(.line))
+                    IssuePropsSettingsRow(selection: .constant(.lateral))
                 }
                 .padding(16)
                 .frame(width: 640)

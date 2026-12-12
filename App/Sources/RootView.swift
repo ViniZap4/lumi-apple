@@ -74,6 +74,10 @@ struct RootView: View {
                     appState.accounts.reload()
                 }
                 if appState.inicioVisible { appState.reloadInicio() }
+            } else {
+                // conversation drafts are saved at once when the app leaves (D4)
+                for c in appState.noteConversations.values { c.flush() }
+                for m in appState.p2Models.values { m.conversation.flush() }
             }
         }
         .onChange(of: appState.accounts.revision) { _, _ in

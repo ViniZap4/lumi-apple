@@ -86,23 +86,6 @@
         }
       }
     },
-    "projects2.comment.as": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "as @%@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "como @%@"
-          }
-        }
-      }
-    },
     "projects2.comment.edited": {
       "extractionState": "manual",
       "localizations": {
@@ -116,23 +99,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "editado"
-          }
-        }
-      }
-    },
-    "projects2.comment.prompt": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comment in markdown… (⌘⏎ sends, Esc leaves)"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Comentar em markdown… (⌘⏎ envia, Esc sai)"
           }
         }
       }
@@ -235,40 +201,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Conversa resolvida"
-          }
-        }
-      }
-    },
-    "projects2.comment.resolved_line": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "resolved · @%@: %@… · %lld messages"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "resolvida · @%@: %@… · %lld mensagens"
-          }
-        }
-      }
-    },
-    "projects2.comment.root_missing": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "reply to a removed comment"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "resposta a um comentário removido"
           }
         }
       }
@@ -1480,23 +1412,6 @@
         }
       }
     },
-    "projects2.legend.panel_body": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "body"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "corpo"
-          }
-        }
-      }
-    },
     "projects2.legend.panel_close": {
       "extractionState": "manual",
       "localizations": {
@@ -1786,40 +1701,6 @@
         }
       }
     },
-    "projects2.panel.hide_raw": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "hide file"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ocultar arquivo"
-          }
-        }
-      }
-    },
-    "projects2.panel.no_comments": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "No comments yet · c to comment"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Nenhum comentário ainda · c para comentar"
-          }
-        }
-      }
-    },
     "projects2.panel.path": {
       "extractionState": "manual",
       "localizations": {
@@ -1867,23 +1748,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "reabrir (volta para onde veio)"
-          }
-        }
-      }
-    },
-    "projects2.panel.show_raw": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "view in file"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ver no arquivo"
           }
         }
       }
@@ -3027,108 +2891,6 @@
         }
       }
     },
-    "projects2.timeline.start": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "started in **%@**"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "começou em **%@**"
-          }
-        }
-      }
-    },
-    "projects2.timeline.moved": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "moved to **%@**"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "moveu para **%@**"
-          }
-        }
-      }
-    },
-    "projects2.timeline.returned": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "returned to **%@**"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "voltou para **%@**"
-          }
-        }
-      }
-    },
-    "projects2.timeline.before": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "… %lld earlier"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "… %lld antes"
-          }
-        }
-      }
-    },
-    "projects2.timeline.replied": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "replied"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "respondeu"
-          }
-        }
-      }
-    },
-    "projects2.comment.expand": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Write full screen"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Escrever em tela cheia"
-          }
-        }
-      }
-    },
     "projects2.legend.save": {
       "extractionState": "manual",
       "localizations": {
@@ -3329,23 +3091,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Ocultar propriedades"
-          }
-        }
-      }
-    },
-    "projects2.props.show": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Properties"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Propriedades"
           }
         }
       }

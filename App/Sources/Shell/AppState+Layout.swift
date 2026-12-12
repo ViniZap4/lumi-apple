@@ -66,9 +66,12 @@ extension AppState {
         case .serif: family = .serif
         case .monospace: family = .monospace
         }
-        return .live(LivePreviewOptions(scale: preferences.readingScale, fontFamily: family, baseURL: baseURL,
-                                        vaultRoot: vaultRoot, readingWidth: preferences.readingWidth, hrStyle: preferences.hrStyle,
-                                        noteKey: noteKey ?? openNotePath, statusBook: statusBook))
+        var options = LivePreviewOptions(scale: preferences.readingScale, fontFamily: family, baseURL: baseURL,
+                                         vaultRoot: vaultRoot, readingWidth: preferences.readingWidth, hrStyle: preferences.hrStyle,
+                                         noteKey: noteKey ?? openNotePath, statusBook: statusBook)
+        // the comments section folds by the book's heading too (§10.1)
+        options.commentsHeading = commentsHeading(openProjectBook)
+        return .live(options)
     }
 
     /// Apply an open's edit intent to the primary pane's (just selected)

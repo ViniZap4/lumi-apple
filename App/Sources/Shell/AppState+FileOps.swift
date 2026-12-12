@@ -54,15 +54,11 @@ extension AppState {
         case .insertTemplate:
             beginInsertTemplate()
         case .issueProps:
-            // Per context (SPEC-QUADRO-VIVO §11): the docked / floating
-            // panel is always the top line, so `Space v p` folds its
-            // secondary properties there; a whole note (a full-screen
-            // panel, a pane) hides / shows its rail or top line.
-            if let vm = p2Models[focusedLeaf], vm.panelOpen, vm.panelFocused, !vm.panelZoomed {
-                vm.togglePanelProps()
-            } else {
-                preferences.issuePropsHidden.toggle()
-            }
+            // One meaning everywhere (SPEC-QUADRO-VIVO §11.1): the grid
+            // opens / closes in place of the properties line.
+            togglePropsGrid()
+        case .comments:
+            toggleComments()
         case .promoteTask:
             promoteTaskAtCaret()
         case .toggleTask:

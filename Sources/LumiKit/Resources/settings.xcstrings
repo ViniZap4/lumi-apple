@@ -3854,13 +3854,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Issue properties"
+            "value" : "Note properties"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Propriedades da issue"
+            "value" : "Propriedades da nota"
           }
         }
       }
@@ -3871,47 +3871,47 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Where an issue opened as a whole note (a wide pane or the panel in full screen) shows its properties. The issue side panel and narrow panes always use the top. ␣vp shows or hides them."
+            "value" : "Closed, the properties are one line under the title; ␣vp opens the grid. Side puts the open grid in a right column when the note is whole and wide."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Onde uma issue aberta como nota inteira (uma divisão larga ou o painel em tela cheia) mostra as propriedades. O painel lateral da issue e divisões estreitas usam sempre o topo. ␣vp mostra ou oculta."
+            "value" : "Fechadas, as propriedades são uma linha sob o título; ␣vp abre a grade. Lateral põe a grade aberta numa coluna à direita quando a nota está inteira e larga."
           }
         }
       }
     },
-    "settings.issue_props.rail" : {
+    "settings.issue_props.line" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Side (default)"
+            "value" : "Line (default)"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lateral (padrão)"
+            "value" : "Linha (padrão)"
           }
         }
       }
     },
-    "settings.issue_props.top" : {
+    "settings.issue_props.lateral" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Top"
+            "value" : "Side"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Topo"
+            "value" : "Lateral"
           }
         }
       }

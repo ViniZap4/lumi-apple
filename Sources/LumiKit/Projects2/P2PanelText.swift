@@ -125,14 +125,12 @@ public enum PanelText {
 
     /// 1-based lines of the comment callouts and of the comments heading
     /// (they are drawn at the end of the panel, never in the body).
-    public static func commentLines(_ text: String, _ comments: [QVComment]) -> Set<Int> {
+    public static func commentLines(_ text: String, _ comments: [QVComment], heading: String = "") -> Set<Int> {
         guard !comments.isEmpty else { return [] }
         var drop = Set<Int>()
         for c in comments { for l in c.line...max(c.line, c.endLine) { drop.insert(l) } }
-        for (i, l) in text.components(separatedBy: "\n").enumerated() where l.hasPrefix("#") {
-            let t = l.drop { $0 == "#" }.trimmingCharacters(in: .whitespaces)
-                .folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
-            if t == "comentarios" || t == "comments" { drop.insert(i + 1) }
+        for (i, l) in text.components(separatedBy: "\n").enumerated() where NoteLine.isCommentsHeading(l, heading: heading) {
+            drop.insert(i + 1)
         }
         return drop
     }
@@ -208,5 +206,69 @@ public enum PanelText {
             out.append(t)
         }
         return out
+    }
+}
+
+/// The panel body's in-place editor (LUMI-245): what is editable and the
+/// one minimal replacement a save sends.
+public enum P2BodyEdit {
+    /// The editable part of a note body: everything before the comments
+    /// section (comment callouts are written by `comment.*` only).
+    public static func editable(_ body: String, comments: [QVComment], heading: String = "") -> String {
+        let lines = body.components(separatedBy: "\n")
+        var cut = lines.count
+        if let first = comments.map(\.line).min() { cut = min(cut, first - 1) }
+        // the comments heading just above the first comment
+        var i = min(cut, lines.count) - 1
+        while i >= 0, lines[i].trimmingCharacters(in: .whitespaces).isEmpty { i -= 1 }
+        if i >= 0, cut < lines.count, isCommentsHeading(lines[i], heading: heading) { cut = i }
+        if comments.isEmpty, let h = lines.lastIndex(where: { isCommentsHeading($0, heading: heading) }) { cut = h }
+        var text = lines.prefix(max(0, cut)).joined(separator: "\n")
+        while text.hasSuffix("\n") { text.removeLast() }
+        return text
+    }
+
+    static func isCommentsHeading(_ line: String, heading: String = "") -> Bool {
+        NoteLine.isCommentsHeading(line, heading: heading)
+    }
+
+    /// One `note.edit` replacement turning `old` (the editable text, found
+    /// in `full`) into `new`: the changed span widened only until it is
+    /// non-empty and occurs once in `full`. nil = nothing changed.
+    public static func replacement(old: String, new: String, full: String) -> (old: String, new: String)? {
+        guard old != new else { return nil }
+        let a = Array(old.utf16), b = Array(new.utf16)
+        var p = 0
+        while p < a.count, p < b.count, a[p] == b[p] { p += 1 }
+        var s = 0
+        while s < a.count - p, s < b.count - p, a[a.count - 1 - s] == b[b.count - 1 - s] { s += 1 }
+        var lo = p, hi = a.count - s           // old span [lo, hi)
+        var nlo = p, nhi = b.count - s         // new span
+        // keep whole UTF-16 pairs: never split a surrogate
+        func isLow(_ u: UInt16) -> Bool { (0xDC00...0xDFFF).contains(u) }
+        func str(_ u: ArraySlice<UInt16>) -> String { String(decoding: Array(u), as: UTF16.self) }
+        while true {
+            while lo > 0, lo < a.count, isLow(a[lo]) { lo -= 1; nlo -= 1 }
+            while hi < a.count, isLow(a[hi]) { hi += 1; nhi += 1 }
+            let o = str(a[lo..<hi])
+            if !o.isEmpty, occurrences(o, in: full) == 1 { return (o, str(b[nlo..<nhi])) }
+            if lo == 0, hi == a.count {
+                return o.isEmpty ? nil : (o, str(b[nlo..<nhi]))
+            }
+            // widen one character each side (prefer the line's context)
+            if lo > 0 { lo -= 1; nlo -= 1 }
+            if hi < a.count { hi += 1; nhi += 1 }
+        }
+    }
+
+    static func occurrences(_ needle: String, in hay: String) -> Int {
+        var n = 0
+        var r = hay.startIndex..<hay.endIndex
+        while let f = hay.range(of: needle, range: r) {
+            n += 1
+            if n > 1 { return n }
+            r = hay.index(after: f.lowerBound)..<hay.endIndex
+        }
+        return n
     }
 }

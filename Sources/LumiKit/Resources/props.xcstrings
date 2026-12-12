@@ -324,23 +324,6 @@
         }
       }
     },
-    "props.hint_edit": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "↩ edit · a add · dd remove · esc leave"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "↩ editar · a adicionar · dd remover · esc sair"
-          }
-        }
-      }
-    },
     "props.hint_grid": {
       "extractionState": "manual",
       "localizations": {
@@ -473,23 +456,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "%@ removido"
-          }
-        }
-      }
-    },
-    "props.title": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Properties"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Propriedades"
           }
         }
       }

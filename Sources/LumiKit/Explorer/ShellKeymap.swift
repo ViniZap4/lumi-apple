@@ -101,6 +101,9 @@ public enum ShellAction: Sendable, Equatable {
     case aiSelection
     /// `gA` (reader / preview): the AI conversation about the note.
     case aiAsk
+    /// `C` (reader): a new comment, the sheet opening with the composer
+    /// (`comment.new`, SPEC-QUADRO-VIVO §10.5).
+    case commentNew
     /// First key of a chord (`g`, `z`) or a count digit: consumed, no-op.
     case pending
 }
@@ -130,7 +133,7 @@ public struct ShellKeymap: Sendable {
     /// Prefix sentinel for the leader.
     static let leaderPrefix: Character = "\u{1C}"
     /// Printable keys the shell binds on their own (never a shell leader).
-    static let shellBound = Set("0123456789gzjkGhlHL~: ?[]ieRF-/nNardyp.,fqubK{}")
+    static let shellBound = Set("0123456789gzjkGhlHL~: ?[]ieRF-/nNardyp.,fqubK{}C")
 
     /// Prefix sentinel for `⌃w`.
     static let ctrlW: Character = "\u{17}"
@@ -294,6 +297,7 @@ public struct ShellKeymap: Sendable {
         case "G": count = nil; return .bottom
         case "-" where context == .reader || context == .preview: count = nil; return .explore
         case "K" where context == .reader || context == .preview: count = nil; return .hover
+        case "C" where context == .reader: count = nil; return .commentNew
         case "h", "-": count = nil; return .parent
         case "l": count = nil; return .open
         case "H": count = nil; return .historyBack

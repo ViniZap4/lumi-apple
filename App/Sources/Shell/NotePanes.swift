@@ -341,11 +341,13 @@ struct SecondaryNotePane: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             } else {
                 TableViewGate(leaf: leaf, path: path, revision: text.count) {
+                // the comments section reads in the conversation sheet (SPEC-QUADRO-VIVO §10.5)
+                let shown = NoteLine.reading(text, heading: appState.commentsHeading(appState.projectBook(for: leaf)))
                 MarkdownReader(
                     title: title,
                     tags: local?.frontmatter.tags ?? [],
-                    text: text,
-                    noteURL: localURL,
+                    text: shown.text,
+                    noteURL: shown.hides ? nil : localURL,
                     baseURL: localURL?.deletingLastPathComponent(),
                     vaultRoot: source?.localRoot,
                     isDirty: local?.isDirty ?? false,
@@ -353,8 +355,9 @@ struct SecondaryNotePane: View {
                     fontFamily: appState.preferences.readingFontFamily.markdownFamily,
                     readingWidth: appState.preferences.readingWidth,
                     onInAppLink: { url in appState.routeReaderURL(url, from: leaf) },
-                    onToggleTask: canEdit ? { appState.togglePaneTask($0, leaf: leaf, path: path) } : nil,
-                    onTableEdit: canEdit ? { appState.applyPaneTableRequest($0, leaf: leaf, path: path) } : nil
+                    // indices and anchors on the shown text map back to the note's
+                    onToggleTask: canEdit ? { appState.togglePaneTask(shown.task($0), leaf: leaf, path: path) } : nil,
+                    onTableEdit: canEdit ? { appState.applyPaneTableRequest(shown.table($0), leaf: leaf, path: path) } : nil
                 )
                 .lumiReveal(trigger: path)
                 .environment(\.markdownScrollViewSink, MarkdownScrollViewSink(attach: { scroll in
@@ -370,7 +373,7 @@ struct SecondaryNotePane: View {
                 .environment(\.markdownLinkDrag, appState.linkDrag(from: leaf))
                 .environment(\.markdownLinkNotice, appState.linkNotice(from: leaf))
                 .environment(\.markdownLinkKinds, appState.linkKinds(from: leaf))
-                .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus($0, $1, leaf: leaf, path: path) })
+                .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changePaneTaskStatus(shown.task($0), $1, leaf: leaf, path: path) })
                 }
                 // A cross-book pane draws and cycles statuses with its own
                 // book's registry (SPEC-PARTE2 §3.1).

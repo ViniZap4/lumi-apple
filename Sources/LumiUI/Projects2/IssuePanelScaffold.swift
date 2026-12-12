@@ -1,13 +1,12 @@
 import SwiftUI
 import LumiKit
 
-// One panel, two data sources (SPEC-QUADRO-VIVO §11): a note issue
-// (`P2PanelSections`) and a note-board card (`KanbanCardDetail`) draw
-// the same header (kind icon in its tone, key, status pill, title,
-// progress), the same compact property chips, the same "Daqui vai para"
-// strip, the note body (the live editor when the host provides one) and
-// the timeline. Only the data differs. Quiet: no boxes around sections,
-// one hairline under the header, tones by name.
+// The panel's shared pieces (SPEC-QUADRO-VIVO §11): the chrome, the
+// layout and the body (the live editor when the host provides one) serve
+// a note issue (`P2PanelSections`, the quiet note §10.5 / §11.1) and a
+// note-board card (`KanbanCardDetail`, its header, chips, "Daqui vai
+// para" strip and activity). Quiet: no boxes around sections, one
+// hairline under the header, tones by name.
 
 /// The header block: kind icon, key, status pill; the title; progress.
 struct IPHeaderBlock<Icon: View, Title: View>: View {
@@ -142,10 +141,10 @@ struct IPFlowStrip: View {
     }
 }
 
-/// The panel's layout. With the live body the header sits on top, the
-/// note's editor takes the room in the middle (it scrolls itself, like a
-/// note) and the timeline sits below in its own scroll (at most ~40 %).
-/// With the rendered body everything is one scroll, as before.
+/// The panel's layout. With the live body the header sits on top and the
+/// note's editor takes the room below it (it scrolls itself, like a
+/// note); a card's activity sits below in its own scroll (at most ~40 %).
+/// With the rendered body everything is one scroll.
 struct IPPanelLayout<Header: View, Content: View, Footer: View>: View {
     var zoomed: Bool
     /// The body is the live editor (it fills and scrolls itself).
@@ -170,12 +169,14 @@ struct IPPanelLayout<Header: View, Content: View, Footer: View>: View {
                         .frame(maxWidth: zoomed ? 800 : .infinity, maxHeight: .infinity)
                         .frame(maxWidth: .infinity)
                         .layoutPriority(1)
-                    Rectangle().fill(theme.ramp.hairlineSoft).frame(height: 1).padding(.horizontal, hPad)
-                    ScrollView {
-                        measure { footer() }.padding(.bottom, 14)
+                    if Footer.self != EmptyView.self {
+                        Rectangle().fill(theme.ramp.hairlineSoft).frame(height: 1).padding(.horizontal, hPad)
+                        ScrollView {
+                            measure { footer() }.padding(.bottom, 14)
+                        }
+                        .frame(maxHeight: max(120, g.size.height * 0.4))
+                        .fixedSize(horizontal: false, vertical: true)
                     }
-                    .frame(maxHeight: max(120, g.size.height * 0.4))
-                    .fixedSize(horizontal: false, vertical: true)
                 }
             }
         } else {

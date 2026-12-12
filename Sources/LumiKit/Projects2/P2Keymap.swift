@@ -85,17 +85,18 @@ public final class P2Keymap {
         // only on a panel task row, so Space stays the shell's leader.
         b("<Space> t c", "task.cancel", [:], nil, panel: true, inPanel: true, row: ["task"]),
         b("<Space> t r", "task.recurrence.edit", [:], nil, panel: true, inPanel: true, row: ["task"]),
-        // `Space v p`: show / hide the issue's properties (rail or top line).
+        // the quiet note (SPEC-KEYMAP §4.12): `Space v p` opens / closes
+        // the properties grid, `Space v c` the conversation sheet
         b("<Space> v p", "issue.props.toggle", [:], nil, panel: true, inPanel: true),
+        b("<Space> v c", "comment.sheet.toggle", [:], nil, panel: true, inPanel: true),
         b("r", "comment.reply", [:], nil, panel: true, inPanel: true, row: ["comment"]),
         // the panel is the note (§11): `x` / `Enter` on a flow row move
         // there; `c` comments from any row but a property (where it stays
-        // issue.cycle); `i` edits like `e`; `z a` folds the properties
+        // issue.cycle); `i` edits like `e`
         b("x", "panel.flow.go", [:], nil, panel: true, inPanel: true, row: ["flow"]),
         b("<CR>", "panel.flow.go", [:], nil, panel: true, inPanel: true, row: ["flow"]),
         b("c", "comment.new", [:], nil, panel: true, inPanel: true, row: ["task", "flow", "comment"]),
         b("i", "project.item.edit", [:], nil, panel: true, inPanel: true),
-        b("z a", "panel.props.toggle", [:], nil, panel: true, inPanel: true),
         b("<CR>", "comment.expand", [:], nil, panel: true, inPanel: true, row: ["comment"]),
         // the shell
         b("<Space> <Space>", "palette.open"),
@@ -254,7 +255,7 @@ public final class P2Keymap {
         "project.item.edit", "project.item.add", "project.reports", "project.fold", "history.undo", "history.redo",
         "project.zoom", "project.today", "project.date.shift",
         "card.advance", "task.cancel", "task.cycle", "task.recurrence.edit", "comment.new", "comment.reply",
-        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.props.toggle", "panel.zoom", "issue.props.toggle",
+        "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.zoom", "issue.props.toggle", "comment.sheet.toggle",
         "prop.edit", "prop.add", "prop.remove",
     ]
 

@@ -30,11 +30,11 @@ extension P2ViewModel {
         return PropSources(today: backend.today, notes: notes, registry: registry)
     }
 
-    /// The property under the panel's cursor (a field row).
+    /// The property under the panel's cursor (a row of the open grid).
     public var panelPropUnderCursor: PropRow? {
-        guard case let .field(i)? = panelCurrentRow, panelFields.indices.contains(i) else { return nil }
-        let key = panelFields[i].key
-        return panelPropRows.first { $0.key == key }
+        guard case let .field(i)? = panelCurrentRow else { return nil }
+        let rows = panelGridRows
+        return rows.indices.contains(i) ? rows[i] : nil
     }
 
     /// `Enter` / `e` on a property row: its editor opens (a checkbox toggles).
@@ -48,9 +48,10 @@ extension P2ViewModel {
         propEdit = .edit(row.key)
     }
 
-    /// `a` on a property row: the key box.
+    /// `a` on a property row (the line or the grid): the key box.
     public func beginPropAdd() {
         guard panelPath != nil else { return }
+        if !panelPropsOpen { setPanelGrid(true) }
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
         propEdit = .add
     }
@@ -60,8 +61,9 @@ extension P2ViewModel {
     public func propAddKey(_ key: String) {
         let k = key.trimmingCharacters(in: .whitespaces)
         guard PropRows.canAdd(k) else { onFlash?(L("props.add_invalid"), true, nil); return }
-        if !panelPropsExpanded, !panelAllFields.contains(where: { $0.key == k && $0.primary }) { panelPropsExpanded = true }
+        if !panelPropsOpen { setPanelGrid(true) }
         propEdit = .edit(k)
+        if let i = panelGridRows.firstIndex(where: { $0.key == k }), let r = panelRows.firstIndex(of: .field(i)) { panelField = r }
     }
 
     /// The row an editor edits (a new key gets a fresh row, typed by its name).

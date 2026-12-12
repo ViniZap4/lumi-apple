@@ -131,16 +131,10 @@ struct P2LiveBodyTests {
         return vm
     }
 
-    @Test("rows: properties → daqui vai para → the body → comments; J lands on the body; Enter goes in, Esc comes back")
+    @Test("rows: the properties line → the flow line → the body → the conversation; J lands on the body; Enter goes in, Esc comes back")
     func rows() async throws {
         let vm = try await Self.open(live: true)
-        let kinds = vm.panelRows.map(\.kind)
-        let fields = vm.panelFields.count
-        #expect(Array(kinds.prefix(fields)) == Array(repeating: "field", count: fields))
-        #expect(kinds.dropFirst(fields).first == "flow")
-        #expect(!kinds.contains("task"))
-        #expect(kinds.firstIndex(of: "flow")! < kinds.firstIndex(of: "body")!)
-        #expect(kinds.firstIndex(of: "body")! < kinds.firstIndex(of: "comment")!)
+        #expect(vm.panelRows == [.props, .flow, .body, .conversation])
         vm.handleKey("J")
         #expect(vm.panelCurrentRow == .body)
         let token = vm.panelEditorFocus
@@ -150,8 +144,11 @@ struct P2LiveBodyTests {
         #expect(!vm.panelEditing && vm.panelFocused && vm.panelCurrentRow == .body)
         // on a property row `e` edits the property (SPEC-PROPRIEDADES §9);
         // `i` from any row goes into the body
+        // `K` lands on the properties line; `e` there opens the grid (§11.1)
         vm.handleKey("K")
-        #expect(vm.panelCurrentRow == .field(0))
+        #expect(vm.panelCurrentRow == .props)
+        vm.handleKey("e")
+        #expect(vm.panelPropsOpen && vm.panelCurrentRow == .field(0))
         vm.handleKey("e")
         #expect(vm.propEdit == .edit("status") && !vm.panelEditing)
         vm.endPropEdit()

@@ -1,10 +1,10 @@
 import SwiftUI
 import LumiKit
 
-/// "Propriedades da issue: Lateral (padrão) / Topo" (SPEC-QUADRO-VIVO
-/// §11): where an issue note opened in a pane shows its properties, per
-/// device (`issue_props` in `apple.yaml`). `l` / Enter cycle it in place
-/// (the screen's extra row `x.issue-props`); `Space v p` hides / shows.
+/// "Propriedades da nota: Linha (padrão) / Lateral" (SPEC-QUADRO-VIVO
+/// §11.1): where a whole note opens its properties grid, per device
+/// (`issue_props` in `apple.yaml`). `l` / Enter cycle it in place (the
+/// screen's extra row `x.issue-props`); `Space v p` opens / closes it.
 public struct IssuePropsSettingsRow: View {
     @Binding var selection: IssuePropsPlacement
 

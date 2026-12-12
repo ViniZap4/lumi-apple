@@ -266,10 +266,12 @@ struct RemoteNoteDetailView: View {
     private var viewMode: some View {
         TableViewGate(leaf: appState.primaryLeaf, path: listRow.path.isEmpty ? listRow.id : listRow.path, revision: readText.count) {
         ReadModeScroll(jkEnabled: appState.preferences.jkScrollInView) {
+            // the comments section reads in the conversation sheet (SPEC-QUADRO-VIVO §10.5)
+            let shown = NoteLine.reading(readText, heading: appState.commentsHeading(appState.openProjectBook))
             MarkdownReader(
                 title: displayTitle,
                 tags: [],
-                text: readText,
+                text: shown.text,
                 // Server notes have no on-disk URL → cache is disabled, but
                 // MarkdownReader handles the nil path cleanly.
                 noteURL: nil,
@@ -283,12 +285,12 @@ struct RemoteNoteDetailView: View {
                 // Links resolve against the book's note list (paths / wiki).
                 onInAppLink: { url in appState.routeReaderURL(url, from: appState.primaryLeaf) },
                 yankFlashTrigger: appState.yankFlashAt,
-                onToggleTask: canEditNotes ? { appState.toggleTask($0) } : nil,
-                onTableEdit: canEditNotes ? { appState.applyTableRequest($0) } : nil
+                onToggleTask: canEditNotes ? { appState.toggleTask(shown.task($0)) } : nil,
+                onTableEdit: canEditNotes ? { appState.applyTableRequest(shown.table($0)) } : nil
             )
             .environment(\.markdownLinkHover, appState.linkHover(from: appState.primaryLeaf))
             .environment(\.markdownLinkDrag, appState.linkDrag(from: appState.primaryLeaf))
-            .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus($0, $1) })
+            .environment(\.markdownTaskStatus, MarkdownTaskStatusAction { appState.changeTaskStatus(shown.task($0), $1) })
             .environment(\.markdownLinkNotice, appState.linkNotice(from: appState.primaryLeaf))
             .environment(\.markdownLinkKinds, appState.linkKinds(from: appState.primaryLeaf))
         }
