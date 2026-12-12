@@ -89,7 +89,7 @@ extension P2ViewModel {
     public func writePanelProp(_ row: PropRow, _ input: PropInput, removed: Bool = false) {
         propEdit = nil
         guard let path = panelPath else { return }
-        let w = PropValues.write(row.desc, input, builtin: row.builtin)
+        let w = PropValues.write(row, input)
         if w == .invalid { onFlash?(L(row.desc.type == .number ? "props.number_invalid" : "props.date_invalid"), true, nil); return }
         if case let .value(v) = w, (row.value ?? .null).jsonEqual(v) { return }
         if w == .unset, row.isEmpty, !removed { return }

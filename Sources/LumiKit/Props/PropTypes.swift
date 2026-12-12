@@ -101,6 +101,35 @@ public enum Props {
     /// The built-in issue fields in display order (§7).
     public static let issueFieldOrder = ["status", "type", "priority", "assignee", "projects", "parent", "cycle", "release", "est", "start", "due", "labels"]
 
+    /// The op that writes a property (§4).
+    public enum Route: String, Sendable {
+        case issueSet = "issue.set"
+        case metaSet = "note.meta.set"
+    }
+
+    /// The built-in issue fields `issue.set` writes (projects.model 2).
+    /// `target` and `epic` resolve as built-ins but belong to model 1
+    /// (issue.set refuses them): they are frontmatter keys.
+    static let issueSetFields: Set<String> = ["status", "type", "priority", "assignee", "start", "due", "labels", "parent", "cycle", "release", "projects", "est"]
+
+    /// PropRoute: `issue.set` for the built-in fields it takes on an issue,
+    /// `note.meta.set` for every other key.
+    public static func route(_ key: String, issue: Bool) -> Route {
+        issue && issueSetFields.contains(key) ? .issueSet : .metaSet
+    }
+
+    static let reNumber = GoRegexp(#"^-?(?:0|[1-9]\d{0,14})(?:[.,]\d{1,15})?$"#)
+
+    /// PropCoerce: the inline text of a key with no value and no type yet
+    /// (§9), typed as inference reads it (§2.5): `true` / `false` a bool,
+    /// a number (`,` read as `.`) a number, anything else the trimmed text.
+    public static func coerce(_ s: String) -> JV {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        if t == "true" || t == "false" { return .bool(t == "true") }
+        if reNumber.matches(GS(t)), let n = Double(t.replacingOccurrences(of: ",", with: ".")) { return .num(n) }
+        return .str(GS(t))
+    }
+
     /// Built-ins that cannot be unset (`d d` refuses, §9).
     public static let requiredIssueFields: Set<String> = ["title", "type", "status", "projects"]
 

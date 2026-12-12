@@ -68,7 +68,7 @@ extension AppState {
     @discardableResult
     func writeProp(_ path: String, row: PropRow, input: PropInput, in target: ProjectBook? = nil, removed: Bool = false) async -> Bool {
         let target = target ?? openProjectBook
-        let w = PropValues.write(row.desc, input, builtin: row.builtin)
+        let w = PropValues.write(row, input)
         if w == .invalid {
             showToast(L(row.desc.type == .number ? "props.number_invalid" : "props.date_invalid"), tone: .warning)
             return false

@@ -29,6 +29,10 @@ public struct PropRow: Identifiable, Equatable, Sendable {
             && (a.value ?? .null).jsonEqual(b.value ?? .null)
     }
 
+    /// The op that writes this property (§4, Props.route): built-in rows
+    /// exist only on issues.
+    public var route: Props.Route { Props.route(key, issue: builtin) }
+
     /// No value (absent, null, "" or an empty list): shows `—`.
     public var isEmpty: Bool {
         guard let v = value else { return true }
@@ -119,24 +123,37 @@ public enum PropValues {
         }
     }
 
+    /// The value an editor writes for a row (§4): the username for a person
+    /// field `issue.set` writes, `@user` for other person keys; the inline
+    /// text of a key with no value and no type yet typed by Props.coerce (§9).
+    public static func write(_ row: PropRow, _ input: PropInput) -> PropWriteValue {
+        if row.isEmpty, row.desc.source == "default", case let .text(s) = input {
+            let v = Props.coerce(s)
+            if v.isStr, v.s.str.isEmpty { return .unset }
+            return .value(v)
+        }
+        return write(row.desc, input, builtin: row.route == .issueSet)
+    }
+
     static func dedupe(_ xs: [String]) -> [String] {
         var seen = Set<String>()
         return xs.filter { seen.insert($0.lowercased()).inserted }
     }
 
-    /// The op that writes one property (§4): a built-in issue field through
-    /// `issue.set` (lists as `{add, remove}` deltas so concurrent adds both
-    /// survive), every other key through `note.meta.set`.
+    /// The op that writes one property (§4, PropRow.route): a built-in issue
+    /// field `issue.set` takes through it (lists as `{add, remove}` deltas so
+    /// concurrent adds both survive), every other key through `note.meta.set`.
     public static func call(path: String, row: PropRow, _ w: PropWriteValue) -> ProjectVerbCall? {
+        let viaIssue = row.route == .issueSet
         switch w {
         case .invalid: return nil
         case .unset:
-            if row.builtin {
+            if viaIssue {
                 return ProjectVerbCall(op: "issue.set", args: .obj(["issue": .str(GS(path)), "field": .str(GS(row.key)), "value": .null]))
             }
             return ProjectVerbCall(op: "note.meta.set", note: path, args: .obj(["unset": .strs([GS(row.key)])]))
         case let .value(v):
-            if row.builtin {
+            if viaIssue {
                 var value = v
                 if ["labels", "projects"].contains(row.key), v.isArr {
                     let old = asList(row.value)
@@ -211,7 +228,7 @@ public enum PropRows {
             seen.insert(kv.k.str)
         }
         for (k, _) in bookKeys.sorted(by: { $0.value != $1.value ? $0.value > $1.value : $0.key < $1.key }) where !seen.contains(k) {
-            if Props.hiddenKeys.contains(k) || k.lowercased().hasPrefix("lumi") || !Props.writable(k) { continue }
+            if !canAdd(k) { continue }
             out.append(k)
             seen.insert(k)
         }
@@ -219,9 +236,10 @@ public enum PropRows {
     }
 
     /// A new key typed in the add box is usable (`note.meta.set` accepts it
-    /// and it is not hidden).
+    /// and it is not hidden; `lumi-*` hides by prefix, `lumi_*` / `lumi.*`
+    /// are not writable, `luminance` is a user key like any other).
     public static func canAdd(_ key: String) -> Bool {
-        Props.writable(key) && !Props.hiddenKeys.contains(key) && !key.lowercased().hasPrefix("lumi")
+        Props.writable(key) && Props.resolve(key, nil, PropCtx()).type != .hidden
     }
 
     /// The display name of a note path (its file stem).

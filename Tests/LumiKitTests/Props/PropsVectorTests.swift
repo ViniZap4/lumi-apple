@@ -55,6 +55,29 @@ struct PropsVectorTests {
             #expect(got == want, "\(name): \(x["input"]?.s.str ?? "") → \(got ?? "nil") want \(want ?? "nil")")
         }
     }
+
+    @Test("write routes")
+    func route() throws {
+        let c = try Self.load()
+        let cases = c["route"]?.arr ?? []
+        #expect(!cases.isEmpty)
+        for x in cases {
+            let got = Props.route(x["key"]?.s.str ?? "", issue: x["issue"]?.b == true)
+            #expect(got.rawValue == x["expect"]?.s.str, "\(x["name"]?.s.str ?? "?")")
+        }
+    }
+
+    @Test("typed inline text")
+    func coerce() throws {
+        let c = try Self.load()
+        let cases = c["coerce"]?.arr ?? []
+        #expect(!cases.isEmpty)
+        for x in cases {
+            let want = try #require(x["expect"])
+            let got = Props.coerce(x["input"]?.s.str ?? "")
+            #expect(got.jsonEqual(want), "\(x["name"]?.s.str ?? "?"): \(got) want \(want)")
+        }
+    }
 }
 
 /// Writes, rows and the keyboards (SPEC-PROPRIEDADES §4, §7, §9).
@@ -92,6 +115,36 @@ struct PropRowsTests {
         #expect(PropValues.write(PropDesc(type: .number), .text("2,5")) == .value(.num(2.5)))
         #expect(PropValues.write(PropDesc(type: .number), .text("x")) == .invalid)
         #expect(PropValues.write(PropDesc(type: .text), .text("  ")) == .unset)
+    }
+
+    @Test func targetAndEpicOnAnIssueWriteThroughNoteMetaSet() throws {
+        let fm = try JV.parse(#"{"lumi":"issue","target":"2026-12-01","due":"2026-12-02"}"#)
+        let rows = PropRows.rows(fm, ctx: PropCtx(issue: true))
+        let target = try #require(rows.first { $0.key == "target" })
+        let call = try #require(PropValues.call(path: "i.md", row: target, PropValues.write(target, .text("2026-12-24"))))
+        #expect(call.op == "note.meta.set" && call.args["set"]?["target"]?.s.str == "2026-12-24")
+        let due = try #require(rows.first { $0.key == "due" })
+        #expect(PropValues.call(path: "i.md", row: due, .unset)?.op == "issue.set")
+    }
+
+    @Test func aNewUntypedKeyIsTypedOnSave() {
+        let fresh = { (k: String) in PropRow(key: k, label: k, desc: Props.resolve(k, nil, PropCtx(issue: true)), value: nil, builtin: false) }
+        #expect(PropValues.write(fresh("pontos"), .text("3")) == .value(.num(3)))
+        #expect(PropValues.write(fresh("pago"), .text("true")) == .value(.bool(true)))
+        #expect(PropValues.write(fresh("versao"), .text("0042")) == .value(.str("0042")))
+        #expect(PropValues.write(fresh("vazio"), .text("  ")) == .unset)
+        let existing = PropRow(key: "codigo", label: "codigo", desc: Props.resolve("codigo", .str("abc"), PropCtx()), value: .str("abc"), builtin: false)
+        #expect(PropValues.write(existing, .text("3")) == .value(.str("3")))
+    }
+
+    @Test func addKeysFollowTheWritableAndHiddenChecksOnly() {
+        #expect(PropRows.canAdd("luminance"))
+        #expect(PropRows.canAdd("cliente"))
+        #expect(!PropRows.canAdd("lumi-x") && !PropRows.canAdd("lumi_x") && !PropRows.canAdd("lumi"))
+        #expect(!PropRows.canAdd("updated_at") && !PropRows.canAdd("id"))
+        #expect(!Props.writable("updated_at"))
+        let s = PropRows.addSuggestions(present: [], schema: nil, bookKeys: ["luminance": 2, "updated_at": 9, "lumi-view": 9])
+        #expect(s == ["luminance"])
     }
 
     @Test func userPropertyKeysAreWritableButNotLumiOrKeywords() {

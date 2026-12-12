@@ -33,10 +33,11 @@ extension Ops {
     static let reUserPropKey = GoRegexp(#"^[A-Za-z_][A-Za-z0-9_.-]{0,63}$"#)
 
     /// meta.go UserPropKey: outside the allow-list, matches reUserPropKey,
-    /// not `lumi` / `lumi-*` / `lumi_*` / `lumi.*`, not immutable and not a
+    /// not `lumi` / `lumi-*` / `lumi_*` / `lumi.*`, not immutable, not a key
+    /// lumi derives or hides (`updated_at`, Props.hiddenKeys) and not a
     /// YAML keyword. Its value is a scalar or a flat list of scalars.
     public static func userPropKey(_ k: GS) -> Bool {
-        if metaKeys.contains(k) || immutableKeys.contains(k) || !reUserPropKey.matches(k) { return false }
+        if metaKeys.contains(k) || immutableKeys.contains(k) || Props.hiddenKeys.contains(k.str) || !reUserPropKey.matches(k) { return false }
         let l = k.str.lowercased()
         if l == "lumi" || l.hasPrefix("lumi-") || l.hasPrefix("lumi_") || l.hasPrefix("lumi.") { return false }
         switch l {

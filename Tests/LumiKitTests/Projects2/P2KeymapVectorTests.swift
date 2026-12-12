@@ -25,6 +25,10 @@ struct P2KeymapVectorTests {
         for c in cases {
             let clients = (c["clients"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
             if !clients.isEmpty, !clients.contains("apple") { continue }
+            // Project-navigation cases (SPEC-NAVEGACAO-PROJETOS, `change: PNAV`) that
+            // still list apple in `changes_for` are report-only until Apple's N1–N5.
+            let changesFor = (c["changes_for"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
+            if c["change"]?.strOr("").str == "PNAV", changesFor.contains("apple") { continue }
             let id = c["id"]?.strOr("?").str ?? "?"
             let memory = MemoryProjectBackend(texts: [:], today: "2026-12-08")
             let vm = P2ViewModel(memory: memory, scope: "", config: P2Config())
