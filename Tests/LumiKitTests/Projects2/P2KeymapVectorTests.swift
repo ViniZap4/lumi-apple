@@ -28,7 +28,8 @@ struct P2KeymapVectorTests {
             // Project-navigation cases (SPEC-NAVEGACAO-PROJETOS, `change: PNAV`) that
             // still list apple in `changes_for` are report-only until Apple's N1–N5.
             let changesFor = (c["changes_for"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
-            if c["change"]?.strOr("").str == "PNAV", changesFor.contains("apple") { continue }
+            // The quiet note's keys (SPEC-QUADRO-VIVO §10.5, `change: NOTA`) likewise until Apple's M2.
+            if ["PNAV", "NOTA"].contains(c["change"]?.strOr("").str ?? ""), changesFor.contains("apple") { continue }
             let id = c["id"]?.strOr("?").str ?? "?"
             let memory = MemoryProjectBackend(texts: [:], today: "2026-12-08")
             let vm = P2ViewModel(memory: memory, scope: "", config: P2Config())
