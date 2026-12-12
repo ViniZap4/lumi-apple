@@ -24,6 +24,8 @@ struct KanbanCardDetail: View {
     @Environment(\.theme) private var theme
     @Environment(\.panelEditorConfig) private var editorConfig
     @Environment(\.panelNoteEditor) private var noteEditor
+    /// The board's link routing (a click in Reading follows, PANELREAD).
+    @Environment(\.markdownLinkAction) private var linkAction
 
     @State private var title = ""
     /// The description as the editor holds it (committed when the editor
@@ -291,16 +293,25 @@ struct KanbanCardDetail: View {
         if let target = model.linkedNote(cur) {
             linkedBody(target, on: on || row == .note(target))
         } else if editable {
-            PanelBodyEditorView(text: $body_, config: editorConfig, hooks: bodyHooks)
-                .frame(minHeight: 120)
-                .padding(.vertical, 4)
-                .modifier(IPBodyFocus(on: on))
-                .overlay(alignment: .topLeading) {
-                    if body_.isEmpty, !model.detailEditing {
-                        Text(L("board.cardpanel.no_description")).font(.system(size: LumiType.sm)).foregroundStyle(theme.ramp.ink3)
-                            .padding(.horizontal, 14).padding(.vertical, 10).allowsHitTesting(false)
-                    }
+            // Reading over the description's editor (PANELREAD): `e` / `i` /
+            // `Enter` on this row / a double-click edit, `Esc` reads again
+            let editing = model.detailBodyMode == .editing
+            // the editor has the text while it is open: Reading's is not built
+            let reading = editing ? (text: "", cut: 0) : PanelReading.text(body_, title: meta.title)
+            PanelReadingBody(editing: editing, text: reading.text, scale: 0.94,
+                             emptyText: L("board.cardpanel.no_description"),
+                             onLink: { [linkAction] url in linkAction.handle(url) },
+                             onToggleTask: model.canMoveCards ? { [model, cur] i in model.setCardTask(cur, i, .cycle) } : nil,
+                             onDoubleClick: { [model] spot in model.cardBodyDoubleClicked(spot, text: reading.text, cut: reading.cut) },
+                             onEnter: { [model] in model.editCardBody(caret: reading.cut) },
+                             onClick: { [model] in model.panelRowClicked(.body) }) {
+                if model.detailBodyMode == .editing {
+                    PanelBodyEditorView(text: $body_, config: editorConfig, hooks: bodyHooks)
                 }
+            }
+            .frame(minHeight: 120)
+            .padding(.vertical, 4)
+            .modifier(IPBodyFocus(on: on))
         } else {
             let tasks = model.panelTasks(cur)
             IPBody(segments: model.panelSegments(cur, tasks: tasks), tasks: tasks, today: today, focusedTask: Self.taskIndex(row),
@@ -318,25 +329,29 @@ struct KanbanCardDetail: View {
 
     private var bodyHooks: PanelEditorHooks {
         let model = model
-        return PanelEditorHooks(
-            focused: { model.panelRowClicked(.body); model.detailEditing = true },
-            blurred: { commitBody(); model.detailEditing = false },
-            leave: { commitBody(); model.leaveCardBody() },
+        var h = PanelEditorHooks(
+            focused: { model.panelRowClicked(.body); model.cardBodyFocused() },
+            blurred: { model.cardBodyBlurred(cur, body_) },
+            leave: { model.cardBodyLeave(cur, body_) },
             paneCommand: { cmd in
                 switch cmd {
                 case .panelToggle: commitBody(); model.closeDetail(); return true
-                case .move: commitBody(); model.leaveCardBody(); return true
+                case .move: model.cardBodyLeave(cur, body_); return true
                 default: return false
                 }
             },
             text: { _ in },
-            focusToken: model.detailEditRequest)
+            focusToken: model.detailEditRequest,
+            caretRequest: model.detailCaretRequest,
+            caret: { model.cardBodyCaret($0) })
+        h.active = model.detailBodyMode == .editing && model.detailEditing
+        return h
     }
 
     /// One `card.edit` of the description when the editor lets go.
     private func commitBody() {
-        guard editable, body_ != meta.body else { return }
-        model.setBody(cur, body_)
+        guard editable else { return }
+        model.commitCardBody(cur, body_)
     }
 
     /// A card that is only a link / embed: the panel shows that note —
@@ -356,9 +371,31 @@ struct KanbanCardDetail: View {
             }
             .padding(.horizontal, 12)
             if liveBody, let make = noteEditor, let path = linkedPath {
-                make.make(PanelNoteEditorRequest(path: path, hooks: linkedHooks(path), config: editorConfig))
-                    .id(path)
-                    .modifier(IPBodyFocus(on: false))
+                // Reading over the linked note's editor (PANELREAD)
+                let editing = model.detailBodyMode == .editing
+                let reading = editing ? (text: "", cut: 0) : PanelReading.text(P2BodyEdit.shown(linkedText), title: noteTitle(target, linkedPath))
+                PanelReadingBody(editing: editing, text: reading.text, scale: 0.94,
+                                 emptyText: L("nav.panel.empty"),
+                                 onLink: { [linkAction] url in linkAction.handle(url) },
+                                 onToggleTask: nil,
+                                 onDoubleClick: { [model] spot in model.cardBodyDoubleClicked(spot, text: reading.text, cut: reading.cut) },
+                                 onEnter: { [model] in model.editCardBody(caret: reading.cut) },
+                             onClick: { [model] in model.panelRowClicked(.body) }) {
+                    make.make(PanelNoteEditorRequest(path: path, hooks: linkedHooks(path), config: editorConfig,
+                                                     editing: model.detailBodyMode == .editing))
+                        .id(path)
+                }
+                .modifier(IPBodyFocus(on: false))
+                .onAppear { model.detailLinkedLive = true; model.detailLinkedLanding = PanelReading.landing(P2BodyEdit.shown(linkedText), title: noteTitle(target, linkedPath)) }
+                .onChange(of: linkedText) { _, t in
+                    // the landing only matters for the next entry: not per keystroke
+                    guard !editing else { return }
+                    model.detailLinkedLanding = PanelReading.landing(P2BodyEdit.shown(t), title: noteTitle(target, linkedPath))
+                }
+                .onChange(of: editing) { _, now in
+                    if !now { model.detailLinkedLanding = PanelReading.landing(P2BodyEdit.shown(linkedText), title: noteTitle(target, linkedPath)) }
+                }
+                .onDisappear { model.detailLinkedLive = false }
             } else {
                 ScrollView {
                     // the note's body (its `# Title` is the panel's title above)
@@ -376,8 +413,8 @@ struct KanbanCardDetail: View {
 
     private func linkedHooks(_ path: String) -> PanelEditorHooks {
         let model = model
-        return PanelEditorHooks(
-            focused: { model.detailEditing = true },
+        var h = PanelEditorHooks(
+            focused: { model.cardBodyFocused() },
             blurred: { model.detailEditing = false },
             leave: { model.leaveCardBody() },
             paneCommand: { cmd in
@@ -388,7 +425,11 @@ struct KanbanCardDetail: View {
                 }
             },
             text: { linkedText = $0 },
-            focusToken: model.detailEditRequest)
+            focusToken: model.detailEditRequest,
+            caretRequest: model.detailCaretRequest,
+            caret: { model.cardBodyCaret($0) })
+        h.active = model.detailBodyMode == .editing && model.detailEditing
+        return h
     }
 
     // MARK: - Activity (the card's stamps; a linked note's comments)

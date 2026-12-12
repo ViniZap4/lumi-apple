@@ -27,6 +27,9 @@ final class FakeSurface: EditorTextSurface {
     func setUserSelection(_ r: NSRange) { selection = r }
     private(set) var flashes: [[NSRange]] = []
     func flashYank(_ ranges: [NSRange]) { flashes.append(ranges) }
+    /// Live's folded comments section, as the text view reports it.
+    var readOnly: NSRange?
+    var readOnlyRange: NSRange? { readOnly }
 }
 
 /// A collaborative document double: records local ops, lets the test
@@ -86,6 +89,24 @@ struct VimControllerTests {
         #expect(surface.edits == doc.localOps.flatMap { $0 })
         #expect(surface.storage as String == "ello world!?")
         #expect(doc.text == c.buffer.text)
+    }
+
+    @Test("Live's folded comments section: dG from the top stops before it, on the surface and in the CRDT")
+    func readOnlyComments() {
+        let note = "Corpo.\nMais.\n\n## Comentários\n\n> [!comment] @ana · 2026-12-07 21:02 ^c1\n> Oi."
+        let doc = FakeDocument(note)
+        let c = VimController(document: doc)
+        c.bindDocument()
+        let surface = FakeSurface(doc.text)
+        let ns = note as NSString
+        let h = ns.range(of: "## Comentários").location
+        surface.readOnly = NSRange(location: h - 1, length: ns.length - (h - 1))
+        c.surface = surface
+        keys(c, "dG")
+        #expect(doc.text.hasSuffix("## Comentários\n\n> [!comment] @ana · 2026-12-07 21:02 ^c1\n> Oi."))
+        #expect(!doc.text.contains("Corpo."))
+        #expect(surface.storage as String == doc.text)
+        #expect(c.buffer.text == doc.text)
     }
 
     @Test("a remote edit keeps vim mode, the cursor (V14) and the visual anchor")

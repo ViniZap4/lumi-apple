@@ -56,7 +56,7 @@ final class MarkdownAttributedBuilder {
         let after: CGFloat
         switch block {
         case let .heading(level, inline) where !InlineRenderer.containsMath(inline):
-            after = style.headingSpacingAfter(level) + (level == 2 ? 0.4 * style.headingSize(2) + 1 : 0)
+            after = style.headingSpacingAfter(level) + (level == 2 && !style.compactHeadings ? 0.4 * style.headingSize(2) + 1 : 0)
         default:
             after = style.blockGap
         }
@@ -207,7 +207,7 @@ final class MarkdownAttributedBuilder {
             $0.headerLevel = level
             #endif
         }
-        if level == 2, !inComment {
+        if level == 2, !inComment, !style.compactHeadings {
             wrap(out, in: MarkdownDecoration(
                 kind: .headingRule, indent: ctx.indent, padding: 0.4 * size,
                 fill: MarkdownPalette.mix(palette.heading(2), palette.background, 0.35), stroke: palette.rule, labelColor: palette.rule
@@ -1182,7 +1182,14 @@ final class MarkdownAttributedBuilder {
 
     private func mutateParagraphStyle(_ s: NSMutableAttributedString, range: NSRange, _ change: (NSMutableParagraphStyle) -> Void) {
         guard range.length > 0 else { return }
-        let current = (s.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle) ?? .default
+        // The paragraph's own style, wherever it starts in the range: a
+        // list marker inserted in front carries none, and reading only the
+        // first character took `.default` and dropped the item's
+        // `headIndent` (wrapped lines fell back to column 0).
+        var current: NSParagraphStyle = .default
+        s.enumerateAttribute(.paragraphStyle, in: range, options: []) { value, _, stop in
+            if let p = value as? NSParagraphStyle { current = p; stop.pointee = true }
+        }
         let ps = (current.mutableCopy() as? NSMutableParagraphStyle) ?? NSMutableParagraphStyle()
         change(ps)
         s.addAttribute(.paragraphStyle, value: ps, range: range)

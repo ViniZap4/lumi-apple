@@ -297,7 +297,9 @@ extension KanbanBoardModel {
         case "z": detailChord = "z"
         case "Tab": detailFocused = false
         case "q": closeDetail()
-        case "e", "i": editCardBody()
+        case "e": editCardBody()
+        case "i": editCardBody(mode: cur == .body ? .insert : .normal)
+        case "a" where cur == .body: editCardBody(mode: .append)
         case "x", "Enter", "o":
             switch cur {
             case let .field(key)?:
@@ -331,20 +333,78 @@ extension KanbanBoardModel {
         return true
     }
 
-    /// `e` / `i` / `Enter` on the body: the keyboard goes into the card's
-    /// description editor.
-    public func editCardBody() {
+    /// `e` / `i` / `Enter` on the body / a double-click: Reading gives
+    /// way to the description's editor and the keyboard goes in
+    /// (PANELREAD): the caret at `caret` (UTF-16 in the editor's text),
+    /// else where it was last, else on the end of the first paragraph.
+    public func editCardBody(caret: Int? = nil, mode: PanelEntryMode = .normal) {
         guard isEditable else { flash(readOnlyNotice); return }
-        guard let vm = detailCard, linkedNote(vm) == nil else { return }
+        guard let vm = detailCard, linkedNote(vm) == nil || detailLinkedLive else { return }
         detailFocused = true
         if let i = panelRows(vm).firstIndex(of: .body) { detailRow = i }
+        if let caret {
+            detailCaretRequest = PanelCaretRequest(offset: caret, exact: true, mode: mode)
+        } else if detailBodyMode == .reading {
+            if let c = detailCaret {
+                detailCaretRequest = PanelCaretRequest(offset: c, exact: true, mode: mode)
+            } else if linkedNote(vm) == nil {
+                detailCaretRequest = PanelCaretRequest(offset: PanelReading.landing(vm.meta.body, title: vm.meta.title), exact: false, mode: mode)
+            } else {
+                detailCaretRequest = PanelCaretRequest(offset: detailLinkedLanding, exact: false, mode: mode)
+            }
+        } else {
+            detailCaretRequest = PanelCaretRequest(offset: nil, exact: true, mode: mode)
+        }
+        detailBodyMode = .editing
         detailEditing = true
         detailEditRequest += 1
     }
 
-    /// `Esc` in the editor's normal mode: the keyboard is back on the rows.
+    /// The description's editor took the keyboard (a click in it).
+    public func cardBodyFocused() {
+        if let vm = detailCard, let i = panelRows(vm).firstIndex(of: .body) { detailRow = i }
+        detailBodyMode = .editing
+        detailEditing = true
+        detailCaretRequest = nil
+    }
+
+    /// The editor reports its caret: the next `i` puts it back there.
+    public func cardBodyCaret(_ offset: Int) { detailCaret = max(0, offset) }
+
+    /// A double-click in the rendered description (`text` is what Reading
+    /// parsed, `cut` what it left off the editor's text).
+    public func cardBodyDoubleClicked(_ spot: PanelClickSpot, text: String, cut: Int) {
+        editCardBody(caret: PanelReading.offset(of: spot, in: text) + cut)
+    }
+
+    /// `Esc` in the editor's normal mode: Reading again, the keyboard is
+    /// back on the rows (the body row).
+    /// The description editor lets go: one `card.edit` when its text
+    /// differs from the card's (a no-op otherwise).
+    @discardableResult
+    public func commitCardBody(_ vm: CardVM, _ body: String) -> Bool {
+        guard isEditable, body != vm.meta.body else { return false }
+        return setBody(vm, body)
+    }
+
+    /// The editor's `Esc` / `Ctrl-w` move: commit, then Reading.
+    public func cardBodyLeave(_ vm: CardVM, _ body: String) {
+        commitCardBody(vm, body)
+        leaveCardBody()
+    }
+
+    /// The editor lost the keyboard. After a leave (Reading already) the
+    /// unmount's blur writes nothing: one `Esc` is one `card.edit`; a
+    /// click elsewhere while editing commits.
+    public func cardBodyBlurred(_ vm: CardVM, _ body: String) {
+        if detailBodyMode == .editing { commitCardBody(vm, body) }
+        detailEditing = false
+    }
+
     public func leaveCardBody() {
         detailEditing = false
+        detailBodyMode = .reading
+        detailCaretRequest = nil
         detailFocused = detailKey != nil
         if let vm = detailCard, let i = panelRows(vm).firstIndex(of: .body) { detailRow = i }
     }

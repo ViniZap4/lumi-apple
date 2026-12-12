@@ -108,3 +108,23 @@ public struct MarkdownChangeFlash: Equatable, Sendable {
         self.lines = lines
     }
 }
+
+/// A double-click in a rendered note (the panel body, PANELREAD): where
+/// it landed, for the host to open the editor with its caret there. nil =
+/// the usual word selection.
+public struct MarkdownDoubleClick {
+    public let handle: @MainActor (PanelClickSpot) -> Void
+    /// A single click anywhere (a link still follows, a checkbox cycles).
+    public let click: (@MainActor () -> Void)?
+    public init(handle: @escaping @MainActor (PanelClickSpot) -> Void, click: (@MainActor () -> Void)? = nil) {
+        self.handle = handle
+        self.click = click
+    }
+}
+
+public extension EnvironmentValues {
+    @Entry var markdownDoubleClick: MarkdownDoubleClick? = nil
+    /// The reader takes the editor's 12 pt insets (a panel body) instead
+    /// of the reading column's gutter.
+    @Entry var markdownReaderCompactInsets = false
+}

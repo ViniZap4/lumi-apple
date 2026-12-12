@@ -130,6 +130,18 @@ public final class KanbanBoardModel {
     /// The card's description editor has the keyboard (§11: the body is
     /// the live editor; `Esc` in normal mode hands it back).
     public var detailEditing = false
+    /// What the description shows (PANELREAD): rendered until `e` / `i` /
+    /// `Enter` on the body row / a double-click; `Esc` reads again.
+    public internal(set) var detailBodyMode: PanelBodyMode = .reading
+    /// Where the description's editor puts its caret (and the vim mode it
+    /// enters) when it next takes the keyboard; nil = as it is.
+    public internal(set) var detailCaretRequest: PanelCaretRequest?
+    /// The description editor's last caret (the open card, this session).
+    @ObservationIgnored var detailCaret: Int?
+    /// The panel can mount a link-only card's note editor (set by the view).
+    public var detailLinkedLive = false
+    /// The landing caret in that note's editor (set by the view).
+    @ObservationIgnored public var detailLinkedLanding: Int?
     /// A half-typed panel chord (`z` of `z a`).
     @ObservationIgnored var detailChord: String?
     /// The book's notes (the supporting-notes picker; never read here).
@@ -716,7 +728,10 @@ public final class KanbanBoardModel {
 
     public func openDetail(_ vm: CardVM, focus: Bool = true) {
         focusKey = vm.id
-        if detailKey != vm.id { detailRow = 0; detailAsk = nil; detailEditing = false }
+        if detailKey != vm.id {
+            detailRow = 0; detailAsk = nil; detailEditing = false
+            detailBodyMode = .reading; detailCaretRequest = nil; detailCaret = nil
+        }
         detailFocused = focus
         detailKey = vm.id
         detailAnchor = doc.anchor(vm.card.start)
@@ -725,6 +740,9 @@ public final class KanbanBoardModel {
     public func closeDetail() {
         detailFocused = false
         detailEditing = false
+        detailBodyMode = .reading
+        detailCaretRequest = nil
+        detailCaret = nil
         detailAsk = nil
         detailKey = nil
         detailAnchor = nil
@@ -1024,6 +1042,8 @@ public final class KanbanBoardModel {
         }
         if detailKey != nil, e.key == "Escape", pickerKey == nil {
             if detailAsk != nil { detailAsk = nil; return true }
+            // the description's editor shows: Reading first (PANELREAD)
+            if detailBodyMode == .editing { leaveCardBody(); return true }
             closeDetail()
             return true
         }

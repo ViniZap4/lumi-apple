@@ -65,15 +65,26 @@ public struct PanelEditorHooks {
     public var text: (String) -> Void
     /// Bumped by the panel to move the keyboard into the editor.
     public var focusToken: Int
+    /// Where the caret goes, and the vim mode the editor enters, as the
+    /// keyboard moves in (PANELREAD); nil: as it is.
+    public var caretRequest: PanelCaretRequest?
+    /// The editor's caret as it lets the keyboard go (UTF-16).
+    public var caret: ((Int) -> Void)?
+    /// The editor shows and wants the keyboard (false: hidden under the
+    /// panel's Reading, PANELREAD): only then does a mount take the keys.
+    public var active = true
 
     public init(focused: @escaping () -> Void, blurred: @escaping () -> Void, leave: @escaping () -> Void,
-                paneCommand: @escaping (PaneCommand) -> Bool, text: @escaping (String) -> Void, focusToken: Int) {
+                paneCommand: @escaping (PaneCommand) -> Bool, text: @escaping (String) -> Void, focusToken: Int,
+                caretRequest: PanelCaretRequest? = nil, caret: ((Int) -> Void)? = nil) {
         self.focused = focused
         self.blurred = blurred
         self.leave = leave
         self.paneCommand = paneCommand
         self.text = text
         self.focusToken = focusToken
+        self.caretRequest = caretRequest
+        self.caret = caret
     }
 }
 
@@ -82,6 +93,17 @@ public struct PanelNoteEditorRequest {
     public let path: String
     public let hooks: PanelEditorHooks
     public let config: PanelEditorConfig
+    /// The editor shows (false: the panel reads, PANELREAD). The host
+    /// keeps the note's document bound either way (its text feeds the
+    /// panel's Reading) and mounts the editor only while this is true.
+    public var editing = true
+
+    public init(path: String, hooks: PanelEditorHooks, config: PanelEditorConfig, editing: Bool = true) {
+        self.path = path
+        self.hooks = hooks
+        self.config = config
+        self.editing = editing
+    }
 }
 
 public struct PanelNoteEditorFactory {
@@ -131,11 +153,11 @@ public struct PanelBodyEditorView: View {
             }
             .onChange(of: hooks.focusToken) { _, _ in
                 box.controller.map { Self.wire($0, hooks: hooks) }
-                box.controller?.focusTextView()
+                Self.enter(box.controller, request: hooks.caretRequest)
             }
             .onAppear {
                 // the panel opened with the keyboard meant for the body
-                if hooks.focusToken > 0 { DispatchQueue.main.async { box.controller?.focusTextView() } }
+                if hooks.focusToken > 0, hooks.active { DispatchQueue.main.async { Self.enter(box.controller, request: hooks.caretRequest) } }
             }
     }
 
@@ -174,17 +196,46 @@ public struct PanelBodyEditorView: View {
     static func wire(_ c: VimController, hooks: PanelEditorHooks) {
         c.shouldAutoFocus = { false }
         c.onFocus = hooks.focused
-        c.onBlur = hooks.blurred
-        c.onIdleEscape = {
+        c.onBlur = { [weak c] in
+            if let c { hooks.caret?(c.cursorUTF16Offset) }
+            hooks.blurred()
+        }
+        c.onIdleEscape = { [weak c] in
+            if let c { hooks.caret?(c.cursorUTF16Offset) }
             hooks.leave()
             resignEditor()
             return true
         }
-        c.onPaneCommand = { cmd in
+        c.onPaneCommand = { [weak c] cmd in
+            if case .move = cmd, let c { hooks.caret?(c.cursorUTF16Offset) }
             let handled = hooks.paneCommand(cmd)
             if handled, case .move = cmd { resignEditor() }
             return handled
         }
+    }
+
+    /// The keyboard goes into the editor, the caret where the panel asks
+    /// (a double-click or the remembered caret exactly; else the landing
+    /// character: vim Normal on it, vim off just after it), then `i` / `a`
+    /// for an Insert entry (SPEC-QUADRO-VIVO §11 "Reading first").
+    @MainActor
+    static func enter(_ c: VimController?, request: PanelCaretRequest?) {
+        guard let c else { return }
+        if let r = request {
+            if let at = r.offset {
+                let target = c.vimEnabled || r.exact ? at : at + 1
+                c.revealUTF16Offset(target)
+                if !c.vimEnabled { c.surface?.showSelection(NSRange(location: c.cursorUTF16Offset, length: 0), scroll: true) }
+            }
+            if c.vimEnabled, c.status.mode == .normal {
+                switch r.mode {
+                case .insert: c.send(.character("i"))
+                case .append: c.send(.character("a"))
+                case .normal: break
+                }
+            }
+        }
+        c.focusTextView()
     }
 
     /// The keyboard leaves the text view (the shell routes keys again).

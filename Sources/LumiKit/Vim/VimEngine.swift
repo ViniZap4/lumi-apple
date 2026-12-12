@@ -271,11 +271,19 @@ public enum VimEngine {
     // MARK: Edit primitive
 
     /// Replace `[from, to)` with `s`, logging a ranged edit and moving
-    /// marks (and tracked offsets) through it.
-    static func edit(_ from: Int, _ to: Int, _ s: String, _ st: inout VimState, _ b: inout TextBuffer) {
+    /// marks (and tracked offsets) through it. The read-only range (Live's
+    /// folded comments) clamps it first: marks move by what really
+    /// changed, and a refused edit (false) moves nothing.
+    @discardableResult
+    static func edit(_ from: Int, _ to: Int, _ s: String, _ st: inout VimState, _ b: inout TextBuffer) -> Bool {
         let from = max(0, min(from, b.text.count))
-        let to = max(from, min(to, b.text.count))
-        guard from < to || !s.isEmpty else { return }
+        var to = max(from, min(to, b.text.count))
+        guard from < to || !s.isEmpty else { return false }
+        if b.readOnly != nil {
+            guard let end = b.allowedEnd(from: from, to: to) else { return false }
+            to = end
+            guard from < to || !s.isEmpty else { return false }
+        }
         var removedHasNewline = false
         if !st.trackedOffsets.isEmpty, to > from {
             let lo = b.text.index(b.text.startIndex, offsetBy: from)
@@ -303,11 +311,37 @@ public enum VimEngine {
                 return adj(m)
             }
         }
+        return true
     }
 
     /// Apply many sequential UTF-16 edits at once (`:s` over a range):
     /// one pass, each match its own ranged edit.
-    static func applyBulk(_ edits: [TextEdit], _ st: inout VimState, _ b: inout TextBuffer) {
+    static func applyBulk(_ edits0: [TextEdit], _ st: inout VimState, _ b: inout TextBuffer) {
+        var edits = edits0
+        // the read-only range (Live's folded comments): a match inside it
+        // is left alone, one reaching into it stops before it; the later
+        // edits shift by what a dropped one would have changed
+        if var ro = b.readOnly {
+            var kept: [TextEdit] = []
+            var shift = 0
+            for e0 in edits0 {
+                var e = e0
+                e.location += shift
+                guard let len = TextBuffer.guarded(location: e.location, length: e.length, readOnly: ro),
+                      len > 0 || !e.replacement.isEmpty else {
+                    shift -= e0.replacement.utf16.count - e0.length
+                    continue
+                }
+                if len != e.length {
+                    shift += e.length - len
+                    e.length = len
+                }
+                if e.location + e.length <= ro.location { ro.location += e.replacement.utf16.count - e.length }
+                kept.append(e)
+            }
+            b.readOnly = ro
+            edits = kept
+        }
         guard !edits.isEmpty else { return }
         let old = b.text
         let ns = NSMutableString(string: old)
@@ -675,6 +709,9 @@ public enum VimEngine {
         _ b: inout TextBuffer,
         forceNumbered: Bool = false
     ) {
+        // a change stops before the read-only range (Live's folded
+        // comments): the register holds what really goes
+        guard let region = op == .yank || op == .reindent ? region : clampToEditable(region, doc: doc, b) else { return }
         let (text, kind) = regionText(region, doc: doc)
         let cursor = b.cursor
         func markSpan() {
@@ -750,6 +787,34 @@ public enum VimEngine {
         }
     }
 
+    /// The last line an operator may reach with a read-only range in the
+    /// buffer: the line it starts in when it starts at that line's end
+    /// (the `\n` before a tail section) or mid-line, the line before when
+    /// it starts at a line's start. nil: no range.
+    static func lastEditableLine(doc: Doc, _ b: TextBuffer) -> Int? {
+        guard let lim = b.readOnlyStart else { return nil }
+        let l = doc.line(of: min(lim, doc.count))
+        if lim == doc.lineEnd(l) { return l }
+        return lim == doc.lineStart(l) ? l - 1 : l
+    }
+
+    /// `region` cut to end before the read-only range; nil when nothing of
+    /// it is editable.
+    static func clampToEditable(_ region: Region, doc: Doc, _ b: TextBuffer) -> Region? {
+        guard let lim = b.readOnlyStart, let last = lastEditableLine(doc: doc, b) else { return region }
+        switch region {
+        case let .chars(f, t):
+            if f >= lim, t > f { return nil }
+            return .chars(f, min(t, max(f, lim)))
+        case let .lines(a, z):
+            return a > last ? nil : .lines(a, min(z, last))
+        case var .block(r):
+            guard r.firstLine <= last else { return nil }
+            r.lastLine = min(r.lastLine, last)
+            return .block(r)
+        }
+    }
+
     static func lineSpan(_ region: Region, doc: Doc) -> (Int, Int) {
         switch region {
         case let .chars(f, t): return (doc.line(of: f), doc.line(of: max(f, t - 1)))
@@ -765,7 +830,18 @@ public enum VimEngine {
             b.cursor = f
         case let .lines(a, z):
             var target: Int
-            if z < doc.lastLine {
+            // the last line before a tail read-only range (it starts at
+            // that line's `\n`): deleted as the buffer's last line
+            let tail = b.readOnlyStart == doc.lineEnd(z) && z < doc.lastLine
+            if tail {
+                if a > 0 {
+                    edit(doc.lineEnd(a - 1), doc.lineEnd(z), "", &st, &b)
+                    target = a - 1
+                } else {
+                    edit(0, doc.lineEnd(z), "", &st, &b)
+                    target = 0
+                }
+            } else if z < doc.lastLine {
                 edit(doc.lineStart(a), doc.lineStart(z + 1), "", &st, &b)
                 target = a
             } else if a > 0 {
@@ -924,13 +1000,17 @@ public enum VimEngine {
         let doc = Doc(b.text)
         let cursor = min(b.cursor, doc.count)
         let line = doc.line(of: cursor)
+        let history = st.history
         pushUndo(&st, b)
+        // a put the read-only range refuses changes nothing: no undo step,
+        // no marks, the cursor stays
+        func refused() { st.history = history }
         switch reg.kind {
         case .characterwise:
             let text = String(repeating: reg.text, count: max(1, count))
             var at = cursor
             if after, !doc.isEmptyLine(line) { at = min(cursor + 1, doc.lineEnd(line)) }
-            edit(at, at, text, &st, &b)
+            guard edit(at, at, text, &st, &b) else { return refused() }
             st.marks["["] = at
             st.marks["]"] = at + text.count - 1
             if cursorAfter { b.cursor = at + text.count }
@@ -942,17 +1022,21 @@ public enum VimEngine {
             body = String(repeating: body, count: max(1, count))
             let start: Int
             if after {
-                if line == doc.lastLine {
-                    edit(doc.count, doc.count, "\n" + body.dropLast(), &st, &b)
-                    start = doc.count + 1
+                // below the last line, or the last line before a tail
+                // read-only range (its `\n` is the range's first character):
+                // a line break and the lines at this line's end
+                if line == doc.lastLine || b.readOnlyStart == doc.lineEnd(line) {
+                    let at = doc.lineEnd(line)
+                    guard edit(at, at, "\n" + body.dropLast(), &st, &b) else { return refused() }
+                    start = at + 1
                 } else {
                     let at = doc.lineStart(line + 1)
-                    edit(at, at, body, &st, &b)
+                    guard edit(at, at, body, &st, &b) else { return refused() }
                     start = at
                 }
             } else {
                 let at = doc.lineStart(line)
-                edit(at, at, body, &st, &b)
+                guard edit(at, at, body, &st, &b) else { return refused() }
                 start = at
             }
             let nd = Doc(b.text)

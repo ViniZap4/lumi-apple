@@ -30,6 +30,9 @@ public struct MarkdownRenderStyle: Hashable, Sendable {
     public var statuses: [TaskStatus]?
     /// Internal link kind icons (SPEC-CORES-TIPOS §8); nil = none.
     public var linkKinds: MarkdownLinkKinds?
+    /// Compact headings (the issue / card panel's Reading, PANELREAD):
+    /// close to the body size, no H2 rule, as the web panel.
+    public var compactHeadings = false
 
     public init(theme: ThemeTokens, scale: Double = 1.0, fontFamily: MarkdownFontFamily = .system, tasksInteractive: Bool = false,
                 hrStyle: MarkdownHrStyle = .line, statuses: [TaskStatus]? = nil, linkKinds: MarkdownLinkKinds? = nil) {
@@ -107,7 +110,21 @@ public struct MarkdownRenderStyle: Hashable, Sendable {
     /// Legacy absolute sizes (attachment estimates, KaTeX headings).
     static func headingBaseSize(_ level: Int) -> CGFloat { 17 * headingRatio(level) }
 
-    func headingSize(_ level: Int) -> CGFloat { Self.headingRatio(level) * em }
+    func headingSize(_ level: Int) -> CGFloat {
+        (compactHeadings ? Self.compactHeadingRatio(level) : Self.headingRatio(level)) * em
+    }
+
+    /// The panel's heading ratios (the web panel's `h1 1.3em` … ).
+    static func compactHeadingRatio(_ level: Int) -> CGFloat {
+        switch level {
+        case 1: return 1.3
+        case 2: return 1.15
+        case 3: return 1.05
+        case 4: return 1.0
+        case 5: return 0.86
+        default: return 0.8
+        }
+    }
 
     /// Space above a heading, in its own em (`h1 1.5em` …), minus the
     /// rhythm the previous block already leaves (TextKit adds spacing,

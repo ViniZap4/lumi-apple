@@ -19,9 +19,10 @@ struct P2PanelSections: View {
     @Environment(\.issuePropsPlacement) private var placement
     @State private var width: CGFloat = 0
 
-    /// The body is the note's live editor (a host provides it and the
-    /// person can write); else the rendered body with tasks as rows.
-    private var live: Bool { noteEditor != nil && model.canWrite && model.panelPath != nil }
+    /// The body is the note (a host provides its editor): Reading first,
+    /// the live editor on an entry for people who can write (PANELREAD);
+    /// else the rendered body with tasks as rows.
+    private var live: Bool { noteEditor != nil && model.panelPath != nil }
 
     /// Lateral: the open grid in a right rail (full screen only, §11.1).
     private var railOn: Bool {
@@ -185,17 +186,33 @@ struct P2PanelSections: View {
     private func liveBody(_ cur: P2PanelRow?) -> some View {
         if let make = noteEditor, let path = model.panelPath {
             let on = cur == .body && !model.panelEditing
-            make.make(PanelNoteEditorRequest(path: path, hooks: hooks(path), config: editorConfig))
-                .id(path)
-                .padding(.vertical, 4)
-                .modifier(IPBodyFocus(on: on))
-                .lumiHintTarget("\(prefix).body", action: { [model] in model.beginBodyEdit() })
+            // Reading over the note's editor (PANELREAD): `i` / `e` /
+            // `Enter` on this row / a double-click edit, `Esc` reads again
+            let editing = model.panelBodyMode == .editing
+            // the editor has the text while it is open: Reading's is not built
+            PanelReadingBody(editing: editing, text: editing ? "" : model.panelReading.text,
+                             scale: model.panelZoomed ? 1.0 : 0.94, emptyText: L("nav.panel.empty"),
+                             onLink: { [model] url in model.panelReadingLink(url) },
+                             onToggleTask: model.canWrite ? { [model] i in model.panelReadingTask(i) } : nil,
+                             onDoubleClick: { [model] spot in model.panelReadingDoubleClicked(spot) },
+                             onEnter: { [model] in model.beginBodyEdit(caret: model.panelReading.cut) },
+                             onClick: { [model] in model.panelRowClicked(.body) }) {
+                // read-only: Reading alone (the panel's text is the note's)
+                if model.canWrite {
+                    make.make(PanelNoteEditorRequest(path: path, hooks: hooks(path), config: editorConfig,
+                                                     editing: model.panelBodyMode == .editing))
+                        .id(path)
+                }
+            }
+            .padding(.vertical, 4)
+            .modifier(IPBodyFocus(on: on))
+            .lumiHintTarget("\(prefix).body", action: { [model] in model.beginBodyEdit() })
         }
     }
 
     private func hooks(_ path: String) -> PanelEditorHooks {
         let model = model
-        return PanelEditorHooks(
+        var h = PanelEditorHooks(
             focused: { model.bodyEditorFocused() },
             blurred: { model.bodyEditorBlurred() },
             leave: { model.leaveBodyEditor() },
@@ -208,7 +225,11 @@ struct P2PanelSections: View {
                 }
             },
             text: { model.panelNoteChanged($0, path: path) },
-            focusToken: model.panelEditorFocus)
+            focusToken: model.panelEditorFocus,
+            caretRequest: model.panelCaretRequest,
+            caret: { model.bodyEditorCaret($0) })
+        h.active = model.panelBodyMode == .editing && model.panelEditing
+        return h
     }
 
     @ViewBuilder
@@ -216,7 +237,7 @@ struct P2PanelSections: View {
         if model.bodyDraft != nil {
             P2BodyEditor(model: model)
         } else {
-            IPBody(segments: model.panelInfo.segments, tasks: model.panelInfo.tasks, today: model.panelToday,
+            IPBody(segments: Self.dedupTitle(model.panelInfo.segments, title: model.panelTitle), tasks: model.panelInfo.tasks, today: model.panelToday,
                    focusedTask: Self.taskIndex(cur), editable: model.canWrite, hintPrefix: prefix,
                    emptyText: model.panelBody.isEmpty && model.panelText.isEmpty ? " " : L("nav.panel.empty"),
                    cycle: { [model] i in model.panelRowClicked(.task(i)); model.runPanelTask(i, .cycle) },
@@ -225,6 +246,19 @@ struct P2PanelSections: View {
                 .environment(\.markdownScale, model.panelZoomed ? 1.0 : 0.94)
                 .padding(.top, 12)
         }
+    }
+}
+
+extension P2PanelSections {
+    /// The rendered body leaves out a leading `# H1` equal to the title:
+    /// the panel's own title says it (PANELREAD; the file never changes).
+    static func dedupTitle(_ segments: [PanelBodySegment], title: String) -> [PanelBodySegment] {
+        guard case let .prose(first)? = segments.first else { return segments }
+        let r = PanelReading.text(first, title: title)
+        guard r.cut > 0 else { return segments }
+        var out = segments
+        if r.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { out.removeFirst() } else { out[0] = .prose(r.text) }
+        return out
     }
 }
 

@@ -86,6 +86,9 @@ extension P2ViewModel {
         panelZoomed = false
         bodyDraft = nil
         panelEditing = false
+        panelBodyMode = .reading
+        panelCaretRequest = nil
+        panelCaret = nil
         panelOpen = false
         panelFocused = false
         panelPath = nil
@@ -207,6 +210,9 @@ extension P2ViewModel {
         guard path != panelPath else { return }
         panelPath = path
         panelEditing = false
+        panelBodyMode = .reading
+        panelCaretRequest = nil
+        panelCaret = nil
         panelMeta = nil
         propEdit = nil
         panelBody = ""
@@ -274,16 +280,34 @@ extension P2ViewModel {
     /// The editable part of the panel's note (comments excluded).
     public var panelEditableBody: String { P2BodyEdit.editable(panelBody, comments: panelInfo.comments, heading: commentsHeading) }
 
-    /// `e` / `i` / the pencil in the panel: the body becomes an editor.
-    /// With the live body (§11) the keyboard goes into the note's own
-    /// editor; without it (no editor host, tests) the draft editor opens.
-    public func beginBodyEdit() {
+    /// `e` / `Enter` / `i` / `a` on the body row, the pencil, a
+    /// double-click: the body becomes an editor. With the live body (§11)
+    /// Reading gives way to the note's own editor and the keyboard goes in
+    /// (PANELREAD): the caret at `caret` (a double-click, UTF-16 in the
+    /// editor's text), else where the editor last had it, else on the
+    /// landing character (`PanelReading.landing`); `entry` is the vim mode
+    /// it enters in. Without it (no editor host, tests) the draft editor
+    /// opens.
+    public func beginBodyEdit(caret: Int? = nil, entry: PanelEntryMode = .normal) {
         guard panelPath != nil else { return }
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
         if conversation.composing { conversation.leaveComposer() }
         if panelLiveBody {
             panelFocused = true
             if let i = panelRows.firstIndex(of: .body) { panelField = i }
+            if let caret {
+                panelCaretRequest = PanelCaretRequest(offset: caret, exact: true, mode: entry)
+            } else if panelBodyMode == .reading {
+                if let c = panelCaret {
+                    panelCaretRequest = PanelCaretRequest(offset: c, exact: true, mode: entry)
+                } else {
+                    panelCaretRequest = PanelCaretRequest(offset: PanelReading.landing(panelShownText, title: panelTitle), exact: false, mode: entry)
+                }
+            } else {
+                // already open: the caret stays
+                panelCaretRequest = PanelCaretRequest(offset: nil, exact: true, mode: entry)
+            }
+            panelBodyMode = .editing
             panelEditing = true
             panelEditorFocus += 1
             return
@@ -298,7 +322,70 @@ extension P2ViewModel {
     public func bodyEditorFocused() {
         panelFocused = true
         if let i = panelRows.firstIndex(of: .body) { panelField = i }
+        panelBodyMode = .editing
         panelEditing = true
+        panelCaretRequest = nil
+    }
+
+    /// The editor reports its caret (leaving, losing the keyboard): the
+    /// next `i` puts it back there.
+    public func bodyEditorCaret(_ offset: Int) {
+        guard panelPath != nil else { return }
+        panelCaret = max(0, offset)
+    }
+
+    /// `panel.body.read`: back to Reading, the panel cursor on the body
+    /// row, the panel keeping the keyboard.
+    public func readPanelBody() {
+        panelEditing = false
+        panelBodyMode = .reading
+        panelCaretRequest = nil
+        panelFocused = panelOpen
+        if let i = panelRows.firstIndex(of: .body) { panelField = i }
+    }
+
+    /// The note's editable window, as the editor holds it.
+    public var panelShownText: String { panelReadingMemo().shown }
+
+    /// The issue's title (the panel header's).
+    public var panelTitle: String { panelRow?.title ?? "" }
+
+    /// What the panel's Reading renders (PANELREAD): the editable window
+    /// without a leading `# H1` equal to the title; `cut` maps a Reading
+    /// offset back into the editor's text.
+    public var panelReading: (text: String, cut: Int) { panelReadingMemo().reading }
+
+    /// The window and Reading's text, worked out once per note text and
+    /// title (a keystroke in the editor changes the text; the view reads
+    /// these on every render).
+    func panelReadingMemo() -> PanelReadingMemo {
+        let text = panelText, title = panelTitle
+        if let m = panelReadingCache, m.source == text, m.title == title { return m }
+        let shown = P2BodyEdit.shown(text)
+        let m = PanelReadingMemo(source: text, title: title, shown: shown, reading: PanelReading.text(shown, title: title))
+        panelReadingCache = m
+        return m
+    }
+
+    /// A double-click in Reading: the editor opens with its caret there.
+    public func panelReadingDoubleClicked(_ spot: PanelClickSpot) {
+        let r = panelReading
+        beginBodyEdit(caret: PanelReading.offset(of: spot, in: r.text) + r.cut)
+    }
+
+    /// A link clicked in Reading: it follows, Reading stays (PANELREAD).
+    @discardableResult
+    public func panelReadingLink(_ url: URL) -> Bool {
+        if let i = panelRows.firstIndex(of: .body) { panelField = i }
+        return onLink?(url, panelPath ?? "") ?? false
+    }
+
+    /// A checkbox clicked in Reading (the N-th task Reading shows): the
+    /// note's task op, Reading stays (PANELREAD).
+    public func panelReadingTask(_ index: Int) {
+        let lo = P2BodyEdit.window(panelBody).lowerBound
+        let before = MarkdownTasks.markers(in: panelBody).filter { $0 < lo }.count
+        togglePanelTask(before + index)
     }
 
     /// The editor gave the keyboard up (a click elsewhere): the panel's
@@ -308,10 +395,8 @@ extension P2ViewModel {
     /// `Esc` in the editor's normal mode, `Ctrl-w` + a direction, a click
     /// outside: the keyboard is back on the panel's rows, on the body.
     public func leaveBodyEditor() {
-        guard panelEditing else { return }
-        panelEditing = false
-        panelFocused = panelOpen
-        if let i = panelRows.firstIndex(of: .body) { panelField = i }
+        guard panelEditing || panelBodyMode == .editing else { return }
+        readPanelBody()
     }
 
     /// The note changed under the live editor (this user or a peer): the
@@ -354,4 +439,12 @@ extension P2ViewModel {
             }
         }
     }
+}
+
+/// `P2ViewModel.panelReadingMemo()`'s cache.
+struct PanelReadingMemo {
+    var source: String
+    var title: String
+    var shown: String
+    var reading: (text: String, cut: Int)
 }

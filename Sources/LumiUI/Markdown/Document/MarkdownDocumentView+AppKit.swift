@@ -79,12 +79,18 @@ final class MarkdownDocumentNSTextView: NSTextView {
     override func mouseDown(with event: NSEvent) {
         onInteraction?()
         owner?.tableHost.end()
+        if event.clickCount == 1 { owner?.doubleClick?.click?() }
         let point = convert(event.locationInWindow, from: nil)
         if event.clickCount == 1, let hit = linkHit(at: point), let url = hit.value as? URL,
            url.scheme?.hasPrefix("lumi-") == true, onInternalLink?(url, hit.range.location) == true {
             return
         }
         if event.clickCount == 1, trackLinkDrag(event, at: point) { return }
+        // the panel body: a double-click opens the editor there (PANELREAD)
+        if event.clickCount == 2, let owner, let dc = owner.doubleClick, let spot = owner.doubleClickSpot(at: point) {
+            dc.handle(spot)
+            return
+        }
         super.mouseDown(with: event)
     }
 
@@ -156,8 +162,15 @@ final class MarkdownDocumentNSTextView: NSTextView {
         onLayout?()
     }
 
+    /// The editor's own 12 pt insets (a panel body, PANELREAD) instead of
+    /// the reading column's gutter.
+    var compactInsets = false {
+        didSet { if oldValue != compactInsets { updateInsets() } }
+    }
+
     func updateInsets() {
-        let inset = NSSize(width: markdownHorizontalInset(viewWidth: bounds.width, readingWidth: readingWidth), height: 34)
+        let inset = compactInsets ? NSSize(width: 12, height: 12)
+            : NSSize(width: markdownHorizontalInset(viewWidth: bounds.width, readingWidth: readingWidth), height: 34)
         if textContainerInset != inset { textContainerInset = inset }
     }
 
@@ -308,6 +321,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     var linkDrag: MarkdownLinkDrag?
     /// Ambiguous-link notices (CONTRACT links §1).
     var linkNotice: MarkdownLinkNotice?
+    /// A double-click opens the host's editor there (nil: word selection).
+    var doubleClick: MarkdownDoubleClick?
     private var vaultRoot: URL?
     private(set) var style: MarkdownRenderStyle?
     private weak var attachedSink: NSScrollView?
@@ -674,6 +689,42 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         apply(update, to: storage)
     }
 
+    /// The spot a double-click edits, or nil on a link or a task's
+    /// checkbox (a `lumi-task` link): those keep their own click, and the
+    /// second click of a fast double-click there never opens the editor.
+    func doubleClickSpot(at point: CGPoint) -> PanelClickSpot? {
+        guard textView.linkHit(at: point) == nil else { return nil }
+        return clickSpot(at: point)
+    }
+
+    /// Where a click landed, as the source sees it: the top-level block's
+    /// lines and the word under the pointer (with its earlier occurrences
+    /// in that block).
+    func clickSpot(at point: CGPoint) -> PanelClickSpot? {
+        guard let storage = textView.textStorage, storage.length > 0, let doc = renderedDocument else { return nil }
+        let i = min(max(0, textView.characterIndexForInsertion(at: point)), storage.length - 1)
+        guard let block = renderer.blockIndex(atCharacter: i), doc.sourceLines.indices.contains(block),
+              let start = renderer.characterOffset(ofBlock: block) else { return nil }
+        let ns = storage.string as NSString
+        let wr = textView.selectionRange(forProposedRange: NSRange(location: i, length: 0), granularity: .selectByWord)
+        var word = wr.length > 0 && NSMaxRange(wr) <= ns.length ? ns.substring(with: wr) : ""
+        word = word.trimmingCharacters(in: .whitespacesAndNewlines)
+        if word.unicodeScalars.allSatisfy({ !CharacterSet.alphanumerics.contains($0) }) { word = "" }
+        var occurrence = 0
+        if !word.isEmpty, wr.location > start {
+            var from = start
+            while from < wr.location {
+                let r = ns.range(of: word, options: [], range: NSRange(location: from, length: wr.location - from))
+                guard r.location != NSNotFound else { break }
+                occurrence += 1
+                from = NSMaxRange(r)
+            }
+        }
+        let end = block + 1 < doc.sourceLines.count ? doc.sourceLines[block + 1] : nil
+        let inWord = word.isEmpty ? 0 : max(0, i - wr.location)
+        return PanelClickSpot(line: doc.sourceLines[block], endLine: end, word: word, occurrence: occurrence, inWord: inWord)
+    }
+
     private func applyChrome(_ style: MarkdownRenderStyle) {
         // Link colour / underline come from the runs (prose tokens:
         // primary text, 38% underline, dotted for vault links).
@@ -880,6 +931,8 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownHeadingLink) private var headingLink
     @Environment(\.markdownTransclusionBudget) private var transclusionBudget
     @Environment(\.markdownTaskStatus) private var taskStatus
+    @Environment(\.markdownDoubleClick) private var doubleClick
+    @Environment(\.markdownReaderCompactInsets) private var compactInsets
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
 
@@ -900,6 +953,8 @@ struct MarkdownDocumentView: NSViewRepresentable {
 
     private func push(to controller: MarkdownDocumentController) {
         controller.linkNotice = linkNotice
+        controller.doubleClick = doubleClick
+        controller.textView.compactInsets = compactInsets
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,

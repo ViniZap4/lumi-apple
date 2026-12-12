@@ -259,6 +259,42 @@ struct MarkdownTextKitLayoutTests {
         #expect(tv.linkHit(at: CGPoint(x: 5, y: center.y + 400)) == nil)
     }
 
+    @Test("a double-click on a link or a task checkbox never opens the panel editor (PANELREAD)")
+    func doubleClickSkipsLinksAndTasks() throws {
+        let controller = MarkdownDocumentController()
+        controller.scrollView.frame = CGRect(x: 0, y: 0, width: 640, height: 800)
+        controller.textView.frame = CGRect(x: 0, y: 0, width: 640, height: 800)
+        controller.update(
+            header: nil, document: MarkdownParser.parse("Texto com [o link](https://example.com/x) no meio.\n\n- [ ] tarefa"),
+            style: MarkdownRenderStyle(theme: LumiTheme.defaultLight.tokens, tasksInteractive: true),
+            readingWidth: 720, linkAction: .systemDefault, vaultRoot: nil, embedDepth: 0
+        )
+        let tv = controller.textView
+        let tlm = try #require(tv.textLayoutManager)
+        tlm.ensureLayout(for: tlm.documentRange)
+        let storage = try #require(tv.textStorage)
+        let content = try #require(tlm.textContentManager)
+        func center(_ r: NSRange) throws -> CGPoint {
+            let start = try #require(content.location(content.documentRange.location, offsetBy: r.location))
+            let end = try #require(content.location(start, offsetBy: r.length))
+            var seg = CGRect.null
+            tlm.enumerateTextSegments(in: try #require(NSTextRange(location: start, end: end)), type: .standard, options: []) { _, f, _, _ in
+                seg = seg.union(f)
+                return true
+            }
+            return CGPoint(x: seg.midX + tv.textContainerOrigin.x, y: seg.midY + tv.textContainerOrigin.y)
+        }
+        let ns = storage.string as NSString
+        var task: NSRange?
+        storage.enumerateAttribute(.link, in: NSRange(location: 0, length: storage.length)) { v, r, stop in
+            if (v as? URL)?.scheme == "lumi-task" { task = r; stop.pointee = true }
+        }
+        #expect(controller.doubleClickSpot(at: try center(ns.range(of: "o link"))) == nil)
+        #expect(controller.doubleClickSpot(at: try center(try #require(task))) == nil)
+        let word = try #require(controller.doubleClickSpot(at: try center(ns.range(of: "meio"))))
+        #expect(word.word == "meio")
+    }
+
     @Test("attachment views are mounted lazily, only near the viewport")
     func lazyOverlays() async throws {
         let blocks = (0..<200).map { "$$ x_{\($0)} $$" }.joined(separator: "\n\n")

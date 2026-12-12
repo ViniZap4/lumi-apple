@@ -70,6 +70,7 @@ public struct MarkdownReader: View {
 
     @Environment(\.theme) private var theme
     @Environment(\.markdownHrStyle) private var hrStyle
+    @Environment(\.markdownHeadingsCompact) private var compactHeadings
     /// A cross-book pane's status registry (nil: the open book's).
     @Environment(\.markdownStatuses) private var statuses
     /// Internal link kind icons (SPEC-CORES-TIPOS §8).
@@ -121,8 +122,10 @@ public struct MarkdownReader: View {
     }
 
     private var style: MarkdownRenderStyle {
-        MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle,
-                            statuses: statuses, linkKinds: linkKinds)
+        var s = MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle,
+                                    statuses: statuses, linkKinds: linkKinds)
+        s.compactHeadings = compactHeadings
+        return s
     }
 
     /// The header, minus the title when the body already opens with the

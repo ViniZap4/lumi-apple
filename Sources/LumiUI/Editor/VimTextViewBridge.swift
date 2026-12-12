@@ -755,6 +755,9 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         remoteCaretsIfLoaded?.setNeedsLayout()
     }
 
+    /// The folded comments section (Live): the vim engine leaves it whole.
+    var readOnlyRange: NSRange? { live?.hiddenRange }
+
     func showSelection(_ range: NSRange, scroll: Bool) {
         let length = (string as NSString).length
         var range = range

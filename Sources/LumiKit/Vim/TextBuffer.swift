@@ -17,6 +17,12 @@ public struct TextBuffer: Sendable {
     public var cursor: Int
     /// Sequential UTF-16 edits applied since the host last cleared it.
     public var edits: [TextEdit]
+    /// A read-only UTF-16 range the engine never changes (the comments
+    /// section Live folds, SPEC-QUADRO-VIVO §10.5; its ops edit it): an
+    /// operator reaching into it stops before it, a change starting
+    /// inside it is refused. It shifts with the edits before it. Set by
+    /// the host before each engine step; bookkeeping like `edits`.
+    public var readOnly: NSRange?
 
     public init(text: String = "", cursor: Int = 0) {
         self.text = text
@@ -120,12 +126,58 @@ public extension TextBuffer {
     /// change as one ranged UTF-16 edit. Offsets are clamped.
     mutating func replaceCharacters(from: Int, to: Int, with replacement: String) {
         let lo = text.index(text.startIndex, offsetBy: max(0, from), limitedBy: text.endIndex) ?? text.endIndex
-        let hi = text.index(lo, offsetBy: max(0, to - max(0, from)), limitedBy: text.endIndex) ?? text.endIndex
+        var hi = text.index(lo, offsetBy: max(0, to - max(0, from)), limitedBy: text.endIndex) ?? text.endIndex
         guard lo < hi || !replacement.isEmpty else { return }
         let location = text.utf16.distance(from: text.utf16.startIndex, to: lo)
-        let length = text.utf16.distance(from: lo, to: hi)
+        var length = text.utf16.distance(from: lo, to: hi)
+        if let ro = readOnly {
+            guard let clamped = Self.guarded(location: location, length: length, readOnly: ro) else { return }
+            if clamped != length {
+                length = clamped
+                hi = text.utf16.index(text.utf16.startIndex, offsetBy: location + length)
+                guard lo < hi || !replacement.isEmpty else { return }
+            }
+        }
         text.replaceSubrange(lo..<hi, with: replacement)
-        appendEdit(TextEdit(location: location, length: length, replacement: replacement))
+        let edit = TextEdit(location: location, length: length, replacement: replacement)
+        shiftReadOnly(after: edit)
+        appendEdit(edit)
+    }
+
+    /// The length an edit at `location` may delete with `readOnly` kept
+    /// whole (clamped to stop before it), or nil when it starts inside it
+    /// (an insert at its very start, before it, is fine).
+    static func guarded(location: Int, length: Int, readOnly ro: NSRange) -> Int? {
+        guard ro.length > 0 else { return length }
+        let end = NSMaxRange(ro)
+        if location > ro.location, location < end { return nil }
+        if location == ro.location { return length > 0 ? nil : 0 }
+        if location < ro.location, location + length > ro.location { return ro.location - location }
+        return length
+    }
+
+    /// The character offset where the read-only range starts (nil: none).
+    var readOnlyStart: Int? {
+        guard let ro = readOnly, ro.length > 0 else { return nil }
+        return characterOffset(utf16: ro.location, in: text)
+    }
+
+    /// The `to` an edit of the characters `[from, to)` may use with the
+    /// read-only range kept whole (clamped to stop before it), or nil when
+    /// the guard refuses it (it starts inside the range).
+    func allowedEnd(from: Int, to: Int) -> Int? {
+        guard let ro = readOnly, ro.length > 0 else { return to }
+        let lo = utf16Offset(in: text, characterOffset: from)
+        let hi = utf16Offset(in: text, characterOffset: to)
+        guard let len = Self.guarded(location: lo, length: hi - lo, readOnly: ro) else { return nil }
+        return len == hi - lo ? to : characterOffset(utf16: lo + len, in: text)
+    }
+
+    /// The read-only range follows an edit made before it.
+    mutating func shiftReadOnly(after edit: TextEdit) {
+        guard var ro = readOnly, edit.location + edit.length <= ro.location else { return }
+        ro.location += edit.replacement.utf16.count - edit.length
+        readOnly = ro
     }
 
     /// Record an edit, fusing it with the previous one when it simply

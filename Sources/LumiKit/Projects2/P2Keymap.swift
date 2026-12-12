@@ -47,6 +47,9 @@ public final class P2Keymap {
     }
 
     public static let chordTimeoutMs = 800
+    /// A binding that holds a key unbound where a broader one would match.
+    static let unbound = ""
+
     public static let maxCount = 9999
 
     static let lb: [P2ViewID] = [.list, .board]
@@ -70,6 +73,13 @@ public final class P2Keymap {
         b("L", "project.date.shift", ["edge": .str("end"), "n": .int(1)], rm),
         // the comment composer swallows every key but send (SPEC-QUADRO-VIVO §12)
         b("<D-CR>", "comment.send", [:], nil, panel: true, composer: true),
+        // the body row reads first (SPEC-KEYMAP §4.13, PANELREAD): `e` /
+        // `Enter` edit in Normal, `i` / `a` in Insert; `x` means nothing here
+        b("e", "project.item.edit", [:], nil, panel: true, inPanel: true, row: ["body"]),
+        b("<CR>", "project.item.edit", [:], nil, panel: true, inPanel: true, row: ["body"]),
+        b("i", "project.item.edit", ["mode": .str("insert")], nil, panel: true, inPanel: true, row: ["body"]),
+        b("a", "project.item.edit", ["mode": .str("append")], nil, panel: true, inPanel: true, row: ["body"]),
+        b("x", P2Keymap.unbound, [:], nil, panel: true, inPanel: true, row: ["body"]),
         // panel rows (E18): x / X / r / Enter act on the row under the cursor
         b("x", "task.cycle", [:], nil, panel: true, inPanel: true, row: ["task"]),
         b("x", "comment.resolve.toggle", [:], nil, panel: true, inPanel: true, row: ["comment"]),
@@ -256,7 +266,7 @@ public final class P2Keymap {
         "project.zoom", "project.today", "project.date.shift",
         "card.advance", "task.cancel", "task.cycle", "task.recurrence.edit", "comment.new", "comment.reply",
         "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.zoom", "issue.props.toggle", "comment.sheet.toggle",
-        "prop.edit", "prop.add", "prop.remove",
+        "prop.edit", "prop.add", "prop.remove", unbound,
     ]
 
     private var buf: [String] = []
@@ -337,7 +347,7 @@ public final class P2Keymap {
         let seq = buf + [tok]
         if let hit = cs.first(where: { $0.seq == seq }) {
             buf = []
-            return P2KeyResult(hit.command, hit.args)
+            return hit.command == Self.unbound ? nil : P2KeyResult(hit.command, hit.args)
         }
         if cs.contains(where: { $0.seq.count > seq.count && Array($0.seq.prefix(seq.count)) == seq }) {
             buf = seq

@@ -48,6 +48,9 @@ protocol EditorTextSurface: AnyObject {
     func focusEditor()
     /// Remote collaborators' carets / selections / name tags.
     func showRemoteCursors(_ update: RemoteCursorUpdate)
+    /// A UTF-16 range the vim engine must never change (Live's folded
+    /// comments section, SPEC-QUADRO-VIVO §10.5); nil = none.
+    var readOnlyRange: NSRange? { get }
 }
 
 extension EditorTextSurface {
@@ -61,6 +64,7 @@ extension EditorTextSurface {
     func scrollViewport(toLine line: Double) {}
     func focusEditor() {}
     func showRemoteCursors(_ update: RemoteCursorUpdate) {}
+    var readOnlyRange: NSRange? { nil }
 }
 
 /// What the chrome shows about the editor: mode, pending keys (legend /
@@ -306,6 +310,8 @@ public final class VimController {
     private func startBuffer() -> TextBuffer {
         var b = buffer
         b.edits = []
+        // the folded comments section stays as it is (its ops edit it)
+        b.readOnly = surface?.readOnlyRange
         return b
     }
 
@@ -316,6 +322,7 @@ public final class VimController {
         var nb = result.buffer
         let edits = nb.edits
         nb.edits = []
+        nb.readOnly = nil
         buffer = nb
 
         if document != nil {

@@ -2959,23 +2959,6 @@
         }
       }
     },
-    "projects2.panel.body_enter": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "edit"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "editar"
-          }
-        }
-      }
-    },
     "projects2.field.time": {
       "extractionState": "manual",
       "localizations": {

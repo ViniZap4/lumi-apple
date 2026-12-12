@@ -40,16 +40,22 @@ extension AppState {
 
     /// The note editor factory of a project pane's issue panel.
     func panelNoteEditor(leaf: PaneLeafID) -> PanelNoteEditorFactory {
-        PanelNoteEditorFactory { req in AnyView(PanelNoteEditorHost(leaf: leaf, path: req.path, hooks: req.hooks, config: req.config)) }
+        PanelNoteEditorFactory { req in
+            AnyView(PanelNoteEditorHost(leaf: leaf, path: req.path, hooks: req.hooks, config: req.config, editing: req.editing))
+        }
     }
 }
 
-/// Binds the panel's editor to the note's document for as long as it shows.
+/// Binds the panel's editor to the note's document for as long as the
+/// panel shows the note. The editor itself mounts only while `editing`:
+/// the panel reads first (SPEC-QUADRO-VIVO §11 "Reading first"), and the
+/// bound document keeps feeding its text meanwhile.
 struct PanelNoteEditorHost: View {
     let leaf: PaneLeafID
     let path: String
     let hooks: PanelEditorHooks
     let config: PanelEditorConfig
+    var editing = true
 
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
@@ -62,8 +68,12 @@ struct PanelNoteEditorHost: View {
     private var owner: String { "ipanel\(leaf.raw)" }
 
     var body: some View {
-        Group {
-            if let local {
+        // one container: its task / onDisappear bind the note for the
+        // host's whole life, whichever branch shows
+        ZStack(alignment: .topLeading) {
+            if !editing {
+                Color.clear.frame(width: 0, height: 0)
+            } else if let local {
                 PanelBodyEditorView(text: Binding(
                     get: { P2BodyEdit.shown(local.currentText) },
                     set: { new in

@@ -210,19 +210,18 @@ struct IPBodyFocus: ViewModifier {
     let on: Bool
     @Environment(\.theme) private var theme
 
+    /// The body row under the panel cursor: a thin accent bar at the left
+    /// edge, only while focused. No box and no in-body hint (the legend
+    /// says `e editar`): the note reads like the note (PANELREAD).
     func body(content: Content) -> some View {
         content
-            .overlay(alignment: .topTrailing) {
+            .overlay(alignment: .leading) {
                 if on {
-                    HStack(spacing: 4) { P2Kbd("↵"); Text(L("projects2.panel.body_enter")) }
-                        .font(.system(size: 11)).foregroundStyle(theme.ramp.ink3)
-                        .padding(.horizontal, 6).padding(.vertical, 3)
-                        .background(Capsule().fill(theme.background.opacity(0.92)))
-                        .padding(8)
+                    Capsule().fill(theme.accent.opacity(0.7))
+                        .frame(width: 2)
+                        .padding(.vertical, 6)
                         .allowsHitTesting(false)
                 }
             }
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .strokeBorder(on ? theme.accent.opacity(0.45) : .clear, lineWidth: 1))
     }
 }

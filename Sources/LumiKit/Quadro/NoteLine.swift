@@ -300,7 +300,9 @@ extension NoteLine {
     }
 
     /// An ATX heading as lumi-spec scans it: no indent, 1 to 6 marks, a
-    /// space or tab, the text without a closing `#` run.
+    /// space or tab, the text without a closing `#` run (only when a space
+    /// or tab precedes it, or it is the whole text: CommonMark, so
+    /// "Aprender C#" keeps its `#`).
     static func headingOf(_ line0: String) -> (level: Int, text: String)? {
         var line = Substring(line0)
         if line.hasSuffix("\r") { line = line.dropLast() }
@@ -308,8 +310,12 @@ extension NoteLine {
         guard (1...6).contains(n), let sp = line.dropFirst(n).first, sp == " " || sp == "\t" else { return nil }
         var t = line.dropFirst(n).drop(while: { $0 == " " || $0 == "\t" })
         while let c = t.last, c == " " || c == "\t" { t = t.dropLast() }
-        while t.last == "#" { t = t.dropLast() }
-        while let c = t.last, c == " " || c == "\t" { t = t.dropLast() }
+        var run = t
+        while run.last == "#" { run = run.dropLast() }
+        if run.count < t.count, run.isEmpty || run.last == " " || run.last == "\t" {
+            t = run
+            while let c = t.last, c == " " || c == "\t" { t = t.dropLast() }
+        }
         return (n, String(t))
     }
 

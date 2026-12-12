@@ -185,6 +185,17 @@ public final class P2ViewModel {
     public internal(set) var panelEditing = false
     /// Bumped to move the keyboard into the body's editor.
     public internal(set) var panelEditorFocus = 0
+    /// What the live body shows (PANELREAD): the note rendered until an
+    /// explicit `i` / `e` / `Enter` on the body row / a double-click; `Esc`
+    /// in the editor's idle normal mode reads again. Every panel opens,
+    /// and every new note shows, in Reading.
+    public internal(set) var panelBodyMode: PanelBodyMode = .reading
+    /// Where the editor puts its caret (and which vim mode it enters) when
+    /// it next takes the keyboard; nil = as it is.
+    public internal(set) var panelCaretRequest: PanelCaretRequest?
+    /// The caret the panel's editor last had for this note (UTF-16 in the
+    /// editable window), kept while the panel stays on the note.
+    @ObservationIgnored var panelCaret: Int?
     /// A link clicked in the panel (the host routes it from the issue note).
     @ObservationIgnored public var onLink: ((URL, String) -> Bool)?
     /// The issue the panel shows (it follows the cursor while the board has focus).
@@ -204,6 +215,7 @@ public final class P2ViewModel {
     public internal(set) var panelInBody = false
     /// The panel's whole note text (tasks, comments) and what it derives.
     public internal(set) var panelText = ""
+    @ObservationIgnored var panelReadingCache: PanelReadingMemo?
     public internal(set) var panelInfo = P2PanelInfo()
     /// The properties grid is open in place of the line (§11.1; the
     /// host restores it per device with `onPropsOpen`).
@@ -674,9 +686,10 @@ public final class P2ViewModel {
             if tok == "<Esc>" || tok == "R" || tok == "q" { showReports = false }
             return true
         }
-        // the body row of the live body (§11): Enter goes into the note
-        if tok == "<CR>", panelOpen, panelFocused, panelLiveBody, panelCurrentRow == .body, keymap.held.isEmpty {
-            beginBodyEdit()
+        // the editor shows but let go of the keyboard (a click elsewhere):
+        // `Esc` reads again before it closes anything (PANELREAD)
+        if tok == "<Esc>", panelOpen, panelFocused, panelBodyMode == .editing, !panelEditing, keymap.held.isEmpty {
+            readPanelBody()
             return true
         }
         let held = keymap.held
@@ -789,7 +802,13 @@ public final class P2ViewModel {
         case "project.select": toggleSelecting()
         case "project.item.delete": askCancel()
         case "project.item.yank": if let p = cursorPath { onCopyLink?(p) }
-        case "project.item.edit": if panelOpen, panelFocused, canWrite { beginBodyEdit() } else { openRow(split: false) }
+        case "project.item.edit":
+            // the body row refuses with the read-only notice (PANELREAD)
+            if panelOpen, panelFocused, canWrite || panelRowKind == "body" {
+                beginBodyEdit(entry: PanelEntryMode(rawValue: argStr(r, "mode")) ?? .normal)
+            } else {
+                openRow(split: false)
+            }
         case "project.item.add":
             if case .bool(true)? = r.args["child"] { beginCapture(child: true) } else { beginCapture(child: false) }
         case "project.reports": showReports.toggle()
