@@ -122,6 +122,9 @@ public final class P2ViewModel {
 
     /// Open an issue note (`split`: beside).
     @ObservationIgnored public var onOpen: ((String, Bool) -> Void)?
+    /// "Visão geral", the view picker's seventh row: the host opens the
+    /// overview (a history push).
+    @ObservationIgnored public var onOverview: (() -> Void)?
     /// A toast: text, warning, undo token.
     @ObservationIgnored public var onFlash: ((String, Bool, String?) -> Void)?
     @ObservationIgnored public var onCopyLink: ((String) -> Void)?
@@ -140,7 +143,9 @@ public final class P2ViewModel {
     public private(set) var loadError: String?
     /// The project note this view is on ("" = the overview / all).
     public private(set) var scope: String
-    public var view: P2ViewID = .list
+    /// The view (§2): Quadro by default, Lista for the overview, else
+    /// what this device remembers for the project.
+    public var view: P2ViewID = .board
     public var group: P2Group = .status
     public var query = ""
     /// The filter bar's text while typing (committed on Enter).
@@ -162,7 +167,22 @@ public final class P2ViewModel {
     public private(set) var collapsedGroups: Set<String> = []
     public private(set) var lastCommand = P2LastCommand()
     public private(set) var flashPath: String?
-    public private(set) var showReports = false
+    /// The view picker (`v`, §2) is open; its query and cursor row.
+    public internal(set) var viewPicker: P2ViewPicker?
+    /// A refused key (§3.1): bumped once per refusal; the zone shakes.
+    public internal(set) var refusal = P2Refusal()
+    /// The 1.2 s margin notice of a refusal or an edge (nil: none).
+    public internal(set) var notice: String?
+    @ObservationIgnored var noticeTask: Task<Void, Never>?
+    /// The pane's cursor issue while a view shows a fallback (§2.1): the
+    /// next view that has it shows it again.
+    @ObservationIgnored var sharedCursor: (shown: String?, issue: String)?
+    /// Issues by path while the body shows none (Ciclo, Roadmap,
+    /// Relatórios until N3 / N4): the panel keeps the cursor issue.
+    @ObservationIgnored var offBody: [String: P2Row] = [:]
+    /// The view came from somewhere explicit (history, a key, the
+    /// device's memory): the first load does not apply the default.
+    @ObservationIgnored var viewChosen = false
     public var canWrite: Bool { backend.canWrite }
 
     // MARK: panel (SPEC-NAVEGACAO §4)
@@ -291,7 +311,7 @@ public final class P2ViewModel {
     public convenience init(memory: MemoryProjectBackend, scope: String, config: P2Config) {
         self.init(backend: memory, scope: scope) { [weak memory] in
             guard let memory else { throw ProjectError("closed") }
-            return P2Book(notes: P2Local.notes(memory.texts), paths: Array(memory.texts.keys), config: config, today: memory.today,
+            return P2Book(notes: P2Local.notes(memory.texts, today: memory.today), paths: Array(memory.texts.keys), config: config, today: memory.today,
                           me: "vinizap")
         }
     }
@@ -308,12 +328,6 @@ public final class P2ViewModel {
         return book.list(query: "", project: scope).count
     }
 
-    public var currentCycleTitle: String? {
-        guard let book else { return nil }
-        let c = book.currentCycles().current
-        return c.isEmpty ? nil : book.cycles.first { $0.path == c }?.title
-    }
-
     /// Entities by path, for chips.
     public func projectTitle(_ path: String) -> String { book?.projects.first { $0.path == path }?.title ?? NoteStem.of(path) }
     public func cycleTitle(_ path: String) -> String { book?.cycles.first { $0.path == path }?.title ?? NoteStem.of(path) }
@@ -321,15 +335,29 @@ public final class P2ViewModel {
 
     public func status(of r: P2Row) -> P2Status? { registry.status(r.status) }
 
+    /// The issue the body's verbs act on: nil in an "em breve" body, which
+    /// shows no issue (its cursor issue only feeds the panel, §2.1).
     public var selectedRow: P2Row? {
-        guard let p = cursorPath else { return nil }
+        guard !soonBody, let p = cursorPath else { return nil }
         return row(p)
     }
 
+    /// Ciclo, Roadmap and Relatórios have no body yet ("em breve", §2).
+    public var soonBody: Bool { [.cycle, .roadmap, .reports].contains(view) }
+
+    /// What an "em breve" body still runs: views, the filter, the cycle
+    /// keys' notice and the ladder; every other verb has nothing to act on.
+    static let soonCommands: Set<String> = [
+        "project.tab", "project.tab.next", "project.tab.prev", "project.views", "explorer.filter", "mode.escape",
+        "panel.close", "panel.zoom", "cycle.prev", "cycle.next", "cycle.active", "cycle.goto",
+    ]
+
+    /// A row by path, for the panel: an "em breve" body keeps the cursor
+    /// issue here (`offBody`) so an open panel still shows it.
     public func row(_ path: String) -> P2Row? {
         for l in lines where l.row?.path == path { return l.row }
         for c in columns { if let r = c.rows.first(where: { $0.path == path }) { return r } }
-        return nil
+        return offBody[path]
     }
 
     /// Rows the next hand applies to: the selection, else the cursor's row.
@@ -347,9 +375,12 @@ public final class P2ViewModel {
     public func reload(keepCursor: Bool = true) async {
         loading = book == nil
         do {
+            let first = book == nil
             book = try await loader()
             loadError = nil
             if let book { onLoaded?(book) }
+            // the overview opens in Lista when nothing was chosen (§2)
+            if first, !viewChosen, isOverview { view = P2ViewID.defaultView(overview: true) }
         } catch {
             loadError = ProjectError.message(error, fallback: L("projects2.error.load"))
         }
@@ -377,8 +408,9 @@ public final class P2ViewModel {
             columns = []
             return
         }
+        offBody = [:]
         switch view {
-        case .list, .roadmap:
+        case .list:
             let rows = book.list(query: query, project: scope)
             lines = buildList(rows, book)
             columns = []
@@ -390,6 +422,13 @@ public final class P2ViewModel {
             let rows = book.list(query: boardQuery(), project: scope)
             columns = buildColumns(rows)
             lines = []
+        case .cycle, .roadmap, .reports:
+            // "em breve" bodies (§2): no items; the cursor issue stays
+            lines = []
+            columns = []
+            for r in book.list(query: "status:all", project: scope) { offBody[r.path] = r }
+            matchRows = []
+            return
         }
         matchRows = orderedRows.map(\.path)
         settleCursor()
@@ -559,8 +598,8 @@ public final class P2ViewModel {
             if let p = cursorPath, let (c, _) = locate(p) { boardCol = c }
             return
         }
-        if let p = cursorPath, lines.contains(where: { $0.selectable && $0.row?.path == p }) { return }
-        cursorPath = lines.first(where: \.selectable)?.row?.path
+        let c = view.cursor(shared: cursorPath ?? "", visible: lines.filter(\.selectable).compactMap { $0.row?.path })
+        cursorPath = c.isEmpty ? nil : c
     }
 
     /// What the Quadro must scroll into view for the focused card: its
@@ -614,8 +653,10 @@ public final class P2ViewModel {
         cursorPath = (top ? rows.first : rows.last)?.path ?? cursorPath
     }
 
-    func moveColumn(_ d: Int) {
-        guard view == .board, !steps.isEmpty else { return }
+    /// False when the cursor is already at that end (an edge).
+    @discardableResult
+    func moveColumn(_ d: Int) -> Bool {
+        guard view == .board, !steps.isEmpty else { return false }
         let from = stepIndex(ofColumn: boardCol) ?? 0
         remember()
         var st = from
@@ -630,7 +671,7 @@ public final class P2ViewModel {
             if steps[st].stages.contains(where: { !columns[$0].rows.isEmpty }) { break }
             if st == 0 || st == steps.count - 1 { break }
         }
-        guard st != from || d == 0 else { return }
+        guard st != from || d == 0 else { return false }
         // per-step memory by card id, else the first stage with a card, its
         // first card, else the step's first stage (an empty stop) (§12)
         let all = stops(step: st)
@@ -640,6 +681,7 @@ public final class P2ViewModel {
             boardCol = hit.col; cursorPath = hit.path
         }
         remember()
+        return true
     }
 
     // MARK: keys
@@ -648,7 +690,8 @@ public final class P2ViewModel {
     /// keymap vectors run this) and remember it as the last command.
     @discardableResult
     public func resolve(_ tok: String) -> P2KeyResult? {
-        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, composer: conversation.composing)
+        let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, composer: conversation.composing,
+                            selection: selecting)
         lastCommand = P2LastCommand(id: r?.command, args: r?.args ?? [:], pending: r?.pending ?? "")
         return r
     }
@@ -659,7 +702,8 @@ public final class P2ViewModel {
 
     /// A key from the host. True = consumed here (the shell must not see
     /// it). Shell commands (palette, panes, `Space …`, books) are never
-    /// consumed: they return false.
+    /// consumed: they return false, and a shell chord the view held
+    /// (`g b`) is handed back whole.
     @discardableResult
     public func handleKey(_ tok: String, text: String? = nil) -> Bool {
         if bypass { return false }
@@ -680,33 +724,45 @@ public final class P2ViewModel {
             return false
         case .normal: break
         }
+        // the view picker is an overlay: it owns the keys while open (§2)
+        if viewPicker != nil { return viewPickerKey(tok, text: text) }
         // the conversation sheet has the keyboard (context `comments`, §10.5)
         if panelOpen, panelFocused, conversation.isOpen { return conversation.handle(tok) }
-        if showReports {
-            if tok == "<Esc>" || tok == "R" || tok == "q" { showReports = false }
-            return true
+        // Prefixes belong to the shell (§3.1): a view never owns `Space`.
+        if tok == "<Space>" {
+            keymap.reset()
+            return false
         }
         // the editor shows but let go of the keyboard (a click elsewhere):
         // `Esc` reads again before it closes anything (PANELREAD)
-        if tok == "<Esc>", panelOpen, panelFocused, panelBodyMode == .editing, !panelEditing, keymap.held.isEmpty {
+        if tok == "<Esc>", panelOpen, panelFocused, panelBodyMode == .editing, !panelEditing, keymap.pending.isEmpty {
             readPanelBody()
             return true
         }
-        let held = keymap.held
-        let res = keymap.feed(tok, tab: view, ownedOnly: true, panel: panelOpen, inPanel: panelFocused, row: panelRowKind)
+        let res = keymap.feed(tok, tab: view, ownedOnly: true, panel: panelOpen, inPanel: panelFocused, row: panelRowKind,
+                              selection: selecting)
         lastCommand = P2LastCommand(id: res?.command, args: res?.args ?? [:], pending: res?.pending ?? "")
-        guard let res else {
-            if tok == "<Esc>" { return clearTransient() }
-            if !held.isEmpty { onReplay?(held + [tok]); return true }
-            return false
+        guard let res else { return false }
+        switch res.command {
+        case "pending", "noop":
+            return true
+        case "shell":
+            onReplay?(keymap.shellChord)
+            return true
+        case "refuse":
+            if panelOpen, panelFocused { refuse(L("projects2.notice.board_key")) } else { refuse(L("projects2.notice.no_issue")) }
+            return true
+        default:
+            break
         }
-        if res.command == "pending" {
-            if !keymap.tabDigit.isEmpty {
-                let d = keymap.tabDigit
-                Task { @MainActor [weak self] in
-                    try? await Task.sleep(for: .milliseconds(P2Keymap.chordTimeoutMs))
-                    guard let self, self.keymap.tabDigit == d, let r = self.keymap.takeTab() else { return }
-                    _ = self.run(r)
+        // an "em breve" body (§2): Tab has no issue, the other verbs nothing
+        // to act on — consumed, never run against an issue off screen
+        if soonBody, !(panelOpen && panelFocused), !Self.soonCommands.contains(res.command) {
+            if res.command == "panel.focus" || res.command == "panel.toggle" {
+                if panelOpen, res.command == "panel.focus" {
+                    panelFocused = true
+                } else {
+                    refuse(view == .reports ? L("projects2.notice.no_issue") : L("projects2.soon", L("projects2.view." + view.rawValue)))
                 }
             }
             return true
@@ -716,32 +772,49 @@ public final class P2ViewModel {
             syncPanel()
             return true
         }
+        // `R` is transitional: it still works, with its notice (§8)
+        if tok == "R", res.command == "project.tab" { say(L("projects2.notice.r_reports")) }
         let handled = run(res)
         syncPanel()   // an open panel follows the cursor
         return handled
     }
 
-    /// Lands a held tab digit now, as the chord timeout would; false when
-    /// nothing is held (the timeout already took it).
+    /// `Space` + `q` from the shell's palette (a fresh query): runs the
+    /// view's own leader chord (the panel's `Space v p`, `Space t c`).
+    /// False when the chord is not the view's: the palette goes on.
     @discardableResult
-    public func flushPendingTab() -> Bool {
-        guard let r = keymap.takeTab() else { return false }
-        _ = run(r)
-        return true
+    public func leader(_ q: String) -> Bool {
+        guard mode == .normal, viewPicker == nil, q.count >= 2 else { return false }
+        let km = P2Keymap()
+        let toks = ["<Space>"] + q.map(String.init)
+        var res: P2KeyResult?
+        for (i, t) in toks.enumerated() {
+            res = km.feed(t, tab: view, ownedOnly: true, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, selection: selecting)
+            // every key but the last must keep the chord open
+            if i < toks.count - 1, res?.command != "pending" { return false }
+        }
+        guard let res, !["pending", "noop", "shell", "refuse"].contains(res.command) else { return false }
+        let handled = run(res)
+        syncPanel()
+        return handled
     }
 
-    func clearTransient() -> Bool {
-        if selecting {
-            selecting = false
-            selected = []
-            return true
+    /// Refuse a key in the focused zone (§3.1): one damped shake of the
+    /// zone and, when there is one, a 1.2 s margin notice.
+    func refuse(_ text: String? = nil) {
+        if panelOpen, panelFocused { refusal.panel &+= 1 } else { refusal.body &+= 1 }
+        if let text { say(text) }
+    }
+
+    /// The margin notice, 1.2 s.
+    func say(_ text: String) {
+        notice = text
+        noticeTask?.cancel()
+        noticeTask = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled else { return }
+            self?.notice = nil
         }
-        if !query.isEmpty {
-            query = ""
-            rebuild()
-            return true
-        }
-        return false
     }
 
     func argStr(_ r: P2KeyResult, _ k: String) -> String { if case let .str(s)? = r.args[k] { return s }; return "" }
@@ -765,21 +838,18 @@ public final class P2ViewModel {
         case "explorer.filter": beginFilter()
         case "explorer.match.next": moveCursor(1)
         case "explorer.match.prev": moveCursor(-1)
-        case "project.tab":
-            switch argStr(r, "view") {
-            case "list": setView(.list)
-            case "board": setView(.board)
-            case "tree": setView(.tree)
-            default: onFlash?(L("projects2.toast.roadmap_soon"), false, nil)
-            }
-        case "project.display": cycleView(1)
+        case "project.tab": if let v = P2ViewID(rawValue: argStr(r, "view")) { setView(v) }
+        case "project.views": openViewPicker()
+        case "mode.escape": if selecting { toggleSelecting() }
+        // the jumps come with Ciclo (N3): until then they answer in place
+        case "cycle.prev", "cycle.next", "cycle.active", "cycle.goto": say(L("projects2.soon", L("projects2.view.cycle")))
         case "panel.toggle": togglePanel()
         case "panel.focus": panelOpen ? (panelFocused.toggle()) : togglePanel()
         case "panel.close": if panelZoomed { setPanelZoom(false) } else { closePanel() }
         case "panel.zoom": setPanelZoom(!panelZoomed)
         case "panel.dock": setDock(argStr(r, "side") == "left" ? .left : .right)
-        case "project.tab.next": cycleView(1)
-        case "project.tab.prev": cycleView(-1)
+        case "project.tab.next": setView(view.step(by: 1))
+        case "project.tab.prev": setView(view.step(by: -1))
         case "project.lens": lens(argStr(r, "lens"))
         case "project.group": cycleGroup()
         case "board.card.move": cardMove(argStr(r, "dir"))
@@ -811,7 +881,6 @@ public final class P2ViewModel {
             }
         case "project.item.add":
             if case .bool(true)? = r.args["child"] { beginCapture(child: true) } else { beginCapture(child: false) }
-        case "project.reports": showReports.toggle()
         case "project.fold": fold(argStr(r, "op"))
         case "history.undo": Task { await undo() }
         case "history.redo": Task { await redo() }
@@ -827,30 +896,36 @@ public final class P2ViewModel {
     // MARK: view state
 
     public func setView(_ v: P2ViewID) {
+        viewChosen = true
         guard v != view else { return }
+        // the pane's cursor issue survives the switch (§2.1): a view that
+        // does not show it shows a fallback, the next one shows it again
+        let shared = sharedCursor.flatMap { $0.shown == cursorPath ? $0.issue : nil } ?? cursorPath
         view = v
+        cursorPath = shared
         rebuild()
-        if v != .roadmap { displayMemory?.save(v) }
+        sharedCursor = shared.flatMap { $0 == cursorPath ? nil : (cursorPath, $0) }
+        displayMemory?.save(v)
         onStateChange?()
     }
 
-    /// The remembered display for this project (Lista by default).
+    /// The remembered view for this project (none: Quadro, the overview Lista).
     public func restoreDisplay() {
-        guard let saved = displayMemory?.load(), saved != view else { return }
+        guard let saved = displayMemory?.load() else { return }
+        viewChosen = true
+        guard saved != view else { return }
         view = saved
         rebuild()
     }
 
-    func cycleView(_ d: Int) {
-        let order: [P2ViewID] = [.list, .board, .tree]
-        let i = order.firstIndex(of: view) ?? 0
-        setView(order[(i + d + order.count) % order.count])
-    }
-
+    /// `s g`: the next grouping; it applies to Lista only (§7).
     func cycleGroup() {
+        guard view == .list else {
+            say(L("projects2.notice.group_list_only"))
+            return
+        }
         group = group.next
         collapsedGroups = []
-        view = view == .board ? .list : view
         rebuild()
         onStateChange?()
         onFlash?(L("projects2.toast.group", L("projects2.group." + group.rawValue)), false, nil)
@@ -871,7 +946,12 @@ public final class P2ViewModel {
     }
 
     func left() {
-        if view == .board { moveColumn(-1); return }
+        if view == .board {
+            if !moveColumn(-1) { refuse(L("projects2.edge.first_column")) }
+            return
+        }
+        // Lista has no levels yet (folds come with N5): its root refuses
+        if view == .list, selectedRow != nil { refuse(L("projects2.edge.top_level")); return }
         if view == .tree, let r = selectedRow {
             if r.hasChildren, !folded.contains(r.path) {
                 folded.insert(r.path)
@@ -883,7 +963,10 @@ public final class P2ViewModel {
     }
 
     func right() {
-        if view == .board { moveColumn(1); return }
+        if view == .board {
+            if !moveColumn(1) { refuse(L("projects2.edge.last_column")) }
+            return
+        }
         if view == .tree, let r = selectedRow, folded.contains(r.path) {
             folded.remove(r.path)
             rebuild()
@@ -1266,7 +1349,9 @@ public final class P2ViewModel {
 
     // MARK: pointer
 
+    /// A click in the body moves the keyboard to the body (§3.1).
     public func click(_ path: String) {
+        panelFocused = false
         cursorPath = path
         if view == .board, let (c, _) = locate(path) { boardCol = c; remember() }
     }

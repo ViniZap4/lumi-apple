@@ -44,6 +44,12 @@ extension AppState {
     /// Open the book's project at a tab in the focused pane (`split`: in a
     /// vertical split). Several projects and nothing to go by → a picker.
     func navigateToProject(view: ProjectViewKind, plan: Bool = false, split: Bool = false) {
+        // A v2 book has no sheet: v1's tabs map to its views (D1: planning
+        // lives in Ciclo; SPEC-NAVEGACAO-PROJETOS §2).
+        if projectsModel == 2 {
+            let v2: [ProjectViewKind: String] = [.backlog: "cycle", .sprint: "cycle", .roadmap: "roadmap", .issues: "list", .reports: "reports"]
+            return navigateToProjectV2(ProjectOpen(view: v2[view], split: split, plan: false, pick: false, overview: false))
+        }
         guard openBook != nil else {
             showToast(L("projects.toast.open_book"), tone: .warning)
             return
@@ -180,6 +186,8 @@ struct ProjectPickerRequest {
     var view: ProjectViewKind
     var plan: Bool
     var split: Bool
+    /// A v2 book: the project view to open (nil: the v1 sheet's `view`).
+    var p2View: P2ViewID? = nil
 }
 
 /// Wraps a pane's reader: a project note reads as the Projeto view; an
@@ -324,7 +332,7 @@ struct ProjectPickerOverlay: View {
     var body: some View {
         let ramp = theme.ramp
         VStack(alignment: .leading, spacing: 2) {
-            Text(L("projects.open_project_view", request.view.label))
+            Text(L("projects.open_project_view", request.p2View.map { L("projects2.view." + $0.rawValue) } ?? request.view.label))
                 .font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 .padding(.horizontal, 10).padding(.bottom, 4)
             ForEach(Array(request.projects.enumerated()), id: \.offset) { i, p in
@@ -370,6 +378,7 @@ struct ProjectPickerOverlay: View {
 
     private func pick(_ i: Int) {
         guard request.projects.indices.contains(i) else { return }
+        if let v = request.p2View { return appState.openProjectV2(request.projects[i].path, view: v, split: request.split) }
         appState.openProjectNote(request.projects[i].path, view: request.view, plan: request.plan, split: request.split)
     }
 }

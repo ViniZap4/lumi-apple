@@ -63,7 +63,23 @@ struct KeymapHelpOverlay: View {
         ]),
     ] }
 
+    /// A v2 project in the focused pane: its keys first
+    /// (SPEC-NAVEGACAO-PROJETOS §10: `?` lists the view's keys).
+    static var projectSections: [(String, [(String, String)])] { [
+        (L("keys.help.project"), [
+            ("1–6", L("keys.help.project.views")), ("v", L("keys.help.project.pick")), ("]v  [v", L("keys.help.project.step")),
+            ("j k  h l", L("keys.help.project.move")), ("a  /", L("keys.help.project.new")), ("⏎  o", L("keys.help.project.open")),
+            ("g42⏎", L("keys.help.project.cycle")), ("⎋", L("keys.help.project.escape")), ("space P k…g", L("keys.help.project.space")),
+        ]),
+        (L("keys.help.panel"), [
+            ("Tab", L("keys.help.panel.tab")), ("j k", L("keys.help.panel.rows")), ("e  i  ⏎", L("keys.help.panel.edit")),
+            ("space v p  v c", L("keys.help.panel.props")), ("⌃w z", L("keys.help.panel.zoom")), ("⎋  q", L("keys.help.panel.close")),
+            ("f", L("keys.help.app.hints")),
+        ]),
+    ] }
+
     var body: some View {
+        let first = appState.focusedP2Model != nil ? Self.projectSections : Array(Self.sections[0...1])
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 Text(L("keys.help.title"))
@@ -76,8 +92,8 @@ struct KeymapHelpOverlay: View {
             }
             Grid(alignment: .topLeading, horizontalSpacing: 36, verticalSpacing: 18) {
                 GridRow {
-                    section(Self.sections[0])
-                    section(Self.sections[1])
+                    section(first[0])
+                    section(first[1])
                 }
                 GridRow {
                     section(Self.sections[2])

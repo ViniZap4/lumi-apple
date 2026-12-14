@@ -96,29 +96,54 @@ struct P2ProjectRenderTests {
         try Self.png(h, "p2-capture-\(tag)")
     }
 
+    /// SPEC-NAVEGACAO-PROJETOS N1, Reduce Motion on (the host's policy):
+    /// the bar of six, the `v` picker, an "em breve" body and a refused
+    /// key all land in place, with the notice and no animation pending.
+    @Test("N1: the bar of six, the v picker and an em breve body (Reduce Motion)", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func navigation(theme: LumiTheme) async throws {
+        let vm = try await Self.model(scope: "Projetos/lumi-apple.md")
+        let tag = theme.tokens.isDark ? "dark" : "light"
+        let h = Self.host(vm, theme: theme)
+        #expect(vm.view == .board)
+        Self.settle(h)
+        try Self.png(h, "n1-bar-\(tag)")
+        #expect(vm.handleKey("v"))
+        #expect(vm.viewPicker != nil)
+        Self.settle(h)
+        try Self.png(h, "n1-view-picker-\(tag)")
+        #expect(vm.handleKey("4"))
+        #expect(vm.view == .cycle && vm.viewPicker == nil)
+        Self.settle(h)
+        try Self.png(h, "n1-soon-cycle-\(tag)")
+        // a refused key under Reduce Motion: no shake, the notice shows
+        vm.setView(.board)
+        for _ in 0..<12 { vm.handleKey("h") }
+        #expect(vm.notice == L("projects2.edge.first_column"))
+        Self.settle(h)
+        try Self.png(h, "n1-edge-notice-\(tag)")
+    }
+
     @Test("a project scope lists only its issues; keys move the cursor and switch views")
     func scoped() async throws {
         let vm = try await Self.model(scope: "Projetos/lumi-apple.md")
         #expect(!vm.isOverview)
+        #expect(vm.view == .board)   // a project opens on the Quadro (§2)
+        vm.setView(.list)
         let rows = vm.lines.compactMap { $0.row }
         #expect(!rows.isEmpty)
         #expect(rows.allSatisfy { $0.projects.contains("Projetos/lumi-apple.md") })
         let first = vm.cursorPath
         #expect(vm.handleKey("j"))
         #expect(vm.cursorPath != first || rows.count == 1)
-        #expect(vm.handleKey("2"))
+        // `1`–`6` switch at once in every view (§2, no wait on the Quadro)
+        #expect(vm.handleKey("1"))
         #expect(vm.view == .board)
-        // On the board a lone digit waits for a motion (`3l`), then takes
-        // the tab (SPEC-QUADRO-VIVO §12).
         #expect(vm.handleKey("3"))
-        // The tab lands after the chord timeout (800 ms); a busy full run can
-        // starve that timer, so land it the way the timeout does.
-        vm.flushPendingTab()
         #expect(vm.view == .tree)
         // A shell chord is never consumed: Space leader, panes, palette.
         #expect(!vm.handleKey("<Space>"))
-        // `<C-w>` is held for `<C-w> P`; a key that is not the view's is
-        // replayed whole to the shell.
+        // `<C-w>` is held for `<C-w> P`; a whole shell chord is handed to
+        // the shell.
         var replayed: [String] = []
         vm.onReplay = { replayed = $0 }
         #expect(vm.handleKey("<C-w>"))

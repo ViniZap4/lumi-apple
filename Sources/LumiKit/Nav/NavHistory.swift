@@ -19,6 +19,9 @@ public struct NavEntry: Hashable, Codable, Sendable {
     /// Cursor line/column (text modes) or a row/card/node index.
     public var line: Int
     public var column: Int
+    /// A project pane's view state (SPEC-NAVEGACAO-PROJETOS §5): a view
+    /// change updates it, a restore re-applies it. nil elsewhere.
+    public var project: ProjectNavState?
 
     public init(book: String? = nil, target: String, title: String? = nil, mode: String = "reader", anchor: String? = nil,
                 scroll: Double = 0, line: Int = 0, column: Int = 0) {
@@ -34,6 +37,26 @@ public struct NavEntry: Hashable, Codable, Sendable {
 
     /// Same place (book + target): the dedupe key (§1.3).
     public func samePlace(as other: NavEntry) -> Bool { book == other.book && target == other.target }
+}
+
+/// What a project entry restores (§5): view, lens, filter, grouping, the
+/// cursor issue and, in Ciclo, the viewed cycle's path. Never the panel.
+public struct ProjectNavState: Hashable, Codable, Sendable {
+    public var view: String
+    public var lens = ""
+    public var filter = ""
+    public var group = ""
+    public var cursor = ""
+    public var cycle = ""
+
+    public init(view: String, lens: String = "", filter: String = "", group: String = "", cursor: String = "", cycle: String = "") {
+        self.view = view
+        self.lens = lens
+        self.filter = filter
+        self.group = group
+        self.cursor = cursor
+        self.cycle = cycle
+    }
 }
 
 /// A pane-local, browser-like history (SPEC-NAVEGACAO §1): entries and a
@@ -92,6 +115,13 @@ public struct NavHistory: Hashable, Sendable {
     public mutating func setMode(_ mode: String) {
         guard entries.indices.contains(index) else { return }
         entries[index].mode = mode
+    }
+
+    /// A project view change updates the current entry, never pushes
+    /// (SPEC-NAVEGACAO-PROJETOS §5, D2).
+    public mutating func setProject(_ state: ProjectNavState) {
+        guard entries.indices.contains(index) else { return }
+        entries[index].project = state
     }
 
     /// Where the pane is now (scroll / cursor), saved before leaving.

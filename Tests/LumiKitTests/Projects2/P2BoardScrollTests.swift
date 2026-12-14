@@ -22,6 +22,7 @@ struct P2BoardScrollTests {
         mem.p2 = cfg
         let vm = P2ViewModel(memory: mem, scope: "Projetos/lumi-apple.md", config: cfg)
         await vm.reload()
+        vm.setView(.list)
         #expect(vm.boardScrollTarget == nil)  // Lista
         vm.setView(.board)
         let t = try #require(vm.boardScrollTarget)

@@ -61,7 +61,11 @@ struct CommandPalette: View {
                         if !appState.paletteCommandMode, q == ";" {
                             query = ""
                             appState.paletteCommandMode = true
-                        } else if !appState.paletteCommandMode, let c = LeaderCommand.forPaletteQuery(q),
+                        } else if !appState.paletteCommandMode, appState.focusedP2Model?.leader(q) == true {
+                            // the project view's own leader chords (the
+                            // panel's `Space v p`, `Space t c`, §3.1)
+                            close()
+                        } else if !appState.paletteCommandMode, let c = LeaderCommand.forPaletteQuery(q, projectsModel: appState.projectsModel),
                                   appState.openBook != nil || !c.needsBook, !c.needsCreate || appState.can("note.create") {
                             // `Space n k` and the rest of the leader tree
                             // (SPEC-KEYMAP §3.1): the whole fresh query.

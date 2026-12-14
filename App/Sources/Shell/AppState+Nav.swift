@@ -27,12 +27,14 @@ extension AppState {
             if cur.mode != view.rawValue { h.setMode(view.rawValue); paneHistory[leaf] = h }
             return
         }
+        if let vm = p2Models[leaf], h.current?.target == vm.scope { h.setProject(vm.navState) }
         h.push(NavEntry(book: book, target: path, title: NoteTree.stem(path), mode: view.rawValue))
         paneHistory[leaf] = h
     }
 
     /// Remember where the pane is before it leaves (reader scroll).
     private func saveNavPosition(_ leaf: PaneLeafID) {
+        p2StateChanged(leaf)
         guard var h = paneHistory[leaf], h.current != nil else { return }
         #if canImport(AppKit)
         if leaf == primaryLeaf, surface == .reader, let sv = readCoordinator.scrollView, let doc = sv.documentView {

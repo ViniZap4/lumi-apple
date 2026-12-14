@@ -273,23 +273,6 @@
         }
       }
     },
-    "projects2.cycle_label": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "cycle %@"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ciclo %@"
-          }
-        }
-      }
-    },
     "projects2.duplicate_key": {
       "extractionState": "manual",
       "localizations": {
@@ -500,13 +483,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "/ to filter (status:, type:, project:, assignee:, cycle:…)"
+            "value": "/ filter"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "/ para filtrar (status:, type:, project:, assignee:, cycle:…)"
+            "value": "/ filtrar"
           }
         }
       }
@@ -1214,13 +1197,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "advance task"
+            "value": "advance"
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "avançar tarefa"
+            "value": "avançar"
           }
         }
       }
@@ -1276,40 +1259,6 @@
         }
       }
     },
-    "projects2.legend.flow": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "back / forward"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "voltar / avançar"
-          }
-        }
-      }
-    },
-    "projects2.legend.group": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "group"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "agrupar"
-          }
-        }
-      }
-    },
     "projects2.legend.help": {
       "extractionState": "manual",
       "localizations": {
@@ -1357,23 +1306,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "mover"
-          }
-        }
-      }
-    },
-    "projects2.legend.move_to": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "move to"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "mover para"
           }
         }
       }
@@ -1497,23 +1429,6 @@
         }
       }
     },
-    "projects2.legend.projects": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "projects"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "projetos"
-          }
-        }
-      }
-    },
     "projects2.legend.reply": {
       "extractionState": "manual",
       "localizations": {
@@ -1565,40 +1480,6 @@
         }
       }
     },
-    "projects2.legend.status": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "status"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "status"
-          }
-        }
-      }
-    },
-    "projects2.legend.step": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "step"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "passo"
-          }
-        }
-      }
-    },
     "projects2.legend.task_cancel": {
       "extractionState": "manual",
       "localizations": {
@@ -1629,23 +1510,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "status da tarefa"
-          }
-        }
-      }
-    },
-    "projects2.legend.undo": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "undo"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "desfazer"
           }
         }
       }
@@ -2007,57 +1871,6 @@
         }
       }
     },
-    "projects2.status.active": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "active"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "ativo"
-          }
-        }
-      }
-    },
-    "projects2.status.archived": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "archived"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "arquivado"
-          }
-        }
-      }
-    },
-    "projects2.status.paused": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "paused"
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "pausado"
-          }
-        }
-      }
-    },
     "projects2.toast.canceled": {
       "extractionState": "manual",
       "localizations": {
@@ -2377,23 +2190,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "Reordenada"
-          }
-        }
-      }
-    },
-    "projects2.toast.roadmap_soon": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Roadmap is coming to the Mac soon."
-          }
-        },
-        "pt-BR": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "O Roadmap chega no Mac em breve."
           }
         }
       }
@@ -3108,6 +2904,346 @@
           "stringUnit": {
             "state": "translated",
             "value": "Propriedades na lateral"
+          }
+        }
+      }
+    },
+    "projects2.view.cycle": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Cycle"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ciclo"
+          }
+        }
+      }
+    },
+    "projects2.view.reports": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Reports"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Relatórios"
+          }
+        }
+      }
+    },
+    "projects2.view.overview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Overview"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Visão geral"
+          }
+        }
+      }
+    },
+    "projects2.views.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "views · type the number"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "visões · digite o número"
+          }
+        }
+      }
+    },
+    "projects2.soon": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ is coming soon"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ chega em breve"
+          }
+        }
+      }
+    },
+    "projects2.notice.r_reports": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "R is now 6 · Reports"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "R agora é 6 · Relatórios"
+          }
+        }
+      }
+    },
+    "projects2.notice.no_issue": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no issue here"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sem issue aqui"
+          }
+        }
+      }
+    },
+    "projects2.notice.group_list_only": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "grouping: List only"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "agrupar: só na Lista"
+          }
+        }
+      }
+    },
+    "projects2.edge.first_column": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "first column"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "primeira coluna"
+          }
+        }
+      }
+    },
+    "projects2.edge.last_column": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "last column"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "última coluna"
+          }
+        }
+      }
+    },
+    "projects2.edge.top_level": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "top level"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "primeiro nível"
+          }
+        }
+      }
+    },
+    "projects2.filter.reports": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "the filter does not apply to reports"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "filtro não se aplica aos relatórios"
+          }
+        }
+      }
+    },
+    "projects2.bar.new": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ New"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "+ Nova"
+          }
+        }
+      }
+    },
+    "projects2.legend.column": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "column"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "coluna"
+          }
+        }
+      }
+    },
+    "projects2.legend.fold": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "fold"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "dobrar"
+          }
+        }
+      }
+    },
+    "projects2.legend.views": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "views"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "visões"
+          }
+        }
+      }
+    },
+    "projects2.legend.keys": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "keys"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "teclas"
+          }
+        }
+      }
+    },
+    "projects2.toast.no_overview": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "This book has no projects overview yet."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Este livro ainda não tem uma visão geral de projetos."
+          }
+        }
+      }
+    },
+    "projects2.toast.no_projects": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "No projects in this book."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Nenhum projeto neste livro."
+          }
+        }
+      }
+    },
+    "projects2.notice.board_key": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "That key belongs to the board · Tab goes back"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Essa tecla é do quadro · Tab volta a ele"
           }
         }
       }

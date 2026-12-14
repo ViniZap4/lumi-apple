@@ -12,13 +12,12 @@ public struct ProjectDisplayMemory: Sendable {
         self.defaults = defaults
     }
 
+    /// The stored view; `list|board|tree|roadmap` keep their meaning (§2).
     public func load() -> P2ViewID? {
-        guard let raw = defaults.string(forKey: key), let v = P2ViewID(rawValue: raw), v != .roadmap else { return nil }
-        return v
+        defaults.string(forKey: key).flatMap { P2ViewID.parse($0) }
     }
 
     public func save(_ v: P2ViewID) {
-        guard v != .roadmap else { return }
         defaults.set(v.rawValue, forKey: key)
     }
 }

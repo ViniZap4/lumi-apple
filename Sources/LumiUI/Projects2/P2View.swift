@@ -1,9 +1,9 @@
 import SwiftUI
 import LumiKit
 
-// The projects v2 screen (SPEC-PROJECTS-V2 §6): a project note reads as
-// Lista, Quadro or Árvore over its issues, with a filter bar, the quick
-// capture line and pickers. The views only draw `P2ViewModel`: keys reach
+// The projects v2 screen (SPEC-PROJECTS-V2 §6, SPEC-NAVEGACAO-PROJETOS
+// §1): one bar of six views, the filter line, the body (the view; it
+// always shows a cursor), the quick capture line and pickers. The views only draw `P2ViewModel`: keys reach
 // the model through the shell's KeyRouter (`handleKey`), never through
 // `.onKeyPress` here, so a key is never handled twice (the Kanban
 // double-handling fix, 7eb6b4a). Only the two text fields (filter bar,
@@ -25,7 +25,7 @@ public struct P2ProjectView: View {
     public var body: some View {
         let ramp = theme.ramp
         VStack(spacing: 0) {
-            header
+            bar
             filterBar
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
             ZStack {
@@ -35,115 +35,73 @@ public struct P2ProjectView: View {
                     .transition(motion.transition(.opacity.combined(with: .offset(y: 4))))
             }
             .clipped()
+            // a key the body refuses: one damped shake (§3.1; none under Reduce Motion)
+            .lumiShake(trigger: model.refusal.body)
             .animation(motion.animation(.snappy), value: model.view)
             captureLine
             legend
         }
         .background(theme.background)
         .overlay { pickerOverlay }
+        .overlay { viewPickerOverlay }
         .overlay { P2PanelOverlay(model: model) }
         .animation(motion.animation(.snappy), value: model.picker != nil)
+        .animation(motion.animation(.snappy), value: model.viewPicker != nil)
         .onChange(of: model.mode) { _, m in if m == .normal { resign?() } }
     }
 
-    // MARK: header
+    // MARK: the view bar (§1: never focusable; every control has a key and an `f` label)
 
-    private var header: some View {
+    private var bar: some View {
         let ramp = theme.ramp
-        return VStack(alignment: .leading, spacing: LumiSpace.sp2) {
+        return HStack(spacing: LumiSpace.sp3) {
+            Image(systemName: model.isOverview ? "square.grid.2x2" : "square.stack.3d.up")
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.accent)
+            Text(model.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
+                .layoutPriority(-1)
             HStack(spacing: LumiSpace.sp3) {
-                Image(systemName: model.isOverview ? "square.grid.2x2" : "square.stack.3d.up")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.accent)
-                Text(model.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
-                Text(summary).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
-                Spacer(minLength: 0)
+                ForEach(P2ViewID.allCases, id: \.self) { viewTab($0) }
             }
-            HStack(spacing: LumiSpace.sp4) {
-                // "Issues | Roadmap" (SPEC-NAVEGACAO §2): the display is chosen below.
-                issuesTab
-                tab(.roadmap)
-                Spacer(minLength: 0)
+            .padding(.leading, LumiSpace.sp2)
+            Spacer(minLength: 0)
+            Text(L("projects2.open_count", model.openCount)).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
+            Button { model.beginCapture(child: false) } label: {
+                Text(L("projects2.bar.new")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.accent)
             }
+            .buttonStyle(.plain)
+            .focusable(false)
+            .help("a")
+            .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).new", action: { [model] in model.beginCapture(child: false) })
         }
         .padding(.horizontal, LumiSpace.sp4)
-        .padding(.top, LumiSpace.sp3)
+        .frame(height: 38)
     }
 
-    private var summary: String {
-        var parts: [String] = []
-        if let st = model.project?.status, !model.isOverview { parts.append(st == "archived" ? L("projects2.status.archived") : st == "paused" ? L("projects2.status.paused") : L("projects2.status.active")) }
-        parts.append(L("projects2.open_count", model.openCount))
-        if let c = model.currentCycleTitle { parts.append(L("projects2.cycle_label", c)) }
-        return parts.joined(separator: " · ")
-    }
-
-    private var issuesTab: some View {
-        let ramp = theme.ramp
-        let on = model.view != .roadmap
-        return Button { if !on { model.setView(.list) } } label: {
-            VStack(spacing: 3) {
-                Text(L("nav.issues")).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
-                    .foregroundStyle(on ? ramp.ink1 : ramp.ink2)
-                ZStack {
-                    Capsule().fill(.clear).frame(height: 2)
-                    if on { Capsule().fill(theme.accent).frame(height: 2).matchedGeometryEffect(id: "p2tab", in: tabs) }
-                }
-            }
-        }
-        .buttonStyle(.plain)
-        .accessibilityLabel(L("nav.issues"))
-    }
-
-    /// Lista · Quadro · Árvore (`v` cycles), remembered per project.
-    private var displayControl: some View {
-        let ramp = theme.ramp
-        return HStack(spacing: 2) {
-            ForEach([P2ViewID.list, .board, .tree], id: \.self) { v in
-                let on = model.view == v
-                Button { model.setView(v) } label: {
-                    Text(label(v)).font(.system(size: LumiType.xxs, weight: on ? .semibold : .regular))
-                        .foregroundStyle(on ? ramp.ink1 : ramp.ink3)
-                        .padding(.horizontal, 7).frame(height: 18)
-                        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(on ? theme.text.opacity(0.08) : .clear))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L("nav.display.named", label(v)))
-            }
-        }
-        .accessibilityElement(children: .contain)
-        .accessibilityLabel(L("nav.display.label"))
-    }
-
-    private func tab(_ v: P2ViewID) -> some View {
+    private func viewTab(_ v: P2ViewID) -> some View {
         let ramp = theme.ramp
         let on = model.view == v
-        let soon = v == .roadmap
-        return Button {
-            if soon { model.setView(.list) } else { model.setView(v) }
-        } label: {
+        return Button { model.setView(v) } label: {
             VStack(spacing: 3) {
-                Text(label(v)).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
-                    .foregroundStyle(soon ? ramp.ink3.opacity(0.6) : on ? ramp.ink1 : ramp.ink2)
+                HStack(spacing: 4) {
+                    Text("\(v.digit)").font(.system(size: LumiType.xxs, weight: .medium, design: .monospaced)).foregroundStyle(ramp.ink3)
+                    Text(label(v)).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular)).foregroundStyle(on ? ramp.ink1 : ramp.ink2)
+                }
                 ZStack {
                     Capsule().fill(.clear).frame(height: 2)
                     if on { Capsule().fill(theme.accent).frame(height: 2).matchedGeometryEffect(id: "p2tab", in: tabs) }
                 }
             }
+            .fixedSize()
         }
         .buttonStyle(.plain)
-        .disabled(soon)
-        .help(soon ? L("projects2.toast.roadmap_soon") : "")
+        // the bar is not a stop: outside the key-view loop (§3.1)
+        .focusable(false)
+        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).view.\(v.rawValue)", action: { [model] in model.setView(v) })
         .accessibilityLabel(label(v))
+        .accessibilityAddTraits(on ? .isSelected : [])
     }
 
-    private func label(_ v: P2ViewID) -> String {
-        switch v {
-        case .list: return L("projects2.view.list")
-        case .board: return L("projects2.view.board")
-        case .tree: return L("projects2.view.tree")
-        case .roadmap: return L("projects2.view.roadmap")
-        }
-    }
+    private func label(_ v: P2ViewID) -> String { L("projects2.view." + v.rawValue) }
 
     // MARK: filter bar
 
@@ -153,6 +111,8 @@ public struct P2ProjectView: View {
             Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10, weight: .medium)).foregroundStyle(ramp.ink3)
             if model.mode == .filter {
                 P2Field(text: $model.draft, prompt: L("projects2.filter.prompt"), onSubmit: { model.commitFilter() }, onCancel: { model.cancelFilter() })
+            } else if model.view == .reports {
+                Text(L("projects2.filter.reports")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             } else if model.query.isEmpty {
                 Text(L("projects2.filter.hint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             } else {
@@ -161,10 +121,11 @@ public struct P2ProjectView: View {
                     Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(ramp.ink3)
                 }
                 .buttonStyle(.plain)
+                .focusable(false)
                 .help(L("projects2.filter.clear"))
+                .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).filter.clear", action: { [model] in model.clearFilter() })
             }
             Spacer(minLength: 0)
-            if model.view != .roadmap { displayControl }
             if model.group != .none, model.view == .list {
                 Text(L("projects2.group_by", L("projects2.group." + model.group.rawValue)))
                     .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
@@ -177,6 +138,9 @@ public struct P2ProjectView: View {
         .frame(height: 30)
         .contentShape(Rectangle())
         .onTapGesture { if model.mode != .filter { model.beginFilter() } }
+        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).filter", action: { [model] in
+            if model.mode != .filter { model.beginFilter() }
+        })
     }
 
     // MARK: content
@@ -187,8 +151,6 @@ public struct P2ProjectView: View {
             ProgressView().controlSize(.small).frame(maxWidth: .infinity, maxHeight: .infinity)
         } else if let e = model.loadError, model.book == nil {
             P2Empty(icon: "exclamationmark.triangle", text: e)
-        } else if model.showReports {
-            P2Reports(model: model)
         } else {
             switch model.view {
             case .board:
@@ -198,7 +160,10 @@ public struct P2ProjectView: View {
                     P2FlowBoard(model: model, panelInset: boardInset(g.size.width))
                 }
             case .tree: P2Lines(model: model, tree: true)
-            default: P2Lines(model: model, tree: false)
+            case .list: P2Lines(model: model, tree: false)
+            case .reports: P2Reports(model: model)
+            // not built yet (N3 / N4): a calm body in place, never a toast (§2)
+            case .cycle, .roadmap: P2Soon(text: L("projects2.soon", label(model.view)))
             }
         }
     }
@@ -265,7 +230,10 @@ public struct P2ProjectView: View {
                 .background(theme.warning.opacity(0.12))
             } else {
                 HStack(spacing: LumiSpace.sp3) {
-                    if !model.pendingChord.isEmpty {
+                    // the margin notice of a refused key or an edge (1.2 s)
+                    if let n = model.notice {
+                        Text(n).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.toneIcon("warning"))
+                    } else if !model.pendingChord.isEmpty {
                         Text(model.pendingChord).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
                     }
                     ForEach(Array(legendKeys.enumerated()), id: \.offset) { _, k in
@@ -309,13 +277,21 @@ public struct P2ProjectView: View {
                     ("^d/^u", L("projects2.legend.panel_scroll")), ("f", L("projects2.legend.panel_hints")),
                     ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close")), ("?", L("projects2.legend.help"))]
         }
-        if model.view == .board {
-            return [("h/l", L("projects2.legend.step")), ("j/k", L("projects2.legend.move")), ("H/L", L("projects2.legend.flow")),
-                    ("m", L("projects2.legend.move_to")), ("x", L("projects2.legend.advance")), ("C", L("projects2.legend.comment")),
-                    ("Tab", L("projects2.legend.panel")), ("u", L("projects2.legend.undo")), ("?", L("projects2.legend.help"))]
+        // the view's five most used keys plus `? teclas` (§1)
+        let tail = [("?", L("projects2.legend.keys"))]
+        switch model.view {
+        case .board:
+            return [("h l", L("projects2.legend.column")), ("x", L("projects2.legend.advance")), ("Tab", L("projects2.legend.panel")),
+                    ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
+        case .list:
+            return [("j k", L("projects2.legend.move")), ("Tab", L("projects2.legend.panel")), ("a", L("projects2.legend.new")),
+                    ("/", L("projects2.legend.filter")), ("v", L("projects2.legend.views"))] + tail
+        case .tree:
+            return [("j k", L("projects2.legend.move")), ("h l", L("projects2.legend.fold")), ("Tab", L("projects2.legend.panel")),
+                    ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
+        case .cycle, .roadmap, .reports:
+            return [("1–6", L("projects2.legend.views")), ("v", L("projects2.legend.views"))] + tail
         }
-        return [("j/k", L("projects2.legend.move")), ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter")),
-         ("m", L("projects2.legend.status")), ("p", L("projects2.legend.projects")), ("s g", L("projects2.legend.group")), ("?", L("projects2.legend.help"))]
     }
 
     // MARK: picker
@@ -333,7 +309,75 @@ public struct P2ProjectView: View {
     }
 }
 
+// MARK: - the view picker (`v`, §2)
+
+extension P2ProjectView {
+    @ViewBuilder
+    var viewPickerOverlay: some View {
+        if let p = model.viewPicker {
+            ZStack {
+                Color.black.opacity(theme.isDark ? 0.3 : 0.1).onTapGesture { model.closeViewPicker() }
+                P2ViewPickerCard(model: model, picker: p)
+                    .lumiEnter(.overlay(from: .top), spring: .bouncy)
+            }
+            .transition(motion.transition(.opacity))
+        }
+    }
+}
+
+struct P2ViewPickerCard: View {
+    let model: P2ViewModel
+    let picker: P2ViewPicker
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        let rows = picker.rows
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(L("projects2.views.title")).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
+                Spacer()
+                if picker.typing || !picker.query.isEmpty {
+                    Text("/" + picker.query).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.accent)
+                }
+            }
+            .padding(.horizontal, 10).padding(.bottom, 4)
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, row in
+                HStack(spacing: 8) {
+                    if case let .view(v) = row { P2Kbd("\(v.digit)") } else { P2Kbd(" ").opacity(0) }
+                    Text(P2ViewPicker.label(row))
+                        .font(.system(size: LumiType.sm, weight: i == picker.cursor ? .semibold : .regular)).foregroundStyle(ramp.ink1)
+                    Spacer()
+                    if case let .view(v) = row, v == model.view {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(theme.accent)
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(i == picker.cursor ? ramp.surface3 : .clear))
+                .contentShape(Rectangle())
+                .onTapGesture { model.pickView(row) }
+                .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).pick.\(i)", action: { [model] in model.pickView(row) })
+            }
+        }
+        .padding(10)
+        .frame(width: 280)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.overlayBackground))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
+        .shadow(color: .black.opacity(theme.isDark ? 0.45 : 0.18), radius: 20, y: 6)
+    }
+}
+
 // MARK: - pieces
+
+/// A view not built yet (§2): one calm line, centred, `ink3`.
+struct P2Soon: View {
+    let text: String
+    @Environment(\.theme) private var theme
+    var body: some View {
+        Text(text).font(.system(size: LumiType.sm)).foregroundStyle(theme.ramp.ink3)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
 
 enum P2Fmt {
     static func num(_ d: Double) -> String { d == d.rounded() ? String(Int(d)) : String(d) }

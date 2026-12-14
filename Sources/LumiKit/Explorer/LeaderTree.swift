@@ -60,6 +60,20 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     case projectRoadmapSplit = "Por"
     case projectIssuesSplit = "Poi"
     case projectReportsSplit = "Pog"
+    /// `Space P k/t/c/v` and `Space P o k/l/t/c/v`: the v2 tree's own
+    /// letters (SPEC-NAVEGACAO-PROJETOS §2); `p l r g b` are shared with v1
+    /// and mean what the book's `projects.model` says (`projectOpen`).
+    case projectBoard = "Pk"
+    case projectTree = "Pt"
+    case projectCycle = "Pc"
+    case projectOverview = "Pv"
+    case projectBoardSplit = "Pok"
+    case projectListSplit = "Pol"
+    case projectTreeSplit = "Pot"
+    case projectCycleSplit = "Poc"
+    case projectOverviewSplit = "Pov"
+    /// `Space v s`: the project note's source (`project.note`, §8).
+    case projectNote = "vs"
     /// `Space n p/s/m/e/i`: new project / sprint / milestone / epic / issue.
     case newProject = "np"
     case newSprint = "ns"
@@ -99,13 +113,13 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
         case .project: return ("home", false)
         case .projectBacklog: return ("backlog", false)
         case .projectPlan: return ("backlog", true)
-        case .projectSprint: return ("sprint", false)
+        case .projectSprint, .projectCycle: return ("sprint", false)
         case .projectRoadmap: return ("roadmap", false)
         case .projectIssues: return ("issues", false)
         case .projectReports: return ("reports", false)
         case .projectSplit: return ("home", false)
         case .projectBacklogSplit: return ("backlog", false)
-        case .projectSprintSplit: return ("sprint", false)
+        case .projectSprintSplit, .projectCycleSplit: return ("sprint", false)
         case .projectRoadmapSplit: return ("roadmap", false)
         case .projectIssuesSplit: return ("issues", false)
         case .projectReportsSplit: return ("reports", false)
@@ -115,6 +129,24 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
 
     /// `Space P o …`: open the project tab in a vertical split.
     public var projectSplitOpen: Bool { rawValue.hasPrefix("Po") }
+
+    /// What `Space P …` opens in a book of projects model `model`
+    /// (SPEC-NAVEGACAO-PROJETOS §2): nil = not a project key there.
+    public func projectOpen(model: Int) -> ProjectOpen? {
+        guard rawValue.hasPrefix("P") else { return nil }
+        let split = projectSplitOpen
+        let letter = String(rawValue.last!)
+        guard model == 2 else {
+            return projectView.map { ProjectOpen(view: $0.view, split: split, plan: $0.plan, pick: false, overview: false) }
+        }
+        switch letter {
+        case "p": return ProjectOpen(view: nil, split: split, plan: false, pick: true, overview: false)
+        case "v": return ProjectOpen(view: "list", split: split, plan: false, pick: false, overview: true)
+        default:
+            let views = ["k": "board", "l": "list", "t": "tree", "c": "cycle", "r": "roadmap", "g": "reports", "b": "cycle"]
+            return views[letter].map { ProjectOpen(view: $0, split: split, plan: false, pick: false, overview: false) }
+        }
+    }
 
     /// The create dialog, for `Space n p/s/m/e/i`.
     public var projectCreate: String? {
@@ -131,7 +163,7 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// Commands that only read (no note.create needed to run them).
     public var readOnly: Bool {
         isNavigation || self == .issueProps || self == .comments || self == .agenda || self == .calendar || self == .today || self == .newDaily || self == .copyHeadingLink || self == .goHome
-            || projectView != nil || self == .aiAsk || self == .aiSummarize || self == .aiReview
+            || rawValue.hasPrefix("P") || self == .projectNote || self == .aiAsk || self == .aiSummarize || self == .aiReview
     }
 
     /// Navigation, hints and windows: no note.create, no book needed.
@@ -154,13 +186,29 @@ public enum LeaderCommand: String, CaseIterable, Sendable {
     /// Key hint for palette rows and menus.
     public var hint: String { "␣" + rawValue }
 
-    /// The command a fresh palette query names, if any.
-    public static func forPaletteQuery(_ query: String) -> LeaderCommand? {
+    /// The command a fresh palette query names, if any. `Space P …`
+    /// follows the book's projects model.
+    public static func forPaletteQuery(_ query: String, projectsModel: Int = 1) -> LeaderCommand? {
         // `[` / `]` are one key: the palette runs them on the first letter.
         // `h` / `H` stay searches (they are the editor's leader maps only).
         if query == "[" || query == "]" { return LeaderCommand(rawValue: query) }
         guard query.count >= 2, let c = LeaderCommand(rawValue: query) else { return nil }
+        if c.rawValue.hasPrefix("P"), c.projectOpen(model: projectsModel) == nil { return nil }
         return c
+    }
+}
 
+/// `project.open` from the shell's `Space P …` (SPEC-NAVEGACAO-PROJETOS §2):
+/// a view (v1: the sheet's tab; v2: a project view id), in a vertical
+/// split, the v1 planning mode, the project picker, or the overview.
+public struct ProjectOpen: Equatable, Sendable {
+    public var view: String?
+    public var split: Bool
+    public var plan: Bool
+    public var pick: Bool
+    public var overview: Bool
+
+    public init(view: String? = nil, split: Bool = false, plan: Bool = false, pick: Bool = false, overview: Bool = false) {
+        self.view = view; self.split = split; self.plan = plan; self.pick = pick; self.overview = overview
     }
 }

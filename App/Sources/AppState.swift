@@ -272,6 +272,8 @@ final class AppState {
     @ObservationIgnored var projectPanes: [PaneLeafID: ProjectSheetModel] = [:]
     /// `Space P r` while the project note is still opening in the pane.
     @ObservationIgnored var pendingProjectTab: PendingProjectTab?
+    /// `Space P c` while a v2 project note is still opening in the pane.
+    @ObservationIgnored var pendingP2View: (path: String, view: P2ViewID)?
     /// Several projects, nothing to go by: the picker.
     var projectPicker: ProjectPickerRequest?
     /// The project last shown per book id (this launch).

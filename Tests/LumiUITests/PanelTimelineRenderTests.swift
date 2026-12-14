@@ -144,10 +144,10 @@ struct PanelTimelineRenderTests {
             }
             try await shot("quiet-panel")
             // the grid in place of the line (Space v p)
-            vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("p")
+            vm.leader("vp")
             #expect(vm.panelPropsOpen)
             try await shot("quiet-panel-grid")
-            vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("p")
+            vm.leader("vp")
             // the sheet: the list, then a thread
             vm.handleKey("G")
             vm.handleKey("<CR>")
@@ -171,7 +171,7 @@ struct PanelTimelineRenderTests {
             vm.handleKey("g")
             vm.handleKey("g")
             try await shot("quiet-full")
-            vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("c")
+            vm.leader("vc")
             try await shot("quiet-full-sheet")
             vm.handleKey("<Esc>")   // the sheet
             vm.handleKey("<Esc>")   // full screen

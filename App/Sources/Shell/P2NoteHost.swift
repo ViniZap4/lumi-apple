@@ -4,11 +4,12 @@ import LumiUI
 
 // Projects v2 (SPEC-PROJECTS-V2 §6, P3 core): on a model-2 book a
 // `lumi: project` note reads as the v2 project view — Lista, Quadro and
-// Árvore over the book's issues — in whatever pane holds it (the overview
-// note, `scope: all`, included). v1 books keep the old sheet. Keys reach
-// `P2ViewModel` through the pane's structured key sink, once: the view
-// draws and never handles keys itself; a chord prefix the view held back
-// and that then broke (`g` of `g b`) is replayed to the shell.
+// Árvore (and the six views of SPEC-NAVEGACAO-PROJETOS) over the book's
+// issues — in whatever pane holds it (the overview note, `scope: all`,
+// included). v1 books keep the old sheet. Keys reach `P2ViewModel`
+// through the pane's structured key sink, once: the view draws and never
+// handles keys itself; a whole shell chord the view held (`g b`) is
+// handed to the shell, and `Space` is never the view's.
 
 extension AppState {
     /// The book runs projects model 2.
@@ -18,20 +19,6 @@ extension AppState {
     func isProjectV2Note(_ path: String, in book: ProjectBook) -> Bool {
         guard isModel2(book), path.hasSuffix(".md"), let fm = tableFrontmatter(path: path, in: book) else { return false }
         return fm.pmString("lumi") == "project"
-    }
-
-    /// The saved view of a v2 pane (`list|board|tree`, group).
-    private func p2StateKey(_ leaf: PaneLeafID) -> String { "lumi.p2view." + (openBook?.id ?? "") + "." + String(leaf.raw) }
-
-    func p2SavedState(_ leaf: PaneLeafID) -> (P2ViewID, P2Group)? {
-        guard let s = UserDefaults.standard.string(forKey: p2StateKey(leaf)) else { return nil }
-        let p = s.split(separator: "|").map(String.init)
-        guard p.count == 2, let v = P2ViewID(rawValue: p[0]), let g = P2Group(rawValue: p[1]) else { return nil }
-        return (v, g)
-    }
-
-    func p2Remember(_ leaf: PaneLeafID, view: P2ViewID, group: P2Group) {
-        UserDefaults.standard.set(view.rawValue + "|" + group.rawValue, forKey: p2StateKey(leaf))
     }
 
     /// The key a v2 view gets from a shell stroke (nil: not the view's).
@@ -103,7 +90,11 @@ struct P2ProjectPane: View {
             guard !Task.isCancelled else { return }
             await model.reload()
         }
-        .onChange(of: appState.focusedLeaf) { _, _ in register() }
+        .onChange(of: appState.focusedLeaf) { _, leaf in
+            register()
+            // landing (§3.1): arriving in the pane focuses the body
+            if leaf == self.leaf, let model, !model.panelEditing { model.land() }
+        }
     }
 
     private func mount() {
@@ -124,10 +115,17 @@ struct P2ProjectPane: View {
         }
         let m = P2ViewModel(backend: backend, scope: path, loader: loader)
         if case .local = book.source { m.commentAuthor = QVLocalAuthor.name() } else { m.commentAuthor = me }
-        if let (v, g) = appState.p2SavedState(leaf) { m.view = v == .roadmap ? .list : v; m.group = g }
-        // The display is remembered per project, per device (SPEC-NAVEGACAO §2).
+        // The view is remembered per project, per device (§2); a history
+        // entry (back, forward, a remount) restores its own state (§5) and
+        // `Space P c` asks for a view explicitly.
         m.displayMemory = ProjectDisplayMemory(book: appState.openBook?.id ?? "", project: path)
-        m.restoreDisplay()
+        if let state = appState.p2EntryState(leaf, path: path) {
+            m.restore(state)
+        } else {
+            m.restoreDisplay()
+            if let want = appState.pendingP2View, want.path == path { m.setView(want.view) }
+        }
+        if appState.pendingP2View?.path == path { appState.pendingP2View = nil }
         m.panelDock = appState.panelDockPreference
         // typed properties: the book's notes, tags, members and schema (SPEC-PROPRIEDADES §3)
         m.propSources = { [weak appState] in appState?.propSources(for: book) ?? PropSources(today: PMDate.today()) }
@@ -157,7 +155,11 @@ struct P2ProjectPane: View {
         m.onDockChange = { [weak appState] side in appState?.panelDockPreference = side }
         let leaf = self.leaf
         m.onOpen = { [weak appState] p, split in
+            appState?.p2StateChanged(leaf)   // back returns to this card (§5)
             appState?.openNoteIn(p, where: split ? .vsplit : .current, from: leaf, sameBook: true)
+        }
+        m.onOverview = { [weak appState] in
+            appState?.navigateToProjectV2(ProjectOpen(view: nil, split: false, plan: false, pick: false, overview: true))
         }
         m.onFlash = { [weak appState, weak m] text, warn, token in
             guard let appState else { return }
@@ -186,12 +188,10 @@ struct P2ProjectPane: View {
             appState.projectIssuesChanged()
             for other in appState.projectPanes.values { Task { await other.changed() } }
         }
-        m.onStateChange = { [weak appState, weak m] in
-            guard let m else { return }
-            appState?.p2Remember(leaf, view: m.view, group: m.group)
-        }
+        m.onStateChange = { [weak appState] in appState?.p2StateChanged(leaf) }
         model = m
         appState.p2Models[leaf] = m
+        appState.p2StateChanged(leaf)
         register(m)
         if appState.focusedLeaf == leaf { DispatchQueue.main.async { appState.resignTextResponder() } }
         Task { @MainActor in await m.reload() }
@@ -200,7 +200,7 @@ struct P2ProjectPane: View {
     private func register(_ m: P2ViewModel? = nil) {
         guard let model = m ?? model else { return }
         appState.structuredKeySinks.set({ k in
-            let picking = model.picker != nil
+            let picking = model.picker != nil || model.viewPicker != nil
             guard let tok = AppState.p2KeyToken(k, picking: picking) else { return false }
             return model.handleKey(tok, text: k.key.count == 1 ? k.key : nil)
         }, for: leaf, owner: owner)

@@ -9,7 +9,7 @@ public enum P2Loader {
     /// A local book: every markdown note's frontmatter under `root`.
     public static func local(root: URL, config: P2Config, today: String, me: String) async -> P2Book {
         let scan = await Task.detached(priority: .userInitiated) { LinkOps.scanLocalBook(root: root) }.value
-        return P2Book(notes: P2Local.notes(scan.texts), paths: scan.paths, config: config, today: today, me: me)
+        return P2Book(notes: P2Local.notes(scan.texts, today: today), paths: scan.paths, config: config, today: today, me: me)
     }
 
     /// A bound book through its backend (the executor).

@@ -22,6 +22,7 @@ struct P2PanelOverlay: View {
                 if model.panelOpen, model.panelRow != nil {
                     let full = model.panelZoomed
                     panel(model.panelRow!)
+                        .lumiShake(trigger: model.refusal.panel)
                         // full screen (§11): the panel grows to the window
                         .frame(width: full ? geo.size.width - 20 : (isSheet ? nil : width),
                                height: full ? geo.size.height - 20 - 26 : (isSheet ? geo.size.height * 0.5 : nil))

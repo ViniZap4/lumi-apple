@@ -141,11 +141,11 @@ struct P2PanelKeysTests {
         vm.onPropsOpen = { remembered.append($0) }
         vm.handleKey("J")
         #expect(vm.panelFocused && !vm.panelPropsOpen)
-        vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("p")
+        vm.leader("vp")
         #expect(vm.panelPropsOpen)
         #expect(vm.panelGridRows.map(\.key) == ["status", "type", "priority", "assignee", "projects", "labels"])
         #expect(Array(vm.panelRows.prefix(6)) == (0..<6).map { .field($0) })
-        vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("p")
+        vm.leader("vp")
         #expect(!vm.panelPropsOpen && vm.panelRows.first == .props)
         #expect(remembered == [true, false])
     }
@@ -153,7 +153,9 @@ struct P2PanelKeysTests {
     @Test("Space v c opens and closes the conversation sheet")
     func spaceVC() async throws {
         let vm = try await Self.open()
-        vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("c")
+        // Space is the shell's leader (§3.1): the palette hands `vc` to the view
+        #expect(!vm.handleKey("<Space>"))
+        vm.leader("vc")
         #expect(vm.conversation.isOpen)
         vm.handleKey("<Space>"); vm.handleKey("v"); vm.handleKey("c")
         #expect(!vm.conversation.isOpen)
