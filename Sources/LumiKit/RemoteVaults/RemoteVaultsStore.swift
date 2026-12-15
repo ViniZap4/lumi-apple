@@ -220,6 +220,61 @@ public final class RemoteVaultsStore {
         saveListingCache()
     }
 
+    /// Access-loss half of a catch-up (SPEC-ENTERPRISE §8.8, T24), for the
+    /// account that owns the book. A `hidden` tombstone, or a note absent
+    /// from the full list after a folder change, loses its live sessions
+    /// (doc dropped, 4410 semantics) and its offline replica — pending
+    /// edits included, with no conflict copy and nothing offered for
+    /// export. A `rekeyed` tombstone moves a closed note's replica to the
+    /// new id. Call before `applyCatchUp`. Returns the note ids dropped.
+    @discardableResult
+    public func applyAccessChanges(_ outcome: CatchUpOutcome?, account: AccountKey?, vaultID: UUID) -> Set<String> {
+        guard let outcome else { return [] }
+        let account = account ?? replicaAccount
+        var lost = Set<String>()
+        var visible: Set<String>?
+        if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)) }
+        for d in outcome.accessChanges {
+            switch d.goneReason {
+            case .rekeyed(let newID):
+                // An open session moves its own replica when the server
+                // closes it (4404 → `/changes` → rekeyed).
+                if let store = replicaStore, let account, pooledSession(vaultID: vaultID, noteID: d.id) == nil,
+                   openSession.map({ $0.vaultID != vaultID || $0.noteID != d.id }) ?? true {
+                    store.rekey(ReplicaKey(account: account, vaultID: vaultID, noteID: d.id), to: newID)
+                }
+            case .deleted:
+                break
+            case .hidden, .unknown:
+                lost.insert(d.id)
+            }
+        }
+        #if canImport(YSwift)
+        if account == nil || account == replicaAccount {
+            var sessions = sessionPool.keys.compactMap { sessionPool.peek($0) }
+            if let open = openSession { sessions.append(open) }
+            for s in sessions where s.vaultID == vaultID {
+                if lost.contains(s.noteID) || (visible.map { !$0.contains(s.noteID) } ?? false) {
+                    lost.insert(s.noteID)
+                    s.loseAccess()
+                }
+            }
+        }
+        #endif
+        if let store = replicaStore, let account {
+            if let visible {
+                for key in store.dropReplicas(account: account, vaultID: vaultID, keeping: visible) { lost.insert(key.noteID) }
+            }
+            if !lost.isEmpty { store.dropReplicas(account: account, vaultID: vaultID, noteIDs: lost) }
+        }
+        if selectedVaultID == vaultID, !lost.isEmpty {
+            if let open = openNoteSnapshot, lost.contains(open.id) { openNoteSnapshot = nil }
+            notes.removeAll { lost.contains($0.id) }
+            saveListingCache()
+        }
+        return lost
+    }
+
     /// Pull the vault list from the server. Replaces the current `vaults`
     /// snapshot on success.
     public func refresh() async {
@@ -624,7 +679,8 @@ public final class RemoteVaultsStore {
     /// book). Pending texts become export-only recovered records, which
     /// are returned so the host can offer an export first.
     @discardableResult
-    public func purgeReplicas(account: AccountKey, vaultID: UUID? = nil, reason: RecoveredNote.Reason) -> [RecoveredNote] {
+    public func purgeReplicas(account: AccountKey, vaultID: UUID? = nil, reason: RecoveredNote.Reason,
+                              offerExport: Bool = true) -> [RecoveredNote] {
         guard let store = replicaStore else { return [] }
         if replicaAccount == account {
             if vaultID == nil {
@@ -638,7 +694,7 @@ public final class RemoteVaultsStore {
             }
         }
         let recovered = store.purge(account: account, vaultID: vaultID, reason: reason,
-                                    materialize: ReplicaText.materialize)
+                                    materialize: offerExport ? ReplicaText.materialize : { _ in nil })
         reloadRecovered()
         return recovered
     }

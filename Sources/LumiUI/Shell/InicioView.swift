@@ -47,8 +47,13 @@ public struct InicioBookCard: Identifiable, Equatable {
     /// "comentários"; "" otherwise) and the read-only seal (§2.2).
     public var access: String
     public var sealed: Bool
+    /// SF Symbol for the book kind (group, organization, personal); nil:
+    /// the default folder / book glyph.
+    public var symbol: String?
     public init(id: String, name: String, isLocal: Bool, badge: String = "", isOpen: Bool = false, account: String = "",
-                when: String = "", number: Int = 0, group: String = "", access: String = "", sealed: Bool = false) {
+                when: String = "", number: Int = 0, group: String = "", access: String = "", sealed: Bool = false,
+                symbol: String? = nil) {
+        self.symbol = symbol
         self.group = group
         self.access = access
         self.sealed = sealed
@@ -303,7 +308,7 @@ public struct InicioView: View {
         let at = InicioNav(section: .livros, index: i)
         return VStack(alignment: .leading, spacing: 0) {
             Button { callbacks.openBook(b.id) } label: {
-                DenseBookRow(name: b.name, badge: b.badge, when: b.when, symbol: b.isLocal ? "folder" : "book.closed",
+                DenseBookRow(name: b.name, badge: b.badge, when: b.when, symbol: b.symbol ?? (b.isLocal ? "folder" : "book.closed"),
                              selected: selected(.livros, i), isOpen: b.isOpen, key: b.number > 0 ? "g\(b.number)" : nil,
                              account: b.account, access: b.access, sealed: b.sealed)
             }

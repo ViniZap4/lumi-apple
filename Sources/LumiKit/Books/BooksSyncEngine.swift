@@ -30,7 +30,9 @@ public final class BooksSyncEngine {
     public var pendingReplicas: [String: Int] = [:]
     /// Access to a bound book ended (`vault.revoked`, missing from
     /// `hello`): the host wipes its offline replicas (LGPD).
-    @ObservationIgnored public var onAccessRevoked: ((Book) -> Void)?
+    /// The second argument is the `vault.revoked` reason (nil: unknown,
+    /// e.g. missing from `hello`); see `RevokeReason.offersExport`.
+    @ObservationIgnored public var onAccessRevoked: ((Book, String?) -> Void)?
     /// `session.ended` for an account: the host wipes its replicas.
     @ObservationIgnored public var onSessionEnded: ((AccountKey) -> Void)?
     /// Called after a catch-up for a book; `nil` outcome = "refetch the
@@ -226,7 +228,8 @@ public final class BooksSyncEngine {
             for b in registry.books where b.accountKey == key {
                 if let vid = b.vaultID, !listed.contains(vid) {
                     markRevoked(b.id, reason: "removed")
-                    onAccessRevoked?(b)
+                    // Deleted or access lost: unknown, keep the export offer.
+                    onAccessRevoked?(b, nil)
                 }
             }
             onFeedHello?(key)
@@ -240,12 +243,19 @@ public final class BooksSyncEngine {
             if let b = boundBook(vid, via: key) {
                 canEdit[b.id] = ce
                 revoked.remove(b.id)
+                // The access chip follows (`access`, `via`; SPEC-ENTERPRISE §5.5).
+                if let uuid = b.vaultUUID, let client = accounts.client(for: key),
+                   let detail = try? await client.vaultDetail(id: uuid) {
+                    remote[b.id] = detail
+                    if let ce = detail.canEdit { canEdit[b.id] = ce }
+                }
             } else if registry.book(vaultID: vid) == nil {
                 await refreshListings()
             }
         case .vaultUpdated(let vid, let fields):
             if fields.contains("ai_policy"), let b = boundBook(vid, via: key) { onAIPolicyChanged?(b) }
             if fields.contains("settings"), let b = boundBook(vid, via: key) { onSettingsChanged?(b) }
+            if fields.contains("folders"), let b = boundBook(vid, via: key) { await resyncAfterFolderChange(b.id) }
             guard let b = boundBook(vid, via: key), let uuid = b.vaultUUID,
                   let client = accounts.client(for: key) else { return }
             if let detail = try? await client.vaultDetail(id: uuid) {
@@ -256,7 +266,7 @@ public final class BooksSyncEngine {
         case .vaultRevoked(let vid, let reason):
             guard let b = boundBook(vid, via: key) else { return }
             markRevoked(b.id, reason: reason)
-            onAccessRevoked?(b)
+            onAccessRevoked?(b, reason)
         case .sessionEnded:
             accounts.markNeedsSignIn(key, reason: L("sync.reason.session_ended"))
             onSessionEnded?(key)
@@ -270,6 +280,28 @@ public final class BooksSyncEngine {
     }
 
     // MARK: Catch-up
+
+    /// A folder rule (or an ACL row, or a group change that affects one)
+    /// changed (SPEC-ENTERPRISE §8.8): resync the book from `GET …/notes`
+    /// as for `410 resync_required`. The host then drops every replica,
+    /// cached body and index entry absent from the result
+    /// (`CatchUpOutcome.foldersChanged`).
+    public func resyncAfterFolderChange(_ bookID: String) async {
+        guard let book = registry.book(bookID), let key = book.accountKey, let vault = book.vaultUUID,
+              accounts.state(key).isSignedIn, let client = accounts.client(for: key) else { return }
+        do {
+            var outcome = try await CatchUp.fullResync(client: client, vaultID: vault)
+            outcome.foldersChanged = true
+            setCursor(bookID, outcome.newCursor)
+            var cu = catchUp[bookID] ?? CatchUpSnapshot()
+            if cu.head.map({ $0 < outcome.newCursor }) ?? true { cu.head = outcome.newCursor }
+            catchUp[bookID] = cu
+            onNotesChanged?(bookID, outcome)
+            markSyncedIfCurrent(bookID)
+        } catch {
+            logError(bookID, "folders resync: \(error)")
+        }
+    }
 
     private func runCatchUpIfBehind(_ bookID: String) async {
         guard let cu = catchUp[bookID], let head = cu.head, head > cursor(bookID) else {

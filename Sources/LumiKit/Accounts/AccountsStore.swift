@@ -254,6 +254,27 @@ public final class AccountsStore {
         return try upsert(serverURL: normalized, response: resp)
     }
 
+    /// The enabled SSO providers of a server (empty: no SSO button;
+    /// SPEC-ENTERPRISE §9.1).
+    public func ssoProviders(serverURL: String) async -> [SSO.Provider] {
+        guard let normalized = try? Self.normalize(serverURL),
+              let client = anonymousClient(serverURL: normalized) else { return [] }
+        return await client.ssoProviders()
+    }
+
+    /// Finish an SSO sign-in (§9.3 step 6): redeem the handoff code with
+    /// the PKCE verifier for a session of this app and store the account.
+    @discardableResult
+    public func signInWithSSO(serverURL: String, code: String, verifier: String,
+                              label: String) async throws(LumiAPIError) -> Account {
+        let normalized = try Self.normalize(serverURL)
+        guard let client = anonymousClient(serverURL: normalized) else { throw .network(message: "invalid server URL") }
+        isBusy = true
+        defer { isBusy = false }
+        let resp = try await client.redeemDeviceLink(code: code, verifier: verifier, label: label)
+        return try upsert(serverURL: normalized, response: resp)
+    }
+
     @discardableResult
     public func register(serverURL: String, username: String, password: String, displayName: String,
                          tosVersion: String, privacyVersion: String) async throws(LumiAPIError) -> Account {

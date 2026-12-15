@@ -26,4 +26,21 @@ public enum ReplicaText {
         return nil
         #endif
     }
+
+    /// One compacted state from stored updates (state + log), for moving
+    /// a replica under a new key. nil where there is no CRDT or the
+    /// updates do not decode.
+    public static func merge(_ updates: [Data]) -> Data? {
+        #if canImport(YSwift)
+        let doc = LumiCRDT()
+        do {
+            for u in updates { try doc.applyRemote(update: u) }
+        } catch {
+            return nil
+        }
+        return doc.encodeStateAsUpdate()
+        #else
+        return nil
+        #endif
+    }
 }

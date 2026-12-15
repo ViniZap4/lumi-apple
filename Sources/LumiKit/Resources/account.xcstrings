@@ -792,6 +792,91 @@
         }
       }
     },
+    "account.sso.error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Single sign-on failed (%@)."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O login único falhou (%@)."
+          }
+        }
+      }
+    },
+    "account.sso.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not sign in with single sign-on."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível entrar com o login único."
+          }
+        }
+      }
+    },
+    "account.sso.needs_web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This sign-in needs one more step (password or second factor). Finish it in the web app, then link this Mac."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este login precisa de um passo a mais (senha ou segundo fator). Conclua no app web e depois vincule este Mac."
+          }
+        }
+      }
+    },
+    "account.sso.or" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "or sign in with your company account"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ou entre com o login da sua empresa"
+          }
+        }
+      }
+    },
+    "account.sso.sign_in_with" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in with %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entrar com %@"
+          }
+        }
+      }
+    },
     "account.submit.accept" : {
       "extractionState" : "manual",
       "localizations" : {

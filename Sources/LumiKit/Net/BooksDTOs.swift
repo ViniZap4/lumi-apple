@@ -56,6 +56,25 @@ public struct VaultChangesResponse: Decodable, Sendable, Equatable {
     public struct Deleted: Decodable, Sendable, Equatable {
         public let id: String
         public let seq: Int64
+        /// Why the note left this caller's view (SPEC-ENTERPRISE §8.8):
+        /// `deleted`, `hidden` (moved into a restricted folder) or
+        /// `rekeyed` (with `new_id`). Servers without restricted folders
+        /// may omit it, which means `deleted`.
+        public let reason: String?
+        /// The note's new id for `reason: "rekeyed"`.
+        public let newID: String?
+
+        enum CodingKeys: String, CodingKey { case id, seq, reason, newID = "new_id" }
+
+        public init(id: String, seq: Int64, reason: String? = nil, newID: String? = nil) {
+            self.id = id
+            self.seq = seq
+            self.reason = reason
+            self.newID = newID
+        }
+
+        /// The tombstone's reason, read safely (`NoteGoneReason`).
+        public var goneReason: NoteGoneReason { NoteGoneReason(tombstoneReason: reason, newID: newID) }
     }
 
     /// An attachment change (`{"kind":"file","path","op","sha256","size","seq"}`).

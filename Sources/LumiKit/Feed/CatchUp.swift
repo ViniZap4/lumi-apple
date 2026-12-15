@@ -12,6 +12,26 @@ public struct CatchUpOutcome: Sendable, Equatable {
     /// blobs for them are stale.
     public var files: [VaultChangesResponse.FileChange] = []
     public var newCursor: Int64
+    /// Tombstones whose reason is not a plain deletion (`hidden`,
+    /// `rekeyed`, SPEC-ENTERPRISE §8.8): their offline replicas are
+    /// dropped (or moved) without a conflict copy.
+    public var accessChanges: [VaultChangesResponse.Deleted] = []
+    /// The full list was fetched because the book's folder rules changed
+    /// (`vault.updated{fields:["folders"]}`): every replica, cached body
+    /// and index entry absent from `fullList` must go (§8.8).
+    public var foldersChanged = false
+
+    public init(upserts: [RemoteNote] = [], deleted: [String] = [], fullList: [RemoteNote]? = nil,
+                files: [VaultChangesResponse.FileChange] = [], newCursor: Int64,
+                accessChanges: [VaultChangesResponse.Deleted] = [], foldersChanged: Bool = false) {
+        self.upserts = upserts
+        self.deleted = deleted
+        self.fullList = fullList
+        self.files = files
+        self.newCursor = newCursor
+        self.accessChanges = accessChanges
+        self.foldersChanged = foldersChanged
+    }
 }
 
 /// `GET /api/vaults/:vault/changes?after=cursor` until `more == false`
@@ -28,6 +48,7 @@ public enum CatchUp {
                 let page = try await client.vaultChanges(vaultID: vaultID, after: after, limit: pageLimit)
                 outcome.upserts.append(contentsOf: page.notes)
                 outcome.deleted.append(contentsOf: page.deleted.map(\.id))
+                outcome.accessChanges.append(contentsOf: page.deleted.filter { $0.goneReason != .deleted })
                 outcome.files.append(contentsOf: page.files)
                 let next = page.nextCursor(after: after)
                 // A `more` page that does not move the cursor would loop.

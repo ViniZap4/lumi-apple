@@ -138,11 +138,28 @@ extension AppState {
     var inicioGroupsShown: Bool { accounts.accounts.count > 1 }
 
     /// A server book's access level for this account (§2.2); nil: local.
+    /// With an organization the server's `access` object decides
+    /// (SPEC-ENTERPRISE §5.5); a revoked book reads "sem acesso".
     func bookAccess(_ book: Book) -> BookAccessLevel? {
         guard book.kind == .bound else { return nil }
+        return EnterpriseAccess.level(of: sync.remote[book.id], canEdit: sync.canEdit[book.id],
+                                      revoked: sync.revoked.contains(book.id))
+    }
+
+    /// The access chip of a server book: the level word with "via grupo
+    /// …" (§6.6), the read-only seal and its reason. Local books: nothing.
+    func bookAccessChip(_ book: Book) -> (text: String, sealed: Bool, help: String?) {
+        guard let level = bookAccess(book) else { return ("", false, nil) }
         let v = sync.remote[book.id]
-        return BookAccessLevel.of(role: v?.role, canEdit: sync.canEdit[book.id] ?? v?.canEdit,
-                                  mirror: v?.isMirror == true)
+        let text = EnterpriseAccess.chip(level: level, access: v?.access, group: v?.group)
+        return (text, level.readOnly, EnterpriseAccess.sealReason(v?.access))
+    }
+
+    /// The book's kind word ("grupo Engenharia", "organização",
+    /// "pessoal"; "" for standard and local books).
+    func bookKindWord(_ book: Book) -> String {
+        guard book.kind == .bound, let v = sync.remote[book.id] else { return "" }
+        return EnterpriseAccess.kindWord(kind: v.kind, group: v.group)
     }
 
     // MARK: Book actions and reorder (LUMI-144)
@@ -452,8 +469,13 @@ extension AppState {
         if n.section == .livros, inicioBookList.indices.contains(n.index) {
             let book = inicioBookList[n.index]
             if let level = bookAccess(book) {
-                let role = sync.remote[book.id]?.role ?? "—"
+                let v = sync.remote[book.id]
+                let role = v?.role ?? "—"
                 entries.insert(InicioMenuEntry(.open, L("home.access.menu", level.word, role), key: "", disabled: true), at: 0)
+                let via = EnterpriseAccess.viaPhrase(v?.access, group: v?.group)
+                if !via.isEmpty {
+                    entries.insert(InicioMenuEntry(.open, via, key: "", disabled: true), at: 1)
+                }
             }
         }
         keymap.reset()
@@ -674,6 +696,17 @@ struct InicioHost: View {
         .onChange(of: appState.books.books.map(\.id)) { _, _ in appState.reloadInicio() }
     }
 
+    /// Group and organization books read apart at a glance (§5.1).
+    static func kindSymbol(_ kind: String?, local: Bool) -> String? {
+        guard !local else { return nil }
+        switch BookKind(wire: kind) {
+        case .standard: return nil
+        case .group: return "person.2"
+        case .org: return "building.2"
+        case .personal: return "person.crop.circle"
+        }
+    }
+
     /// The 7-state reducer's status in pt-BR.
     static func statusPT(_ s: BookSyncStatus) -> String {
         switch s {
@@ -704,6 +737,8 @@ struct InicioHost: View {
         return appState.inicioBookList.map { book in
             let st = appState.sync.status(for: book)
             let access = appState.bookAccess(book)
+            let chip = appState.bookAccessChip(book)
+            let kind = appState.bookKindWord(book)
             // Read-only reads as the seal, not a "somente leitura" badge.
             let quiet = st == .upToDate || st == .local || (st == .readOnly && access?.readOnly == true)
             return InicioBookCard(id: book.id, name: book.name, isLocal: book.kind == .local,
@@ -712,8 +747,9 @@ struct InicioHost: View {
                                   when: lastOpened[book.id].map { InicioClock.relative($0, now: now) } ?? "",
                                   number: number[book.id] ?? 0,
                                   group: grouped ? InicioBooks.groupTitle(book) : "",
-                                  access: access?.rowWord ?? "",
-                                  sealed: access?.readOnly == true)
+                                  access: [kind, chip.text].filter { !$0.isEmpty }.joined(separator: " · "),
+                                  sealed: access?.readOnly == true,
+                                  symbol: Self.kindSymbol(appState.sync.remote[book.id]?.kind, local: book.kind == .local))
         }
     }
 }

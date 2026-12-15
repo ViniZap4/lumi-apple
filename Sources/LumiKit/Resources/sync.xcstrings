@@ -1,6 +1,53 @@
 {
   "sourceLanguage" : "en",
   "strings" : {
+    "sync.access.notes_hidden" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note is no longer visible to you; its offline copy was deleted."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes are no longer visible to you; their offline copies were deleted."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota deixou de estar visível; a cópia offline foi apagada."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas deixaram de estar visíveis; as cópias offline foram apagadas."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas deixaram de estar visíveis; as cópias offline foram apagadas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.conflict.banner" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -435,6 +482,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Seu papel neste livro não permite editar esta nota."
+          }
+        }
+      }
+    },
+    "sync.end.access_lost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You no longer have access to this note."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você não tem mais acesso a esta nota."
           }
         }
       }

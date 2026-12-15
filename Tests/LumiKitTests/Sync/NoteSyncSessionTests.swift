@@ -171,6 +171,15 @@ final class FakeConnector: SyncConnector, @unchecked Sendable {
         lineageProbes += 1
         return offline ? .unavailable("offline") : lineage
     }
+
+    /// `/changes` tombstone reason for a 404 (SPEC-ENTERPRISE §8.8).
+    var goneReason: NoteGoneReason = .deleted
+    private(set) var goneReasonReads = 0
+
+    func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason {
+        goneReasonReads += 1
+        return goneReason
+    }
 }
 
 @MainActor

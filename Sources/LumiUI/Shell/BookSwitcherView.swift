@@ -11,11 +11,20 @@ public struct BookChip<Dot: View>: View {
     let open: Bool
     let action: () -> Void
     let dot: Dot
+    /// The access chip ("leitura · via grupo Engenharia", SPEC-ENTERPRISE
+    /// §5.5/§6.6; "" = full access, nothing to say) and the read-only seal.
+    let access: String
+    let sealed: Bool
+    let sealHelp: String?
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
     @State private var hover = false
 
-    public init(name: String?, account: String, open: Bool, action: @escaping () -> Void, @ViewBuilder dot: () -> Dot) {
+    public init(name: String?, account: String, open: Bool, access: String = "", sealed: Bool = false,
+                sealHelp: String? = nil, action: @escaping () -> Void, @ViewBuilder dot: () -> Dot) {
+        self.access = access
+        self.sealed = sealed
+        self.sealHelp = sealHelp
         self.name = name
         self.account = account
         self.open = open
@@ -44,6 +53,20 @@ public struct BookChip<Dot: View>: View {
                         .foregroundStyle(ramp.ink3)
                         .lineLimit(1)
                         .truncationMode(.middle)
+                }
+                if name != nil, sealed {
+                    Image(systemName: "lock.fill")
+                        .font(.system(size: 9))
+                        .foregroundStyle(ramp.ink3)
+                        .accessibilityLabel(L("home.access.seal"))
+                        .help(sealHelp ?? L("home.access.seal"))
+                }
+                if name != nil, !access.isEmpty {
+                    Text(access)
+                        .font(ShellFont.small)
+                        .foregroundStyle(ramp.ink3)
+                        .lineLimit(1)
+                        .truncationMode(.tail)
                 }
                 Image(systemName: "chevron.down")
                     .font(.system(size: 8.5, weight: .semibold))

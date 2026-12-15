@@ -55,6 +55,9 @@ public protocol SyncConnector: Sendable {
     /// `GET …/notes/:id`), checked before a persisted replica is merged
     /// (`ReplicaLineage`).
     func noteLineage(vaultID: UUID, noteID: String) async -> NoteLineageProbe
+    /// Why a note answered 404 / 4404 (`/changes` tombstone `reason`,
+    /// SPEC-ENTERPRISE §8.8). Asked only when unsent edits are at stake.
+    func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason
 }
 
 extension SyncConnector {
@@ -66,6 +69,10 @@ extension SyncConnector {
     /// Connectors that cannot look the note up skip the stamp check; the
     /// state-vector half of the lineage guard still runs.
     public func noteLineage(vaultID: UUID, noteID: String) async -> NoteLineageProbe { .unsupported }
+
+    /// Connectors without REST cannot read `/changes`: the pre-enterprise
+    /// meaning of a 404 (deleted).
+    public func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason { .deleted }
 }
 
 /// Answer of `SyncConnector.noteLineage`.
@@ -98,6 +105,10 @@ public enum SyncConnectError: Error, Sendable, Equatable {
     case notConfigured
     /// Network failure resolving auth; retry with backoff.
     case transient(String)
+    /// The ticket endpoint answered `404 not_found`: the note is gone or
+    /// no longer visible to this user (SPEC-ENTERPRISE §8.6). Handled
+    /// like a 4404.
+    case notFound
 }
 
 public enum AuthProbeResult: Sendable, Equatable {
@@ -229,6 +240,9 @@ public final class WebSocketConnector: SyncConnector {
                 epoch = t.crdtEpoch
             } catch {
                 switch error {
+                case .server(404, "not_found", _):
+                    // The route exists; the note does not (or is hidden).
+                    throw .notFound
                 case .server(404, _, _), .invalidResponse(404):
                     ticketUnsupported.withLock { $0 = true }
                 case .unauthorized, .server(401, _, _):
@@ -267,6 +281,10 @@ public final class WebSocketConnector: SyncConnector {
             default: return .unavailable("\(error)")
             }
         }
+    }
+
+    public func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason {
+        await client.noteGoneReason(vaultID: vaultID, noteID: noteID)
     }
 
     public func probeAuth() async -> AuthProbeResult {

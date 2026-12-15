@@ -15,7 +15,7 @@ import Foundation
 public actor LumiAPIClient {
     public private(set) var baseURL: URL?
     public private(set) var token: String?
-    private let session: URLSession
+    let session: URLSession
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 

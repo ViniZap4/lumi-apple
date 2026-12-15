@@ -444,6 +444,7 @@ struct RemoteNoteDetailView: View {
         case .policy: return L("sync.end.policy")
         case .notConfigured: return L("sync.end.not_configured")
         case .lineageChanged: return L("sync.end.lineage")
+        case .accessLost: return L("sync.end.access_lost")
         }
     }
 

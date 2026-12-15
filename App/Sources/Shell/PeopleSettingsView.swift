@@ -12,6 +12,9 @@ struct PeopleSettingsView: View {
     @Environment(\.theme) private var theme
     @State private var model: PeopleModel?
     @State private var showInvite = false
+    /// Group and organization grants (SPEC-ENTERPRISE §6.1); nil: the
+    /// server has no organization (section hidden) or not loaded yet.
+    @State private var grants: [BookGrant]?
     @FocusState private var focused: Bool
 
     private var store: RemoteVaultsStore { appState.remoteVaultsStore }
@@ -64,7 +67,13 @@ struct PeopleSettingsView: View {
             })
         refresh()
         Task { await store.refreshInvites() }
+        Task { await loadGrants() }
         focused = true
+    }
+
+    private func loadGrants() async {
+        guard let id = appState.selectedRemoteVaultID else { return }
+        grants = (try? await store.apiClient.bookGrants(vaultID: id)) ?? nil
     }
 
     private func refresh() {
@@ -91,6 +100,7 @@ struct PeopleSettingsView: View {
                     rowView(m, i, row)
                 }
                 if let e = m.error { Text(e).font(ShellFont.chrome).foregroundStyle(theme.error) }
+                groupsSection
                 inviteSection
                 Text(L("books.people.hint")).font(ShellFont.small).foregroundStyle(theme.textDim).padding(.top, 6)
             }
@@ -103,6 +113,26 @@ struct PeopleSettingsView: View {
         .focused($focused)
         .onKeyPress(phases: .down) { press in handle(press, m) }
         .animation(appState.animation(.fast), value: m.mode)
+    }
+
+    /// "Grupos": who reaches the book through a group or the whole
+    /// organization, with the role and whether sub-groups inherit it.
+    /// Read-only here (grants are managed in the admin panel for now).
+    @ViewBuilder
+    private var groupsSection: some View {
+        if let grants, !grants.isEmpty {
+            Text(L("books.people.groups")).font(ShellFont.chromeBold).foregroundStyle(theme.text).padding(.top, 10)
+            ForEach(grants) { g in
+                HStack(spacing: 10) {
+                    Image(systemName: g.subjectKind == "org" ? "building.2" : "person.2").foregroundStyle(theme.accent)
+                    Text(g.subjectTitle).font(ShellFont.row).foregroundStyle(theme.text)
+                    Spacer(minLength: 8)
+                    Text(g.detail).font(ShellFont.small).foregroundStyle(theme.textDim)
+                }
+                .padding(.horizontal, 10)
+                .frame(height: 30)
+            }
+        }
     }
 
     private func rowView(_ m: PeopleModel, _ i: Int, _ row: PeopleRow) -> some View {

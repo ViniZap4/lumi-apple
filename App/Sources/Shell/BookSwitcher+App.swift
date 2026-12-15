@@ -220,7 +220,9 @@ struct ShellBookChip: View {
 
     var body: some View {
         let book = appState.openBook
+        let chip = book.map { appState.bookAccessChip($0) }
         BookChip(name: book?.name, account: book.map(AppState.chipAccount) ?? "", open: appState.bookSwitcher != nil,
+                 access: chip?.text ?? "", sealed: chip?.sealed ?? false, sealHelp: chip?.help,
                  action: { appState.toggleBookSwitcher() }) {
             if let book {
                 BookStatusDot(status: appState.sync.status(for: book), size: 7, pulse: appState.remotePulse)

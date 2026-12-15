@@ -11,6 +11,9 @@ import Foundation
 /// match wins). Local books are always full access (nil).
 public enum BookAccessLevel: String, Sendable, Equatable {
     case mirror, comments, read, admin, edit
+    /// No access left (`vault.revoked`, absent from `hello`): "sem acesso"
+    /// (SPEC-ENTERPRISE §6.7).
+    case none
 
     public static func of(role: String?, canEdit: Bool?, mirror: Bool, owner: Bool = false) -> BookAccessLevel {
         if mirror { return .mirror }
@@ -22,7 +25,7 @@ public enum BookAccessLevel: String, Sendable, Equatable {
     }
 
     /// Read-only for this account: the seal shows.
-    public var readOnly: Bool { self == .mirror || self == .comments || self == .read }
+    public var readOnly: Bool { self == .mirror || self == .comments || self == .read || self == .none }
 
     /// The word on the Início row ("" = nothing: full access, or the
     /// plain read seal).
@@ -32,6 +35,7 @@ public enum BookAccessLevel: String, Sendable, Equatable {
         case .comments: return L("home.access.comments")
         case .read, .admin: return ""
         case .edit: return L("home.access.edit")
+        case .none: return L("home.access.none")
         }
     }
 
@@ -43,6 +47,7 @@ public enum BookAccessLevel: String, Sendable, Equatable {
         case .read: return L("home.access.read")
         case .admin: return "admin"
         case .edit: return L("home.access.edit")
+        case .none: return L("home.access.none")
         }
     }
 }

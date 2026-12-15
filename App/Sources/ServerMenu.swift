@@ -38,6 +38,11 @@ struct SignInSheet: View {
     @State private var inviteToken: String = ""
     @State private var invitePreview: InvitePreview?
     @State private var isFetchingPreview: Bool = false
+    /// Enabled SSO providers of the server (SPEC-ENTERPRISE §9.1); empty
+    /// on servers without SSO, so no button shows.
+    @State private var ssoProviders: [SSO.Provider] = []
+    @State private var ssoBusy = false
+    @State private var ssoAuth = SSOWebAuth()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -73,7 +78,7 @@ struct SignInSheet: View {
                         .textInputAutocapitalization(.never)
                         #endif
                         .onSubmit { Task { await checkServer() } }
-                        .onChange(of: serverURL) { _, _ in serverInfo = nil; serverInfoNote = nil }
+                        .onChange(of: serverURL) { _, _ in serverInfo = nil; serverInfoNote = nil; ssoProviders = [] }
                     Button {
                         Task { await checkServer() }
                     } label: {
@@ -144,6 +149,9 @@ struct SignInSheet: View {
                     SecureField("•••••••••", text: $password)
                         .textFieldStyle(.roundedBorder)
                         .textContentType(mode == .signIn ? .password : .newPassword)
+                    if mode == .signIn, !ssoProviders.isEmpty {
+                        ssoButtons
+                    }
                 }
 
                 if mode == .register || (mode == .invite && (invitePreview?.requiresSignup ?? false)) {
@@ -228,7 +236,47 @@ struct SignInSheet: View {
             if let prefill = appState.signInPrefill {
                 serverURL = prefill.serverURL
                 username = prefill.username
+                Task { await loadSSOProviders() }
             }
+        }
+    }
+
+    /// "Entrar com <provedor>" (SPEC-ENTERPRISE §9.2–§9.3).
+    private var ssoButtons: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L("account.sso.or")).font(.caption).foregroundStyle(theme.textDim).padding(.top, 4)
+            ForEach(ssoProviders) { p in
+                Button {
+                    Task { await signInWithSSO(p) }
+                } label: {
+                    HStack(spacing: 6) {
+                        Image(systemName: "person.badge.key")
+                        Text(L("account.sso.sign_in_with", p.displayName))
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(ssoBusy || appState.accounts.isBusy)
+            }
+        }
+    }
+
+    private func loadSSOProviders() async {
+        guard let normalized = try? ServerURL.normalize(serverURL) else { return }
+        let list = await appState.accounts.ssoProviders(serverURL: normalized)
+        if (try? ServerURL.normalize(serverURL)) == normalized { ssoProviders = list }
+    }
+
+    private func signInWithSSO(_ provider: SSO.Provider) async {
+        errorMessage = nil
+        ssoBusy = true
+        defer { ssoBusy = false }
+        do {
+            _ = try await ssoAuth.signIn(accounts: appState.accounts, serverURL: serverURL, provider: provider)
+            appState.signInPrefill = nil
+            await appState.accountsChanged()
+            dismiss()
+        } catch {
+            errorMessage = SSOWebAuth.message(error)
         }
     }
 
@@ -244,6 +292,7 @@ struct SignInSheet: View {
         isCheckingServer = true
         defer { isCheckingServer = false }
         do {
+            await loadSSOProviders()
             let info = try await appState.accounts.serverInfo(serverURL: normalized)
             serverInfo = info
             serverInfoNote = nil

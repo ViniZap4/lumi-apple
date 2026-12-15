@@ -95,5 +95,10 @@ public enum SessionTermination: Sendable, Equatable {
     /// server's doc (note recreated, CRDT reset): it was not merged. The
     /// store replaces the session with a fresh one (`ReplicaConflict`).
     case lineageChanged
+    /// 4410 `access_lost` (SPEC-ENTERPRISE §8.8), or a 404 whose
+    /// tombstone says `hidden`: the note is no longer visible to this
+    /// user. Terminal: the doc and its replica are gone, no conflict copy,
+    /// nothing offered for export, no reconnect.
+    case accessLost
 }
 

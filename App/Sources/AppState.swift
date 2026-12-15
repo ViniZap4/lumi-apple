@@ -620,6 +620,12 @@ final class AppState {
             remotePulse &+= 1
             transclusionsMayHaveChanged()
         }
+        // Notes hidden by a folder rule leave first (SPEC-ENTERPRISE §8.8).
+        let lost = remoteVaultsStore.applyAccessChanges(outcome, account: book.accountKey, vaultID: vault)
+        if !lost.isEmpty {
+            refreshPendingReplicas()
+            showToast(L("sync.access.notes_hidden", lost.count), tone: .warning)
+        }
         Task { await remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
         // Dates: the open agenda and the reminder plan follow the feed.
         if bookID == openBook?.id, dates.isOpen { reloadAgenda(soon: true) }

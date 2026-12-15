@@ -385,6 +385,67 @@ public final class ReplicaStore: Sendable {
         }
     }
 
+    /// Folder-access loss (SPEC-ENTERPRISE §8.8, T24): delete every
+    /// replica of `vaultID` whose note is not in `visible`, pending edits
+    /// included. Unlike `purge`, nothing becomes a recovered record: the
+    /// text of a note this user may no longer read is never offered for
+    /// export. Returns the dropped keys.
+    @discardableResult
+    public func dropReplicas(account: AccountKey, vaultID: UUID, keeping visible: Set<String>) -> [ReplicaKey] {
+        locked {
+            var dropped: [ReplicaKey] = []
+            for s in summariesLocked() where s.key.account == account && s.key.vaultID == vaultID
+                && !visible.contains(s.key.noteID) {
+                try? FileManager.default.removeItem(at: replicaURL(s.key))
+                try? FileManager.default.removeItem(at: logURL(s.key))
+                dropped.append(s.key)
+            }
+            return dropped
+        }
+    }
+
+    /// Delete the replicas of exactly these notes (a `hidden` tombstone),
+    /// without a recovered record. Returns the keys that existed.
+    @discardableResult
+    public func dropReplicas(account: AccountKey, vaultID: UUID, noteIDs: Set<String>) -> [ReplicaKey] {
+        locked {
+            var dropped: [ReplicaKey] = []
+            for id in noteIDs {
+                let key = ReplicaKey(account: account, vaultID: vaultID, noteID: id)
+                let url = replicaURL(key)
+                guard FileManager.default.fileExists(atPath: url.path) else { continue }
+                try? FileManager.default.removeItem(at: url)
+                try? FileManager.default.removeItem(at: logURL(key))
+                dropped.append(key)
+            }
+            return dropped
+        }
+    }
+
+    /// Move a replica to another note id (a `rekeyed` tombstone): same
+    /// state and meta, new key. No-op when the source is absent or the
+    /// target already has a replica.
+    @discardableResult
+    public func rekey(_ key: ReplicaKey, to newNoteID: String) -> Bool {
+        locked {
+            let target = ReplicaKey(account: key.account, vaultID: key.vaultID, noteID: newNoteID)
+            guard newNoteID != key.noteID, !FileManager.default.fileExists(atPath: replicaURL(target).path),
+                  let stored = loadLocked(key), let state = ReplicaText.merge(stored.updates)
+            else { return false }
+            var meta = stored.meta
+            meta.noteID = newNoteID
+            guard let metaJSON = try? Self.encoder.encode(meta) else { return false }
+            var out = Self.magic
+            out.append(Self.u32(UInt32(metaJSON.count)))
+            out.append(metaJSON)
+            out.append(state)
+            guard (try? writeAtomically(out, to: replicaURL(target))) != nil else { return false }
+            try? FileManager.default.removeItem(at: replicaURL(key))
+            try? FileManager.default.removeItem(at: logURL(key))
+            return true
+        }
+    }
+
     // MARK: Listing cache
 
     public func saveListing(_ listing: BookListingCache, account: AccountKey, vaultID: UUID) {

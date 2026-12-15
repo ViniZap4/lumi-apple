@@ -70,10 +70,11 @@ extension AppState {
     // MARK: LGPD wipes
 
     func wireOfflineHooks() {
-        sync.onAccessRevoked = { [weak self] book in
+        sync.onAccessRevoked = { [weak self] book, why in
             guard let self, let key = book.accountKey, let vault = book.vaultUUID else { return }
             self.purgeOffline(account: key, vaultID: vault, reason: .accessRevoked,
-                              why: L("sync.purge.access_ended", book.name))
+                              why: L("sync.purge.access_ended", book.name),
+                              offerExport: RevokeReason.offersExport(why))
         }
         sync.onSessionEnded = { [weak self] key in
             self?.purgeOffline(account: key, vaultID: nil, reason: .sessionEnded,
@@ -83,10 +84,11 @@ extension AppState {
 
     /// Delete replicas + listing caches; pending texts become export-only
     /// records and the user is asked to export or discard them.
-    func purgeOffline(account: AccountKey, vaultID: UUID?, reason: RecoveredNote.Reason, why: String) {
+    func purgeOffline(account: AccountKey, vaultID: UUID?, reason: RecoveredNote.Reason, why: String,
+                      offerExport: Bool = true) {
         // conversation drafts and read markers (D4): memory first, then files
         wipeNoteState(account: account, vaultID: vaultID)
-        remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason)
+        remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason, offerExport: offerExport)
         // LGPD: cached attachment bytes and temp media copies go too.
         AttachmentCenter.shared.purge()
         FaviconCenter.shared.purge()

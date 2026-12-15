@@ -69,6 +69,10 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// a surrogate pair repaired, or an update quarantined. The host
     /// shows it as a toast; `serial` changes on every notice.
     public private(set) var remoteNotice: RemoteUpdateNotice?
+    /// Set when the note answered 404 because it now lives under another
+    /// id (`/changes` `reason: "rekeyed"`, SPEC-ENTERPRISE §8.8): the
+    /// replica moved there and the host may reopen it.
+    public private(set) var movedToNoteID: String?
 
     @ObservationIgnored public var changeHandler: ((DocumentChange) -> Void)?
     /// Called once when the session concludes the token is dead.
@@ -251,7 +255,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
 
     public var isEditable: Bool {
         mode == .edit && hasSynced && !destroyed && termination != .forbidden && termination != .notFound
-            && termination != .lineageChanged
+            && termination != .lineageChanged && termination != .accessLost
     }
 
     public func applyLocal(_ edits: [TextEdit]) {
@@ -378,7 +382,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             case .notFound:
                 guard !destroyed, !Task.isCancelled else { return }
                 connectTask = nil
-                noteGone()
+                await noteGone()
                 return
             case .unauthorized:
                 guard !destroyed, !Task.isCancelled else { return }
@@ -409,6 +413,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             case .unauthorized: terminate(.unauthorized)
             case .forbidden: terminate(.forbidden)
             case .notConfigured: terminate(.notConfigured)
+            case .notFound: await noteGone()
             case .transient: await handleDrop(code: nil, opened: false)
             }
             return
@@ -503,7 +508,9 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             // (same epoch). Never merge the old doc into it: join empty
             // again and resync the view on the next SyncStep2.
             resetForRebuild()
-        case 4404: noteGone(); return
+        case 4404: await noteGone(); return
+        // 4410 `access_lost` (SPEC-ENTERPRISE §8.8): terminal, no copy.
+        case Self.closeAccessLost: loseAccess(); return
         case 1008:
             // Policy close: the server's per-user socket cap. Not final —
             // another window / device closing frees a slot. Retry slowly
@@ -558,14 +565,75 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         textCache = shown
     }
 
-    /// 4404 / lineage probe 404: the note is gone. Pending edits become a
-    /// recoverable copy; the replica is dropped either way.
-    private func noteGone() {
-        // Drop the files before telling the host, which may open a new
-        // session for the same key right away.
+    /// Server close code: the note is no longer visible to this user
+    /// (SPEC-ENTERPRISE §8.8, CRDT-CLIENT-PROTOCOL §5 amendment).
+    public static let closeAccessLost = 4410
+
+    /// 4404 / lineage probe 404: the note is gone. The replica is dropped
+    /// either way. Pending edits become a recoverable copy only when the
+    /// `/changes` tombstone says the note was really deleted (T24): a
+    /// note hidden by a folder rule leaves nothing behind, and a rekeyed
+    /// one keeps its replica under the new id.
+    private func noteGone() async {
+        guard hasPendingLocalChanges else {
+            replica?.discard()
+            terminate(.notFound)
+            return
+        }
+        let reason = await connector.noteGoneReason(vaultID: vaultID, noteID: noteID)
+        guard !destroyed else { return }
+        switch reason {
+        case .deleted:
+            // Drop the files before telling the host, which may open a
+            // new session for the same key right away.
+            replica?.discard()
+            reportConflict(.noteDeleted)
+            terminate(.notFound)
+        case .rekeyed(let newID):
+            moveReplica(to: newID)
+            terminate(.notFound)
+        case .hidden, .unknown:
+            loseAccess()
+        }
+    }
+
+    /// The note is no longer visible to this user (4410, a `hidden`
+    /// tombstone, or a folder change that removed it from the book's
+    /// list): drop the doc and its offline replica, make no conflict
+    /// copy, offer nothing for export, never reconnect. Idempotent.
+    public func loseAccess() {
+        guard !destroyed, termination != .accessLost else { return }
+        // A reconnect scheduled by an earlier drop must not dial again.
+        connectTask?.cancel()
         replica?.discard()
-        if hasPendingLocalChanges { reportConflict(.noteDeleted) }
-        terminate(.notFound)
+        hasPendingLocalChanges = false
+        localSeq = 0
+        ackedSeq = 0
+        probes.removeAll()
+        probeTask?.cancel()
+        probeTask = nil
+        crdt = LumiCRDT()
+        knownServerSV = StateVector()
+        awareness.clearRemotes()
+        peers = []
+        cursorStates = []
+        cursorFeed.send(.empty)
+        changed()
+        changeHandler?(.resync(""))
+        terminate(.accessLost)
+    }
+
+    /// Rekeyed note: persist the current doc (pending edits included)
+    /// under the new id and drop the old key. Same server lineage rules
+    /// apply when it is opened there (the epoch check still runs).
+    private func moveReplica(to newID: String) {
+        guard let replica else { return }
+        var meta = replica.meta
+        meta.noteID = newID
+        meta.lastAccess = Date()
+        try? replica.store.save(meta, state: crdt.encodeStateAsUpdate())
+        replica.discard()
+        movedToNoteID = newID
     }
 
     /// The persisted replica belongs to another lineage: never merge.
@@ -596,7 +664,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         transportOpen = false
         connectTask = nil
         reconnectStatus = nil
-        phase = hasSynced && reason != .notFound && reason != .lineageChanged ? .offline : .closed
+        phase = hasSynced && reason != .notFound && reason != .lineageChanged && reason != .accessLost
+            ? .offline : .closed
         if reason == .unauthorized { onUnauthorized?() }
     }
 

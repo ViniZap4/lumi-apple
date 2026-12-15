@@ -25,12 +25,19 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
     public let federation: VaultFederation?
     /// This server only holds a read-only mirror of the vault (M1+).
     public let mirror: Bool?
+    /// SPEC-ENTERPRISE §5.5, sent only once the server has an
+    /// organization (absent = "direct membership", §2): the book kind
+    /// (`standard|personal|group|org`), its owning group, and the
+    /// caller's effective access (`level`, `read_only`, `via`, `ceilings`).
+    public var kind: String?
+    public var group: BookGroupRef?
+    public var access: BookAccessInfo?
 
     /// Read-only here: a mirror book (the server refuses every write).
     public var isMirror: Bool { mirror == true || federation?.isMirror == true }
 
     enum CodingKeys: String, CodingKey {
-        case id, slug, name, head, role, federation, mirror
+        case id, slug, name, head, role, federation, mirror, kind, group, access
         case createdBy = "created_by"
         case createdAt = "created_at"
         case ownerUserID = "owner_user_id"
@@ -74,6 +81,11 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
         self.canEdit = try container.decodeIfPresent(Bool.self, forKey: .canEdit)
         self.federation = try container.decodeIfPresent(VaultFederation.self, forKey: .federation)
         self.mirror = try container.decodeIfPresent(Bool.self, forKey: .mirror)
+        // Additive and optional: a malformed enterprise field never hides
+        // the book.
+        self.kind = try? container.decodeIfPresent(String.self, forKey: .kind)
+        self.group = try? container.decodeIfPresent(BookGroupRef.self, forKey: .group)
+        self.access = try? container.decodeIfPresent(BookAccessInfo.self, forKey: .access)
     }
 
     public func encode(to encoder: Encoder) throws {
@@ -96,6 +108,9 @@ public struct RemoteVault: Codable, Sendable, Equatable, Hashable, Identifiable 
         try container.encodeIfPresent(canEdit, forKey: .canEdit)
         try container.encodeIfPresent(federation, forKey: .federation)
         try container.encodeIfPresent(mirror, forKey: .mirror)
+        try container.encodeIfPresent(kind, forKey: .kind)
+        try container.encodeIfPresent(group, forKey: .group)
+        try container.encodeIfPresent(access, forKey: .access)
     }
 }
 
