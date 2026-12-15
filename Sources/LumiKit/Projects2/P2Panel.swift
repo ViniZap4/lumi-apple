@@ -103,6 +103,67 @@ extension P2ViewModel {
         panelLoad?.cancel()
     }
 
+    // MARK: the panel as a window (SPEC-NAVEGACAO-PROJETOS §3.2, N2)
+
+    /// A window move (`Ctrl-w h/j/k/l`, `Ctrl-h/j/k/l`) in this pane,
+    /// asked by the shell before it moves panes. True = handled here: the
+    /// keyboard crossed between the body and the docked panel, or the
+    /// full-screen panel refused (`h`/`l`). False = the shell moves to the
+    /// neighbour pane (then `leftPane`).
+    @discardableResult
+    public func windowMove(_ dir: PaneDirection) -> Bool {
+        guard mode == .normal, viewPicker == nil else { return false }
+        let r = P2Keymap.window(dir, panel: panelOpen, inPanel: panelOpen && panelFocused, dock: panelSide, zoom: panelZoomed)
+        lastCommand = P2LastCommand(id: r.command, args: r.args, pending: "")
+        switch r.command {
+        case "panel.focus":
+            if panelFocused {
+                leaveBodyEditor()
+                panelFocused = false
+            } else {
+                panelFocused = true
+            }
+            return true
+        case "refuse":
+            refuse(L("projects2.notice.no_window"))
+            return true
+        default:
+            return false
+        }
+    }
+
+    /// The keyboard left this pane for a neighbour: the panel stays open,
+    /// and coming back lands on the body (§3.1 landing rule).
+    public func leftPane() {
+        if panelEditing || panelBodyMode == .editing { leaveBodyEditor() }
+        panelFocused = false
+    }
+
+    /// `Ctrl-w h/j/k/l` in the panel's live editor (keymap `editor.normal`
+    /// with `in_panel`): it leaves spatially — to the board when it lies
+    /// that way, else to a pane; full screen refuses `h`/`l`.
+    @discardableResult
+    public func editorWindowMove(_ dir: PaneDirection, resign: () -> Void = {}) -> PanelEditorMove {
+        let r = P2Keymap.window(dir, panel: true, inPanel: true, dock: panelSide, zoom: panelZoomed)
+        lastCommand = P2LastCommand(id: r.command, args: r.args, pending: "")
+        switch r.command {
+        case "panel.focus":
+            resign()
+            leaveBodyEditor()
+            panelFocused = false
+            return .leave
+        case "refuse":
+            refuse(L("projects2.notice.no_window"))
+            return .stay
+        default:
+            // no pane that way: the keyboard stays in the panel, on the body
+            resign()
+            let moved = onPaneMove?(dir) == true
+            if !moved { leaveBodyEditor() }
+            return .leave
+        }
+    }
+
     public func setDock(_ side: PanelDock) {
         guard panelOpen, side != panelDock else { return }
         panelDock = side

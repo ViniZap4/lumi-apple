@@ -159,8 +159,9 @@ public struct P2ProjectView: View {
                 GeometryReader { g in
                     P2FlowBoard(model: model, panelInset: boardInset(g.size.width))
                 }
-            case .tree: P2Lines(model: model, tree: true)
-            case .list: P2Lines(model: model, tree: false)
+            // §4: the panel makes room in every issue view (Lista, Árvore too)
+            case .tree: GeometryReader { g in P2Lines(model: model, tree: true, panelInset: listInset(g.size.width)) }
+            case .list: GeometryReader { g in P2Lines(model: model, tree: false, panelInset: listInset(g.size.width)) }
             case .reports: P2Reports(model: model)
             // not built yet (N3 / N4): a calm body in place, never a toast (§2)
             case .cycle, .roadmap: P2Soon(text: L("projects2.soon", label(model.view)))
@@ -169,8 +170,12 @@ public struct P2ProjectView: View {
     }
 
     private func boardInset(_ width: CGFloat) -> CGFloat {
-        guard model.panelOpen, case let .side(w) = PanelLayout.placement(windowWidth: Double(width)) else { return 0 }
-        return CGFloat(w) + 48 - LumiSpace.sp4
+        CGFloat(PanelLayout.bodyInset(paneWidth: Double(width), open: model.panelOpen && !model.panelZoomed,
+                                      margin: Double(48 - LumiSpace.sp4)))
+    }
+
+    private func listInset(_ width: CGFloat) -> CGFloat {
+        CGFloat(PanelLayout.bodyInset(paneWidth: Double(width), open: model.panelOpen && !model.panelZoomed))
     }
 
     // MARK: capture + legend
@@ -466,6 +471,9 @@ func p2PriorityColor(_ p: String, _ theme: ThemeTokens) -> Color {
 struct P2Lines: View {
     @Bindable var model: P2ViewModel
     let tree: Bool
+    /// Width the open panel takes on its docked side (§4): the rows inset
+    /// by it instead of hiding under the panel.
+    var panelInset: CGFloat = 0
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
 
@@ -485,6 +493,9 @@ struct P2Lines: View {
                     }
                     .padding(.vertical, LumiSpace.sp2)
                 }
+                .padding(model.panelDock == .left ? .leading : .trailing, panelInset)
+                // the rows make room on the glide spring (in place under Reduce Motion)
+                .animation(motion.animation(.glide), value: panelInset)
                 .onChange(of: model.cursorPath) { _, p in
                     guard let p, let id = model.lines.first(where: { $0.row?.path == p && $0.selectable })?.id else { return }
                     withAnimation(motion.animation(.snappy)) { proxy.scrollTo(id) }

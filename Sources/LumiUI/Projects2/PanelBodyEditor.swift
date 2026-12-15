@@ -61,6 +61,9 @@ public struct PanelEditorHooks {
     /// `Ctrl-w …` inside the body (`z` full screen, `P` close, a direction
     /// leaves the body). True = handled.
     public var paneCommand: (PaneCommand) -> Bool
+    /// `Ctrl-w h/j/k/l` when set: the panel decides spatially (N2) and
+    /// calls `resign` before the keyboard leaves; nil = `paneCommand(.move)`.
+    public var windowMove: ((PaneDirection, _ resign: @escaping () -> Void) -> PanelEditorMove)?
     /// The note's whole text after a change (header, timeline follow it).
     public var text: (String) -> Void
     /// Bumped by the panel to move the keyboard into the editor.
@@ -207,6 +210,13 @@ public struct PanelBodyEditorView: View {
             return true
         }
         c.onPaneCommand = { [weak c] cmd in
+            if case let .move(dir) = cmd, let move = hooks.windowMove {
+                if let c { hooks.caret?(c.cursorUTF16Offset) }
+                // resigned before the move, so a neighbour's editor keeps
+                // the keyboard it takes
+                _ = move(dir) { resignEditor() }
+                return true
+            }
             if case .move = cmd, let c { hooks.caret?(c.cursorUTF16Offset) }
             let handled = hooks.paneCommand(cmd)
             if handled, case .move = cmd { resignEditor() }

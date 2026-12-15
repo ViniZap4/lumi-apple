@@ -624,10 +624,23 @@ final class AppState {
             transclusionsMayHaveChanged()
         }
         // Notes hidden by a folder rule leave first (SPEC-ENTERPRISE §8.8).
+        let accessPass = outcome.map { $0.foldersChanged || !$0.accessChanges.isEmpty } ?? false
+        let pathsByID = accessPass && remoteVaultsStore.selectedVaultID == vault
+            ? Dictionary(remoteVaultsStore.notes.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a }) : [:]
         let lost = remoteVaultsStore.applyAccessChanges(outcome, account: book.accountKey, vaultID: vault)
         if !lost.isEmpty {
             refreshPendingReplicas()
             showToast(L("sync.access.notes_hidden", lost.count), tone: .warning)
+        }
+        // ...and are simply absent from Início's recents too
+        if accessPass {
+            let keeping = outcome?.foldersChanged == true ? outcome?.fullList.map { Set($0.map(\.path)) } : nil
+            inicioRecents.forgetHidden(book: bookID, paths: Set(lost.compactMap { pathsByID[$0] }), keeping: keeping)
+            if inicioVisible { reloadInicio() }
+        }
+        // a rule changed: the locks follow (`vault.updated{fields:["folders"]}`)
+        if outcome?.foldersChanged == true, remoteVaultsStore.selectedVaultID == vault {
+            Task { await remoteVaultsStore.reloadFolderRules(vaultID: vault) }
         }
         Task { await remoteVaultsStore.applyCatchUp(outcome, vaultID: vault) }
         // Dates: the open agenda and the reminder plan follow the feed.

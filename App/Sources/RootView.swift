@@ -111,6 +111,10 @@ struct RootView: View {
         // kind index of a bound book (LUMI-273).
         .onChange(of: appState.remoteVaultsStore.frontmatters) { _, _ in appState.learnRemoteFrontmatters() }
         .onChange(of: appState.remoteVaultsStore.kanbanFormats) { _, _ in appState.learnRemoteFrontmatters() }
+        // restricted folders draw a lock (SPEC-ENTERPRISE §8, E5)
+        .onChange(of: appState.remoteVaultsStore.folderRules, initial: true) { _, rules in
+            appState.explorer.setFolderRules(rules)
+        }
         .onChange(of: appState.remoteVaultsStore.isLoading) { _, loading in
             appState.explorer.updateRemote(notes: appState.remoteVaultsStore.notes, loading: loading)
         }

@@ -3247,6 +3247,23 @@
           }
         }
       }
+    },
+    "projects2.notice.no_window": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "no window beside it"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "sem janela ao lado"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

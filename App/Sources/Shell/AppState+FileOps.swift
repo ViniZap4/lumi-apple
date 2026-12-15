@@ -301,6 +301,10 @@ extension AppState {
                 showToast(describe(error), tone: .error)
             }
         case .remote:
+            if entry.kind == .folder {
+                await renameRemoteFolder(entry, to: input)
+                return
+            }
             guard let note = entry.note else { return }
             // `r` renames the title; a `/` in the input also moves the
             // note (relative to its folder), like yazi.
@@ -328,6 +332,32 @@ extension AppState {
             }
         case .none:
             break
+        }
+    }
+
+    /// A bound book's folder rename / move (`r`, a `/` moves it relative
+    /// to its parent): the server's atomic `folders/rename` (notes and
+    /// restricted-folder rules together, E5), per-note moves on older
+    /// servers. A refusal says why (`folder_declassify`, `folder_denied`).
+    private func renameRemoteFolder(_ entry: ExplorerEntry, to input: String) async {
+        let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !name.isEmpty else { return }
+        guard requireOnline(L("editor.online.move_notes")) else { return }
+        guard can(NoteCapability.move) else {
+            showToast(L("editor.role.cannot_move"), tone: .warning)
+            return
+        }
+        let parent = NoteTree.dirOf(entry.path)
+        let target = NoteTree.normalizePath(parent.isEmpty ? name : parent + "/" + name)
+        guard !target.isEmpty, target != entry.path else { return }
+        do {
+            try await remoteVaultsStore.renameFolder(from: entry.path, to: target)
+            explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
+            explorer.nav.goTo(NoteTree.dirOf(target), select: NoteTree.folderKey(target))
+            pruneDeletedPanes()
+        } catch {
+            explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
+            showToast(RestrictedFolders.renameMessage(for: error) ?? describe(error), tone: .error)
         }
     }
 
@@ -427,6 +457,7 @@ extension AppState {
 
     func describe(_ error: Error) -> String {
         if let e = error as? FileOperations.Error { return e.errorDescription ?? "\(e)" }
+        if let text = RestrictedFolders.message(for: error) { return text }
         if let e = error as? LumiAPIError {
             switch e {
             case .unauthorized: return L("shell.error.session_expired")

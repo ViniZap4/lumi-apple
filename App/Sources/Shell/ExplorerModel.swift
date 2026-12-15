@@ -58,12 +58,33 @@ final class ExplorerModel {
     var pageRows: Int = 20
 
     private var scanToken = UUID()
+    /// Folded paths of the restricted folders the caller can see
+    /// (SPEC-ENTERPRISE §8, E5): their rows draw a lock.
+    private(set) var lockedFolders: Set<String> = []
+    private var folderRules: [RestrictedFolderRule] = []
+    private var remoteRows: [RemoteNote] = []
 
     var tree: NoteTree { nav.tree }
+
+    /// Whether the folder at `path` is a restricted folder (a lock).
+    func isLocked(_ path: String) -> Bool { RestrictedFolders.isLocked(path, in: lockedFolders) }
+
+    /// The book's folder rules changed (open, `vault.updated{folders}`).
+    func setFolderRules(_ rules: [RestrictedFolderRule]) {
+        folderRules = rules
+        relock()
+    }
+
+    private func relock() {
+        let next = isLocal ? [] : RestrictedFolders.locked(rules: folderRules, notes: remoteRows)
+        if next != lockedFolders { lockedFolders = next }
+    }
 
     // MARK: Sources
 
     func reset() {
+        remoteRows = []
+        lockedFolders = []
         source = .none
         nav = MillerNav()
         prompt = nil
@@ -130,6 +151,8 @@ final class ExplorerModel {
         nav.tree = NoteTree.build(rows.map {
             ExplorerNote(id: $0.id, path: $0.path, title: $0.title, updatedAt: $0.updatedAt)
         })
+        remoteRows = rows
+        relock()
         isLoading = loading && rows.isEmpty
     }
 

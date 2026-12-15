@@ -105,6 +105,18 @@ public final class InicioRecentsStore: @unchecked Sendable {
         mutate { $0.removeAll { $0.bookID == book && $0.path == path } }
     }
 
+    /// Notes that left the caller's view (SPEC-ENTERPRISE §8.8: hidden by a
+    /// folder rule, or absent from the resynced list) are simply absent
+    /// here too: forget `paths`, and with `keeping` every recent of the
+    /// book whose path is not in it.
+    public func forgetHidden(book: String, paths: Set<String> = [], keeping: Set<String>? = nil) {
+        mutate { list in
+            list.removeAll { r in
+                r.bookID == book && (paths.contains(r.path) || keeping.map { !$0.contains(r.path) } == true)
+            }
+        }
+    }
+
     /// The book left this device.
     public func removeBook(_ id: String) {
         mutate { $0.removeAll { $0.bookID == id } }

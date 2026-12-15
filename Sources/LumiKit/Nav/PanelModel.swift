@@ -37,6 +37,16 @@ public enum PanelLayout {
         windowWidth - panelWidth < minPaneArea
     }
 
+    /// How far an issue view's body insets beside an open side panel
+    /// (SPEC-NAVEGACAO-PROJETOS §4, every issue view): the panel's width
+    /// plus `margin` when the pane still keeps `minPaneArea` for the body
+    /// beside it; else 0 (the panel overlays; a bottom sheet never insets).
+    public static func bodyInset(paneWidth: Double, open: Bool, margin: Double = 20) -> Double {
+        guard open, case let .side(w) = placement(windowWidth: paneWidth) else { return 0 }
+        let inset = w + margin
+        return paneWidth - inset >= minPaneArea ? inset : 0
+    }
+
     /// Dropping the header across the midline flips the dock.
     public static func dock(afterDragTo x: Double, windowWidth: Double) -> PanelDock { x < windowWidth / 2 ? .left : .right }
 }

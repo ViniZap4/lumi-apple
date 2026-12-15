@@ -38,6 +38,8 @@ struct P2PanelOverlay: View {
                                 .animation(motion.exit ?? .default))))
                 }
             }
+            // a narrow pane docks the panel at the bottom (§3.2 `dock: bottom`)
+            .onChange(of: isSheet, initial: true) { _, sheet in if model.panelSheet != sheet { model.panelSheet = sheet } }
             // the panel slides on glide (§13), the board insets on the same spring
             .animation(model.panelOpen ? motion.animation(.glide) : motion.exit, value: model.panelOpen)
             .animation(motion.animation(.snappy), value: model.panelDock)

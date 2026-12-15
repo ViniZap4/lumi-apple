@@ -25,9 +25,15 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
     /// nil when the server does not send `meta`; an empty `Meta` when it
     /// sends `{}`.
     public var meta: KindStyle.Meta?
+    /// The note sits under a restricted folder the caller can see
+    /// (SPEC-ENTERPRISE §8, E5; read defensively, nil when not sent).
+    public var restricted: Bool?
+    /// The caller's level at the note's path (`read|write`), when sent.
+    public var folderLevel: String?
 
     enum CodingKeys: String, CodingKey {
-        case id, path, title, kind, meta
+        case id, path, title, kind, meta, restricted
+        case folderLevel = "folder_level"
         case vaultID = "vault_id"
         case createdAt = "created_at"
         case updatedAt = "updated_at"
@@ -75,6 +81,8 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
         self.crdtEpoch = Self.nonEmpty(try c.decodeIfPresent(String.self, forKey: .crdtEpoch))
         self.kind = Self.nonEmpty(try c.decodeIfPresent(String.self, forKey: .kind))
         self.meta = (try? c.decodeIfPresent(MetaWire.self, forKey: .meta))?.meta
+        self.restricted = try? c.decodeIfPresent(Bool.self, forKey: .restricted)
+        self.folderLevel = Self.nonEmpty((try? c.decodeIfPresent(String.self, forKey: .folderLevel)) ?? nil)
     }
 
     /// `meta` on the wire: string values (≤ 64 bytes), `overview` a bool
@@ -128,6 +136,8 @@ public struct RemoteNote: Codable, Sendable, Equatable, Hashable, Identifiable {
         try c.encodeIfPresent(crdtEpoch, forKey: .crdtEpoch)
         try c.encodeIfPresent(kind, forKey: .kind)
         try c.encodeIfPresent(meta.map(MetaWire.init), forKey: .meta)
+        try c.encodeIfPresent(restricted, forKey: .restricted)
+        try c.encodeIfPresent(folderLevel, forKey: .folderLevel)
     }
 }
 

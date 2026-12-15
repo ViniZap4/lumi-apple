@@ -31,14 +31,29 @@ struct P2KeymapVectorTests {
         return Set(p2 + panel + picker + reader + shell)
     }()
 
+    /// The N2 cases (§10 "N2 adds"): the panel as a window, `S-Tab`, the
+    /// full-screen refusal and the panel editor's spatial `Ctrl-w`.
+    static let appleGatesN2: Set<String> = {
+        let p2 = ["_3cS2dTab3e_.panelFalse", "_3cS2dTab3e_.panelTrue", "_3cC2dw3e_l.dockRight", "_3cC2dl3e_.dockRight",
+                  "_3cC2dw3e_h.dockRight", "_3cC2dw3e_h.dockLeft", "_3cC2dw3e_l.dockLeft", "_3cC2dw3e_j.dockBottom",
+                  "_3cC2dw3e_l.panelFalse"].map { "km.projects2." + $0 }
+        let panel = ["_3cS2dTab3e_", "_3cC2dw3e_h.dockRight", "_3cC2dh3e_.dockRight", "_3cC2dw3e_l.dockRight", "_3cC2dw3e_l.dockLeft",
+                     "_3cC2dw3e_k.dockBottom", "_3cC2dw3e_j.dockRight", "_3cC2dw3e_h.zoom", "_3cC2dw3e_l.zoom",
+                     "_3cC2dw3e_l.dockRight.twoPanes"].map { "km.panel." + $0 }
+        let editor = ["h.inPanel.dockRight", "l.inPanel.dockRight", "j.inPanel.dockRight", "l.inPanel.dockLeft"]
+            .map { "km.editor.normal._3cC2dw3e_" + $0 }
+        return Set(p2 + panel + editor)
+    }()
+
     /// Whether a case runs here: apple is a client, and it gates for apple
-    /// (no `changes_for` apple, or an N1 case of the allowlist).
+    /// (no `changes_for` apple, or an N1 / N2 case of the allowlists).
     static func runs(_ c: JV) -> Bool {
         let clients = (c["clients"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         if !clients.isEmpty, !clients.contains("apple") { return false }
         let changesFor = (c["changes_for"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         guard c["change"]?.strOr("").str == "PNAV", changesFor.contains("apple") else { return true }
-        return appleGatesN1.contains(c["id"]?.strOr("").str ?? "")
+        let id = c["id"]?.strOr("").str ?? ""
+        return appleGatesN1.contains(id) || appleGatesN2.contains(id)
     }
 
     static func argValue(_ v: JV) -> P2Arg? {
@@ -67,6 +82,12 @@ struct P2KeymapVectorTests {
             vm.panelOpen = inPanel || (state?["panel"]?.kind == .bool && state?["panel"]?.b == true)
             vm.panelFocused = inPanel
             if let row = state?["row"], row.isStr { vm.keyRowOverride = row.s.str }
+            switch state?["dock"]?.strOr("").str ?? "" {
+            case "left": vm.panelDock = .left
+            case "bottom": vm.panelSheet = true
+            default: vm.panelDock = .right
+            }
+            vm.panelZoomed = state?["zoom"]?.b == true
             if state?["composer"]?.b == true { vm.conversation.canComment = true; vm.conversation.open(compose: true) }
             if state?["selection"]?.b == true { vm.toggleSelecting() }
             var got: P2KeyResult?
@@ -139,6 +160,43 @@ struct P2KeymapVectorTests {
         let doc = try JV.parse(data: Data(contentsOf: url))
         let ids = Set((doc["cases"]?.arr ?? []).compactMap { $0["id"]?.strOr("").str })
         #expect(Self.appleGatesN1.subtracting(ids).isEmpty, "\(Self.appleGatesN1.subtracting(ids).sorted())")
+        #expect(Self.appleGatesN2.subtracting(ids).isEmpty, "\(Self.appleGatesN2.subtracting(ids).sorted())")
+    }
+
+    /// The panel editor's `Ctrl-w` (keymap `editor.normal`, state
+    /// `in_panel`, §3.2): the same window rule as the panel, run through
+    /// the view model the editor's hook calls.
+    @Test("the panel editor's Ctrl-w leaves spatially (in_panel)")
+    func editorInPanelCases() throws {
+        let url = try #require(SettingsSpecDir.url).appendingPathComponent("vectors/keymap/keymap.cases.json")
+        let doc = try JV.parse(data: Data(contentsOf: url))
+        var ran = 0
+        for c in doc["cases"]?.arr ?? [] where c["context"]?.strOr("").str == "editor.normal" && c["state"]?["in_panel"]?.b == true {
+            guard Self.runs(c) else { continue }
+            let id = c["id"]?.strOr("?").str ?? "?"
+            let keys = (c["keys"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
+            // only the window keys (`Esc` in the panel editor is PANELREAD's)
+            guard let dir = P2Keymap.windowDirection(keys) else { continue }
+            let vm = P2ViewModel(memory: MemoryProjectBackend(texts: [:], today: "2026-12-08"), scope: "", config: P2Config())
+            vm.panelOpen = true
+            vm.panelFocused = true
+            vm.panelDock = c["state"]?["dock"]?.strOr("").str == "left" ? .left : .right
+            vm.panelZoomed = c["state"]?["zoom"]?.b == true
+            var moved: PaneDirection?
+            vm.onPaneMove = { moved = $0; return true }
+            let out = vm.editorWindowMove(dir)
+            let want = c["expect"]?["command"]?.strOr("").str ?? ""
+            #expect(vm.lastCommand.id == want, "\(id): \(vm.lastCommand.id ?? "nil") want \(want)")
+            switch want {
+            case "panel.focus": #expect(out == .leave && !vm.panelFocused, "\(id): back to the board")
+            case "pane.focus":
+                #expect(moved == dir, "\(id): the shell moves")
+                #expect(c["expect"]?["args"]?["dir"]?.strOr("").str == dir.word, "\(id): dir")
+            default: #expect(out == .stay, "\(id)")
+            }
+            ran += 1
+        }
+        #expect(ran >= 4)
     }
 
     @Test("every picker case resolves to its command")

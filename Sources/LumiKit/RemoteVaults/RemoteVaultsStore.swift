@@ -63,6 +63,49 @@ public final class RemoteVaultsStore {
     public private(set) var auditHasMore: Bool = false
     public private(set) var notes: [RemoteNote] = []
     public private(set) var notesHasMore: Bool = false
+    /// The restricted-folder rules the caller can see in the selected
+    /// vault (SPEC-ENTERPRISE §8.9); [] without restricted folders.
+    public private(set) var folderRules: [RestrictedFolderRule] = []
+    /// Folded paths of the folders that draw a lock (§8, E5).
+    public var lockedFolders: Set<String> { RestrictedFolders.locked(rules: folderRules, notes: notes) }
+
+    /// Rename / move a folder of the selected vault (E5): the server's
+    /// atomic `folders/rename` (notes and rules together) when it has the
+    /// folder routes, else (`GET …/folders` 404/405/501: an older server)
+    /// one `PATCH` per visible note under the folder.
+    /// Then the list and the rules are read again.
+    public func renameFolder(from: String, to: String) async throws(LumiAPIError) {
+        guard let vaultID = selectedVaultID else {
+            throw LumiAPIError.network(message: L("errors.no_book_selected"))
+        }
+        if await client.hasFolderRoutes(vaultID: vaultID) {
+            try await client.renameFolder(vaultID: vaultID, from: NoteTree.normalizePath(from), to: NoteTree.normalizePath(to))
+            var all: [RemoteNote] = []
+            for _ in 0..<500 {
+                let resp = try await client.listNotes(vaultID: vaultID, limit: notesPageSize, offset: all.count)
+                all.append(contentsOf: resp.notes)
+                if resp.notes.count < notesPageSize { break }
+            }
+            guard selectedVaultID == vaultID else { return }
+            notes = all
+            saveListingCache()
+        } else {
+            for n in notes where n.vaultID == vaultID {
+                guard let target = RestrictedFolders.movedPath(n.path, from: from, to: to) else { continue }
+                _ = try await updateNoteMeta(noteID: n.id, path: target)
+            }
+        }
+        await reloadFolderRules(vaultID: vaultID)
+    }
+
+    /// Re-read the folder rules of the selected vault (on open and after
+    /// `vault.updated{fields:["folders"]}`).
+    public func reloadFolderRules(vaultID: UUID? = nil) async {
+        guard let id = vaultID ?? selectedVaultID else { return }
+        let rules = await client.folderRules(vaultID: id)
+        guard selectedVaultID == id else { return }
+        if rules != folderRules { folderRules = rules }
+    }
     /// The currently-open server note's CRDT snapshot (body text + base64
     /// state vector). Set by `loadOpenNote`; cleared by `closeOpenNote`.
     /// Slice 4d migrated the underlying transport from `GET .../content`
@@ -300,11 +343,13 @@ public final class RemoteVaultsStore {
             auditHasMore = false
             notes = []
             notesHasMore = false
+            folderRules = []
             openNoteSnapshot = nil
             openNoteError = nil
             destroyAllSessions()
             return
         }
+        if selectedVaultID != id { folderRules = [] }
         selectedVaultID = id
         isLoading = true
         lastError = nil
@@ -315,6 +360,7 @@ public final class RemoteVaultsStore {
         auditHasMore = false
         notes = []
         notesHasMore = false
+        folderRules = []
         openNoteSnapshot = nil
         openNoteError = nil
         destroyAllSessions()
@@ -355,6 +401,8 @@ public final class RemoteVaultsStore {
                 }
                 notes = all
                 notesHasMore = false
+                // the locks of restricted folders (§8.9); never fails the book
+                folderRules = await client.folderRules(vaultID: id)
             } catch let error where isForbidden(error) {
                 notes = []
                 notesHasMore = false
@@ -720,7 +768,7 @@ public final class RemoteVaultsStore {
     public func bumpNoteUpdatedAt(noteID: String, path: String) {
         guard let idx = notes.firstIndex(where: { $0.id == noteID }) else { return }
         let existing = notes[idx]
-        notes[idx] = RemoteNote(
+        var row = RemoteNote(
             id: existing.id,
             vaultID: existing.vaultID,
             path: path,
@@ -729,6 +777,9 @@ public final class RemoteVaultsStore {
             updatedAt: Date(),
             crdtEpoch: existing.crdtEpoch
         )
+        row.restricted = existing.restricted
+        row.folderLevel = existing.folderLevel
+        notes[idx] = row
     }
 
     /// Merge an updated note row (e.g. the response of a successful PATCH)
@@ -1110,6 +1161,7 @@ public final class RemoteVaultsStore {
         auditHasMore = false
         notes = []
         notesHasMore = false
+        folderRules = []
         openNoteSnapshot = nil
         openNoteError = nil
         openNoteIsLoading = false

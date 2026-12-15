@@ -30,6 +30,42 @@ public enum P2Arg: Equatable, Sendable {
     case bool(Bool)
 }
 
+/// Where the issue panel sits in its pane (§3.2 keymap state `dock`):
+/// docked left or right, or a bottom sheet in a narrow pane.
+public enum P2DockSide: String, Sendable {
+    case left, right, bottom
+
+    /// The direction from the body toward the panel.
+    public var towardPanel: PaneDirection {
+        switch self {
+        case .left: return .left
+        case .right: return .right
+        case .bottom: return .down
+        }
+    }
+
+    /// The direction from the panel back toward the body.
+    public var towardBody: PaneDirection {
+        switch self {
+        case .left: return .right
+        case .right: return .left
+        case .bottom: return .up
+        }
+    }
+}
+
+public extension PaneDirection {
+    /// The keymap vectors' word (`left|down|up|right`).
+    var word: String {
+        switch self {
+        case .left: return "left"
+        case .down: return "down"
+        case .up: return "up"
+        case .right: return "right"
+        }
+    }
+}
+
 public final class P2Keymap {
     struct Binding {
         var seq: [String]
@@ -145,6 +181,10 @@ public final class P2Keymap {
         b("<Tab>", "refuse", [:], [.reports], panel: false),
         b("<Tab>", "panel.toggle", [:], nil, panel: false),
         b("<Tab>", "panel.focus", [:], nil, panel: true),
+        // `S-Tab` is `Tab` (SPEC-NAVEGACAO-PROJETOS §3.2, N2)
+        b("<S-Tab>", "refuse", [:], [.reports], panel: false),
+        b("<S-Tab>", "panel.toggle", [:], nil, panel: false),
+        b("<S-Tab>", "panel.focus", [:], nil, panel: true),
         b("<Esc>", "panel.close", [:], nil, panel: true, inPanel: true),
         // the body's Esc ladder (§3.3): selection, then the panel, then nothing
         b("<Esc>", "mode.escape", [:], nil, selection: true),
@@ -294,6 +334,8 @@ public final class P2Keymap {
     private var row = ""
     private var composer = false
     private var selection = false
+    private var dock: P2DockSide = .right
+    private var zoom = false
     private var at = 0
     private var count = ""
     /// The number after `g` while a `g42⏎` jump is typed (nil: none).
@@ -319,6 +361,43 @@ public final class P2Keymap {
     /// (`g b`, `<C-w> =`), set with the result `shell`.
     public private(set) var shellChord: [String] = []
 
+    /// The direction of a window key (`<C-w> h`, `<C-l>`), nil otherwise.
+    public static func windowDirection(_ seq: [String]) -> PaneDirection? {
+        let k: String
+        switch seq.count {
+        case 1:
+            guard ["<C-h>", "<C-j>", "<C-k>", "<C-l>"].contains(seq[0]) else { return nil }
+            k = String(seq[0].dropFirst(3).prefix(1))
+        case 2:
+            guard seq[0] == "<C-w>" else { return nil }
+            k = seq[1]
+        default: return nil
+        }
+        switch k {
+        case "h": return .left
+        case "j": return .down
+        case "k": return .up
+        case "l": return .right
+        default: return nil
+        }
+    }
+
+    /// A window move with the docked panel as the window on its side
+    /// (SPEC-NAVEGACAO-PROJETOS §3.2): from the body, toward the panel →
+    /// `panel.focus`; from the panel (or its editor, `in_panel`), toward
+    /// the body → `panel.focus` (back), any other side → the neighbour
+    /// pane; full screen (`zoom`) has no window beside it, so `h`/`l`
+    /// refuse. A closed panel is no window: always the neighbour pane.
+    public static func window(_ dir: PaneDirection, panel: Bool, inPanel: Bool, dock: P2DockSide, zoom: Bool) -> P2KeyResult {
+        let pane = P2KeyResult("pane.focus", ["dir": .str(dir.word)])
+        guard panel || inPanel else { return pane }
+        if inPanel {
+            if zoom, dir == .left || dir == .right { return P2KeyResult("refuse") }
+            return dir == dock.towardBody ? P2KeyResult("panel.focus") : pane
+        }
+        return dir == dock.towardPanel ? P2KeyResult("panel.focus") : pane
+    }
+
     static func pendingText(_ seq: [String]) -> String { seq.map { $0 == "<Space>" ? "Space" : $0 }.joined(separator: " ") }
 
     private func candidates(_ tab: P2ViewID, ownedOnly: Bool, panel: Bool, inPanel: Bool) -> [Binding] {
@@ -337,8 +416,11 @@ public final class P2Keymap {
     /// the shell. `ownedOnly` restricts the table to the view's own
     /// commands (what the host routes).
     public func feed(_ tok: String, tab: P2ViewID = .board, ownedOnly: Bool = false, panel: Bool = false,
-                     inPanel: Bool = false, row: String = "", composer: Bool = false, selection: Bool = false) -> P2KeyResult? {
+                     inPanel: Bool = false, row: String = "", composer: Bool = false, selection: Bool = false,
+                     dock: P2DockSide = .right, zoom: Bool = false) -> P2KeyResult? {
         self.row = row
+        self.dock = dock
+        self.zoom = zoom
         self.composer = composer
         self.selection = selection
         shellChord = []
@@ -399,6 +481,14 @@ public final class P2Keymap {
     private func step(_ tok: String, _ tab: P2ViewID, _ ownedOnly: Bool, _ panel: Bool, _ inPanel: Bool) -> P2KeyResult? {
         let cs = candidates(tab, ownedOnly: ownedOnly, panel: panel, inPanel: inPanel)
         let seq = buf + [tok]
+        // The docked panel is a window (§3.2, D3): the full table resolves
+        // `Ctrl-w h/j/k/l` / `Ctrl-h/j/k/l` against it. The host's view
+        // never owns them: the shell's pane move asks the view first
+        // (`P2ViewModel.windowMove`), so one path serves both.
+        if !ownedOnly, !composer, let dir = Self.windowDirection(seq) {
+            buf = []
+            return Self.window(dir, panel: panel, inPanel: inPanel, dock: dock, zoom: zoom)
+        }
         if let hit = cs.first(where: { $0.seq == seq }) {
             buf = []
             return hit.command == Self.unbound ? nil : P2KeyResult(hit.command, hit.args)

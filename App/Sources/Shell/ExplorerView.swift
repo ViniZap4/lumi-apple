@@ -293,7 +293,7 @@ struct ExplorerColumn: View {
                     return ExplorerDrag.provider(entry)
                 } preview: {
                     HStack(spacing: 6) {
-                        Image(systemName: appState.entryIcon(entry).symbolName)
+                        Image(systemName: appState.entrySymbol(entry).symbol)
                         Text(entry.name).lineLimit(1)
                     }
                     .font(ShellFont.row)
@@ -320,12 +320,12 @@ struct ExplorerColumn: View {
     @ViewBuilder
     private func row(_ entry: ExplorerEntry, index: Int, names: [String: String]) -> some View {
         let isNote = entry.kind == .note
-        let style = appState.entryStyle(entry)
+        let style = appState.entrySymbol(entry)
         ExplorerRowLabel(name: isNote ? (names[entry.key] ?? entry.name) : entry.name,
                          isFolder: entry.kind == .folder, count: entry.count,
                          isCursor: index == cursor, active: active,
                          isOpen: openKey != nil && entry.key == openKey, hidden: entry.isHidden,
-                         icon: style.icon.symbolName, tone: style.tone)
+                         icon: style.symbol, tone: style.tone)
             .equatable()
             .task(id: entry.key) { if isNote { appState.learnKind(entry) } }
             .staggerIn(index, active: appState.motionEnabled)

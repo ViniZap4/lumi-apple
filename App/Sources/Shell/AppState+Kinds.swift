@@ -33,6 +33,15 @@ extension AppState {
         }
     }
 
+    /// The SF Symbol and tone a row draws: a restricted folder the caller
+    /// can see shows a lock as its kind icon, in a tone name (SPEC-ENTERPRISE
+    /// §8, E5); everything else its kind style.
+    func entrySymbol(_ entry: ExplorerEntry) -> (symbol: String, tone: String) {
+        if entry.kind == .folder, explorer.isLocked(entry.path) { return (RestrictedFolders.lockSymbol, RestrictedFolders.lockTone) }
+        let s = entryStyle(entry)
+        return (s.icon.symbolName, s.tone)
+    }
+
     /// Icon and tone of a book path from the kind index (learned heads),
     /// else the path-only result (§3.1).
     func pathStyle(_ path: String) -> (icon: LumiIcon, tone: String) {

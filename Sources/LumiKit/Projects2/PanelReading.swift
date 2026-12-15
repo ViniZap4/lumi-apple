@@ -290,3 +290,11 @@ public enum PanelReading {
         }
     }
 }
+
+/// What a window key in the panel's live editor did (§3.2, N2).
+public enum PanelEditorMove: Equatable, Sendable {
+    /// Consumed; the editor keeps the keyboard (a refusal, no pane there).
+    case stay
+    /// The keyboard left the editor (to the board or a neighbour pane).
+    case leave
+}

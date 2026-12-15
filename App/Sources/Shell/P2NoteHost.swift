@@ -33,7 +33,7 @@ extension AppState {
         case "Escape": return "<Esc>"
         case " ": return "<Space>"
         case "Backspace": return "<BS>"
-        case "Tab": return "<Tab>"
+        case "Tab": return k.shift ? "<S-Tab>" : "<Tab>"
         case "ArrowDown": return picking ? "<Down>" : "j"
         case "ArrowUp": return picking ? "<Up>" : "k"
         case "ArrowLeft": return picking ? nil : "h"
@@ -153,6 +153,8 @@ struct P2ProjectPane: View {
             if cmd == "hints.start" { appState?.startHints() } else { appState?.showHelp = true }
         }
         m.onDockChange = { [weak appState] side in appState?.panelDockPreference = side }
+        // the panel editor's `Ctrl-w` toward a pane (§3.2): the shell moves
+        m.onPaneMove = { [weak appState] dir in appState?.performPane(.move(dir)) ?? false }
         let leaf = self.leaf
         m.onOpen = { [weak appState] p, split in
             appState?.p2StateChanged(leaf)   // back returns to this card (§5)

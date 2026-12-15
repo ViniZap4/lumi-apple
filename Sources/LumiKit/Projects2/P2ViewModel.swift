@@ -165,7 +165,7 @@ public final class P2ViewModel {
     public private(set) var selecting = false
     public private(set) var folded: Set<String> = []
     public private(set) var collapsedGroups: Set<String> = []
-    public private(set) var lastCommand = P2LastCommand()
+    public internal(set) var lastCommand = P2LastCommand()
     public private(set) var flashPath: String?
     /// The view picker (`v`, §2) is open; its query and cursor row.
     public internal(set) var viewPicker: P2ViewPicker?
@@ -192,6 +192,11 @@ public final class P2ViewModel {
     /// The keyboard is in the panel (`Tab` toggles it back to the list).
     public internal(set) var panelFocused = false
     public var panelDock: PanelDock = .right
+    /// The pane is narrow and the panel is a bottom sheet (the view sets
+    /// it from its width, `PanelLayout.placement`).
+    public var panelSheet = false
+    /// Where the panel sits for window moves (§3.2 keymap state `dock`).
+    public var panelSide: P2DockSide { panelSheet ? .bottom : panelDock == .left ? .left : .right }
     /// The panel fills the window as the note (`Ctrl-w z`, §11 full screen).
     public internal(set) var panelZoomed = false
     /// The body's in-place editor: its draft (nil = not editing).
@@ -254,6 +259,8 @@ public final class P2ViewModel {
     /// The panel body's scroll view (an `NSScrollView`), for hint targets.
     @ObservationIgnored public weak var panelScrollView: AnyObject?
     @ObservationIgnored public var onDockChange: ((PanelDock) -> Void)?
+    /// The host moves to the neighbour pane (true when it did; §3.2).
+    @ObservationIgnored public var onPaneMove: ((PaneDirection) -> Bool)?
     /// `Enter` / `o` / `e` in the panel: open the issue note fullscreen.
     @ObservationIgnored var panelLoad: Task<Void, Never>?
     /// The projects index loaded (the host's kind index learns from it, LUMI-273).
@@ -691,7 +698,7 @@ public final class P2ViewModel {
     @discardableResult
     public func resolve(_ tok: String) -> P2KeyResult? {
         let r = keymap.feed(tok, tab: view, panel: panelOpen, inPanel: panelFocused, row: panelRowKind, composer: conversation.composing,
-                            selection: selecting)
+                            selection: selecting, dock: panelSide, zoom: panelZoomed)
         lastCommand = P2LastCommand(id: r?.command, args: r?.args ?? [:], pending: r?.pending ?? "")
         return r
     }

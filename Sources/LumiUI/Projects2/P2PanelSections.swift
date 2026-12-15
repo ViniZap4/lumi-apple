@@ -228,6 +228,7 @@ struct P2PanelSections: View {
             focusToken: model.panelEditorFocus,
             caretRequest: model.panelCaretRequest,
             caret: { model.bodyEditorCaret($0) })
+        h.windowMove = { model.editorWindowMove($0, resign: $1) }
         h.active = model.panelBodyMode == .editing && model.panelEditing
         return h
     }

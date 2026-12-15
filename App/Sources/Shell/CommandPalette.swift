@@ -221,11 +221,11 @@ struct CommandPalette: View {
     /// open the explorer there.
     private var folderItems: [PaletteItem] {
         appState.explorer.tree.allFolders.map { entry in
-            let style = appState.folderStyle(entry.path)
+            let style = appState.entrySymbol(entry)
             let parent = NoteTree.dirOf(entry.path)
             return PaletteItem(id: "d:" + entry.path, kind: .folder, title: entry.name + "/",
                                subtitle: parent, aliases: "pasta folder",
-                               symbol: style.icon.symbolName, tone: style.tone) {
+                               symbol: style.symbol, tone: style.tone) {
                 appState.openFloatingExplorer()
                 appState.explorer.nav.goTo(entry.path)
             }

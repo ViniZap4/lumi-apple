@@ -63,6 +63,18 @@ extension AppState {
     /// Run a pane command. False when no pane lies that way.
     @discardableResult
     func performPane(_ command: PaneCommand) -> Bool {
+        // The docked issue panel is the window on its side
+        // (SPEC-NAVEGACAO-PROJETOS §3.2): the project view answers first.
+        if case let .move(dir) = command, let m = focusedP2Model, m.panelOpen {
+            if m.windowMove(dir) { return true }
+            let moved = performPaneMove(command)
+            if moved { m.leftPane() }
+            return moved
+        }
+        return performPaneMove(command)
+    }
+
+    private func performPaneMove(_ command: PaneCommand) -> Bool {
         if command.isLayout {
             performLayout(command)
             return true

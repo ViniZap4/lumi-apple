@@ -123,6 +123,31 @@ struct P2ProjectRenderTests {
         try Self.png(h, "n1-edge-notice-\(tag)")
     }
 
+    /// SPEC-NAVEGACAO-PROJETOS N2, Reduce Motion on: the panel makes room
+    /// in Lista too (§4), the window keys cross body ↔ panel in place, and
+    /// full screen refuses `Ctrl-w l` with its notice and no shake.
+    @Test("N2: the panel inset in Lista, the window moves and the zoom refusal (Reduce Motion)", arguments: [LumiTheme.tokyoNight])
+    func panelAsWindow(theme: LumiTheme) async throws {
+        let vm = try await Self.model(scope: "Projetos/lumi-apple.md")
+        let h = Self.host(vm, theme: theme)
+        vm.setView(.list)
+        #expect(vm.handleKey("<Tab>"))
+        #expect(vm.panelOpen && vm.panelFocused)
+        Self.settle(h)
+        #expect(!vm.panelSheet)   // 980 pt: docked at the side
+        try Self.png(h, "n2-list-panel")
+        #expect(vm.windowMove(.left))   // docked right: h goes back to the body
+        #expect(!vm.panelFocused)
+        #expect(!vm.windowMove(.left))  // the body's left is a neighbour pane
+        #expect(vm.windowMove(.right) && vm.panelFocused)
+        vm.setPanelZoom(true)
+        let before = vm.refusal.panel
+        #expect(vm.windowMove(.right))
+        #expect(vm.notice == L("projects2.notice.no_window") && vm.refusal.panel == before &+ 1)
+        Self.settle(h)
+        try Self.png(h, "n2-zoom-refused")
+    }
+
     @Test("a project scope lists only its issues; keys move the cursor and switch views")
     func scoped() async throws {
         let vm = try await Self.model(scope: "Projetos/lumi-apple.md")
