@@ -61,6 +61,10 @@ public enum SSO {
         /// the identity or a lumi second factor (§9.3 step 5). Not handled
         /// by this client yet: the person finishes on the web.
         case pending(String)
+        /// `#sso_mfa=<token>&sso_methods=<m,…>`: the account has a lumi
+        /// second factor; `POST /api/auth/sso/mfa` with a code returns the
+        /// handoff, redeemed like `.code` (§9.3, §13.3).
+        case mfa(token: String, methods: [String])
     }
 
     /// The start URL for one provider. nil for a provider id that is not
@@ -92,6 +96,7 @@ public enum SSO {
               !fragment.isEmpty
         else { return nil }
         let pairs = fragment.split(separator: "&", omittingEmptySubsequences: true)
+        if pairs.count == 2 { return parseMFA(pairs) }
         guard pairs.count == 1 else { return nil }
         let kv = pairs[0].split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
         guard kv.count == 2, let value = String(kv[1]).removingPercentEncoding, !value.isEmpty,
@@ -101,8 +106,23 @@ public enum SSO {
         case "sso": return .code(value)
         case "sso_error": return .error(value)
         case "sso_pending": return .pending(value)
+        case "sso_mfa": return .mfa(token: value, methods: ["totp"])
         default: return nil
         }
+    }
+
+    /// Exactly `sso_mfa` and `sso_methods`, once each, in either order.
+    private static func parseMFA(_ pairs: [Substring]) -> Callback? {
+        var fields: [String: String] = [:]
+        for p in pairs {
+            let kv = p.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard kv.count == 2, let value = String(kv[1]).removingPercentEncoding, value.count <= 512 else { return nil }
+            let key = String(kv[0])
+            guard key == "sso_mfa" || key == "sso_methods", fields[key] == nil else { return nil }
+            fields[key] = value
+        }
+        guard let token = fields["sso_mfa"], !token.isEmpty, let methods = fields["sso_methods"] else { return nil }
+        return .mfa(token: token, methods: MFA.methods(methods.split(separator: ",").map(String.init)))
     }
 }
 

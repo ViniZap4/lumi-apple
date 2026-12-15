@@ -723,17 +723,22 @@ public struct SessionResponse: Codable, Sendable, Equatable {
     public let token: String
     public let expiresAt: Date?
     public let user: UserDTO
+    /// `"mfa_enrolment"` on an enrolment-only session (SPEC-ENTERPRISE
+    /// §13.3): the account must set up a second factor first.
+    public var restricted: String? = nil
 
     enum CodingKeys: String, CodingKey {
         case token
         case expiresAt = "expires_at"
         case user
+        case restricted
     }
 
     public init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.token = try container.decode(String.self, forKey: .token)
         self.user = try container.decode(UserDTO.self, forKey: .user)
+        self.restricted = (try? container.decodeIfPresent(String.self, forKey: .restricted)).flatMap { $0 }
         // Server emits RFC3339 with offset; tolerate the absence too. Try
         // with fractional seconds first (`.SSSSSSZ`), then without.
         if let raw = try container.decodeIfPresent(String.self, forKey: .expiresAt) {

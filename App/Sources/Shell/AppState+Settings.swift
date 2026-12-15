@@ -27,6 +27,7 @@ extension AppState {
             SettingsExtraRow(id: "x.issue-props", section: "appearance", cycle: { [unowned self] in
                 preferences.issueProps = IssuePropsPlacement(stored: preferences.issueProps).next.rawValue
             }),
+            SettingsExtraRow(id: "x.mfa", section: "accounts"),
             SettingsExtraRow(id: "x.calendar", section: "privacy"),
             SettingsExtraRow(id: "x.ai.inapp", section: "ai"),
             SettingsExtraRow(id: "x.ai.agents", section: "ai"),
@@ -140,6 +141,12 @@ extension AppState {
             })
         }
         return out
+    }
+
+    /// Contas → Segundo fator for `key` (enrolment-only session).
+    func openMFASettings(for key: AccountKey) {
+        mfaFocusAccount = key
+        openSettings(link: SettingsUI.Link(.section, section: "accounts"))
     }
 
     func runSettingAction(_ id: String) {

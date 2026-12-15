@@ -522,6 +522,7 @@ private struct ExtraRowCard: View {
             case "x.theme": ThemeRow()
             case "x.issue-props": IssuePropsRow()
             case "x.calendar": CalendarSettingsView()
+            case "x.mfa": MFASettingsView()
             case "x.ai.inapp": InAppAISettingsSection()
             case "x.ai.agents": AIAgentsSettingsView()
             default: EmptyView()

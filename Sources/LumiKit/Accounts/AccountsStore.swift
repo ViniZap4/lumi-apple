@@ -254,6 +254,40 @@ public final class AccountsStore {
         return try upsert(serverURL: normalized, response: resp)
     }
 
+    /// Password sign-in that also answers `401 mfa_required` (SPEC-
+    /// ENTERPRISE §13.3): `askCode(methods, lastError)` collects the
+    /// factor; a wrong code asks again, an expired or used token throws
+    /// `invalid_mfa_token` (back to the password). nil from `askCode`
+    /// cancels with `mfa_cancelled`. The session is stored like any login;
+    /// `restricted` is true for an enrolment-only session.
+    @discardableResult
+    public func signIn(serverURL: String, username: String, password: String,
+                       askCode: @MainActor ([String], String?) async -> MFA.StepUpCredentials?)
+        async throws(LumiAPIError) -> (account: Account, restricted: Bool) {
+        let normalized = try Self.normalize(serverURL)
+        guard let client = anonymousClient(serverURL: normalized) else { throw .network(message: "invalid server URL") }
+        isBusy = true
+        defer { isBusy = false }
+        switch try await client.loginOutcome(username: username, password: password) {
+        case let .session(resp):
+            return (try upsert(serverURL: normalized, response: resp), resp.restricted != nil)
+        case let .mfa(token, methods):
+            var lastError: String?
+            for _ in 0..<5 {
+                guard let creds = await askCode(methods, lastError), let code = creds.code, !code.isEmpty
+                else { throw .server(status: 401, code: "mfa_cancelled", detail: nil) }
+                do {
+                    let resp = try await client.verifyMFALogin(token: token, method: creds.method ?? "totp", code: code)
+                    return (try upsert(serverURL: normalized, response: resp), resp.restricted != nil)
+                } catch {
+                    guard case .server(401, "invalid_code", _) = error else { throw error }
+                    lastError = MFA.message(error)
+                }
+            }
+            throw .server(status: 401, code: "invalid_mfa_token", detail: nil)
+        }
+    }
+
     /// The enabled SSO providers of a server (empty: no SSO button;
     /// SPEC-ENTERPRISE §9.1).
     public func ssoProviders(serverURL: String) async -> [SSO.Provider] {

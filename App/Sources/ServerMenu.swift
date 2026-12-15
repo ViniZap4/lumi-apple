@@ -43,6 +43,8 @@ struct SignInSheet: View {
     @State private var ssoProviders: [SSO.Provider] = []
     @State private var ssoBusy = false
     @State private var ssoAuth = SSOWebAuth()
+    /// The lumi second factor of an SSO sign-in (`#sso_mfa`).
+    @State private var ssoPrompt = SecondFactorPrompt()
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -207,6 +209,11 @@ struct SignInSheet: View {
                 }
             }
 
+            // The second factor of a password or SSO sign-in (§13.3).
+            if ssoPrompt.isAsking {
+                SecondFactorPromptView(prompt: ssoPrompt)
+            }
+
             if let errorMessage {
                 Text(errorMessage)
                     .font(.callout)
@@ -271,7 +278,8 @@ struct SignInSheet: View {
         ssoBusy = true
         defer { ssoBusy = false }
         do {
-            _ = try await ssoAuth.signIn(accounts: appState.accounts, serverURL: serverURL, provider: provider)
+            _ = try await ssoAuth.signIn(accounts: appState.accounts, serverURL: serverURL, provider: provider,
+                                         prompt: ssoPrompt)
             appState.signInPrefill = nil
             await appState.accountsChanged()
             dismiss()
@@ -419,7 +427,18 @@ struct SignInSheet: View {
         do {
             switch mode {
             case .signIn:
-                _ = try await appState.accounts.signIn(serverURL: serverURL, username: username, password: password)
+                let prompt = ssoPrompt
+                let r = try await appState.accounts.signIn(
+                    serverURL: serverURL, username: username, password: password,
+                    askCode: { methods, err in await prompt.ask(.code, methods: methods, error: err) })
+                if r.restricted {
+                    // Enrolment-only session: straight to Contas → Segundo fator.
+                    appState.signInPrefill = nil
+                    await appState.accountsChanged()
+                    dismiss()
+                    appState.openMFASettings(for: r.account.key)
+                    return
+                }
             case .register:
                 _ = try await appState.accounts.register(
                     serverURL: serverURL,
@@ -489,6 +508,10 @@ struct SignInSheet: View {
 
     private func describe(_ error: LumiAPIError) -> String {
         if case .unauthorized = error { return L("errors.code.invalid_credentials") }
+        if case .server(401, let code, _) = error {
+            if code == "mfa_cancelled" { return L("account.mfa.cancelled") }
+            return MFA.message(error)
+        }
         return error.localizedMessage()
     }
 }

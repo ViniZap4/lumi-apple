@@ -29,7 +29,11 @@ final class SSOWebAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
 
     /// Sign in through `provider` and store the account. Returns the
     /// account on success.
-    func signIn(accounts: AccountsStore, serverURL: String, provider: SSO.Provider) async throws -> Account {
+    /// `prompt` asks for the lumi second factor when the callback is
+    /// `#sso_mfa` (§9.3, §13.3); wrong codes ask again until the server
+    /// ends the token.
+    func signIn(accounts: AccountsStore, serverURL: String, provider: SSO.Provider,
+                prompt: SecondFactorPrompt) async throws -> Account {
         let normalized = try ServerURL.normalize(serverURL)
         guard let base = URL(string: normalized) else { throw Failure.invalidStart }
         let verifier = DeviceLink.makeVerifier()
@@ -45,6 +49,24 @@ final class SSOWebAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
             throw Failure.server(code)
         case .pending?:
             throw Failure.needsMoreSteps
+        case let .mfa(token, methods)?:
+            guard let client = accounts.anonymousClient(serverURL: normalized) else { throw Failure.invalidStart }
+            var lastError: String?
+            for _ in 0..<5 {
+                guard let creds = await prompt.ask(.code, methods: methods, error: lastError),
+                      let code = creds.code, let method = creds.method
+                else { throw Failure.cancelled }
+                do {
+                    let handoff = try await client.ssoMFA(token: token, method: method, code: code)
+                    return try await accounts.signInWithSSO(serverURL: normalized, code: handoff, verifier: verifier,
+                                                            label: "Lumi.app")
+                } catch let e as LumiAPIError {
+                    // A wrong code may be retried; anything else ends the flow.
+                    guard case .server(401, "invalid_code", _) = e else { throw e }
+                    lastError = MFA.message(e)
+                }
+            }
+            throw LumiAPIError.server(status: 401, code: "invalid_mfa_token", detail: nil)
         case nil:
             throw Failure.invalidCallback
         }
@@ -94,7 +116,7 @@ final class SSOWebAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         case Failure.server(let code): return L("account.sso.error", code)
         case Failure.needsMoreSteps: return L("account.sso.needs_web")
         case Failure.invalidStart, Failure.invalidCallback: return L("account.sso.failed")
-        case let e as LumiAPIError: return e.localizedMessage()
+        case let e as LumiAPIError: return MFA.message(e)
         default: return L("account.sso.failed")
         }
     }

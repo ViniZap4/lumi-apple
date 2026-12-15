@@ -117,6 +117,9 @@ final class AppState {
     var showBookSwitcher: Bool = false
     /// Prefilled server for "Sign in" from a book row/status popover.
     var signInPrefill: AccountKey?
+    /// The account the MFA settings row opens on (an enrolment-only
+    /// sign-in, SPEC-ENTERPRISE §13.3); taken once by the row.
+    var mfaFocusAccount: AccountKey?
 
     /// Active book id (mirrors `books.activeBookID`, set by selection).
     var activeBookID: String? { books.activeBookID }
