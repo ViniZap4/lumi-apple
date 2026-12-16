@@ -184,24 +184,30 @@ struct P2FlowBoard: View {
     // MARK: steps and stages
 
     private func step(_ si: Int, _ st: P2FlowStep) -> some View {
-        let only = st.stages.count == 1 ? model.columns[st.stages[0]] : nil
+        // Steps and columns are rebuilt separately; for one render a step can
+        // still name a column that is gone (e.g. after a resync), so every
+        // index is checked here instead of trapping.
+        let stages = st.stages.filter { model.columns.indices.contains($0) }
+        let only = stages.count == 1 ? model.columns[stages[0]] : nil
         return Group {
-            if let only, only.collapsed {
+            if stages.isEmpty {
+                EmptyView()
+            } else if let only, only.collapsed {
                 collapsedStrip(only)
             } else if let only {
                 // one stage: its header stays, only the cards scroll (LUMI-290)
-                stage(st.stages[0], only, last: true, stacked: false, step: st.id, cap: stepCap)
+                stage(stages[0], only, last: true, stacked: false, step: st.id, cap: stepCap)
                     .frame(width: Self.stepWidth)
             } else {
                 let space = "p2step." + st.id
                 let focus: CGRect? = model.cursorPath.flatMap { p in cardStep[p] == st.id ? cardLocal[p] : nil }
-                    ?? (model.columns.indices.contains(model.boardCol) && st.stages.contains(model.boardCol)
+                    ?? (model.columns.indices.contains(model.boardCol) && stages.contains(model.boardCol)
                         ? stageFrames[model.columns[model.boardCol].id] : nil)
                 ColumnFitScroll(maxHeight: stepCap, space: space, focus: focus, animation: motion.animation(.snappy)) {
                     ZStack(alignment: .topLeading) {
                         VStack(alignment: .leading, spacing: 12) {
-                            ForEach(Array(st.stages.enumerated()), id: \.element) { k, ci in
-                                stage(ci, model.columns[ci], last: k == st.stages.count - 1, stacked: st.stages.count > 1, step: st.id)
+                            ForEach(Array(stages.enumerated()), id: \.element) { k, ci in
+                                stage(ci, model.columns[ci], last: k == stages.count - 1, stacked: stages.count > 1, step: st.id)
                             }
                         }
                         branchArrows(st)

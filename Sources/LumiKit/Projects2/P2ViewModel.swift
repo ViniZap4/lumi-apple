@@ -154,7 +154,11 @@ public final class P2ViewModel {
     public internal(set) var mode: P2Mode = .normal
     public var picker: P2Picker?
     public private(set) var lines: [P2Line] = []
-    public private(set) var columns: [P2Column] = []
+    public private(set) var columns: [P2Column] = [] {
+        // Steps index into columns: emptied columns empty the steps too,
+        // so the board never renders a step naming a column that is gone.
+        didSet { if columns.isEmpty && !steps.isEmpty { steps = [] } }
+    }
     /// The flow board's steps (Quadro), each over `columns` indices.
     public private(set) var steps: [P2FlowStep] = []
     /// A return just happened in flow: the board runs its pulse once (§13).
