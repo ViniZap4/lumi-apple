@@ -45,15 +45,18 @@ struct P2KeymapVectorTests {
         return Set(p2 + panel + editor)
     }()
 
+    /// The N5 cases (§7): the grouping picker, `s s` and the Lista folds.
+    static let appleGatesN5: Set<String> = Set(["sg", "ss", "h.list", "l.list"].map { "km.projects2." + $0 })
+
     /// Whether a case runs here: apple is a client, and it gates for apple
-    /// (no `changes_for` apple, or an N1 / N2 case of the allowlists).
+    /// (no `changes_for` apple, or an N1 / N2 / N5 case of the allowlists).
     static func runs(_ c: JV) -> Bool {
         let clients = (c["clients"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         if !clients.isEmpty, !clients.contains("apple") { return false }
         let changesFor = (c["changes_for"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         guard c["change"]?.strOr("").str == "PNAV", changesFor.contains("apple") else { return true }
         let id = c["id"]?.strOr("").str ?? ""
-        return appleGatesN1.contains(id) || appleGatesN2.contains(id)
+        return appleGatesN1.contains(id) || appleGatesN2.contains(id) || appleGatesN5.contains(id)
     }
 
     static func argValue(_ v: JV) -> P2Arg? {
@@ -75,7 +78,8 @@ struct P2KeymapVectorTests {
             let id = c["id"]?.strOr("?").str ?? "?"
             let memory = MemoryProjectBackend(texts: [:], today: "2026-12-08")
             let vm = P2ViewModel(memory: memory, scope: "", config: P2Config())
-            vm.view = P2ViewID(rawValue: c["state"]?["tab"]?.strOr("list").str ?? "list") ?? .list
+            // no `tab`: the default view, the Quadro (§2)
+            vm.view = P2ViewID(rawValue: c["state"]?["tab"]?.strOr("board").str ?? "board") ?? .board
             let keys = (c["keys"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
             let state = c["state"]
             let inPanel = c["context"]?.strOr("").str == "panel"
@@ -161,6 +165,7 @@ struct P2KeymapVectorTests {
         let ids = Set((doc["cases"]?.arr ?? []).compactMap { $0["id"]?.strOr("").str })
         #expect(Self.appleGatesN1.subtracting(ids).isEmpty, "\(Self.appleGatesN1.subtracting(ids).sorted())")
         #expect(Self.appleGatesN2.subtracting(ids).isEmpty, "\(Self.appleGatesN2.subtracting(ids).sorted())")
+        #expect(Self.appleGatesN5.subtracting(ids).isEmpty, "\(Self.appleGatesN5.subtracting(ids).sorted())")
     }
 
     /// The panel editor's `Ctrl-w` (keymap `editor.normal`, state

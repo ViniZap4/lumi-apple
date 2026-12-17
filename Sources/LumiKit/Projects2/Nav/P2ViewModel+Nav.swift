@@ -84,5 +84,11 @@ extension P2ViewModel {
         cursorPath = s.cursor.isEmpty ? nil : s.cursor
         sharedCursor = nil
         rebuild()
+        refreshRoadmapIfShown()
     }
+}
+
+extension P2ViewModel {
+    /// The narrow menu chip and the palette: open the view picker (§2).
+    public func openViews() { openViewPicker() }
 }

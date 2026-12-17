@@ -3011,6 +3011,40 @@
         }
       }
     },
+    "keys.help.project.fold" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fold the group"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "dobrar o grupo"
+          }
+        }
+      }
+    },
+    "keys.help.project.group" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "group by · save the filter"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "agrupar · salvar filtro"
+          }
+        }
+      }
+    },
     "keys.help.project.move" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3075,6 +3109,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "escolher a visão"
+          }
+        }
+      }
+    },
+    "keys.help.project.road" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "move dates · the end only"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "mover datas · só o fim"
+          }
+        }
+      }
+    },
+    "keys.help.project.road_zoom" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zoom · today"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "zoom · hoje"
           }
         }
       }

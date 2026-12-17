@@ -970,6 +970,23 @@
         }
       }
     },
+    "nav.icon.link.commit": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "commit"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "commit"
+          }
+        }
+      }
+    },
     "nav.icon.link.external": {
       "extractionState": "manual",
       "localizations": {
@@ -1000,6 +1017,40 @@
           "stringUnit": {
             "state": "translated",
             "value": "Link para nota"
+          }
+        }
+      }
+    },
+    "nav.icon.link.pr": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pull request"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "pull request"
+          }
+        }
+      }
+    },
+    "nav.icon.link.repo": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "repository"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "repositório"
           }
         }
       }

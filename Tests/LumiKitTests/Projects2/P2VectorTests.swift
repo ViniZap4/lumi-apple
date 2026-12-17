@@ -210,7 +210,7 @@ struct P2VectorTests {
 
     // MARK: ops
 
-    static let supportedOps: Set<String> = ["issue.create", "issue.set", "issue.move"]
+    static let supportedOps: Set<String> = ["issue.create", "issue.set", "issue.move", "roadmap.read"]
 
     /// Apply a plan to frontmatter-only notes (the executor's job).
     static func apply(_ notes: [P2NoteIn], _ plan: P2Plan) -> [P2NoteIn] {
@@ -232,7 +232,7 @@ struct P2VectorTests {
         return out
     }
 
-    @Test("ops: issue.create, issue.set, issue.move")
+    @Test("ops: issue.create, issue.set, issue.move, roadmap.read")
     func ops() throws {
         let d = try P2SpecDir.json("ops.json")
         let fixture = P2SpecDir.notes(d["fixture"])

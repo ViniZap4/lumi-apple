@@ -57,6 +57,11 @@ struct RootView: View {
                 .environment(appState)
                 .environment(\.theme, theme)
         }
+        .sheet(item: $bound.deviceApproval, onDismiss: { appState.closeDeviceApproval() }) { model in
+            DeviceApprovalSheet(model: model) { appState.closeDeviceApproval() }
+                .environment(appState)
+                .environment(\.theme, theme)
+        }
         .fileImporter(
             isPresented: $bound.showLinkFolder,
             allowedContentTypes: [.folder],

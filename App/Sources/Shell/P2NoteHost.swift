@@ -202,7 +202,7 @@ struct P2ProjectPane: View {
     private func register(_ m: P2ViewModel? = nil) {
         guard let model = m ?? model else { return }
         appState.structuredKeySinks.set({ k in
-            let picking = model.picker != nil || model.viewPicker != nil
+            let picking = model.picker != nil || model.viewPicker != nil || model.groupPicker != nil
             guard let tok = AppState.p2KeyToken(k, picking: picking) else { return false }
             return model.handleKey(tok, text: k.key.count == 1 ? k.key : nil)
         }, for: leaf, owner: owner)

@@ -120,6 +120,9 @@ final class AppState {
     /// The account the MFA settings row opens on (an enrolment-only
     /// sign-in, SPEC-ENTERPRISE §13.3); taken once by the row.
     var mfaFocusAccount: AccountKey?
+    /// The "Aprovar login de dispositivo" sheet (LUMI-343,
+    /// SPEC-ENTERPRISE §11.7): the palette command or `lumi://device`.
+    var deviceApproval: DeviceApprovalModel?
 
     /// Active book id (mirrors `books.activeBookID`, set by selection).
     var activeBookID: String? { books.activeBookID }

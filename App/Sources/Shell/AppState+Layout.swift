@@ -327,6 +327,12 @@ extension AppState {
             handleSettingsURL(url)
             return
         }
+        // `lumi://device?code=` (SPEC-ENTERPRISE §11.7) opens the approval
+        // sheet prefilled; it never approves, adds accounts or opens books.
+        if DeviceApprovalLink.isDeviceLink(url) {
+            handleDeviceURL(url)
+            return
+        }
         // A deep link opens its exact target, whatever "Ao abrir o lumi"
         // and "Ao abrir um livro" say (HOME.md).
         launchedByLink = true

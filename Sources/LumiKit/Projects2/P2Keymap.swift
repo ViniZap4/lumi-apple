@@ -113,6 +113,9 @@ public final class P2Keymap {
         b("l", "project.date.shift", ["edge": .str("both"), "n": .int(1)], rm),
         b("H", "project.date.shift", ["edge": .str("end"), "n": .int(-1)], rm),
         b("L", "project.date.shift", ["edge": .str("end"), "n": .int(1)], rm),
+        // Lista: h / l fold / unfold the group under the cursor (§7, N5)
+        b("h", "project.fold", ["op": .str("close")], [.list]),
+        b("l", "project.fold", ["op": .str("open")], [.list]),
         // the comment composer swallows every key but send (SPEC-QUADRO-VIVO §12)
         b("<D-CR>", "comment.send", [:], nil, panel: true, composer: true),
         // the body row reads first (SPEC-KEYMAP §4.13, PANELREAD): `e` /
@@ -262,7 +265,9 @@ public final class P2Keymap {
         b("s o", "project.lens", ["lens": .str("open")]),
         b("s n", "project.lens", ["lens": .str("none")]),
         b("s a", "project.lens", ["lens": .str("all")]),
-        b("s g", "project.group", ["by": .str("next")]),
+        // §7 (N5): `s g` opens the grouping picker, `s s` saves the filter
+        b("s g", "project.group", ["pick": .bool(true)]),
+        b("s s", "project.filter.save"),
         // hands
         b("H", "board.card.move", ["dir": .str("left")], lb),
         b("L", "board.card.move", ["dir": .str("right")], lb),
@@ -309,7 +314,7 @@ public final class P2Keymap {
         "explorer.filter", "explorer.match.next", "explorer.match.prev",
         "panel.toggle", "panel.focus", "panel.dock", "panel.close", "panel.body", "panel.fields",
         "project.tab", "project.tab.next", "project.tab.prev", "project.views", "project.lens", "project.group",
-        "board.card.move", "project.item.open", "project.item.toggle", "task.status.pick", "issue.type", "issue.projects",
+        "project.filter.save", "board.card.move", "project.item.open", "project.item.toggle", "task.status.pick", "issue.type", "issue.projects",
         "issue.parent", "issue.cycle", "issue.release", "project.select", "project.item.delete", "project.item.yank",
         "project.item.edit", "project.item.add", "project.fold", "history.undo", "history.redo",
         "project.zoom", "project.today", "project.date.shift",
@@ -323,7 +328,7 @@ public final class P2Keymap {
     /// there, never passed to the board behind it (§3.1).
     static let bodyOnly: Set<String> = [
         "cursor.left", "cursor.right", "board.card.move", "card.advance", "project.tab", "project.tab.next", "project.tab.prev",
-        "project.views", "project.lens", "project.group", "project.fold", "project.select",
+        "project.views", "project.lens", "project.group", "project.filter.save", "project.fold", "project.select",
         "cycle.prev", "cycle.next", "cycle.active", "cycle.goto",
     ]
 

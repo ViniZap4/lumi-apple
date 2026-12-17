@@ -9,7 +9,9 @@ import Observation
 // is one changeset and one "Desfazer".
 
 public enum P2Group: String, CaseIterable, Sendable {
-    case status, project, type, cycle, none
+    // the grouping picker's order (SPEC-NAVEGACAO-PROJETOS §7):
+    // categoria · nenhum · projeto · tipo · ciclo · pai
+    case status, none, project, type, cycle, parent
 
     var next: P2Group {
         let all = Self.allCases
@@ -165,10 +167,10 @@ public final class P2ViewModel {
     public internal(set) var returnPulse: P2ReturnPulse?
     public internal(set) var cursorPath: String?
     public internal(set) var boardCol = 0
-    public private(set) var selected: Set<String> = []
+    public internal(set) var selected: Set<String> = []
     public private(set) var selecting = false
     public private(set) var folded: Set<String> = []
-    public private(set) var collapsedGroups: Set<String> = []
+    public internal(set) var collapsedGroups: Set<String> = []
     public internal(set) var lastCommand = P2LastCommand()
     public private(set) var flashPath: String?
     /// The view picker (`v`, §2) is open; its query and cursor row.
@@ -181,13 +183,30 @@ public final class P2ViewModel {
     /// The pane's cursor issue while a view shows a fallback (§2.1): the
     /// next view that has it shows it again.
     @ObservationIgnored var sharedCursor: (shown: String?, issue: String)?
-    /// Issues by path while the body shows none (Ciclo, Roadmap,
-    /// Relatórios until N3 / N4): the panel keeps the cursor issue.
+    /// Issues by path while the body shows no rows (Ciclo, Roadmap,
+    /// Relatórios): the panel keeps the cursor issue, Roadmap's bars find
+    /// their issue here.
     @ObservationIgnored var offBody: [String: P2Row] = [:]
     /// The view came from somewhere explicit (history, a key, the
     /// device's memory): the first load does not apply the default.
     @ObservationIgnored var viewChosen = false
     public var canWrite: Bool { backend.canWrite }
+
+    // MARK: Roadmap (SPEC-NAVEGACAO-PROJETOS §2, N4)
+
+    /// The last `roadmap.read` (nil: not read yet).
+    public internal(set) var roadmap: P2RoadmapData?
+    /// The Roadmap's selectable bars (releases, then dated issues).
+    public internal(set) var roadBars: [P2RoadBar] = []
+    public internal(set) var roadZoom: RoadmapZoom = .weeks
+    /// Bumped by `t`: the view scrolls today into view.
+    public internal(set) var roadToday = 0
+    /// One-time notices (`v`, §8) remember here that they fired.
+    @ObservationIgnored public var onceStore: UserDefaults? = .standard
+    /// The last keyed write in flight (Roadmap dates, `s s`); tests await it.
+    @ObservationIgnored var lastWrite: Task<Void, Never>?
+    /// The grouping picker (`s g`, §7) is open.
+    public internal(set) var groupPicker: P2GroupPicker?
 
     // MARK: panel (SPEC-NAVEGACAO §4)
 
@@ -353,8 +372,8 @@ public final class P2ViewModel {
         return row(p)
     }
 
-    /// Ciclo, Roadmap and Relatórios have no body yet ("em breve", §2).
-    public var soonBody: Bool { [.cycle, .roadmap, .reports].contains(view) }
+    /// Ciclo and Relatórios have no issue body yet ("em breve", §2).
+    public var soonBody: Bool { [.cycle, .reports].contains(view) }
 
     /// What an "em breve" body still runs: views, the filter, the cycle
     /// keys' notice and the ladder; every other verb has nothing to act on.
@@ -397,6 +416,7 @@ public final class P2ViewModel {
         }
         loading = false
         rebuild()
+        if view == .roadmap { await loadRoadmap() }
     }
 
     public func setScope(_ s: String) {
@@ -433,7 +453,18 @@ public final class P2ViewModel {
             let rows = book.list(query: boardQuery(), project: scope)
             columns = buildColumns(rows)
             lines = []
-        case .cycle, .roadmap, .reports:
+        case .roadmap:
+            // the bars (N4): releases and dated issues; the pane's filter
+            // narrows the issues (§7), the panel finds every issue
+            lines = []
+            columns = []
+            for r in book.list(query: "status:all", project: scope) { offBody[r.path] = r }
+            let keep = Set(book.list(query: query, project: scope).map(\.path))
+            roadBars = roadmap.map { P2Roadmap.bars($0, keep: keep) } ?? []
+            matchRows = roadBars.map(\.path)
+            settleCursor()
+            return
+        case .cycle, .reports:
             // "em breve" bodies (§2): no items; the cursor issue stays
             lines = []
             columns = []
@@ -476,6 +507,10 @@ public final class P2ViewModel {
         case .cycle:
             for r in rows {
                 if let c = r.cycle { put(c, cycleTitle(c), r) } else { put("~none", L("projects2.group.no_cycle"), r) }
+            }
+        case .parent:
+            for r in rows {
+                if let p = r.parent { put(p, NoteStem.of(p), r) } else { put("~none", L("projects2.group.no_parent"), r) }
             }
         }
         var out: [P2Line] = []
@@ -609,6 +644,11 @@ public final class P2ViewModel {
             if let p = cursorPath, let (c, _) = locate(p) { boardCol = c }
             return
         }
+        if view == .roadmap {
+            settleRoadCursor()
+            return
+        }
+        if view == .list, let p = cursorPath, p.hasPrefix(Self.headerPrefix), lines.contains(where: { $0.id == p }) { return }
         let c = view.cursor(shared: cursorPath ?? "", visible: lines.filter(\.selectable).compactMap { $0.row?.path })
         cursorPath = c.isEmpty ? nil : c
     }
@@ -632,6 +672,11 @@ public final class P2ViewModel {
     func selectableRows() -> [P2Row] { lines.compactMap { $0.selectable ? $0.row : nil } }
 
     public func moveCursor(_ n: Int) {
+        if view == .roadmap {
+            roadMove(n)
+            return
+        }
+        if view == .list, listMove(n) { return }
         if view == .board {
             guard let st = stepIndex(ofColumn: boardCol) else { return }
             let all = stops(step: st)
@@ -651,6 +696,14 @@ public final class P2ViewModel {
     }
 
     func cursorTo(top: Bool) {
+        if view == .roadmap {
+            cursorPath = (top ? roadBars.first : roadBars.last)?.path ?? cursorPath
+            return
+        }
+        if view == .list, let s = (top ? listStops.first : listStops.last) {
+            cursorPath = s
+            return
+        }
         if view == .board {
             guard let st = stepIndex(ofColumn: boardCol) else { return }
             let all = stops(step: st)
@@ -737,6 +790,7 @@ public final class P2ViewModel {
         }
         // the view picker is an overlay: it owns the keys while open (§2)
         if viewPicker != nil { return viewPickerKey(tok, text: text) }
+        if groupPicker != nil { return groupPickerKey(tok, text: text) }
         // the conversation sheet has the keyboard (context `comments`, §10.5)
         if panelOpen, panelFocused, conversation.isOpen { return conversation.handle(tok) }
         // Prefixes belong to the shell (§3.1): a view never owns `Space`.
@@ -785,6 +839,12 @@ public final class P2ViewModel {
         }
         // `R` is transitional: it still works, with its notice (§8)
         if tok == "R", res.command == "project.tab" { say(L("projects2.notice.r_reports")) }
+        // Roadmap: a release bar has no issue for the panel (§4)
+        if view == .roadmap, !(panelOpen && panelFocused), ["panel.toggle", "panel.focus"].contains(res.command), !panelOpen,
+           selectedRow == nil {
+            refuse(L("projects2.notice.no_issue"))
+            return true
+        }
         let handled = run(res)
         syncPanel()   // an open panel follows the cursor
         return handled
@@ -850,7 +910,10 @@ public final class P2ViewModel {
         case "explorer.match.next": moveCursor(1)
         case "explorer.match.prev": moveCursor(-1)
         case "project.tab": if let v = P2ViewID(rawValue: argStr(r, "view")) { setView(v) }
-        case "project.views": openViewPicker()
+        case "project.views":
+            openViewPicker()
+            // the one-release notice, once per device (§8)
+            sayOnce("pnav.v", L("projects2.notice.v_views"))
         case "mode.escape": if selecting { toggleSelecting() }
         // the jumps come with Ciclo (N3): until then they answer in place
         case "cycle.prev", "cycle.next", "cycle.active", "cycle.goto": say(L("projects2.soon", L("projects2.view.cycle")))
@@ -862,7 +925,8 @@ public final class P2ViewModel {
         case "project.tab.next": setView(view.step(by: 1))
         case "project.tab.prev": setView(view.step(by: -1))
         case "project.lens": lens(argStr(r, "lens"))
-        case "project.group": cycleGroup()
+        case "project.group": openGroupPicker()
+        case "project.filter.save": saveFilter()
         case "board.card.move": cardMove(argStr(r, "dir"))
         case "project.item.open": openRow(split: argStr(r, "split") != "none")
         case "project.item.toggle": toggleDone()
@@ -898,7 +962,9 @@ public final class P2ViewModel {
         case "prop.edit": if panelCurrentRow == .props { setPanelGrid(true) } else { beginPropEdit() }
         case "prop.add": beginPropAdd()
         case "prop.remove": removePanelProp()
-        case "project.zoom", "project.today", "project.date.shift": break
+        case "project.zoom": roadZoomTo(argStr(r, "dir"))
+        case "project.today": roadTodayJump()
+        case "project.date.shift": roadShift(edge: argStr(r, "edge"), n: argInt(r, "n"))
         default: return false   // the shell owns it
         }
         return true
@@ -918,6 +984,7 @@ public final class P2ViewModel {
         sharedCursor = shared.flatMap { $0 == cursorPath ? nil : (cursorPath, $0) }
         displayMemory?.save(v)
         onStateChange?()
+        refreshRoadmapIfShown()
     }
 
     /// The remembered view for this project (none: Quadro, the overview Lista).
@@ -927,19 +994,7 @@ public final class P2ViewModel {
         guard saved != view else { return }
         view = saved
         rebuild()
-    }
-
-    /// `s g`: the next grouping; it applies to Lista only (§7).
-    func cycleGroup() {
-        guard view == .list else {
-            say(L("projects2.notice.group_list_only"))
-            return
-        }
-        group = group.next
-        collapsedGroups = []
-        rebuild()
-        onStateChange?()
-        onFlash?(L("projects2.toast.group", L("projects2.group." + group.rawValue)), false, nil)
+        refreshRoadmapIfShown()
     }
 
     func lens(_ name: String) {
@@ -961,8 +1016,11 @@ public final class P2ViewModel {
             if !moveColumn(-1) { refuse(L("projects2.edge.first_column")) }
             return
         }
-        // Lista has no levels yet (folds come with N5): its root refuses
-        if view == .list, selectedRow != nil { refuse(L("projects2.edge.top_level")); return }
+        // Lista: `h` folds the group (§7); with nothing to fold it refuses
+        if view == .list {
+            listFold("close")
+            return
+        }
         if view == .tree, let r = selectedRow {
             if r.hasChildren, !folded.contains(r.path) {
                 folded.insert(r.path)
@@ -985,6 +1043,10 @@ public final class P2ViewModel {
     }
 
     func fold(_ op: String) {
+        if view == .list {
+            listFold(op)
+            return
+        }
         guard view == .tree, let r = selectedRow, r.hasChildren else { return }
         switch op {
         case "open": folded.remove(r.path)

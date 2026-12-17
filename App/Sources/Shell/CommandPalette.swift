@@ -467,6 +467,13 @@ struct CommandPalette: View {
         cmd("zen", appState.zen.isOn ? L("palette.cmd.zen_off") : L("palette.cmd.zen_on"), "\\z ⌃⌘Z",
             aliases: "zen focus minimal distraction free chrome hide bars traffic lights :zen") { appState.zen.toggle() }
         cmd("keys", L("palette.cmd.keys"), "?", aliases: "help keymap") { appState.showHelp = true }
+        // SPEC-ENTERPRISE §11.7: palette only, no default key.
+        if !appState.deviceApprovalAccounts.isEmpty {
+            cmd("device-approve", L("palette.cmd.device_approve"),
+                aliases: "aprovar dispositivo device approve sign in login tui terminal cli código code") {
+                appState.openDeviceApproval()
+            }
+        }
         cmd("offline-copies", L("palette.cmd.offline_copies"), aliases: "recover conflict pending export offline") {
             appState.showRecoveredNotes()
         }

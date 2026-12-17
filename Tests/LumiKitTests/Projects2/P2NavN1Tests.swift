@@ -135,7 +135,8 @@ struct P2NavN1Tests {
         let vm = try await Self.model()
         let mem = try #require(vm.backend as? MemoryProjectBackend)
         let before = mem.texts
-        for v in [P2ViewID.cycle, .roadmap, .reports] {
+        // Roadmap is real since N4 (P2NavN4N5Tests): Ciclo and Relatórios stay calm
+        for v in [P2ViewID.cycle, .reports] {
             vm.setView(v)
             #expect(vm.cursorPath != nil && vm.selectedRow == nil, "\(v)")
             for keys in [["x"], ["X"], ["t"], ["p"], [">"], ["<"], ["m"], ["e"], ["d", "d"], ["H"], ["L"], ["a"]] {
@@ -188,6 +189,8 @@ struct P2NavN1Tests {
         for _ in 0..<12 { vm.handleKey("l") }
         #expect(vm.notice == L("projects2.edge.last_column"))
         vm.setView(.list)
+        // N5: the first `h` folds the group, the folded header is the top level
+        vm.handleKey("h")
         vm.handleKey("h")
         #expect(vm.notice == L("projects2.edge.top_level"))
         vm.setView(.reports)
@@ -238,7 +241,10 @@ struct P2NavN1Tests {
         #expect(vm.view == .board && vm.notice == L("projects2.notice.group_list_only"))
         vm.setView(.list)
         let g = vm.group
+        // N5: `s g` opens the grouping picker (§7)
         vm.handleKey("s"); vm.handleKey("g")
+        #expect(vm.groupPicker != nil)
+        vm.handleKey("j"); vm.handleKey("<CR>")
         #expect(vm.group != g)
     }
 

@@ -38,6 +38,10 @@ public enum LumiIcon: String, CaseIterable, Sendable {
     case attachmentOther = "attachment.other"
     case linkExternal = "link.external"
     case linkNote = "link.note"
+    // issue links (SPEC-PROJECTS §3.4, LUMI-345): the link colour, no tone of their own
+    case linkCommit = "link.commit"
+    case linkPR = "link.pr"
+    case linkRepo = "link.repo"
     // Folder variants (SPEC-CORES-TIPOS §7.2): decoration on a folder row.
     case folderStar = "folder.star"
     case folderArchive = "folder.archive"
@@ -84,6 +88,9 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         case .attachmentOther: return "paperclip"
         case .linkExternal: return "arrow.up.right.square"
         case .linkNote: return "link"
+        case .linkCommit: return "smallcircle.filled.circle"
+        case .linkPR: return "arrow.triangle.merge"
+        case .linkRepo: return "books.vertical"
         case .folderStar: return "star"
         case .folderArchive: return "archivebox.fill"
         case .folderInbox: return "tray"
@@ -110,7 +117,7 @@ public enum LumiIcon: String, CaseIterable, Sendable {
         case .board: return "warning"
         case .issueBug: return "danger"
         case .issueHotfix: return "danger-strong"
-        case .linkExternal: return "ink"
+        case .linkExternal, .linkCommit, .linkPR, .linkRepo: return "ink"
         }
     }
 

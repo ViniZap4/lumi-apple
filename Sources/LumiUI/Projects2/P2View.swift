@@ -16,10 +16,12 @@ public struct P2ProjectView: View {
     @Environment(\.theme) private var theme
     @Environment(\.lumiMotionPolicy) private var motion
     @Namespace private var tabs
+    @State private var narrow = false
 
-    public init(model: P2ViewModel, resign: (() -> Void)? = nil) {
+    public init(model: P2ViewModel, resign: (() -> Void)? = nil, narrow: Bool = false) {
         self.model = model
         self.resign = resign
+        _narrow = State(initialValue: narrow)
     }
 
     public var body: some View {
@@ -44,9 +46,11 @@ public struct P2ProjectView: View {
         .background(theme.background)
         .overlay { pickerOverlay }
         .overlay { viewPickerOverlay }
+        .overlay { groupPickerOverlay }
         .overlay { P2PanelOverlay(model: model) }
         .animation(motion.animation(.snappy), value: model.picker != nil)
         .animation(motion.animation(.snappy), value: model.viewPicker != nil)
+        .animation(motion.animation(.snappy), value: model.groupPicker != nil)
         .onChange(of: model.mode) { _, m in if m == .normal { resign?() } }
     }
 
@@ -59,10 +63,16 @@ public struct P2ProjectView: View {
                 .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.accent)
             Text(model.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
                 .layoutPriority(-1)
-            HStack(spacing: LumiSpace.sp3) {
-                ForEach(P2ViewID.allCases, id: \.self) { viewTab($0) }
+            // narrow (< 640 pt): one menu chip "▾ Quadro" opens the view
+            // picker; the keys do not change (§2)
+            if narrow {
+                menuChip
+            } else {
+                HStack(spacing: LumiSpace.sp3) {
+                    ForEach(P2ViewID.allCases, id: \.self) { viewTab($0) }
+                }
+                .padding(.leading, LumiSpace.sp2)
             }
-            .padding(.leading, LumiSpace.sp2)
             Spacer(minLength: 0)
             Text(L("projects2.open_count", model.openCount)).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
             Button { model.beginCapture(child: false) } label: {
@@ -75,6 +85,29 @@ public struct P2ProjectView: View {
         }
         .padding(.horizontal, LumiSpace.sp4)
         .frame(height: 38)
+        .onGeometryChange(for: Bool.self) { $0.size.width < P2ProjectView.narrowWidth } action: { narrow = $0 }
+    }
+
+    /// The pane width under which the six labels fold into one chip (§2).
+    static let narrowWidth: CGFloat = 640
+
+    private var menuChip: some View {
+        let ramp = theme.ramp
+        return Button { model.openViews() } label: {
+            HStack(spacing: 4) {
+                Text("▾").font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(ramp.ink3)
+                Text(label(model.view)).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink1)
+            }
+            .padding(.horizontal, 8).padding(.vertical, 3)
+            .background(Capsule().fill(ramp.surface2))
+            .fixedSize()
+        }
+        .buttonStyle(.plain)
+        .focusable(false)
+        .help("v")
+        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).views", action: { [model] in model.openViews() })
+        .accessibilityLabel(L("projects2.views.title"))
+        .accessibilityValue(label(model.view))
     }
 
     private func viewTab(_ v: P2ViewID) -> some View {
@@ -163,8 +196,10 @@ public struct P2ProjectView: View {
             case .tree: GeometryReader { g in P2Lines(model: model, tree: true, panelInset: listInset(g.size.width)) }
             case .list: GeometryReader { g in P2Lines(model: model, tree: false, panelInset: listInset(g.size.width)) }
             case .reports: P2Reports(model: model)
-            // not built yet (N3 / N4): a calm body in place, never a toast (§2)
-            case .cycle, .roadmap: P2Soon(text: L("projects2.soon", label(model.view)))
+            // N4: the timeline; the panel makes room here too (§4)
+            case .roadmap: GeometryReader { g in P2RoadmapView(model: model, panelInset: listInset(g.size.width)) }
+            // not built yet (N3): a calm body in place, never a toast (§2)
+            case .cycle: P2Soon(text: L("projects2.soon", label(model.view)))
             }
         }
     }
@@ -289,12 +324,15 @@ public struct P2ProjectView: View {
             return [("h l", L("projects2.legend.column")), ("x", L("projects2.legend.advance")), ("Tab", L("projects2.legend.panel")),
                     ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
         case .list:
-            return [("j k", L("projects2.legend.move")), ("Tab", L("projects2.legend.panel")), ("a", L("projects2.legend.new")),
-                    ("/", L("projects2.legend.filter")), ("v", L("projects2.legend.views"))] + tail
+            return [("j k", L("projects2.legend.move")), ("h l", L("projects2.legend.fold")), ("Tab", L("projects2.legend.panel")),
+                    ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
         case .tree:
             return [("j k", L("projects2.legend.move")), ("h l", L("projects2.legend.fold")), ("Tab", L("projects2.legend.panel")),
                     ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
-        case .cycle, .roadmap, .reports:
+        case .roadmap:
+            return [("h l", L("projects2.legend.time")), ("j k", L("projects2.legend.bar")), ("Tab", L("projects2.legend.panel")),
+                    ("+ -", L("projects2.legend.road_zoom")), ("/", L("projects2.legend.filter"))] + tail
+        case .cycle, .reports:
             return [("1–6", L("projects2.legend.views")), ("v", L("projects2.legend.views"))] + tail
         }
     }
@@ -327,6 +365,62 @@ extension P2ProjectView {
             }
             .transition(motion.transition(.opacity))
         }
+    }
+}
+
+extension P2ProjectView {
+    @ViewBuilder
+    var groupPickerOverlay: some View {
+        if let p = model.groupPicker {
+            ZStack {
+                Color.black.opacity(theme.isDark ? 0.3 : 0.1).onTapGesture { model.closeGroupPicker() }
+                P2GroupPickerCard(model: model, picker: p)
+                    .lumiEnter(.overlay(from: .top), spring: .bouncy)
+            }
+            .transition(motion.transition(.opacity))
+        }
+    }
+}
+
+/// The grouping picker (`s g`, §7): six rows, the current one checked.
+struct P2GroupPickerCard: View {
+    let model: P2ViewModel
+    let picker: P2GroupPicker
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let ramp = theme.ramp
+        let rows = picker.rows
+        VStack(alignment: .leading, spacing: 2) {
+            HStack {
+                Text(L("projects2.groupby.title")).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
+                Spacer()
+                if picker.typing || !picker.query.isEmpty {
+                    Text("/" + picker.query).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.accent)
+                }
+            }
+            .padding(.horizontal, 10).padding(.bottom, 4)
+            ForEach(Array(rows.enumerated()), id: \.offset) { i, g in
+                HStack(spacing: 8) {
+                    Text(P2GroupPicker.label(g))
+                        .font(.system(size: LumiType.sm, weight: i == picker.cursor ? .semibold : .regular)).foregroundStyle(ramp.ink1)
+                    Spacer()
+                    if g == model.group {
+                        Image(systemName: "checkmark").font(.system(size: 10, weight: .bold)).foregroundStyle(theme.accent)
+                    }
+                }
+                .padding(.horizontal, 10).padding(.vertical, 5)
+                .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(i == picker.cursor ? ramp.surface3 : .clear))
+                .contentShape(Rectangle())
+                .onTapGesture { model.pickGroup(g) }
+                .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).group.pick.\(i)", action: { [model] in model.pickGroup(g) })
+            }
+        }
+        .padding(10)
+        .frame(width: 240)
+        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(theme.overlayBackground))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(theme.border.opacity(0.7), lineWidth: 0.5))
+        .shadow(color: .black.opacity(theme.isDark ? 0.45 : 0.18), radius: 20, y: 6)
     }
 }
 
@@ -497,7 +591,7 @@ struct P2Lines: View {
                 // the rows make room on the glide spring (in place under Reduce Motion)
                 .animation(motion.animation(.glide), value: panelInset)
                 .onChange(of: model.cursorPath) { _, p in
-                    guard let p, let id = model.lines.first(where: { $0.row?.path == p && $0.selectable })?.id else { return }
+                    guard let p, let id = model.lines.first(where: { $0.id == p || ($0.row?.path == p && $0.selectable) })?.id else { return }
                     withAnimation(motion.animation(.snappy)) { proxy.scrollTo(id) }
                 }
             }
@@ -507,6 +601,8 @@ struct P2Lines: View {
     private func header(_ line: P2Line, _ title: String, _ count: Int) -> some View {
         let ramp = theme.ramp
         let id = String(line.id.dropFirst(2))
+        // a folded group's header is a cursor stop (`h` folds, `l` opens, §7)
+        let on = model.cursorPath == line.id
         return Button { model.toggleGroup(id) } label: {
             HStack(spacing: 6) {
                 Image(systemName: line.folded ? "chevron.right" : "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(ramp.ink3)
@@ -515,9 +611,13 @@ struct P2Lines: View {
                 Spacer()
             }
             .padding(.horizontal, LumiSpace.sp4).padding(.top, LumiSpace.sp3).padding(.bottom, 3)
+            .background(RoundedRectangle(cornerRadius: LumiRadius.sm).fill(on ? ramp.surface3 : .clear).padding(.horizontal, LumiSpace.sp2))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .focusable(false)
+        .id(line.id)
+        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).group.\(id)", action: { [model] in model.toggleGroup(id) })
     }
 }
 

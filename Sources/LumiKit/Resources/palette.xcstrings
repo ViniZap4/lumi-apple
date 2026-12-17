@@ -1751,6 +1751,23 @@
           }
         }
       }
+    },
+    "palette.cmd.device_approve" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approve device sign-in"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprovar login de dispositivo"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"
