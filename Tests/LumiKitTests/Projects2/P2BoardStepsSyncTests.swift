@@ -24,4 +24,17 @@ struct P2BoardStepsSyncTests {
         vm.setView(.list)
         #expect(vm.steps.isEmpty, "no columns, no steps")
     }
+
+    /// Crash 2026-12-18: the board resolves a step's stages by value.
+    @Test("a step resolves only the stages the columns still hold, each with its column")
+    func resolved() {
+        let a = P2Column(id: "review", label: "Revisão", category: "active", rows: [], collapsed: false)
+        let b = P2Column(id: "rejected", label: "Reprovado", category: "active", rows: [], collapsed: false)
+        let step = P2FlowStep(id: "review", stages: [0, 1])
+        #expect(step.resolved(in: [a, b]).map(\.column.id) == ["review", "rejected"])
+        // the columns shrank under a step built for two: no trap, one stage
+        #expect(step.resolved(in: [a]).map(\.index) == [0])
+        #expect(step.resolved(in: []).isEmpty)
+    }
+
 }

@@ -125,6 +125,7 @@ struct P2NavN3Tests {
     func closeCarries() async throws {
         let (vm, mem) = try await Self.ciclo()
         vm.handleKey("X")
+        try await waitFor { vm.cyc.carry != nil }
         let p = try #require(vm.cyc.carry)
         #expect(p.cycle == Self.active && p.next == Self.next && p.cursor == 0)
         vm.handleKey("<CR>")
@@ -139,6 +140,7 @@ struct P2NavN3Tests {
     func closeToBacklog() async throws {
         let (vm, mem) = try await Self.ciclo()
         vm.handleKey("X")
+        try await waitFor { vm.cyc.carry != nil }
         vm.handleKey("j")
         #expect(vm.cyc.carry?.cursor == 1)
         vm.handleKey("<CR>")
@@ -195,6 +197,90 @@ struct P2NavN3Tests {
         #expect(vm.chart == .burndown)
         vm.handleKey("t")
         #expect(vm.cyc.table)
+    }
+
+    @Test("Relatórios' counts are read once per load and follow a data change (not per render)")
+    func reportCounts() async throws {
+        let (vm, mem) = try await Self.model()
+        vm.setView(.reports)
+        await vm.loadCycles()
+        let c = vm.cyc.counts
+        let rows = vm.book?.list(query: "status:all", project: Self.scope) ?? []
+        #expect(c.total == rows.count && c.total > 0)
+        #expect(c.perStatus.reduce(0) { $0 + $1.count } == c.total)
+        #expect(c.open + c.done <= c.total)
+        mem.texts["Issues/LUMI-901 Nova.md"] =
+            "---\nlumi: issue\nkey: LUMI-901\ntitle: Nova\nstatus: todo\nprojects: [\"[[lumi-apple]]\"]\n---\n"
+        await vm.reload()
+        #expect(vm.cyc.counts.total == c.total + 1)
+        #expect(vm.cyc.counts.open == c.open + 1)
+    }
+
+    @Test("X counts every open issue linking the cycle book-wide, and carries to a cycle the planner accepts (§6.2.1)")
+    func carryCountAndTarget() async throws {
+        let (vm0, mem) = try await Self.model()
+        // an open issue of another project in the active cycle: cycle.close
+        // carries it too, so the prompt counts it
+        mem.texts["Issues/LUMI-900 Outro projeto.md"] =
+            "---\nlumi: issue\nkey: LUMI-900\ntitle: Outro projeto\nstatus: todo\nprojects: [\"[[lumi-spec]]\"]\ncycle: \"[[2026-12 sem 1]]\"\n---\n"
+        // a planned cycle that starts inside the active one: not a target
+        mem.texts["Ciclos/2026-12 sobreposto.md"] = "---\nlumi: cycle\ntitle: 2026-12 sobreposto\nstart: 2026-12-03\nend: 2026-12-10\n---\n"
+        await vm0.reload()
+        vm0.setView(.cycle)
+        await vm0.loadCycles()
+        let vm = vm0
+        #expect(vm.cyc.viewed == Self.active)
+        let mine = try #require(vm.cyc.report).openIssues
+        let all = P2CycleReport.from(try #require(await vm.cycleRead("cycle.report",
+            .obj(pairs: [("cycle", .str(GS(Self.active))), ("project", .str("all"))]))))!.openIssues
+        // the fixture has other projects' open issues in the cycle too
+        #expect(all > mine, "all \(all) mine \(mine)")
+        vm.handleKey("X")
+        try await waitFor { vm.cyc.carry != nil }
+        let p = try #require(vm.cyc.carry)
+        #expect(p.open == all)
+        #expect(p.next == Self.next, "the overlapping cycle starts before the active one ends")
+        // no valid target: undated and overlapping only → backlog preselected
+        let c = try #require(vm.viewedCycle)
+        #expect(P2ViewModel.carryTarget(c, in: vm.cyc.cycles.filter { $0.path != Self.next }) == nil)
+    }
+
+    @Test("the pane history keeps the viewed cycle: back and forward re-apply it (§5)")
+    func historyRestoresCycle() async throws {
+        let (vm, _) = try await Self.ciclo()
+        let atActive = vm.navState
+        #expect(atActive.cycle == Self.active)
+        vm.handleKey("]")
+        vm.handleKey("c")
+        #expect(vm.cyc.viewed == Self.next)
+        let atNext = vm.navState
+        #expect(atNext.cycle == Self.next)
+        // back
+        vm.restore(atActive)
+        #expect(vm.cyc.viewed == Self.active)
+        try await waitFor { vm.cyc.report?.path == Self.active }
+        #expect(vm.columns[1].rows.contains { $0.path == Self.inCycle })
+        // forward
+        vm.restore(atNext)
+        #expect(vm.cyc.viewed == Self.next)
+        try await waitFor { vm.cyc.report?.path == Self.next }
+        #expect(!vm.columns[1].rows.contains { $0.path == Self.inCycle })
+        // a gone cycle falls back to the default on load
+        var gone = atNext
+        gone.cycle = "Ciclos/apagado.md"
+        vm.restore(gone)
+        try await waitFor { vm.cyc.viewed == Self.active }
+    }
+
+    @Test("h / l with a stale column index never trap (review 2026-12-18)")
+    func staleColumnMove() async throws {
+        let (vm, _) = try await Self.ciclo()
+        // from a column that no longer exists onto one that does: it used
+        // to index columns[boardCol] and trap
+        vm.boardCol = 7
+        vm.cycleColumnMove(-6)
+        #expect(vm.boardCol == 1)
+        #expect(vm.cursorPath == nil || vm.columns[1].rows.contains { $0.path == vm.cursorPath })
     }
 
     func waitFor(_ cond: @escaping @MainActor () -> Bool) async throws {

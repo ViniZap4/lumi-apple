@@ -452,6 +452,14 @@ public extension CommandLegend {
     ] }
 
     /// Board keys in Reading / Edit: `-` is the explorer here too.
+    /// One status bar for a view with its own keys (a project view): the
+    /// context's keys first, then the global keys they do not repeat; the
+    /// line fits what it can and puts the rest under `⋯`.
+    static func merged(context: [LegendItem], global: [LegendItem]) -> [LegendItem] {
+        let taken = Set(context.map(\.keys))
+        return context + global.filter { !taken.contains($0.keys) }
+    }
+
     static var boardItems: [LegendItem] { [
         LegendItem("-", L("keys.explorer"), .keys("-"), tip: L("keys.tip.board_explorer")),
         LegendItem("hjkl", L("keys.card_lane")),

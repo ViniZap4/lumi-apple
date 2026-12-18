@@ -55,7 +55,10 @@ final class HintRegistry {
     /// Links / checkboxes / copy buttons of a rendered note as targets.
     func markdownTargets(_ items: [MarkdownHintTarget], prefix: String) -> [HintTarget] {
         items.enumerated().map { i, item in
-            HintTarget(id: "\(prefix).\(i)", frame: item.rect.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y), action: item.action)
+            // a hosted control keeps its own id (the props line under the
+            // title: `note.<leaf>.props`) and its `F` action
+            HintTarget(id: item.id ?? "\(prefix).\(i)", frame: item.rect.offsetBy(dx: -globalOrigin.x, dy: -globalOrigin.y),
+                       action: item.action, elsewhere: item.elsewhere)
         }
     }
 }

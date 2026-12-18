@@ -2258,6 +2258,23 @@
         }
       }
     },
+    "settings.legend.close" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "close"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "fechar"
+          }
+        }
+      }
+    },
     "settings.legend.change" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3284,13 +3301,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "settings"
+            "value" : "Settings"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ajustes"
+            "value" : "Ajustes"
           }
         }
       }

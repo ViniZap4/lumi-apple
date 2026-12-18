@@ -72,19 +72,27 @@ extension P2ViewModel {
 
     /// What the pane's history entry holds for this view.
     public var navState: ProjectNavState {
-        ProjectNavState(view: view.rawValue, filter: query, group: group.rawValue, cursor: sharedCursor?.issue ?? cursorPath ?? "")
+        ProjectNavState(view: view.rawValue, filter: query, group: group.rawValue, cursor: sharedCursor?.issue ?? cursorPath ?? "",
+                        cycle: cyc.viewed ?? "")
     }
 
-    /// Re-apply a history entry: view, filter, grouping and cursor issue
-    /// (the panel is never restored).
+    /// Re-apply a history entry: view, filter, grouping, cursor issue and
+    /// the viewed cycle (§5; an empty or gone cycle falls back to the
+    /// default on load). The panel is never restored.
     public func restore(_ s: ProjectNavState) {
         if let v = P2ViewID.parse(s.view) { view = v; viewChosen = true }
         query = s.filter
         if let g = P2Group(rawValue: s.group) { group = g }
         cursorPath = s.cursor.isEmpty ? nil : s.cursor
         sharedCursor = nil
+        let cycle = s.cycle.isEmpty ? nil : s.cycle
+        if cyc.viewed != cycle {
+            cyc.viewed = cycle
+            cyc.report = nil
+        }
         rebuild()
         refreshRoadmapIfShown()
+        refreshCyclesIfShown()
     }
 }
 

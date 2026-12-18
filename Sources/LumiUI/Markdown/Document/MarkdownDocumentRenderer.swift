@@ -170,7 +170,18 @@ final class MarkdownDocumentRenderer {
             h.combine(acc)
             blockIDs[0] = MarkdownBlockID(contentHash: h.finalize(), occurrence: -2)
         }
-        let newIDs = (newHeader.map { [Self.headerID($0)] } ?? []) + blockIDs
+        // The header's segment names what it draws: with the accessory
+        // placed after the first `# Title`, the header carries none. Its
+        // id must say so, or a header rendered with the line (an empty
+        // document before the first parse lands: `.top`) is kept when the
+        // parse brings the H1, and the line shows twice, above and under
+        // the title.
+        let drawnHeader = newHeader.map { h -> MarkdownHeader in
+            var drawn = h
+            if placement != .afterTitle && placement != .top { drawn.accessory = nil }
+            return drawn
+        }
+        let newIDs = (drawnHeader.map { [Self.headerID($0)] } ?? []) + blockIDs
         let headerOffset = newHeader == nil ? 0 : 1
 
         let styleChanged = newStyle != style
@@ -200,9 +211,8 @@ final class MarkdownDocumentRenderer {
         var reused = 0
         for index in splice.inserted {
             let fragment: NSAttributedString
-            if index < headerOffset, let newHeader {
-                let acc = placement == .afterTitle || placement == .top ? newHeader.accessory : nil
-                fragment = builder.header(title: newHeader.title, tags: newHeader.tags, accessory: acc)
+            if index < headerOffset, let drawnHeader {
+                fragment = builder.header(title: drawnHeader.title, tags: drawnHeader.tags, accessory: drawnHeader.accessory)
                 rebuilt += 1
             } else {
                 let blockIndex = index - headerOffset

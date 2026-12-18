@@ -79,6 +79,19 @@ public struct P2FlowStep: Identifiable, Equatable, Sendable {
     public var id: String
     /// Indices into `P2ViewModel.columns`, top to bottom.
     public var stages: [Int]
+
+    /// A stage with its column, by value (the view never indexes the live
+    /// columns from a ForEach body, which may run after they changed).
+    public struct StageRef: Equatable, Sendable {
+        public let index: Int
+        public let column: P2Column
+    }
+
+    /// The step's stages that `columns` still holds, each with its column;
+    /// a stage naming a column that is gone (a mid-change render) drops.
+    public func resolved(in columns: [P2Column]) -> [StageRef] {
+        stages.compactMap { columns.indices.contains($0) ? StageRef(index: $0, column: columns[$0]) : nil }
+    }
 }
 
 public struct P2PickItem: Identifiable, Equatable, Sendable {

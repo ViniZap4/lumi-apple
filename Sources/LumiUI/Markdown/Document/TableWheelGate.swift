@@ -68,7 +68,7 @@ extension TableWheelGate.Phase {
     }
 }
 
-/// Sits behind a table's horizontal ScrollView and routes the wheel:
+/// Sits behind a table's (or a code block's) horizontal ScrollView and routes the wheel:
 /// gestures the table cannot use (vertical, diagonal, at the edge) go to
 /// the note's scroll view instead of dying in the table (LUMI-197).
 struct TableWheelRouter: NSViewRepresentable {
@@ -90,28 +90,46 @@ struct TableWheelRouter: NSViewRepresentable {
 
         deinit { if let monitor { NSEvent.removeMonitor(monitor) } }
 
-        private func route(_ event: NSEvent) -> NSEvent? {
-            guard let window, event.window === window, let content = window.contentView else { return event }
+        /// Routes one wheel event: nil when it went to the note's scroll
+        /// view, else the event for the table. Internal for the tests.
+        func route(_ event: NSEvent) -> NSEvent? {
+            guard let window, (event.window ?? window) === window, let content = window.contentView else { return event }
             let phase = TableWheelGate.Phase(event.phase), momentum = TableWheelGate.Phase(event.momentumPhase)
             let p = convert(event.locationInWindow, from: nil)
             let midGesture = gate.owner != nil && !(phase == .none && momentum == .none)
             guard bounds.contains(p) || midGesture else { return event }
+            // The note's scroll view: ours, walking up from this view (it
+            // sits beside the table's scroller, never inside it).
+            guard let outer = enclosingScrollView else { return event }
             if phase == .began || phase == .none && momentum == .none || inner == nil {
                 var v = content.hitTest(content.convert(event.locationInWindow, from: nil))
                 while let cur = v, !(cur is NSScrollView) { v = cur.superview }
-                // Our own table's scroll view: the nearest one under the pointer.
-                inner = v as? NSScrollView
+                // Our own table's scroll view: the nearest one under the
+                // pointer, below the note's. When SwiftUI's horizontal
+                // scroller is no NSScrollView the climb reaches the note's
+                // own: no inner then (LUMI-197 "still happening": the old
+                // code handed such events back to the table, which kept
+                // the vertical wheel).
+                let found = v as? NSScrollView
+                inner = found === outer || found.map({ !$0.isDescendant(of: outer) }) == true ? nil : found
             }
-            guard let inner else { return event }
-            let doc = inner.documentView?.frame.width ?? 0
-            let visible = inner.contentView.bounds
-            let offset = visible.minX
-            let maxOffset = max(0, doc - visible.width)
+            let canLeft: Bool, canRight: Bool
+            if let inner {
+                let doc = inner.documentView?.frame.width ?? 0
+                let visible = inner.contentView.bounds
+                let maxOffset = max(0, doc - visible.width)
+                canLeft = visible.minX < maxOffset - 0.5
+                canRight = visible.minX > 0.5
+            } else {
+                // unknown edges: a clearly horizontal gesture stays with the
+                // table; anything else still reaches the note
+                canLeft = true
+                canRight = true
+            }
             let owner = gate.route(phase: phase, momentum: momentum,
                                    dx: Double(event.scrollingDeltaX), dy: Double(event.scrollingDeltaY),
-                                   canLeft: offset < maxOffset - 0.5, canRight: offset > 0.5)
+                                   canLeft: canLeft, canRight: canRight)
             if owner == .table { return event }
-            guard let outer = inner.superview?.enclosingScrollView else { return event }
             outer.scrollWheel(with: event)
             return nil
         }

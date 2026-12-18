@@ -61,6 +61,16 @@ public struct P2CycleReport: Equatable, Sendable {
     }
 }
 
+/// Relatórios' counts (§6.1.1): the project's issues by status, open,
+/// done and total. Computed when the cycles load (a reload, a view switch).
+public struct P2IssueCounts: Equatable, Sendable {
+    public var open = 0, done = 0, total = 0
+    /// Status id → issues, in registry order, only statuses with issues.
+    public var perStatus: [Pair] = []
+    public struct Pair: Equatable, Sendable { public var status: String; public var count: Int }
+    public init() {}
+}
+
 /// The cycle picker (`c`, §6.4): the query, the cursor (a cycle path or
 /// a quarter key) and the quarters the person folded or opened.
 public struct P2CyclePicker: Equatable, Sendable {
@@ -97,6 +107,8 @@ public struct P2CycleState: Equatable, Sendable {
     /// whether it reads as its table (`t`).
     public var chart = 0
     public var table = false
+    /// Relatórios' counts chart, read once per load (not per render).
+    public var counts = P2IssueCounts()
     public init() {}
 }
 
@@ -136,6 +148,7 @@ extension P2ViewModel {
         }
         cyc.cycles = ProjNavCycles.order(rows.map(PNCycle.from))
         cyc.loaded = true
+        cyc.counts = issueCounts()
         if cyc.viewed == nil || viewedIndex < 0 {
             let d = ProjNavCycles.defaultIndex(cyc.cycles)
             cyc.viewed = d >= 0 ? cyc.cycles[d].path : nil
@@ -153,6 +166,21 @@ extension P2ViewModel {
         let r = await cycleRead("cycle.report", .obj(pairs: pairs))
         if cyc.viewed == v { cyc.report = P2CycleReport.from(r) }
         rebuild()
+    }
+
+    /// Relatórios' counts over the loaded book.
+    func issueCounts() -> P2IssueCounts {
+        var c = P2IssueCounts()
+        let rows = book?.list(query: "status:all", project: isOverview ? "" : scope) ?? []
+        var by: [String: Int] = [:]
+        for r in rows {
+            if let id = registry.status(r.status)?.id { by[id, default: 0] += 1 }
+            if P2Category.isOpen(r.category) { c.open += 1 }
+            if r.category == P2Category.done { c.done += 1 }
+        }
+        c.total = rows.count
+        c.perStatus = registry.statuses.compactMap { s in by[s.id].map { P2IssueCounts.Pair(status: s.id, count: $0) } }
+        return c
     }
 
     /// Read again when Ciclo or Relatórios is on screen.
@@ -230,7 +258,8 @@ extension P2ViewModel {
             refuse(L(d < 0 ? "projects2.edge.first_column" : "projects2.edge.last_column"))
             return
         }
-        let row = columns[boardCol].rows.firstIndex { $0.path == cursorPath } ?? 0
+        // boardCol can be stale (a view switch, a column vanished)
+        let row = columns.indices.contains(boardCol) ? columns[boardCol].rows.firstIndex { $0.path == cursorPath } ?? 0 : 0
         boardCol = to
         let rows = columns[to].rows
         cursorPath = rows.isEmpty ? nil : rows[min(row, rows.count - 1)].path
@@ -460,9 +489,23 @@ extension P2ViewModel {
         guard let c = viewedCycle else { refuse(L("projects2.cycle.none_in_book")); return }
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
         if c.state == "closed" { refuse(L("projects2.cycle.closed")); return }
-        let i = viewedIndex
-        let next = cyc.cycles[(i + 1)...].first { $0.state != "closed" && !$0.start.isEmpty && $0.start > c.end }?.path
-        cyc.carry = P2CarryPrompt(cycle: c.path, next: next, open: cyc.report?.openIssues ?? 0, cursor: next == nil ? 1 : 0)
+        let next = Self.carryTarget(c, in: cyc.cycles)
+        // N is what `cycle.close` carries: every open issue linking the
+        // cycle, book-wide (§6.2.1), not this project's share
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            let r = await self.cycleRead("cycle.report", .obj(pairs: [("cycle", .str(GS(c.path))), ("project", .str("all"))]))
+            guard self.cyc.viewed == c.path, self.view == .cycle else { return }
+            let open = r.flatMap(P2CycleReport.from)?.openIssues ?? self.cyc.report?.openIssues ?? 0
+            self.cyc.carry = P2CarryPrompt(cycle: c.path, next: next, open: open, cursor: next == nil ? 1 : 0)
+        }
+    }
+
+    /// Where `carry: next` lands, as the planner picks it: the earliest
+    /// not-closed cycle with a `start` after the closing cycle's `end`.
+    static func carryTarget(_ c: PNCycle, in cycles: [PNCycle]) -> String? {
+        cycles.filter { $0.path != c.path && $0.state != "closed" && !$0.start.isEmpty && $0.start > c.end }
+            .min { $0.start != $1.start ? $0.start < $1.start : $0.path < $1.path }?.path
     }
 
     func carryKey(_ tok: String) -> Bool {

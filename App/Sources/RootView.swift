@@ -25,13 +25,6 @@ struct RootView: View {
         #endif
         .background(theme.background)
         .onGeometryChange(for: CGSize.self) { $0.size } action: { windowSize = $0 }
-        .sheet(isPresented: $bound.showSettings) {
-            SettingsSheet()
-                .frame(idealWidth: SettingsMetrics.sheetWidth(forWindow: windowSize.width),
-                       idealHeight: SettingsMetrics.sheetHeight(forWindow: windowSize.height))
-                .environment(appState)
-                .environment(\.theme, theme)
-        }
         .sheet(isPresented: $bound.showAddServer) {
             SignInSheet()
                 .environment(appState)
@@ -203,6 +196,18 @@ struct ShellMain: View {
                 // small lift (instant under Reduce Motion).
                 .animation(appState.animation(.standard), value: appState.surface)
                 .animation(appState.animation(.standard), value: appState.inicio.shown)
+                // Settings: a full view over the panes (owner 2026-12-18:
+                // pane views, not modals, like the web's one settings
+                // screen); the status line under it keeps its keys.
+                .overlay {
+                    if appState.showSettings {
+                        SettingsSheet()
+                            .environment(appState)
+                            .environment(\.theme, theme)
+                            .transition(appState.transition(.opacity))
+                    }
+                }
+                .animation(appState.animation(.standard), value: appState.showSettings)
             // One bottom bar: the command legend on the left, the
             // essential status compact on the right.
             ShellStatusLine().zenHidden()

@@ -28,7 +28,6 @@ public struct P2ProjectView: View {
         let ramp = theme.ramp
         VStack(spacing: 0) {
             bar
-            filterBar
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
             ZStack {
                 content
@@ -76,6 +75,9 @@ public struct P2ProjectView: View {
                 .padding(.leading, LumiSpace.sp2)
             }
             Spacer(minLength: 0)
+            // the filter lives in this row, and only while it is in use
+            // (`/` opens it; owner 2026-12-18: one header row, minimal)
+            inlineFilter
             Text(L("projects2.open_count", model.openCount)).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
             Button { model.beginCapture(child: false) } label: {
                 Text(L("projects2.bar.new")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.accent)
@@ -86,7 +88,8 @@ public struct P2ProjectView: View {
             .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).new", action: { [model] in model.beginCapture(child: false) })
         }
         .padding(.horizontal, LumiSpace.sp4)
-        .frame(height: 38)
+        .frame(height: 36)
+        .animation(motion.animation(.snappy), value: filterShown)
         .onGeometryChange(for: Bool.self) { $0.size.width < P2ProjectView.narrowWidth } action: { narrow = $0 }
     }
 
@@ -138,44 +141,51 @@ public struct P2ProjectView: View {
 
     private func label(_ v: P2ViewID) -> String { L("projects2.view." + v.rawValue) }
 
-    // MARK: filter bar
+    // MARK: the filter, inline in the header
 
-    private var filterBar: some View {
-        let ramp = theme.ramp
-        return HStack(spacing: LumiSpace.sp2) {
-            Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10, weight: .medium)).foregroundStyle(ramp.ink3)
-            if model.mode == .filter {
-                P2Field(text: $model.draft, prompt: L("projects2.filter.prompt"), onSubmit: { model.commitFilter() }, onCancel: { model.cancelFilter() })
-            } else if model.view == .reports {
-                Text(L("projects2.filter.reports")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
-            } else if model.query.isEmpty {
-                Text(L("projects2.filter.hint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
-            } else {
-                Text(model.query).font(.system(size: LumiType.xs, design: .monospaced)).foregroundStyle(ramp.ink1).lineLimit(1)
-                Button { model.clearFilter() } label: {
-                    Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(ramp.ink3)
+    /// The filter shows while typing it, while a query narrows the view,
+    /// and with a group or a selection to report; otherwise nothing.
+    var filterShown: Bool {
+        model.mode == .filter || !model.query.isEmpty || model.selecting || (model.group != .none && model.view == .list)
+    }
+
+    @ViewBuilder
+    private var inlineFilter: some View {
+        if filterShown {
+            let ramp = theme.ramp
+            HStack(spacing: LumiSpace.sp2) {
+                if model.mode == .filter || !model.query.isEmpty {
+                    Image(systemName: "line.3.horizontal.decrease").font(.system(size: 10, weight: .medium)).foregroundStyle(ramp.ink3)
                 }
-                .buttonStyle(.plain)
-                .focusable(false)
-                .help(L("projects2.filter.clear"))
-                .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).filter.clear", action: { [model] in model.clearFilter() })
+                if model.mode == .filter {
+                    P2Field(text: $model.draft, prompt: L("projects2.filter.prompt"), onSubmit: { model.commitFilter() }, onCancel: { model.cancelFilter() })
+                        .frame(minWidth: 160, maxWidth: 280)
+                } else if !model.query.isEmpty {
+                    Text(model.query).font(.system(size: LumiType.xs, design: .monospaced)).foregroundStyle(ramp.ink1).lineLimit(1)
+                        .frame(maxWidth: 240, alignment: .leading)
+                        .contentShape(Rectangle())
+                        .onTapGesture { model.beginFilter() }
+                        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).filter", action: { [model] in model.beginFilter() })
+                    Button { model.clearFilter() } label: {
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 11)).foregroundStyle(ramp.ink3)
+                    }
+                    .buttonStyle(.plain)
+                    .focusable(false)
+                    .help(L("projects2.filter.clear"))
+                    .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).filter.clear", action: { [model] in model.clearFilter() })
+                }
+                if model.group != .none, model.view == .list {
+                    Text(L("projects2.group_by", L("projects2.group." + model.group.rawValue)))
+                        .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3).lineLimit(1)
+                }
+                if model.selecting {
+                    Text(L("projects2.selected", model.selected.count)).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.accent)
+                }
             }
-            Spacer(minLength: 0)
-            if model.group != .none, model.view == .list {
-                Text(L("projects2.group_by", L("projects2.group." + model.group.rawValue)))
-                    .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
-            }
-            if model.selecting {
-                Text(L("projects2.selected", model.selected.count)).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.accent)
-            }
+            .padding(.horizontal, 8).frame(height: 24)
+            .background(Capsule().fill(ramp.surface1))
+            .transition(motion.transition(.opacity.combined(with: .scale(scale: 0.96, anchor: .trailing))))
         }
-        .padding(.horizontal, LumiSpace.sp4)
-        .frame(height: 30)
-        .contentShape(Rectangle())
-        .onTapGesture { if model.mode != .filter { model.beginFilter() } }
-        .lumiHintTarget("p2.\(ObjectIdentifier(model).hashValue).filter", action: { [model] in
-            if model.mode != .filter { model.beginFilter() }
-        })
     }
 
     // MARK: content
@@ -270,19 +280,15 @@ public struct P2ProjectView: View {
                 }
                 .padding(.horizontal, LumiSpace.sp4).frame(height: 24)
                 .background(theme.warning.opacity(0.12))
-            } else {
+            } else if model.notice != nil || !model.pendingChord.isEmpty {
+                // Only a transient margin line: the view's keys live in the
+                // shell's one status bar (`P2ViewModel.legendItems`).
                 HStack(spacing: LumiSpace.sp3) {
                     // the margin notice of a refused key or an edge (1.2 s)
                     if let n = model.notice {
                         Text(n).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.toneIcon("warning"))
                     } else if !model.pendingChord.isEmpty {
                         Text(model.pendingChord).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
-                    }
-                    ForEach(Array(legendKeys.enumerated()), id: \.offset) { _, k in
-                        HStack(spacing: 4) {
-                            Text(k.0).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(ramp.ink2)
-                            Text(k.1).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
-                        }
                     }
                     Spacer(minLength: 0)
                 }
@@ -292,62 +298,6 @@ public struct P2ProjectView: View {
             }
         }
         .overlay(alignment: .top) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
-    }
-
-    private var legendKeys: [(String, String)] {
-        if model.conversation.composing {
-            return [("⌘⏎", L("projects2.legend.send")), ("Esc", L("projects2.legend.leave_composer"))]
-        }
-        if model.panelOpen, model.panelFocused, model.conversation.isOpen {
-            return [("j/k", L("projects2.legend.move")), ("⏎", L("projects2.legend.expand")), ("r", L("projects2.legend.reply")),
-                    ("x", L("projects2.legend.resolve")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
-        }
-        if model.mode == .bodyEdit {
-            return [("⌘⏎", L("projects2.legend.save")), ("Esc", L("projects2.legend.cancel"))]
-        }
-        if model.panelOpen, model.panelFocused {
-            let kind = model.panelRowKind
-            if kind == "task" {
-                return [("j/k", L("projects2.legend.move")), ("x", L("projects2.legend.task_cycle")), ("X", L("projects2.legend.task_cancel")),
-                        ("C", L("projects2.legend.comment")), ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close"))]
-            }
-            if kind == "comment" {
-                return [("j/k", L("projects2.legend.move")), ("⏎", L("projects2.legend.expand")), ("C", L("projects2.legend.comment")), ("Esc", L("projects2.legend.panel_close"))]
-            }
-            return [("j/k", L("projects2.legend.move")), ("␣vp", L("projects2.legend.panel_fields")), ("␣vc", L("note.sheet.title")),
-                    ("e", L("projects2.legend.edit_here")), ("^w z", L("projects2.legend.zoom")),
-                    ("^d/^u", L("projects2.legend.panel_scroll")), ("f", L("projects2.legend.panel_hints")),
-                    ("Tab", L("projects2.legend.panel_focus")), ("Esc", L("projects2.legend.panel_close")), ("?", L("projects2.legend.help"))]
-        }
-        // the view's five most used keys plus `? teclas` (§1)
-        let tail = [("?", L("projects2.legend.keys"))]
-        switch model.view {
-        case .board:
-            return [("h l", L("projects2.legend.column")), ("x", L("projects2.legend.advance")), ("Tab", L("projects2.legend.panel")),
-                    ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
-        case .list:
-            return [("j k", L("projects2.legend.move")), ("h l", L("projects2.legend.fold")), ("Tab", L("projects2.legend.panel")),
-                    ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
-        case .tree:
-            return [("j k", L("projects2.legend.move")), ("h l", L("projects2.legend.fold")), ("Tab", L("projects2.legend.panel")),
-                    ("a", L("projects2.legend.new")), ("/", L("projects2.legend.filter"))] + tail
-        case .roadmap:
-            return [("h l", L("projects2.legend.time")), ("j k", L("projects2.legend.bar")), ("Tab", L("projects2.legend.panel")),
-                    ("+ -", L("projects2.legend.road_zoom")), ("/", L("projects2.legend.filter"))] + tail
-        case .cycle:
-            if model.cyc.carry != nil {
-                return [("j k", L("projects2.legend.move")), ("⏎", L("projects2.legend.close_cycle")), ("Esc", L("projects2.legend.cancel"))]
-            }
-            if model.cyc.picker != nil {
-                return [("j k", L("projects2.legend.move")), ("/", L("projects2.legend.filter")), ("⏎", L("projects2.legend.cycle_step")),
-                        ("Esc", L("projects2.legend.panel_close"))]
-            }
-            return [("[c ]c", L("projects2.legend.cycle_step")), ("c", L("projects2.legend.cycles")), ("L H", L("projects2.legend.plan")),
-                    ("h l", L("projects2.legend.column")), ("X", L("projects2.legend.close_cycle"))] + tail
-        case .reports:
-            return [("h l", L("projects2.legend.chart")), ("t", L("projects2.legend.table")), ("[c ]c", L("projects2.legend.cycle_step")),
-                    ("1–6", L("projects2.legend.views"))] + tail
-        }
     }
 
     // MARK: picker

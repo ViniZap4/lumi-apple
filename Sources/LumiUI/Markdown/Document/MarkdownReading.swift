@@ -8,11 +8,16 @@ import UIKit
 
 /// One thing hint mode can click inside a rendered note.
 public struct MarkdownHintTarget {
-    public enum Kind: Sendable, Hashable { case link, task, copy }
+    /// `control`: a SwiftUI control inside a hosted block (the issue's
+    /// props line or grid under the title), registered with `lumiHint`.
+    public enum Kind: Sendable, Hashable { case link, task, copy, control }
     public let kind: Kind
     /// Window-content coordinates, top-left origin (SwiftUI `.global`).
     public let rect: CGRect
     public let action: @MainActor () -> Void
+    /// The `lumiHint` id of a `control` (stable across scans); nil for text.
+    public var id: String? = nil
+    public var elsewhere: (@MainActor () -> Void)? = nil
 }
 
 /// Keyboard reading of a rendered note (the reader and the split
@@ -309,6 +314,13 @@ extension MarkdownDocumentController {
                     self?.click(value, at: location)
                 })
             }
+        }
+        // Controls inside hosted blocks (the props line / grid under the
+        // title): a hosting root has no shell coordinate space, so they
+        // register with the overlays in host space and map out from here.
+        for t in overlays.hostedHintTargets() where visible.intersects(t.rect) {
+            guard let win = toWindow(t.rect) else { continue }
+            out.append(MarkdownHintTarget(kind: .control, rect: win, action: t.action, id: t.id, elsewhere: t.elsewhere))
         }
         for (attachment, frame) in overlays.mountedViews {
             // A table's cells are a hosted SwiftUI view with no text range, so

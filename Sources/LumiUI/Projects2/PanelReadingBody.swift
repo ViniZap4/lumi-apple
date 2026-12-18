@@ -22,6 +22,9 @@ struct PanelReadingBody<Editor: View>: View {
     let onEnter: () -> Void
     /// A single click on the body: the panel cursor to the body row.
     var onClick: (@MainActor () -> Void)? = nil
+    /// Reading's scroll view, once mounted: hint mode reads the body's
+    /// links and checkboxes from it (SPEC-NAVEGACAO §3.2, §3.3).
+    var onScrollView: (@MainActor (MarkdownPlatformScrollView) -> Void)? = nil
     @ViewBuilder let editor: () -> Editor
     @Environment(\.theme) private var theme
 
@@ -49,6 +52,7 @@ struct PanelReadingBody<Editor: View>: View {
                 .environment(\.markdownReaderCompactInsets, true)
                 // the panel's headings stay close to the body, no H2 rule
                 .environment(\.markdownHeadingsCompact, true)
+                .environment(\.markdownScrollViewSink, onScrollView.map { MarkdownScrollViewSink(attach: $0) })
         }
     }
 }

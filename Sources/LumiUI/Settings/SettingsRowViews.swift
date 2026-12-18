@@ -13,23 +13,27 @@ public struct SettingsContentStack<Content: View>: View {
     }
 
     public var body: some View {
-        VStack(alignment: .leading, spacing: 14) {
+        // a calm list at a reading width (the web's settings `.inner`)
+        VStack(alignment: .leading, spacing: 0) {
             content
         }
-        .padding(SettingsMetrics.contentPadding)
-        .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, SettingsMetrics.contentPadding)
+        .padding(.top, 24).padding(.bottom, 80)
+        .frame(minWidth: 0, maxWidth: SettingsMetrics.contentMax, alignment: .leading)
+        .frame(maxWidth: .infinity)
     }
 }
 
-/// The card chrome of a settings row.
+/// The chrome of a settings row: no card, a hairline under it (the web's
+/// `.row`), the label on the left, the control on the right.
 public struct SettingsCard: ViewModifier {
     @Environment(\.theme) private var theme
     public init() {}
     public func body(content: Content) -> some View {
         content
-            .padding(SettingsMetrics.cardPadding)
+            .padding(.vertical, SettingsMetrics.cardPadding)
             .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(theme.overlayBackground))
+            .overlay(alignment: .bottom) { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 1) }
     }
 }
 
@@ -65,28 +69,27 @@ public struct SettingsRowLabel: View {
                         .accessibilityLabel(L("settings.screen.changed"))
                 }
                 title
-                    .font(.system(.body, design: .monospaced).weight(.semibold))
+                    .font(.system(size: 13.5, weight: .medium))
                     .foregroundStyle(theme.text)
                     .layoutPriority(1)
                 if let badge {
+                    // the source (SPEC-SETTINGS §4): quiet text, no box
                     Text(badge)
-                        .font(.system(.caption2, design: .monospaced))
-                        .foregroundStyle(theme.text.opacity(0.65))
+                        .font(.system(size: 11))
+                        .foregroundStyle(theme.textDim.opacity(0.8))
                         .lineLimit(1)
                         .fixedSize()
-                        .padding(.horizontal, 5)
-                        .padding(.vertical, 1)
-                        .overlay(RoundedRectangle(cornerRadius: 3).stroke(theme.border, lineWidth: 0.5))
                 }
             }
             Text(help)
-                .font(.caption)
-                .foregroundStyle(theme.text.opacity(0.7))
+                .font(.system(size: 11.5))
+                .foregroundStyle(theme.textDim)
+                .lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
             if let section {
                 Text(section)
-                    .font(.system(.caption2, design: .monospaced))
-                    .foregroundStyle(theme.text.opacity(0.55))
+                    .font(.system(size: 11))
+                    .foregroundStyle(theme.textDim.opacity(0.8))
             }
         }
         .frame(minWidth: 0, maxWidth: .infinity, alignment: .leading)
@@ -163,6 +166,7 @@ public struct SettingsStandardRow<BookNote: View>: View {
             }
             .labelsHidden()
             .pickerStyle(.menu)
+            .fixedSize()
             .accessibilityLabel(model.label(row))
         case "int", "float":
             numberControl
@@ -188,23 +192,125 @@ public struct SettingsStandardRow<BookNote: View>: View {
             get: { model.value(row.id).doubleValue ?? 0 },
             set: { model.set(row.id, .number($0), coalesce: true) }
         )
-        return VStack(alignment: .trailing, spacing: 4) {
-            Stepper(value: value, in: lo...hi, step: step) {
-                Text(SettingsLabels.number(row, value.wrappedValue))
-                    .font(.system(.body, design: .monospaced))
-                    .foregroundStyle(theme.text)
-                    .frame(minWidth: 90, alignment: .trailing)
-            }
-            .labelsHidden()
+        // the value beside its stepper, one line (the web's `.range`)
+        return HStack(spacing: 8) {
             if focused && model.stepperOpen {
                 Text(L("settings.screen.stepper"))
-                    .font(.system(.caption2, design: .monospaced))
+                    .font(.system(size: 11))
                     .foregroundStyle(theme.accent)
-            } else {
+            }
+            Text(SettingsLabels.number(row, value.wrappedValue))
+                .font(.system(size: 12).monospacedDigit())
+                .foregroundStyle(theme.textDim)
+                .frame(minWidth: 44, alignment: .trailing)
+            Stepper(value: value, in: lo...hi, step: step) {
                 Text(SettingsLabels.number(row, value.wrappedValue))
-                    .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.text.opacity(0.8))
+            }
+            .labelsHidden()
+        }
+        .fixedSize()
+    }
+}
+
+/// A section in the settings sidebar (the web's `.sec`): the UI sans,
+/// sentence case, never truncated (a long name wraps), the count of
+/// changed rows quiet on the right.
+public struct SettingsSectionItem: View {
+    let icon: String
+    let label: String
+    let count: Int
+    let selected: Bool
+    let focused: Bool
+    @Environment(\.theme) private var theme
+
+    /// The SF Symbol of a settings section.
+    public static func icon(_ section: String) -> String {
+        switch section {
+        case "general": return "house"
+        case "appearance": return "paintbrush.fill"
+        case "editor": return "square.and.pencil"
+        case "keyboard": return "command"
+        case "books": return "books.vertical"
+        case "accounts": return "person.crop.circle"
+        case "ai": return "sparkles"
+        case "sync": return "arrow.triangle.2.circlepath"
+        case "privacy": return "lock.shield"
+        default: return "info.circle"
+        }
+    }
+
+    public init(icon: String, label: String, count: Int, selected: Bool, focused: Bool) {
+        self.icon = icon
+        self.label = label
+        self.count = count
+        self.selected = selected
+        self.focused = focused
+    }
+
+    public var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: icon)
+                .font(.system(size: 12))
+                .frame(width: 16)
+                .foregroundStyle(selected ? theme.accent : theme.textDim)
+            Text(label)
+                .font(.system(size: 13, weight: selected ? .medium : .regular))
+                .foregroundStyle(selected ? theme.text : theme.textDim)
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            if count > 0 {
+                Text("\(count)")
+                    .font(.system(size: 11).monospacedDigit())
+                    .foregroundStyle(theme.textDim)
+                    .accessibilityLabel(L("settings.screen.changed") + " \(count)")
             }
         }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 6)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(selected ? theme.text.opacity(focused ? 0.10 : 0.06) : Color.clear))
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .stroke(focused ? theme.accent.opacity(0.5) : Color.clear, lineWidth: 1))
+        .contentShape(Rectangle())
+    }
+}
+
+/// The sidebar's head: "Settings" and the key that closes it (Esc), as
+/// the web's settings screen; no close glyph.
+public struct SettingsSidebarHead: View {
+    let close: () -> Void
+    @Environment(\.theme) private var theme
+
+    public init(close: @escaping () -> Void) { self.close = close }
+
+    public var body: some View {
+        HStack(spacing: 8) {
+            Text(L("settings.title"))
+                .font(.system(size: 13.5, weight: .semibold))
+                .foregroundStyle(theme.text)
+            Spacer()
+            Text("Esc")
+                .font(.system(size: 11))
+                .foregroundStyle(theme.textDim.opacity(0.8))
+                .onTapGesture(perform: close)
+                .accessibilityLabel(L("settings.screen.close"))
+                .accessibilityAddTraits(.isButton)
+        }
+        .padding(.horizontal, 14)
+        .padding(.top, 16)
+        .padding(.bottom, 10)
+    }
+}
+
+/// A section's heading over its rows: sentence case, the UI sans.
+public struct SettingsSectionTitle: View {
+    let text: String
+    @Environment(\.theme) private var theme
+    public init(_ text: String) { self.text = text }
+    public var body: some View {
+        Text(text)
+            .font(.system(size: 20, weight: .semibold))
+            .foregroundStyle(theme.text)
+            .padding(.bottom, 12)
     }
 }

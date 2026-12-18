@@ -11,7 +11,6 @@ import LumiUI
 struct SettingsSheet: View {
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    @Environment(\.dismiss) private var dismiss
     @Environment(\.accessibilityReduceMotion) private var systemReduceMotion
 
     @State private var model: SettingsScreenModel?
@@ -29,22 +28,29 @@ struct SettingsSheet: View {
                 Color.clear
             }
         }
-        .frame(minWidth: SettingsMetrics.minSheetWidth, minHeight: 480)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(theme.background)
-        // An agent may ask while settings are open (sheet over the shell).
-        .overlay { AIConfirmationOverlay() }
         .onAppear {
             if model == nil {
                 let m = appState.makeSettingsModel()
                 model = m
                 consumeLink(m)
             }
+            // its keys go to the one status bar (no footer of its own)
+            appState.settingsScreen = model
             rootFocused = true
         }
+        .onDisappear { if appState.settingsScreen === model { appState.settingsScreen = nil } }
         .onChange(of: appState.settingsLinkTick) { _, _ in
             if let model { consumeLink(model) }
         }
         .onChange(of: appState.settingsRevision) { _, _ in model?.reload() }
+    }
+
+    /// Settings is a full view in the window (owner 2026-12-18: pane
+    /// views, not modals); Esc and `q` close it like other panes.
+    private func close() {
+        appState.showSettings = false
     }
 
     private func consumeLink(_ m: SettingsScreenModel) {
@@ -66,8 +72,10 @@ struct SettingsSheet: View {
             } content: {
                 contentPane(model)
             }
-            Divider().background(theme.border)
-            footer(model)
+            if model.pendingReset != nil {
+                Divider().background(theme.border)
+                footer(model)
+            }
         }
         .focusable()
         .focused($rootFocused)
@@ -79,7 +87,7 @@ struct SettingsSheet: View {
         .confirmationDialog(L("settings.screen.sign_out_which"), isPresented: $pickSignOut) {
             ForEach(signedIn, id: \.key) { acc in
                 Button(L("palette.cmd.sign_out", appState.accountDisplay(acc.key)), role: .destructive) {
-                    dismiss()
+                    close()
                     appState.requestSignOut(acc.key)
                 }
             }
@@ -122,7 +130,7 @@ struct SettingsSheet: View {
             // The legend and the confirm are part of the same state.
             _ = wasPending
         case .close:
-            dismiss()
+            close()
         case .beginSearch:
             searchFocused = true
         case let .editString(id), let .openList(id), let .openPanel(id):
@@ -148,7 +156,7 @@ struct SettingsSheet: View {
     /// Closes the sheet, then runs `then` (the palette, the help and the
     /// command line live under the sheet).
     private func leave(_ then: @escaping @MainActor () -> Void) {
-        dismiss()
+        close()
         Task { @MainActor in then() }
     }
 
@@ -182,7 +190,7 @@ struct SettingsSheet: View {
             switch signedIn.count {
             case 0: break
             case 1:
-                if let acc = signedIn.first { dismiss(); appState.requestSignOut(acc.key) }
+                if let acc = signedIn.first { close(); appState.requestSignOut(acc.key) }
             default: pickSignOut = true
             }
         case "ai.token.create":
@@ -198,21 +206,7 @@ struct SettingsSheet: View {
     @ViewBuilder
     private func sidebar(_ model: SettingsScreenModel) -> some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Image(systemName: "gearshape.fill").foregroundStyle(theme.primary)
-                Text(L("settings.title"))
-                    .font(.system(.callout, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(theme.text)
-                Spacer()
-                Button { dismiss() } label: {
-                    Image(systemName: "xmark.circle.fill").foregroundStyle(theme.text.opacity(0.6))
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(L("settings.screen.close"))
-            }
-            .padding(.horizontal, 16)
-            .padding(.top, 18)
-            .padding(.bottom, 10)
+            SettingsSidebarHead(close: close)
 
             searchField(model)
                 .padding(.horizontal, 10)
@@ -229,7 +223,7 @@ struct SettingsSheet: View {
             Spacer(minLength: 0)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .background(theme.overlayBackground)
+        .background(theme.overlayBackground.opacity(0.4))
     }
 
     @ViewBuilder
@@ -238,7 +232,7 @@ struct SettingsSheet: View {
             Image(systemName: "magnifyingglass").font(.caption).foregroundStyle(theme.textDim)
             TextField(L("settings.screen.search_placeholder"), text: Binding(get: { model.query }, set: { model.setQuery($0) }))
                 .textFieldStyle(.plain)
-                .font(.system(.callout, design: .monospaced))
+                .font(.system(size: 13))
                 .focused($searchFocused)
                 .onSubmit { endSearch(model) }
                 .onKeyPress(.escape) {
@@ -277,47 +271,13 @@ struct SettingsSheet: View {
             model.selectSection(i)
             rootFocused = true
         } label: {
-            HStack(spacing: 10) {
-                Image(systemName: Self.icon(sec))
-                    .frame(width: 18)
-                    .foregroundStyle(selected ? theme.accent : theme.text.opacity(0.75))
-                Text(model.sectionLabel(sec))
-                    .font(.system(.body, design: .monospaced).weight(selected ? .semibold : .regular))
-                    .foregroundStyle(selected ? theme.accent : theme.text)
-                    .lineLimit(1)
-                    .truncationMode(.tail)
-                Spacer(minLength: 0)
-                if count > 0 {
-                    Text("\(count)")
-                        .font(.system(.caption, design: .monospaced))
-                        .foregroundStyle(theme.text.opacity(0.7))
-                        .accessibilityLabel(L("settings.screen.changed") + " \(count)")
-                }
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .background(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .fill(selected ? theme.accent.opacity(focused ? 0.26 : 0.14) : Color.clear))
-            .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous)
-                .stroke(focused ? theme.accent.opacity(0.7) : (selected ? theme.accent.opacity(0.3) : Color.clear), lineWidth: 0.75))
+            SettingsSectionItem(icon: Self.icon(sec), label: model.sectionLabel(sec), count: count,
+                                selected: selected, focused: focused)
         }
         .buttonStyle(.plain)
     }
 
-    static func icon(_ section: String) -> String {
-        switch section {
-        case "general": return "house"
-        case "appearance": return "paintbrush.fill"
-        case "editor": return "square.and.pencil"
-        case "keyboard": return "command"
-        case "books": return "books.vertical"
-        case "accounts": return "person.crop.circle"
-        case "ai": return "sparkles"
-        case "sync": return "arrow.triangle.2.circlepath"
-        case "privacy": return "lock.shield"
-        default: return "info.circle"
-        }
-    }
+    static func icon(_ section: String) -> String { SettingsSectionItem.icon(section) }
 
     // MARK: Right pane
 
@@ -375,19 +335,17 @@ struct SettingsSheet: View {
         VStack(alignment: .leading, spacing: 4) {
             if model.query.isEmpty, let sec = model.currentSection {
                 let n = model.nonDefaultCount(sec)
-                Text(model.sectionLabel(sec).lowercased() + (n > 0 ? " · \(n)" : ""))
-                    .font(.system(.title2, design: .monospaced).weight(.semibold))
-                    .foregroundStyle(theme.text)
+                SettingsSectionTitle(model.sectionLabel(sec) + (n > 0 ? " · \(n)" : ""))
             } else {
-                Text(L("settings.screen.search_placeholder").lowercased())
-                    .font(.system(.title2, design: .monospaced).weight(.semibold))
+                Text(L("settings.screen.search_placeholder"))
+                    .font(.system(size: 20, weight: .semibold))
                     .foregroundStyle(theme.text)
                 Text("“\(model.query)” · \(model.optionIDs.count)")
-                    .font(.caption)
-                    .foregroundStyle(theme.text.opacity(0.65))
+                    .font(.system(size: 12))
+                    .foregroundStyle(theme.textDim)
             }
         }
-        .padding(.bottom, 4)
+        .padding(.bottom, 12)
     }
 
     // MARK: Footer
@@ -398,17 +356,13 @@ struct SettingsSheet: View {
             if let target = model.pendingReset {
                 HStack(spacing: 10) {
                     Text(confirmText(model, target))
-                        .font(.system(.callout, design: .monospaced))
+                        .font(.system(size: 13))
                         .foregroundStyle(theme.warning)
                     Spacer()
                     Button(L("settings.legend.confirm")) { model.confirmReset(); rootFocused = true }
                     Button(L("settings.legend.cancel")) { model.cancelReset(); rootFocused = true }
                 }
             }
-            Text(legend(model))
-                .font(.system(.caption, design: .monospaced))
-                .foregroundStyle(theme.text.opacity(0.7))
-                .accessibilityLabel(L("settings.screen.legend"))
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 8)
@@ -425,9 +379,6 @@ struct SettingsSheet: View {
         }
     }
 
-    private func legend(_ model: SettingsScreenModel) -> String {
-        model.legendKeys.map { "\($0.key) \(L("settings.legend." + $0.action))" }.joined(separator: " · ")
-    }
 }
 
 // MARK: - Row
@@ -460,10 +411,14 @@ private struct SettingRowCard: View {
             default: standard
             }
         }
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(focused ? theme.accent.opacity(0.85) : Color.clear, lineWidth: 1.25))
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .fill(theme.accent.opacity(flash ? 0.18 : 0)).allowsHitTesting(false))
+        // the focused row: a quiet wash and an accent edge, no box
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(theme.text.opacity(focused ? 0.05 : 0)).padding(.horizontal, -10))
+        .overlay(alignment: .leading) {
+            Capsule().fill(theme.accent).frame(width: 2).padding(.vertical, 10).offset(x: -10).opacity(focused ? 1 : 0)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(theme.accent.opacity(flash ? 0.18 : 0)).padding(.horizontal, -10).allowsHitTesting(false))
         .contentShape(Rectangle())
         .onTapGesture { model.focusOption(index); takeFocus() }
         .keyboardHandoff(active: inner, exit: exitInner)
@@ -529,13 +484,17 @@ private struct ExtraRowCard: View {
             }
             if focused && !inner && !Self.toggles.contains(id) {
                 Text(L("settings.screen.enter_panel"))
-                    .font(.system(.caption2, design: .monospaced))
+                    .font(.system(size: 11))
                     .foregroundStyle(theme.accent)
             }
         }
-        .padding(2)
-        .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous)
-            .stroke(focused ? theme.accent.opacity(0.85) : Color.clear, lineWidth: 1.25))
+        .padding(.vertical, SettingsMetrics.cardPadding)
+        .overlay(alignment: .bottom) { Rectangle().fill(theme.border.opacity(0.6)).frame(height: 1) }
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous)
+            .fill(theme.text.opacity(focused ? 0.05 : 0)).padding(.horizontal, -10))
+        .overlay(alignment: .leading) {
+            Capsule().fill(theme.accent).frame(width: 2).padding(.vertical, 10).offset(x: -10).opacity(focused ? 1 : 0)
+        }
         .contentShape(Rectangle())
         .onTapGesture { model.focusOption(index); takeFocus() }
         .keyboardHandoff(active: inner, exit: exitInner)
@@ -721,7 +680,7 @@ private struct EscapeSequencesRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L("settings.vim.escape.title"))
-                .font(.system(.body, design: .monospaced).weight(.semibold))
+                .font(.system(size: 13.5, weight: .medium))
                 .foregroundStyle(theme.text)
             Text(L("settings.vim.escape.detail", EscapeSequences.maxCount))
                 .font(.caption)

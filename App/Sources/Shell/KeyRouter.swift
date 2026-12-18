@@ -119,6 +119,9 @@ final class KeyRouter {
                 return nil
             }
         }
+        // Settings is a view in the window now (not a sheet): its own
+        // `settings` keymap context takes every key (SPEC-KEYMAP §4.7).
+        if appState.showSettings { return event }
         // The `ga` menu, an AI proposal or the consent question on screen
         // (SPEC-KEYMAP AI proposal): their keys win over the editor's.
         let ai = appState.inAppAI

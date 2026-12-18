@@ -36,6 +36,11 @@ extension AppState {
     /// The legend line's items for the current context and pending keys,
     /// in priority order (the line fits as many as the width allows).
     var legendItems: [LegendItem] {
+        // Settings: its keys in the one status bar, no footer of its own
+        if showSettings, let m = settingsScreen {
+            return m.legendKeys.map { LegendItem($0.key, L("settings.legend." + $0.action)) }
+                + [LegendItem("Esc q", L("settings.legend.close"))]
+        }
         let ctx = legendContext
         if ctx == .books, inicioVisible, !showFloatingExplorer, bookSwitcher == nil, inicio.menu != nil { return Self.inicioMenuLegendItems }
         if ctx == .books, inicioVisible, !showFloatingExplorer, bookSwitcher == nil, shellPending.isEmpty { return Self.inicioLegendItems }
@@ -44,7 +49,11 @@ extension AppState {
             var items = CommandLegend.shellItems(ctx, pending: shellPending, pane: ctx == .sidebar ? nil : paneLegendItem)
             // A focused canvas / board: its own keys first (`-` stays the
             // explorer; zoom is + = zi / _ zo / 0 zf).
-            if ctx == .reader, shellPending.isEmpty, !paneView(focusedLeaf).isEditing, structuredKeySinks[focusedLeaf] != nil {
+            if ctx == .reader, shellPending.isEmpty, contextLegendLeaves.contains(focusedLeaf), let vm = p2Models[focusedLeaf] {
+                // A project view: its own keys first, then the global ones
+                // (one status bar; the rest under ⋯, SPEC-KEYMAP).
+                items = CommandLegend.merged(context: vm.legendItems, global: items)
+            } else if ctx == .reader, shellPending.isEmpty, !paneView(focusedLeaf).isEditing, structuredKeySinks[focusedLeaf] != nil {
                 let canvas = panePath(focusedLeaf).map(NoteKind.isCanvasPath) ?? false
                 let reading = paneView(focusedLeaf) == .reading
                 let extra = canvas ? (reading ? CommandLegend.canvasItems : CommandLegend.canvasEditItems) : CommandLegend.boardItems

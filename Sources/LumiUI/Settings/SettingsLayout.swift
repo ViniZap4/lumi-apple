@@ -6,8 +6,8 @@ import SwiftUI
 /// rest, a row's trailing control is never clipped or squeezed away, and
 /// long text truncates instead of pushing the row wider.
 public enum SettingsMetrics {
-    public static let sidebarMin: CGFloat = 160
-    public static let sidebarMax: CGFloat = 210
+    public static let sidebarMin: CGFloat = 200
+    public static let sidebarMax: CGFloat = 240
     /// Share of the sheet width the sidebar asks for (within min...max).
     public static let sidebarShare: CGFloat = 0.4
     /// What the sheet asks for when it opens (it can be resized down to
@@ -17,9 +17,11 @@ public enum SettingsMetrics {
     /// row stacks the control under the label instead.
     public static let labelIdeal: CGFloat = 320
     public static let minSheetWidth: CGFloat = 480
-    public static let controlMax: CGFloat = 220
+    public static let controlMax: CGFloat = 300
     public static let contentPadding: CGFloat = 28
-    public static let cardPadding: CGFloat = 14
+    public static let cardPadding: CGFloat = 12
+    /// The reading width of the rows (the web's `.inner`, 780 px).
+    public static let contentMax: CGFloat = 780
 
     /// Settings opens at ~70 % of the window, between the minimum and
     /// 1040 pt, so a large window gets a roomy sheet (LUMI-198).

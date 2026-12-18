@@ -482,6 +482,9 @@ struct CodeBlockView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .textSelection(.enabled)
         }
+        #if canImport(AppKit)
+        .background(TableWheelRouter())
+        #endif
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .fill(theme.overlayBackground)

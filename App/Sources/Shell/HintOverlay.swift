@@ -2,26 +2,25 @@ import SwiftUI
 import LumiKit
 import LumiUI
 
-/// Hint mode labels (web `HintOverlay.svelte`): a small tag at the left
-/// edge of every clickable thing; typed letters dim, the rest stay
-/// bright; type the label to click.
+/// Hint mode labels (SPEC-NAVEGACAO §3.6): a small rounded chip in the
+/// accent tone on the surface, beside every clickable thing (in the gutter
+/// to its left, or on a block's top-left corner), never over the target's
+/// first characters. Typed letters dim; type the label to click.
 struct HintOverlay: View {
     let session: HintSession
     @Environment(\.theme) private var theme
 
     var body: some View {
-        ZStack(alignment: .topLeading) {
-            Color.black.opacity(0.06).allowsHitTesting(false)
-            ForEach(session.live, id: \.self) { i in
-                let frame = session.targets[i].frame
-                if HintPlacement.atCorner(frame) {
-                    // A card / block: the tag sits on its top-left corner,
-                    // above the text, never over its first characters.
-                    label(session.labels[i])
-                        .offset(x: frame.minX - 2, y: frame.minY - 9)
-                } else {
-                    label(session.labels[i])
-                        .position(x: frame.minX + 14, y: frame.midY)
+        GeometryReader { g in
+            let bounds = CGRect(origin: .zero, size: g.size)
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.04).allowsHitTesting(false)
+                ForEach(session.live, id: \.self) { i in
+                    let text = session.labels[i]
+                    let f = HintPlacement.frame(for: session.targets[i].frame, label: HintPlacement.size(text), in: bounds)
+                    label(text)
+                        .frame(width: f.width, height: f.height)
+                        .position(x: f.midX, y: f.midY)
                 }
             }
         }
@@ -32,23 +31,17 @@ struct HintOverlay: View {
     private func label(_ text: String) -> some View {
         let typed = session.typed.count
         return HStack(spacing: 0) {
-            Text(text.prefix(typed)).foregroundStyle(theme.background.opacity(0.55))
-            Text(text.dropFirst(typed)).foregroundStyle(theme.background)
+            Text(text.prefix(typed)).foregroundStyle(theme.accent.opacity(0.4))
+            Text(text.dropFirst(typed)).foregroundStyle(theme.accent)
         }
-        .font(.system(size: 11, weight: .bold, design: .monospaced))
+        .font(.system(size: 10, weight: .semibold, design: .monospaced))
         .textCase(.uppercase)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 1)
-        .background(RoundedRectangle(cornerRadius: 3, style: .continuous).fill(theme.warning))
-        .overlay(RoundedRectangle(cornerRadius: 3, style: .continuous).stroke(theme.background.opacity(0.35), lineWidth: 0.5))
-        .shadow(color: .black.opacity(0.25), radius: 2, y: 1)
         .fixedSize()
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // the accent wash over the solid surface: readable on any background
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(theme.accent.opacity(0.12)))
+        .background(RoundedRectangle(cornerRadius: 5, style: .continuous).fill(theme.overlayBackground))
+        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(theme.accent.opacity(0.4), lineWidth: 0.75))
+        .shadow(color: .black.opacity(theme.isDark ? 0.3 : 0.1), radius: 2, y: 1)
     }
-}
-
-/// Where a hint tag goes (SPEC-NAVEGACAO §3.6: never over the target's text).
-enum HintPlacement {
-    /// Inline targets (links, buttons, rows) take the tag at their left edge;
-    /// tall blocks (cards, canvas nodes) at the top-left corner.
-    static func atCorner(_ frame: CGRect) -> Bool { frame.height >= 36 && frame.width >= 60 }
 }

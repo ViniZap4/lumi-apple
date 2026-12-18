@@ -33,6 +33,9 @@ struct MarkdownAttachmentContent: View {
     var tableAnchor: TableAnchor? = nil
     /// The host's view under the title (`.accessory` payloads).
     var accessory: AnyView? = nil
+    /// Where the accessory's `lumiHint`s go: the overlays, in this
+    /// root's space (a hosting root cannot see the shell's space).
+    var hints: LumiHintRegistrar? = nil
     let onHeight: (CGFloat) -> Void
 
     var body: some View {
@@ -58,6 +61,8 @@ struct MarkdownAttachmentContent: View {
             .environment(\.markdownTransclusionBudget, environment.transclusionBudget)
             .environment(\.markdownLinkAction, environment.linkAction)
             .environment(\.markdownAttachmentWidth, width)
+            .environment(\.lumiHints, hints)
+            .coordinateSpace(.named(MarkdownAttachmentOverlays.hostedHintSpace))
             .environment(\.openURL, OpenURLAction { [linkAction = environment.linkAction] url in
                 linkAction.handle(url) ? .handled : .systemAction
             })

@@ -200,8 +200,8 @@ struct MarkdownTableGridView: View {
                 )
             }
         }
-        .padding(.horizontal, 0.95 * size)
-        .padding(.vertical, 0.55 * size)
+        .padding(.horizontal, TableLayout.cellPadding(size).h)
+        .padding(.vertical, TableLayout.cellPadding(size).v)
         // Fill the row so borders / zebra line up with wrapped neighbours (#13).
         .frame(width: pos.col < widths.count ? widths[pos.col] : nil, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
         .frame(maxHeight: .infinity, alignment: .top)

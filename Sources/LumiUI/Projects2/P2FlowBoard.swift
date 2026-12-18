@@ -187,8 +187,15 @@ struct P2FlowBoard: View {
         // Steps and columns are rebuilt separately; for one render a step can
         // still name a column that is gone (e.g. after a resync), so every
         // index is checked here instead of trapping.
-        let stages = st.stages.filter { model.columns.indices.contains($0) }
-        let only = stages.count == 1 ? model.columns[stages[0]] : nil
+        //
+        // The stages carry their column by value: a ForEach child body runs
+        // again on its own (ForEachChild.updateValue, inside a layout pass)
+        // with the element it was built from, after the model moved on — a
+        // live `model.columns[ci]` there trapped when the columns shrank
+        // (crash 2026-12-18, a view switch or refresh mid-layout).
+        let refs = st.resolved(in: model.columns)
+        let stages = refs.map(\.index)
+        let only = refs.count == 1 ? refs[0].column : nil
         return Group {
             if stages.isEmpty {
                 EmptyView()
@@ -206,8 +213,8 @@ struct P2FlowBoard: View {
                 ColumnFitScroll(maxHeight: stepCap, space: space, focus: focus, animation: motion.animation(.snappy)) {
                     ZStack(alignment: .topLeading) {
                         VStack(alignment: .leading, spacing: 12) {
-                            ForEach(Array(stages.enumerated()), id: \.element) { k, ci in
-                                stage(ci, model.columns[ci], last: k == stages.count - 1, stacked: stages.count > 1, step: st.id)
+                            ForEach(Array(refs.enumerated()), id: \.element.column.id) { k, ref in
+                                stage(ref.index, ref.column, last: k == refs.count - 1, stacked: refs.count > 1, step: st.id)
                             }
                         }
                         branchArrows(st)

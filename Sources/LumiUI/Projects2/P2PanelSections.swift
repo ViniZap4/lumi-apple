@@ -222,7 +222,9 @@ struct P2PanelSections: View {
                              onToggleTask: model.canWrite ? { [model] i in model.panelReadingTask(i) } : nil,
                              onDoubleClick: { [model] spot in model.panelReadingDoubleClicked(spot) },
                              onEnter: { [model] in model.beginBodyEdit(caret: model.panelReading.cut) },
-                             onClick: { [model] in model.panelRowClicked(.body) }) {
+                             onClick: { [model] in model.panelRowClicked(.body) },
+                             // `f` labels the body's links and checkboxes (§3.2)
+                             onScrollView: { [model] sv in model.panelScrollView = sv }) {
                 // read-only: Reading alone (the panel's text is the note's)
                 if model.canWrite {
                     make.make(PanelNoteEditorRequest(path: path, hooks: hooks(path), config: editorConfig,

@@ -191,6 +191,8 @@ final class AppState {
     /// Cmd+, keyboard shortcut (defined on the App-level Scene) and the
     /// toolbar button share state without dueling `@State` containers.
     var showSettings: Bool = false
+    /// The open settings screen's model: its keys go to the status bar.
+    var settingsScreen: SettingsScreenModel?
     /// A settings deep link waiting for the screen (`:settings ia`,
     /// `lumi://settings/editor.vim`); the tick re-triggers an open screen.
     var settingsLink: SettingsUI.Link?
@@ -380,7 +382,16 @@ final class AppState {
     var looseFile: LooseFile.Info?
     @ObservationIgnored var looseFormat = LooseFile.Format(bom: false, crlf: false)
     /// The v2 project views mounted in panes (the panel's keys and docking).
-    @ObservationIgnored var p2Models: [PaneLeafID: P2ViewModel] = [:]
+    @ObservationIgnored var p2Models: [PaneLeafID: P2ViewModel] = [:] {
+        didSet {
+            let leaves = Set(p2Models.keys)
+            if leaves != contextLegendLeaves { contextLegendLeaves = leaves }
+        }
+    }
+    /// The panes whose own keys lead the status bar (a mounted project
+    /// view). Observed, unlike `p2Models`, so the legend refreshes when a
+    /// project pane registers or leaves.
+    private(set) var contextLegendLeaves: Set<PaneLeafID> = []
     /// "início do histórico" / "fim do histórico" for 1.2 s.
     var navNotice: String?
     @ObservationIgnored var navNoticeToken = 0

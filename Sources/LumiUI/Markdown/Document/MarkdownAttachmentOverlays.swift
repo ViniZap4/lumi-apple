@@ -96,6 +96,16 @@ final class MarkdownAttachmentOverlays {
     }
 
     private var mounted: [ObjectIdentifier: Mounted] = [:]
+    /// Hint targets registered inside a mounted host (`lumiHint`), by
+    /// attachment, in that host's own space (top-left origin).
+    struct HostedHint {
+        var rect: CGRect
+        var action: @MainActor () -> Void
+        var elsewhere: (@MainActor () -> Void)?
+    }
+    private var hostedHints: [ObjectIdentifier: [String: HostedHint]] = [:]
+    /// The named space a hosted root measures its hint frames in.
+    static let hostedHintSpace = "lumi.hosted-hints"
     private var environmentGeneration = 0
     private var mountedGeneration: [ObjectIdentifier: Int] = [:]
     private var invalidationScheduled = false
@@ -240,6 +250,30 @@ final class MarkdownAttachmentOverlays {
         mounted.values.map { ($0.attachment, $0.view.frame) }
     }
 
+    /// Hint targets registered inside mounted hosts, in container
+    /// coordinates (both the host and the text view are flipped).
+    func hostedHintTargets() -> [(id: String, rect: CGRect, action: @MainActor () -> Void, elsewhere: (@MainActor () -> Void)?)] {
+        var out: [(id: String, rect: CGRect, action: @MainActor () -> Void, elsewhere: (@MainActor () -> Void)?)] = []
+        for (key, hints) in hostedHints {
+            guard let entry = mounted[key] else { continue }
+            let origin = entry.view.frame.origin
+            for (id, h) in hints.sorted(by: { $0.key < $1.key }) {
+                out.append((id, h.rect.offsetBy(dx: origin.x, dy: origin.y), h.action, h.elsewhere))
+            }
+        }
+        return out
+    }
+
+    /// A registrar for one host's `lumiHint`s (accessories only).
+    private func hintRegistrar(for attachment: MarkdownBlockAttachment) -> LumiHintRegistrar {
+        let key = ObjectIdentifier(attachment)
+        return LumiHintRegistrar(space: Self.hostedHintSpace, set: { [weak self] id, frame, action, elsewhere in
+            self?.hostedHints[key, default: [:]][id] = HostedHint(rect: frame, action: action, elsewhere: elsewhere)
+        }, remove: { [weak self] id in
+            self?.hostedHints[key]?.removeValue(forKey: id)
+        })
+    }
+
     /// Drop hosts whose attachment is no longer in the document.
     func retain(only live: Set<ObjectIdentifier>) {
         let editing = environment.tableHost?.active?.anchor
@@ -259,6 +293,7 @@ final class MarkdownAttachmentOverlays {
         guard let entry = mounted.removeValue(forKey: key) else { return }
         mountedGeneration.removeValue(forKey: key)
         healed.removeValue(forKey: key)
+        hostedHints.removeValue(forKey: key)
         entry.view.removeFromSuperview()
     }
 
@@ -354,6 +389,7 @@ final class MarkdownAttachmentOverlays {
             environment: environment,
             tableAnchor: anchor,
             accessory: { if case .accessory = attachment.payload { return accessory } else { return nil } }(),
+            hints: { if case .accessory = attachment.payload { return hintRegistrar(for: attachment) } else { return nil } }(),
             onHeight: { [weak self, weak attachment] height in
                 guard let self, let attachment else { return }
                 self.reported(height: height, for: attachment, width: width)

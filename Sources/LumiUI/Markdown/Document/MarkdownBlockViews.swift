@@ -112,6 +112,10 @@ struct MarkdownCodeBlockView: View {
                 text.fixedSize(horizontal: true, vertical: false)
             }
             .scrollIndicators(.automatic)
+            #if canImport(AppKit)
+            // the vertical wheel and the edges go to the note (LUMI-197)
+            .background(TableWheelRouter())
+            #endif
         }
     }
 
@@ -244,8 +248,8 @@ struct MarkdownTableView: View {
             .multilineTextAlignment(textAlign)
             .lineSpacing(size * 0.25)
             .fixedSize(horizontal: false, vertical: true)
-            .padding(.horizontal, 0.95 * size)
-            .padding(.vertical, 0.55 * size)
+            .padding(.horizontal, TableLayout.cellPadding(size).h)
+            .padding(.vertical, TableLayout.cellPadding(size).v)
             // Fill the row: zebra / header backgrounds span the tallest
             // cell, so short cells line up with wrapped neighbours (#13).
             .frame(width: col < widths.count ? widths[col] : nil, alignment: Alignment(horizontal: frameAlign.horizontal, vertical: .top))
@@ -315,7 +319,7 @@ enum TableLayout {
     /// Widths for a rendered table, measured with the cell font.
     static func columnWidths(for table: MarkdownTable, available: CGFloat, em: CGFloat) -> [CGFloat] {
         let size = 0.92 * em
-        let pad = 2 * 0.95 * size + 2
+        let pad = 2 * cellPadding(size).h + 2
         let n = max(1, table.header.count)
         var natural = [CGFloat](repeating: 0, count: n)
         var minimum = [CGFloat](repeating: 0, count: n)
@@ -343,7 +347,30 @@ enum TableLayout {
         }
         measure(table.header, bold: true)
         for row in table.rows { measure(row, bold: false) }
-        return columnWidths(natural: natural, minimum: minimum, available: available - 2, shortCap: 14 * em)
+        return snapped(columnWidths(natural: natural, minimum: minimum, available: available - 2, shortCap: 14 * em))
+    }
+
+    /// Column widths on whole points, the running total rounded (so the
+    /// sum moves by less than a point): every cell starts on the pixel
+    /// grid. A fractional column origin put the cells' text, inline code
+    /// and links between device pixels, which read blurrier than the
+    /// paragraph text around the table (owner 2026-12-18).
+    static func snapped(_ widths: [CGFloat]) -> [CGFloat] {
+        var out: [CGFloat] = []
+        out.reserveCapacity(widths.count)
+        var acc: CGFloat = 0, placed: CGFloat = 0
+        for w in widths {
+            acc += w
+            let edge = acc.rounded()
+            out.append(edge - placed)
+            placed = edge
+        }
+        return out
+    }
+
+    /// A cell's insets for a cell font size, on whole points (see `snapped`).
+    static func cellPadding(_ size: CGFloat) -> (h: CGFloat, v: CGFloat) {
+        ((0.95 * size).rounded(), (0.55 * size).rounded())
     }
 }
 
@@ -447,10 +474,25 @@ struct TableCellText: View {
     @State private var box: LinkRunBox
 
     init(cell: [InlineNode], theme: ThemeTokens, box: LinkRunBox = LinkRunBox(), onTap: @escaping (URL?) -> Void) {
-        attributed = InlineRenderer.render(cell, theme: theme)
+        attributed = Self.gluingSeparators(InlineRenderer.render(cell, theme: theme))
         hasLink = InlineRenderer.containsLink(cell)
         self.onTap = onTap
         _box = State(initialValue: box)
+    }
+
+    /// A separator (`·`, `–`, `—`, `|`) never opens a line: the space
+    /// before it becomes a no-break space, so it stays with the word
+    /// before it, as the web wraps the same cell ("`Quadros/` · `Mapas/`").
+    static func gluingSeparators(_ a: AttributedString) -> AttributedString {
+        var out = a
+        for sep in ["·", "–", "—", "|"] {
+            while let r = out.range(of: " " + sep) {
+                let space = r.lowerBound..<out.characters.index(after: r.lowerBound)
+                let attrs = out[space].runs.first?.attributes ?? AttributeContainer()
+                out.replaceSubrange(space, with: AttributedString("\u{00A0}", attributes: attrs))
+            }
+        }
+        return out
     }
 
     var body: some View {
