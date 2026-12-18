@@ -110,9 +110,19 @@ extension AppState {
 
     /// The palette's "Issue: vincular link externo" (`link.item.add`,
     /// SPEC-KEYMAP §4.1): the paste box of the issue open in the focused
-    /// pane's panel, or of the issue under its cursor; else a notice.
+    /// pane's panel, or of the issue under its cursor, or of the issue note
+    /// open in the pane (the empty section never shows: this, `a` and
+    /// `+ propriedade` add the first link); else a notice.
     func linkAddFromPalette() {
         if let vm = p2Models[focusedLeaf], vm.paletteLinkAdd() { return }
+        if let path = noteLayout.notePath(focusedLeaf), issueFrontmatter(path, in: projectBook(for: focusedLeaf)) != nil {
+            guard can("note.edit", inBook: paneBookID(focusedLeaf)) else { showToast(L("props.read_only"), tone: .warning); return }
+            let f = IssueLinksFocus(leaf: focusedLeaf, path: path)
+            f.box = IssueLinkBox()
+            propsFocus = nil
+            issueLinksFocus = f
+            return
+        }
         showToast(L("palette.link_add.no_issue"), tone: .warning)
     }
 

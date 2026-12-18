@@ -50,10 +50,34 @@ struct IssueLinksRenderTests {
             .padding(12)
         let img = try Self.png(view, size: CGSize(width: 380, height: 300), theme: theme, name: "issue-links-section-\(tag)")
         #expect(img.size.width == 380)
-        let empty = IssueLinksSection(items: [], cursor: nil, emptyFocused: true, canWrite: true, box: .constant(nil), hintPrefix: "t",
+        let empty = IssueLinksSection(items: [], cursor: nil, canWrite: true, box: .constant(IssueLinkBox()), hintPrefix: "t",
                                       open: { _ in }, focus: { _ in }, add: {}, submit: {}, cancel: {})
             .padding(12)
         _ = try Self.png(empty, size: CGSize(width: 380, height: 80), theme: theme, name: "issue-links-empty-\(tag)")
+    }
+
+    @Test("no link: the section never shows; the box shows it")
+    func emptySectionNeverShows() {
+        #expect(!IssueLinksSection.shows(items: 0, boxOpen: false))
+        #expect(IssueLinksSection.shows(items: 0, boxOpen: true))
+        #expect(IssueLinksSection.shows(items: 2, boxOpen: false))
+    }
+
+    @Test("the keys hint shows only while the section has the keyboard")
+    func keysHintOnlyWhenFocused() {
+        #expect(IssueLinksSection.keysHint(focused: false, boxOpen: false) == nil)
+        #expect(IssueLinksSection.keysHint(focused: true, boxOpen: true) == nil)
+        #expect(IssueLinksSection.keysHint(focused: true, boxOpen: false) == "Enter abre · y copia · e título · dd remove · a adiciona")
+        L10n.$override.withValue(.en) {
+            #expect(IssueLinksSection.keysHint(focused: false, boxOpen: false) == nil)
+            #expect(IssueLinksSection.keysHint(focused: true, boxOpen: false)?.hasPrefix("Enter opens") == true)
+        }
+    }
+
+    @Test("+ propriedade offers links first on an issue only")
+    func addKeyOffersLinks() {
+        #expect(PropRows.addSuggestions(present: [], schema: nil, bookKeys: ["tags": 3], issue: true).first == "links")
+        #expect(!PropRows.addSuggestions(present: [], schema: nil, bookKeys: ["tags": 3]).contains("links"))
     }
 
     @Test("English copy", arguments: [LumiTheme.tokyoDay])

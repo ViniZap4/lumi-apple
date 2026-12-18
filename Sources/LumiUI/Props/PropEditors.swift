@@ -476,6 +476,8 @@ struct PropDateEditor: View {
 public struct PropAddKeyEditor: View {
     let present: Set<String>
     let sources: PropSources
+    /// An issue: `links` is offered first (its paste box).
+    let issue: Bool
     let accept: (String) -> Void
     let cancel: () -> Void
     @State private var query = ""
@@ -484,15 +486,17 @@ public struct PropAddKeyEditor: View {
     @FocusState private var focused: Bool
     @Environment(\.theme) private var theme
 
-    public init(present: Set<String>, sources: PropSources, accept: @escaping (String) -> Void, cancel: @escaping () -> Void) {
+    public init(present: Set<String>, sources: PropSources, issue: Bool = false,
+                accept: @escaping (String) -> Void, cancel: @escaping () -> Void) {
         self.present = present
         self.sources = sources
+        self.issue = issue
         self.accept = accept
         self.cancel = cancel
     }
 
     private var items: [String] {
-        let all = PropRows.addSuggestions(present: present, schema: sources.schema, bookKeys: sources.bookKeys)
+        let all = PropRows.addSuggestions(present: present, schema: sources.schema, bookKeys: sources.bookKeys, issue: issue)
         let q = query.trimmingCharacters(in: .whitespaces)
         return Array((q.isEmpty ? all : FuzzyMatch.rank(all, query: q) { $0 }).prefix(PropOptions.limit))
     }

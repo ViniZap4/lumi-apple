@@ -118,7 +118,7 @@ struct IssueNoteLinks: View {
 
     var body: some View {
         let items = items
-        if !items.isEmpty || focus?.box != nil {
+        if IssueLinksSection.shows(items: items.count, boxOpen: focus?.box != nil) {
             IssueLinksSection(items: items, cursor: focus.map { min($0.cursor, max(0, items.count - 1)) }, canWrite: canWrite,
                               box: Binding(get: { focus?.box }, set: { take().box = $0 }),
                               hintPrefix: "note.\(leaf.raw)",

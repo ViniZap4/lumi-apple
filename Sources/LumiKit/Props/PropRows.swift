@@ -220,11 +220,18 @@ public enum PropRows {
         return out
     }
 
-    /// The key box of `a` (§9): schema keys missing on the note, then keys
-    /// used in the book (most used first), never hidden or present ones.
-    public static func addSuggestions(present: Set<String>, schema: JV?, bookKeys: [String: Int]) -> [String] {
+    /// The key box of `a` (§9): on an issue `links` first (its own paste
+    /// box, `PropRoute` → `issue.link`, so an issue's first link is added
+    /// from here: the empty section never shows), then schema keys missing
+    /// on the note, then keys used in the book (most used first), never
+    /// hidden or present ones.
+    public static func addSuggestions(present: Set<String>, schema: JV?, bookKeys: [String: Int], issue: Bool = false) -> [String] {
         var out: [String] = []
         var seen = present
+        if issue {
+            out.append(IssueLinks.key)
+            seen.insert(IssueLinks.key)
+        }
         for kv in schema?.obj ?? [] where !seen.contains(kv.k.str) {
             out.append(kv.k.str)
             seen.insert(kv.k.str)

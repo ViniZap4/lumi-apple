@@ -45,6 +45,32 @@ struct P2PanelLinksTests {
         for _ in 0..<200 where !f(mem.texts[path] ?? "") { try await Task.sleep(nanoseconds: 10_000_000) }
     }
 
+    @Test("no link: no links row even with the grid open; + propriedade → links opens the box")
+    func emptyIssueHasNoLinksRow() async throws {
+        let cfg = P2Config.parseYAML(P2PanelKeysTests.yaml)
+        let bare = Self.issue.replacingOccurrences(of: "links:\n  - \"https://forge.example/acme/app/pull/12\"\n  - \"javascript:alert(1)\"\n", with: "")
+        #expect(!bare.contains("links:"))
+        let mem = MemoryProjectBackend(texts: [
+            "Projetos/mac.md": "---\nlumi: project\ntitle: mac\nstatus: active\n---\n",
+            Self.path: bare,
+        ], today: "2026-12-17")
+        mem.p2 = cfg
+        let vm = P2ViewModel(memory: mem, scope: "Projetos/mac.md", config: cfg)
+        await vm.reload()
+        vm.setView(.board)
+        vm.click(Self.path)
+        vm.openPanel()
+        for _ in 0..<100 where vm.panelMeta == nil { try await Task.sleep(nanoseconds: 10_000_000) }
+        vm.setPanelGrid(true)
+        #expect(vm.panelLinkItems.isEmpty)
+        #expect(!vm.panelRows.contains(.links))
+        vm.propAddKey("links")
+        #expect(vm.linkBox != nil)
+        #expect(vm.panelRows.contains(.links))
+        vm.cancelLinkBox()
+        #expect(!vm.panelRows.contains(.links))
+    }
+
     @Test("links are rows after the properties; invalid items are inert")
     func rowsAndOpen() async throws {
         let (vm, _) = try await Self.open()

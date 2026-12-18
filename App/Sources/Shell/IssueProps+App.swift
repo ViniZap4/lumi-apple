@@ -244,7 +244,7 @@ struct TypedIssueProps: View {
         return PropRowsView(
             rows: rows, sources: sources, readOnly: readOnly,
             cursor: f?.keys.cursor, editing: f?.editing, adding: f?.adding ?? false,
-            hintPrefix: "note.\(leaf.raw)",
+            issue: true, hintPrefix: "note.\(leaf.raw)",
             tap: { i in tap(i, rows) },
             commit: { r, input in commit(r, input) },
             addKey: { k in addKey(k) },

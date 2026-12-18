@@ -119,7 +119,7 @@ struct P2PanelSections: View {
         let editing: String? = { if case let .edit(k)? = model.propEdit { return k }; return nil }()
         return VStack(alignment: .leading, spacing: 0) {
             PropRowsView(rows: rows, sources: model.panelPropSources, readOnly: !model.canWrite,
-                         cursor: Self.fieldIndex(cur), editing: editing, adding: model.propEdit == .add, hintPrefix: prefix,
+                         cursor: Self.fieldIndex(cur), editing: editing, adding: model.propEdit == .add, issue: true, hintPrefix: prefix,
                          tap: { [model] i in model.panelRowClicked(.field(i)); model.beginPropEdit() },
                          commit: { [model] r, v in model.writePanelProp(r, v) },
                          addKey: { [model] in model.propAddKey($0) },
@@ -140,8 +140,8 @@ struct P2PanelSections: View {
     @ViewBuilder
     private func links(_ cur: P2PanelRow?) -> some View {
         let items = model.panelLinkItems
-        if !items.isEmpty || model.linkBox != nil || model.panelRows.contains(.links) {
-            IssueLinksSection(items: items, cursor: Self.linkIndex(cur), emptyFocused: cur == .links, canWrite: model.canWrite,
+        if IssueLinksSection.shows(items: items.count, boxOpen: model.linkBox != nil) {
+            IssueLinksSection(items: items, cursor: Self.linkIndex(cur), canWrite: model.canWrite,
                               box: $model.linkBox, hintPrefix: prefix,
                               open: { [model] i in model.openPanelLink(i) },
                               focus: { [model] i in model.panelRowClicked(.link(i)) },

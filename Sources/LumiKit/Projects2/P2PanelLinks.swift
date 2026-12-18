@@ -52,12 +52,12 @@ extension P2ViewModel {
         return IssueLinks.read(panelMeta?[GS(IssueLinks.key)])
     }
 
-    /// The section's rows: one per item; with none, the empty row while
-    /// the grid is open (or a box is) for someone who can write.
+    /// The section's rows: one per item. With none, no row at all (empty
+    /// values never show, SPEC-PROPRIEDADES §7) unless the paste box is open.
     var panelLinkRows: [P2PanelRow] {
         let n = panelLinkItems.count
         if n > 0 { return (0..<n).map { .link($0) } }
-        return canWrite && (panelPropsOpen || linkBox != nil) && panelPath != nil ? [.links] : []
+        return linkBox != nil && panelPath != nil ? [.links] : []
     }
 
     /// The item under the panel's cursor.

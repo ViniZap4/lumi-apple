@@ -699,23 +699,6 @@
         }
       }
     },
-    "links.issue.add_hint" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a adds"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "a adiciona"
-          }
-        }
-      }
-    },
     "links.issue.added" : {
       "extractionState" : "manual",
       "localizations" : {

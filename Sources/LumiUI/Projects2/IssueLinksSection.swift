@@ -10,10 +10,8 @@ import LumiKit
 /// `link.external`; a click opens only through `open`.
 public struct IssueLinksSection: View {
     let items: [IssueLinkItem]
-    /// The item under the keyboard (nil: none).
+    /// The item under the keyboard (nil: the section has no keyboard).
     let cursor: Int?
-    /// The empty row (no links yet) is under the keyboard.
-    let emptyFocused: Bool
     let canWrite: Bool
     @Binding var box: IssueLinkBox?
     let hintPrefix: String
@@ -23,12 +21,11 @@ public struct IssueLinksSection: View {
     let submit: () -> Void
     let cancel: () -> Void
 
-    public init(items: [IssueLinkItem], cursor: Int?, emptyFocused: Bool = false, canWrite: Bool, box: Binding<IssueLinkBox?>,
+    public init(items: [IssueLinkItem], cursor: Int?, canWrite: Bool, box: Binding<IssueLinkBox?>,
                 hintPrefix: String, open: @escaping (Int) -> Void, focus: @escaping (Int) -> Void,
                 add: @escaping () -> Void, submit: @escaping () -> Void, cancel: @escaping () -> Void) {
         self.items = items
         self.cursor = cursor
-        self.emptyFocused = emptyFocused
         self.canWrite = canWrite
         self._box = box
         self.hintPrefix = hintPrefix
@@ -48,9 +45,25 @@ public struct IssueLinksSection: View {
         L("links.issue.a11y", L("links.issue.kind." + l.kind.rawValue), l.label)
     }
 
+    /// Whether the section shows at all: with no link it never does
+    /// (properties stay quiet, SPEC-PROPRIEDADES §7); the first link comes
+    /// from `+ propriedade`, `a` on the grid or `link.item.add`, which open
+    /// the paste box, and the box shows the section.
+    public static func shows(items: Int, boxOpen: Bool) -> Bool { items > 0 || boxOpen }
+
+    /// The keys line under the rows: only while the section has the
+    /// keyboard and no box is open; never a bare hint otherwise.
+    public static func keysHint(focused: Bool, boxOpen: Bool) -> String? {
+        focused && !boxOpen ? L("links.issue.keys") : nil
+    }
+
     public var body: some View {
+        if Self.shows(items: items.count, boxOpen: box != nil) { section }
+    }
+
+    private var section: some View {
         let ramp = theme.ramp
-        VStack(alignment: .leading, spacing: 2) {
+        return VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 6) {
                 Text(L("links.issue.section")).font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
                 Spacer(minLength: 4)
@@ -65,10 +78,9 @@ public struct IssueLinksSection: View {
             ForEach(Array(items.enumerated()), id: \.offset) { i, it in
                 row(i, it)
             }
-            if items.isEmpty, box == nil {
-                Text(L("links.issue.add_hint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
-                    .padding(.horizontal, 6).frame(maxWidth: .infinity, minHeight: 22, alignment: .leading)
-                    .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(emptyFocused ? ramp.accentWash : .clear))
+            if let hint = Self.keysHint(focused: cursor != nil, boxOpen: box != nil) {
+                Text(hint).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
+                    .padding(.horizontal, 6).padding(.top, 2)
             }
             if box != nil { pasteBox }
         }

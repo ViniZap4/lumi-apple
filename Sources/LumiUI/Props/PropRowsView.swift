@@ -175,6 +175,8 @@ public struct PropRowsView: View {
     let adding: Bool
     /// Empty rows show (the grid holds only the set ones, §11.1).
     let showEmpty: Bool
+    /// An issue's rows: the `a` key box offers `links` (its paste box).
+    let issue: Bool
     /// Hint-mode ids `<prefix>.prop.<key>` (nil: none).
     var hintPrefix: String?
     let tap: (Int) -> Void
@@ -184,7 +186,7 @@ public struct PropRowsView: View {
     let add: () -> Void
 
     public init(rows: [PropRow], sources: PropSources, readOnly: Bool = false, cursor: Int? = nil,
-                editing: String? = nil, adding: Bool = false, showEmpty: Bool = false, hintPrefix: String? = nil,
+                editing: String? = nil, adding: Bool = false, showEmpty: Bool = false, issue: Bool = false, hintPrefix: String? = nil,
                 tap: @escaping (Int) -> Void, commit: @escaping (PropRow, PropInput) -> Void,
                 addKey: @escaping (String) -> Void, cancel: @escaping () -> Void, add: @escaping () -> Void) {
         self.rows = rows
@@ -195,6 +197,7 @@ public struct PropRowsView: View {
         self.editing = editing
         self.adding = adding
         self.showEmpty = showEmpty
+        self.issue = issue
         self.tap = tap
         self.commit = commit
         self.addKey = addKey
@@ -268,7 +271,8 @@ public struct PropRowsView: View {
             .buttonStyle(.plain)
             .help(L("props.add") + " (a)")
             .popover(isPresented: Binding(get: { adding }, set: { if !$0, adding { cancel() } }), arrowEdge: .bottom) {
-                PropAddKeyEditor(present: Set(rows.filter { !$0.isEmpty }.map(\.key)), sources: sources, accept: addKey, cancel: cancel)
+                PropAddKeyEditor(present: Set(rows.filter { !$0.isEmpty }.map(\.key)), sources: sources,
+                                 issue: issue, accept: addKey, cancel: cancel)
             }
         }
     }
