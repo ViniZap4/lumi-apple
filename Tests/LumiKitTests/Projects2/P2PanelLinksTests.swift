@@ -140,6 +140,34 @@ struct P2PanelLinksTests {
         #expect(r.args["title"]?.s == "")   // a retitle with no title clears it
     }
 
+    @Test("palette link.item.add: the panel issue, else the cursor issue; none = refused")
+    func paletteLinkAdd() async throws {
+        // the issue open in the panel gets the paste box
+        let (vm, _) = try await Self.open()
+        #expect(vm.paletteLinkAdd())
+        #expect(vm.panelOpen && vm.panelPath == Self.path && vm.linkBox == IssueLinkBox())
+        // an issue under the cursor with the panel closed: the panel opens with the box
+        vm.closePanel()
+        vm.click(Self.path)
+        #expect(!vm.panelOpen)
+        #expect(vm.paletteLinkAdd())
+        #expect(vm.panelOpen && vm.panelPath == Self.path && vm.linkBox == IssueLinkBox())
+        // no issue here: refused, nothing opens
+        let cfg = P2Config.parseYAML(P2PanelKeysTests.yaml)
+        let mem = MemoryProjectBackend(texts: [
+            "Projetos/mac.md": "---\nlumi: project\ntitle: mac\nstatus: active\n---\n",
+        ], today: "2026-12-17")
+        mem.p2 = cfg
+        let empty = P2ViewModel(memory: mem, scope: "Projetos/mac.md", config: cfg)
+        await empty.reload()
+        empty.setView(.board)
+        #expect(!empty.paletteLinkAdd())
+        #expect(!empty.panelOpen && empty.linkBox == nil)
+        // the shell's notice and the entry's title exist in both languages
+        #expect(L("palette.link_add.no_issue") != "palette.link_add.no_issue")
+        #expect(L("palette.cmd.issue_link_add") == "Issue: vincular link externo")
+    }
+
     @Test("the link row keys", arguments: [("<CR>", "link.item.open"), ("y", "link.item.copy"), ("e", "link.item.retitle"), ("a", "link.item.add")])
     func keymap(_ k: String, _ cmd: String) {
         let km = P2Keymap()

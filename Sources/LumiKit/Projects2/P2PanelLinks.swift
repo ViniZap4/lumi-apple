@@ -94,6 +94,21 @@ extension P2ViewModel {
         if let i = panelRows.firstIndex(where: { $0.kind == "link" }), panelFocused { panelField = i }
     }
 
+    /// The palette's "Issue: vincular link externo" (`link.item.add`,
+    /// SPEC-KEYMAP §4.1): the issue open in the panel, else the one under
+    /// the cursor (its panel opens first), gets the paste box. False when
+    /// there is no issue here: the shell refuses with a notice.
+    @discardableResult
+    public func paletteLinkAdd() -> Bool {
+        if !panelOpen {
+            guard selectedRow != nil else { return false }
+            openPanel()
+        }
+        guard panelPath != nil else { return false }
+        beginLinkAdd()
+        return true
+    }
+
     /// `e`: edit the title of the link under the cursor.
     public func beginLinkRetitle() {
         guard let (i, it) = panelLinkUnderCursor else { return }

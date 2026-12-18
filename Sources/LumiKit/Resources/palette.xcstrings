@@ -715,6 +715,23 @@
         }
       }
     },
+    "palette.cmd.issue_link_add" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue: link an external URL"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue: vincular link externo"
+          }
+        }
+      }
+    },
     "palette.cmd.keys" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1714,6 +1731,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Tema: %@"
+          }
+        }
+      }
+    },
+    "palette.link_add.no_issue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open or select an issue to link a URL"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra ou selecione uma issue para vincular um link"
           }
         }
       }

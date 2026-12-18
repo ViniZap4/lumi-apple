@@ -108,6 +108,14 @@ extension AppState {
         c.open(compose: true)
     }
 
+    /// The palette's "Issue: vincular link externo" (`link.item.add`,
+    /// SPEC-KEYMAP §4.1): the paste box of the issue open in the focused
+    /// pane's panel, or of the issue under its cursor; else a notice.
+    func linkAddFromPalette() {
+        if let vm = p2Models[focusedLeaf], vm.paletteLinkAdd() { return }
+        showToast(L("palette.link_add.no_issue"), tone: .warning)
+    }
+
     /// `Space v c`: the open issue panel's sheet, else the pane's.
     func toggleComments() {
         if let vm = p2Models[focusedLeaf], vm.panelOpen {

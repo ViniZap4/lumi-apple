@@ -274,6 +274,8 @@ struct CommandPalette: View {
             }
             cmd("issue.props.toggle", L("palette.cmd.issue_props"), LeaderCommand.issueProps.hint,
                 aliases: "issue propriedades properties campos fields grade grid lateral") { appState.runLeader(.issueProps) }
+            cmd("link.item.add", L("palette.cmd.issue_link_add"),
+                aliases: "issue vincular link externo url pr pull request vínculos links external") { appState.linkAddFromPalette() }
             cmd("comment.sheet.toggle", L("palette.cmd.comments"), LeaderCommand.comments.hint,
                 aliases: "comentários comments conversas conversations") { appState.runLeader(.comments) }
             if appState.focusedTemplateEditor != nil {
