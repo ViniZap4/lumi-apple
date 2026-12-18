@@ -177,6 +177,9 @@ struct TypedIssueProps: View {
     let registry: P2Registry?
     /// The grid sits in the right rail.
     let rail: Bool
+    /// Inside the reader's flow under the title (`MarkdownAccessory`): the
+    /// reading column already places it.
+    var inFlow = false
     let onChanged: () -> Void
 
     @Environment(AppState.self) private var appState
@@ -213,8 +216,7 @@ struct TypedIssueProps: View {
             if rail {
                 PropRail { gridWithTrail }
             } else {
-                gridWithTrail.padding(.horizontal, 22).padding(.top, 6)
-                    .frame(maxWidth: 808, alignment: .leading).frame(maxWidth: .infinity)
+                gridWithTrail.propsColumn(inFlow: inFlow, horizontal: 22, top: 6)
             }
         }
         .task(id: appState.paneBookID(leaf) ?? "") { if let book { await appState.loadPropMembers(book) } }
@@ -328,6 +330,8 @@ struct IssuePropLine: View {
     let registry: P2Registry?
     let tasks: NoteLine.Tasks
     let labels: [(key: String, label: String)]
+    /// Inside the reader's flow under the title (no column padding).
+    var inFlow = false
     let open: (String?) -> Void
 
     var body: some View {
@@ -339,13 +343,26 @@ struct IssuePropLine: View {
         let line = NoteLine.compose(NoteLine.Input(today: today, closed: closed, props: props, tasks: tasks))
         if !line.items.isEmpty || line.more > 0 {
             PropLineView(line: line, today: today, status: status, labels: labels, hintID: "note.\(leaf.raw).props", open: open)
-                .padding(.horizontal, 28).padding(.top, 10)
-                .frame(maxWidth: 816, alignment: .leading).frame(maxWidth: .infinity)
+                .propsColumn(inFlow: inFlow, horizontal: 28, top: 10, width: 816)
         }
     }
 
     private func status(_ id: String) -> (name: String, tone: String) {
         guard let s = registry?.status(id) else { return (id, "muted") }
         return (s.name, P2ViewModel.stageTone(s))
+    }
+}
+
+extension View {
+    /// The note column the properties sit in: in the reader's flow the
+    /// reading column already places them; above a body, the old inset.
+    @ViewBuilder
+    func propsColumn(inFlow: Bool, horizontal: CGFloat, top: CGFloat, width: CGFloat = 808) -> some View {
+        if inFlow {
+            frame(maxWidth: .infinity, alignment: .leading)
+        } else {
+            padding(.horizontal, horizontal).padding(.top, top)
+                .frame(maxWidth: width, alignment: .leading).frame(maxWidth: .infinity)
+        }
     }
 }

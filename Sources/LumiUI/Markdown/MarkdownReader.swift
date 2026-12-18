@@ -76,6 +76,8 @@ public struct MarkdownReader: View {
     /// Internal link kind icons (SPEC-CORES-TIPOS §8).
     @Environment(\.markdownLinkKinds) private var linkKinds
     @Environment(\.markdownChangeFlash) private var changeFlash
+    /// The host's view under the title (the quiet properties line).
+    @Environment(\.markdownAccessory) private var accessory
     /// The text `parsed` was built from (the flash waits for it).
     @State private var parsedText: String?
     @State private var zoom = MarkdownZoom.shared
@@ -129,12 +131,14 @@ public struct MarkdownReader: View {
     }
 
     /// The header, minus the title when the body already opens with the
-    /// same `# Title` (web `startsWithTitle`).
+    /// same `# Title` (web `startsWithTitle`). The host's accessory sits
+    /// under the title either way (after that `# Title` block when the
+    /// body carries it).
     private var header: MarkdownHeader? {
         guard showsHeader else { return nil }
         let shownTitle = MarkdownText.startsWithTitle(text, title: title) ? "" : title
-        if shownTitle.isEmpty && tags.isEmpty { return nil }
-        return MarkdownHeader(title: shownTitle, tags: tags)
+        if shownTitle.isEmpty && tags.isEmpty && accessory == nil { return nil }
+        return MarkdownHeader(title: shownTitle, tags: tags, accessory: accessory?.id)
     }
 
     public var body: some View {

@@ -7,7 +7,8 @@ import Foundation
 
 public enum P2Local {
     /// The ops this planner owns on a model-2 book.
-    public static let ops: Set<String> = ["issue.create", "issue.set", "issue.move", "roadmap.read"]
+    public static let ops: Set<String> = ["issue.create", "issue.set", "issue.move", "roadmap.read",
+                                          "cycle.create", "cycle.set", "cycle.plan", "cycle.close", "cycle.summary", "cycle.report"]
 
     /// Frontmatter of every markdown note of a local book.
     public static func notes(_ texts: [String: String], today: String = P2Local.todayString(), extras withExtras: Bool = true) -> [P2NoteIn] {

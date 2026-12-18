@@ -11,11 +11,38 @@ import UIKit
 public struct MarkdownHeader: Hashable, Sendable {
     public var title: String
     public var tags: [String]
+    /// A host view that sits **under the title** (the quiet properties
+    /// line or grid, SPEC-QUADRO-VIVO §11.1), by identity: right after
+    /// the header's title; when the header has no title because the body
+    /// opens with it, right after that first `# Title` block; else at the
+    /// top of the body. The view itself is `MarkdownAccessory.view`.
+    public var accessory: String?
 
-    public init(title: String, tags: [String] = []) {
+    public init(title: String, tags: [String] = [], accessory: String? = nil) {
         self.title = title
         self.tags = tags
+        self.accessory = accessory
     }
+
+    /// Where the accessory goes for a document whose first block is
+    /// `first` (nil: an empty document).
+    func accessoryPlacement(first: MarkdownBlock?) -> MarkdownAccessoryPlacement {
+        guard accessory != nil else { return .none }
+        if !title.isEmpty { return .afterTitle }
+        if case let .heading(level, _)? = first, level == 1 { return .afterFirstBlock }
+        return .top
+    }
+}
+
+/// Where a header's accessory renders (`MarkdownHeader.accessory`).
+enum MarkdownAccessoryPlacement: Equatable {
+    case none
+    /// Inside the header, between the title and the tags / rule.
+    case afterTitle
+    /// Appended to the first block's fragment (the body's `# Title`).
+    case afterFirstBlock
+    /// At the end of the header (no title shown, no leading H1).
+    case top
 }
 
 /// Process-wide LRU of rendered block fragments keyed by
@@ -132,7 +159,17 @@ final class MarkdownDocumentRenderer {
             return nil
         }
         defer { lastDocument = document }
-        let blockIDs = document.blockIDs
+        let bareIDs = document.blockIDs
+        var blockIDs = bareIDs
+        let placement = newHeader?.accessoryPlacement(first: document.blocks.first) ?? .none
+        // The first block carrying the accessory is a different segment
+        // from the bare block (so a toggle re-renders it).
+        if placement == .afterFirstBlock, let first = blockIDs.first, let acc = newHeader?.accessory {
+            var h = Hasher()
+            h.combine(first)
+            h.combine(acc)
+            blockIDs[0] = MarkdownBlockID(contentHash: h.finalize(), occurrence: -2)
+        }
         let newIDs = (newHeader.map { [Self.headerID($0)] } ?? []) + blockIDs
         let headerOffset = newHeader == nil ? 0 : 1
 
@@ -164,15 +201,24 @@ final class MarkdownDocumentRenderer {
         for index in splice.inserted {
             let fragment: NSAttributedString
             if index < headerOffset, let newHeader {
-                fragment = builder.header(title: newHeader.title, tags: newHeader.tags)
+                let acc = placement == .afterTitle || placement == .top ? newHeader.accessory : nil
+                fragment = builder.header(title: newHeader.title, tags: newHeader.tags, accessory: acc)
                 rebuilt += 1
             } else {
                 let blockIndex = index - headerOffset
                 let before = cache.misses
-                let cached = cache.fragment(id: blockIDs[blockIndex], block: document.blocks[blockIndex], style: newStyle) {
+                // the cache keeps the bare block (its own id)
+                let bareID = bareIDs[blockIndex]
+                let cached = cache.fragment(id: bareID, block: document.blocks[blockIndex], style: newStyle) {
                     builder.fragment(for: document.blocks[blockIndex])
                 }
-                fragment = blockIndex == 0 ? Self.withoutLeadingSpace(cached) : cached
+                var made = blockIndex == 0 ? Self.withoutLeadingSpace(cached) : cached
+                if blockIndex == 0, placement == .afterFirstBlock, let acc = newHeader?.accessory {
+                    let joined = NSMutableAttributedString(attributedString: made)
+                    joined.append(builder.accessoryParagraph(id: acc))
+                    made = joined
+                }
+                fragment = made
                 if cache.misses > before { rebuilt += 1 } else { reused += 1 }
             }
             replacement.append(fragment)

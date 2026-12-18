@@ -31,6 +31,8 @@ struct MarkdownAttachmentContent: View {
     let environment: MarkdownHostedEnvironment
     /// Where this table sits in the source (grids only).
     var tableAnchor: TableAnchor? = nil
+    /// The host's view under the title (`.accessory` payloads).
+    var accessory: AnyView? = nil
     let onHeight: (CGFloat) -> Void
 
     var body: some View {
@@ -86,6 +88,8 @@ struct MarkdownAttachmentContent: View {
             #else
             MarkdownTableView(table: table)
             #endif
+        case .accessory:
+            if let accessory { accessory } else { Color.clear.frame(height: 1) }
         }
     }
 }

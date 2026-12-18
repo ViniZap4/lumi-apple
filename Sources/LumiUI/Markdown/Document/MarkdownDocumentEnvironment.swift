@@ -40,3 +40,24 @@ public extension EnvironmentValues {
     /// roots (`NSHostingController`) forward it like the theme.
     @Entry var markdownHrStyle: MarkdownHrStyle = .line
 }
+
+/// A host view the reader renders **under the note's title**, inside its
+/// own text flow so it scrolls with the note (SPEC-QUADRO-VIVO §11.1:
+/// the quiet properties line, or the open grid in its place). `id`
+/// names it for the renderer: a new id re-renders its slot, the same id
+/// keeps the mounted view and re-roots it with `view`. The view is a
+/// fresh hosting root: the host passes every environment value it reads.
+public struct MarkdownAccessory {
+    public let id: String
+    public let view: AnyView
+
+    public init(id: String, view: AnyView) {
+        self.id = id
+        self.view = view
+    }
+}
+
+public extension EnvironmentValues {
+    /// See `MarkdownAccessory`; read by `MarkdownReader`.
+    @Entry var markdownAccessory: MarkdownAccessory? = nil
+}

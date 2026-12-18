@@ -83,6 +83,18 @@ final class MarkdownAttachmentOverlays {
         didSet { environmentGeneration &+= 1 }
     }
 
+    /// The host's view under the title (`MarkdownHeader.accessory`): a new
+    /// value re-roots only the mounted accessory hosts, in place (their
+    /// SwiftUI state stays).
+    var accessory: AnyView? {
+        didSet {
+            for (_, entry) in mounted {
+                guard case .accessory = entry.attachment.payload else { continue }
+                update(entry.host, attachment: entry.attachment, width: entry.width, anchor: entry.tableAnchor)
+            }
+        }
+    }
+
     private var mounted: [ObjectIdentifier: Mounted] = [:]
     private var environmentGeneration = 0
     private var mountedGeneration: [ObjectIdentifier: Int] = [:]
@@ -341,6 +353,7 @@ final class MarkdownAttachmentOverlays {
             width: width,
             environment: environment,
             tableAnchor: anchor,
+            accessory: { if case .accessory = attachment.payload { return accessory } else { return nil } }(),
             onHeight: { [weak self, weak attachment] height in
                 guard let self, let attachment else { return }
                 self.reported(height: height, for: attachment, width: width)

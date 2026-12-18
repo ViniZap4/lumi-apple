@@ -181,6 +181,8 @@ final class MarkdownBlockAttachment: NSTextAttachment {
         /// Fenced code: header (language, copy, wrap) + highlighted body.
         case code(language: String?, code: String)
         case table(MarkdownTable)
+        /// The host's view under the title (`MarkdownHeader.accessory`).
+        case accessory(id: String)
     }
 
     let payload: Payload
@@ -252,6 +254,7 @@ final class MarkdownBlockAttachment: NSTextAttachment {
             return (lines * 14.3 * 1.6 + 32 + 28) * scale
         case let .table(t):
             return CGFloat(t.rows.count + 1) * 36 * scale + 2
+        case .accessory: return 20
         case let .media(ref):
             if case let .px(h)? = ref.display.height { return CGFloat(h) + 2 }
             switch ref.kind {

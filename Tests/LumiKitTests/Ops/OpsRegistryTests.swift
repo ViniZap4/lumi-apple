@@ -21,8 +21,10 @@ struct OpsRegistryTests {
         // Projects v2 (registry 1.7.0) ops with no generic Swift planner yet:
         // the Mac plans issue.create/set/move in LumiKit/Projects2; these run
         // on the server executor until ported (SPEC-PROJECTS-V2 P3/P4).
+        // The cycle ops (1.13.0) plan in P2Book on a model-2 book (P2Local,
+        // Ops.p2Planner): there is no model-1 planner to list.
         let pendingPort: Set<String> = [
-            "cycle.close", "cycle.create", "cycle.plan", "cycle.set",
+            "cycle.close", "cycle.create", "cycle.plan", "cycle.set", "cycle.summary", "cycle.report",
             "issue.relink", "issue.remap", "issue.rerank", "project.migrate",
             "project.set", "release.create", "release.set",
             // registry 1.8.0 (SPEC-PROJECTS-V2 §7.1, §3.4): executor-only on the Mac for now

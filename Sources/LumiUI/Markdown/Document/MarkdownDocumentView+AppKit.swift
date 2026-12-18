@@ -933,6 +933,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownTaskStatus) private var taskStatus
     @Environment(\.markdownDoubleClick) private var doubleClick
     @Environment(\.markdownReaderCompactInsets) private var compactInsets
+    @Environment(\.markdownAccessory) private var accessory
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
 
@@ -954,6 +955,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     private func push(to controller: MarkdownDocumentController) {
         controller.linkNotice = linkNotice
         controller.doubleClick = doubleClick
+        controller.overlays.accessory = header?.accessory == nil ? nil : accessory?.view
         controller.textView.compactInsets = compactInsets
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,

@@ -300,6 +300,7 @@ struct MarkdownDocumentView: UIViewRepresentable {
     @Environment(\.markdownScrollViewSink) private var scrollSink
     @Environment(\.markdownEmbedDepth) private var embedDepth
     @Environment(\.markdownKeyboardScrolling) private var keyboardScrolling
+    @Environment(\.markdownAccessory) private var accessory
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
 
@@ -317,6 +318,7 @@ struct MarkdownDocumentView: UIViewRepresentable {
     }
 
     private func push(to controller: MarkdownDocumentController) {
+        controller.overlays.accessory = header?.accessory == nil ? nil : accessory?.view
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,

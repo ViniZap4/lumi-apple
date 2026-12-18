@@ -93,6 +93,10 @@ public final class P2Keymap {
     static let lb: [P2ViewID] = [.list, .board]
     static let issueViews: [P2ViewID] = [.list, .board, .tree]
     static let rm: [P2ViewID] = [.roadmap]
+    /// Card hands that also work in Ciclo's two columns (§6.2).
+    static let lbc: [P2ViewID] = [.list, .board, .cycle]
+    static let cy: [P2ViewID] = [.cycle]
+    static let rp: [P2ViewID] = [.reports]
 
     static func b(_ keys: String, _ command: String, _ args: [String: P2Arg] = [:], _ tabs: [P2ViewID]? = nil,
                   panel: Bool? = nil, inPanel: Bool? = nil, row: [String]? = nil, composer: Bool? = nil, selection: Bool? = nil) -> Binding {
@@ -236,6 +240,20 @@ public final class P2Keymap {
         b("<Space> n m", "milestone.new"),
         b("<Space> n e", "epic.new"),
         b("<Space> n i", "issue.new"),
+        // Ciclo (§6.2, E19): the picker, new / start / close, planning;
+        // before the broader rows they shadow there
+        b("c", "cycle.pick", [:], cy, inPanel: false),
+        b("C", "cycle.new", [:], cy, inPanel: false),
+        b("S", "cycle.start", [:], cy, inPanel: false),
+        b("X", "cycle.close", [:], cy, inPanel: false),
+        b("L", "cycle.plan", ["dir": .str("in")], cy, inPanel: false),
+        b(">", "cycle.plan", ["dir": .str("in")], cy, inPanel: false),
+        b("H", "cycle.plan", ["dir": .str("out")], cy, inPanel: false),
+        b("<", "cycle.plan", ["dir": .str("out")], cy, inPanel: false),
+        // Relatórios: the charts and their tables
+        b("h", "project.chart.prev", [:], rp, inPanel: false),
+        b("l", "project.chart.next", [:], rp, inPanel: false),
+        b("t", "project.chart.table", [:], rp, inPanel: false),
         // motion
         b("j", "cursor.down", ["n": .int(1)]),
         b("k", "cursor.up", ["n": .int(1)]),
@@ -279,13 +297,13 @@ public final class P2Keymap {
         // hands
         b("H", "board.card.move", ["dir": .str("left")], lb),
         b("L", "board.card.move", ["dir": .str("right")], lb),
-        b("J", "board.card.move", ["dir": .str("down")], lb),
-        b("K", "board.card.move", ["dir": .str("up")], lb),
+        b("J", "board.card.move", ["dir": .str("down")], lbc),
+        b("K", "board.card.move", ["dir": .str("up")], lbc),
         b("<CR>", "project.item.open", ["split": .str("none")]),
         b("o", "project.item.open", ["split": .str("vertical")]),
         // E16: on cards x / gt advance the next task (tree keeps concluir)
-        b("x", "card.advance", [:], lb),
-        b("g t", "card.advance", [:], lb),
+        b("x", "card.advance", [:], lbc),
+        b("g t", "card.advance", [:], lbc),
         b("x", "project.item.toggle"),
         b("X", "task.cancel"),
         // a card focuses its next task (list / board); the shell's palette
@@ -295,7 +313,7 @@ public final class P2Keymap {
         b("C", "comment.new"),
         b("m", "task.status.pick"),
         b("g S", "task.status.pick"),
-        b("t", "issue.type", [:], issueViews),
+        b("t", "issue.type", [:], issueViews + cy),
         b("p", "issue.projects"),
         b(">", "issue.parent", ["action": .str("set")]),
         b("<", "issue.parent", ["action": .str("clear")]),
@@ -330,7 +348,8 @@ public final class P2Keymap {
         "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.zoom", "issue.props.toggle", "comment.sheet.toggle",
         "prop.edit", "prop.add", "prop.remove", "mode.escape",
         "link.item.open", "link.item.copy", "link.item.retitle", "link.item.remove", "link.item.add", "noop", "refuse",
-        "cycle.prev", "cycle.next", "cycle.active", "cycle.goto", unbound,
+        "cycle.prev", "cycle.next", "cycle.active", "cycle.goto", "cycle.pick", "cycle.new", "cycle.start", "cycle.close", "cycle.plan",
+        "project.chart.prev", "project.chart.next", "project.chart.table", unbound,
     ]
 
     /// The body's own keys: with the keyboard in the panel they are refused
@@ -338,7 +357,8 @@ public final class P2Keymap {
     static let bodyOnly: Set<String> = [
         "cursor.left", "cursor.right", "board.card.move", "card.advance", "project.tab", "project.tab.next", "project.tab.prev",
         "project.views", "project.lens", "project.group", "project.filter.save", "project.fold", "project.select",
-        "cycle.prev", "cycle.next", "cycle.active", "cycle.goto",
+        "cycle.prev", "cycle.next", "cycle.active", "cycle.goto", "cycle.pick", "cycle.new", "cycle.start", "cycle.close", "cycle.plan",
+        "project.chart.prev", "project.chart.next", "project.chart.table",
     ]
 
     /// Commands a count multiplies (`7j`, `7l`, `7]c`).
@@ -487,8 +507,11 @@ public final class P2Keymap {
             return nil
         }
         guard res.command != "pending" else { return res }
+        let typed = !count.isEmpty
         count = ""
         if Self.counted.contains(res.command), n > 1 { return P2KeyResult(res.command, res.args.merging(["n": .int(n)]) { $1 }) }
+        // a count + `c` in Ciclo jumps to that cycle (§6.2: `91c`)
+        if res.command == "cycle.pick", typed { return P2KeyResult(res.command, ["n": .int(n)]) }
         return res
     }
 

@@ -68,7 +68,7 @@ final class MarkdownAttributedBuilder {
     /// inside the same text flow so the whole page selects as one. An
     /// empty title (the body opens with the same `# Title`) shows only
     /// the tags.
-    func header(title: String, tags: [String]) -> NSAttributedString {
+    func header(title: String, tags: [String], accessory: String? = nil) -> NSAttributedString {
         let out = NSMutableAttributedString()
         if !title.isEmpty {
             let font = fonts.font(size: style.titleSize, weight: .bold)
@@ -81,6 +81,9 @@ final class MarkdownAttributedBuilder {
                 $0.lineSpacing = self.lineGap(font, leading: 1.16)
             })
         }
+        // the host's view under the title (the quiet properties line)
+        if let accessory { out.append(accessoryParagraph(id: accessory)) }
+        guard !title.isEmpty || !tags.isEmpty else { return out }
         if !tags.isEmpty {
             let line = NSMutableAttributedString()
             let chipFont = fonts.font(size: 12 * style.s, weight: .medium)
@@ -660,6 +663,15 @@ final class MarkdownAttributedBuilder {
         return out
     }
 
+    /// The host's view under the title (`MarkdownHeader.accessory`): a
+    /// block attachment right under the title (its own spacing after) and 16 pt above the text
+    /// (SPEC-QUADRO-VIVO §11.1); copied text skips it.
+    func accessoryParagraph(id: String) -> NSAttributedString {
+        let out = attachmentParagraph(.accessory(id: id), source: "", ctx: rootContext)
+        adjustLastParagraph(out) { $0.paragraphSpacing = 16 * self.style.s }
+        return out
+    }
+
     private func attachmentParagraph(
         _ payload: MarkdownBlockAttachment.Payload,
         source: String,
@@ -688,6 +700,7 @@ final class MarkdownAttributedBuilder {
             return ref.title.map { "\(label). \($0)" } ?? label
         case let .code(language, code): return L("markdown.a11y.code", language ?? L("markdown.code.code"), code)
         case let .table(t): return L("markdown.a11y.table", t.header.count, t.rows.count)
+        case .accessory: return ""
         }
     }
 

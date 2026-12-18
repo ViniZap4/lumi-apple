@@ -78,8 +78,9 @@ extension AppState {
     }
 }
 
-/// The reader of a note: an issue note's properties line (or grid) above
-/// the body; every note's conversation line and sheet at the bottom.
+/// The reader of a note: an issue note's properties line (or grid) under
+/// its title, inside the reader's flow (`MarkdownAccessory`); every
+/// note's conversation line and sheet at the bottom.
 struct IssueHeaderGate<Content: View>: View {
     let leaf: PaneLeafID
     let path: String
@@ -109,12 +110,10 @@ struct IssueHeaderGate<Content: View>: View {
         let rail = open && fields != nil
             && IssuePropsPlacement(stored: prefs.issueProps).rail(inPanel: false, zoomed: false, width: Double(width))
         HStack(alignment: .top, spacing: 0) {
-            VStack(spacing: 0) {
-                if !rail { header(open: open, rail: false) }
-                // the issue's external links (SPEC-PROJECTS §3.4), either model
-                if let fm { IssueNoteLinks(leaf: leaf, path: path, meta: fm, onChanged: { load() }) }
-                content
-            }
+            // The line (or the grid in its place) sits under the note's
+            // title, inside the reader's own flow (§11.1; owner 2026-12-17)
+            content
+                .environment(\.markdownAccessory, accessory(open: open, rail: rail))
             if rail {
                 header(open: true, rail: true)
                     .transition(appState.motionPolicy.transition(.move(edge: .trailing).combined(with: .opacity)))
@@ -132,19 +131,36 @@ struct IssueHeaderGate<Content: View>: View {
         }
     }
 
+    /// What the reader draws under the title: the quiet line, or the open
+    /// grid in its place (with the rail, the line stays), then the issue's
+    /// external links (SPEC-PROJECTS §3.4). nil for a note that is no issue.
+    private func accessory(open: Bool, rail: Bool) -> MarkdownAccessory? {
+        guard fm != nil || fields != nil else { return nil }
+        // a hosting root inherits nothing: hand it the app state
+        let view = VStack(alignment: .leading, spacing: 0) {
+            header(open: open && !rail, rail: false, inFlow: true)
+            if let fm { IssueNoteLinks(leaf: leaf, path: path, meta: fm, inFlow: true, onChanged: { load() }) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .environment(appState)
+        .environment(\.lumiMotionPolicy, appState.motionPolicy)
+        let state = open && !rail ? (meta != nil ? "grid2" : "grid1") : "line"
+        return MarkdownAccessory(id: "\(path)#\(state)", view: AnyView(view))
+    }
+
     @ViewBuilder
-    private func header(open: Bool, rail: Bool) -> some View {
+    private func header(open: Bool, rail: Bool, inFlow: Bool = false) -> some View {
         if !open, let fm {
             // the quiet line, both models (§11.1)
             IssuePropLine(leaf: leaf, meta: fm, registry: registry, tasks: tasks,
-                          labels: (fields ?? []).filter { !$0.value.isEmpty }.map { ($0.key, $0.label) }) { _ in
+                          labels: (fields ?? []).filter { !$0.value.isEmpty }.map { ($0.key, $0.label) }, inFlow: inFlow) { _ in
                 appState.preferences.propsOpenNote = true
             }
             .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
                        spring: morph ? .bouncy : .gentle)
             .onAppear { if morph { DispatchQueue.main.async { appState.issueMorphPath = nil } } }
         } else if let meta {
-            TypedIssueProps(leaf: leaf, path: path, issueKey: key, meta: meta, registry: registry, rail: rail,
+            TypedIssueProps(leaf: leaf, path: path, issueKey: key, meta: meta, registry: registry, rail: rail, inFlow: inFlow,
                             onChanged: { load() })
                 .lumiEnter(morph ? MotionFrom(scale: 0.92, y: 18, opacity: 0, anchor: .topLeading) : MotionFrom(y: -6, opacity: 0),
                            spring: morph ? .bouncy : .gentle)
@@ -159,7 +175,9 @@ struct IssueHeaderGate<Content: View>: View {
                 }
             }
             Group {
-                if rail { PropRail { grid } } else {
+                if rail { PropRail { grid } } else if inFlow {
+                    grid
+                } else {
                     grid.padding(.horizontal, 22).padding(.top, 6).frame(maxWidth: 808, alignment: .leading).frame(maxWidth: .infinity)
                 }
             }

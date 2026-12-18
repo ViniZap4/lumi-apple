@@ -105,6 +105,8 @@ struct IssueNoteLinks: View {
     let leaf: PaneLeafID
     let path: String
     let meta: JV
+    /// Inside the reader's flow under the title (no column padding).
+    var inFlow = false
     let onChanged: () -> Void
 
     @Environment(AppState.self) private var appState
@@ -127,8 +129,7 @@ struct IssueNoteLinks: View {
                               add: { take().box = IssueLinkBox() },
                               submit: { submit() },
                               cancel: { focus?.box = nil })
-                .padding(.horizontal, 22).padding(.top, 4)
-                .frame(maxWidth: 808, alignment: .leading).frame(maxWidth: .infinity)
+                .propsColumn(inFlow: inFlow, horizontal: 22, top: 4)
         }
     }
 

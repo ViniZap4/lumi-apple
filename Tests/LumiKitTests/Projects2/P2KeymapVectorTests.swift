@@ -48,15 +48,22 @@ struct P2KeymapVectorTests {
     /// The N5 cases (§7): the grouping picker, `s s` and the Lista folds.
     static let appleGatesN5: Set<String> = Set(["sg", "ss", "h.list", "l.list"].map { "km.projects2." + $0 })
 
+    /// The N3 cases (§6): Ciclo's keys, the cycle jumps and Relatórios' charts.
+    static let appleGatesN3: Set<String> = Set([
+        "c.cycle", "91c.cycle", "7c.cycle", "4c.cycle", "7c.list", "C.cycle", "S.cycle", "X.cycle", "L.cycle", "_3e_.cycle",
+        "H.cycle", "_3c_.cycle", "J.cycle", "x.cycle", "t.cycle", "_3e_.tree", "_5b_c.cycle", "_5d_c.cycle", "_5b_C.cycle",
+        "_5d_C.cycle", "7_5d_c.cycle", "h.board", "t.reports", "l.reports",
+    ].map { "km.projects2." + $0 })
+
     /// Whether a case runs here: apple is a client, and it gates for apple
-    /// (no `changes_for` apple, or an N1 / N2 / N5 case of the allowlists).
+    /// (no `changes_for` apple, or an N1 / N2 / N3 / N5 case of the allowlists).
     static func runs(_ c: JV) -> Bool {
         let clients = (c["clients"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         if !clients.isEmpty, !clients.contains("apple") { return false }
         let changesFor = (c["changes_for"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         guard c["change"]?.strOr("").str == "PNAV", changesFor.contains("apple") else { return true }
         let id = c["id"]?.strOr("").str ?? ""
-        return appleGatesN1.contains(id) || appleGatesN2.contains(id) || appleGatesN5.contains(id)
+        return appleGatesN1.contains(id) || appleGatesN2.contains(id) || appleGatesN3.contains(id) || appleGatesN5.contains(id)
     }
 
     static func argValue(_ v: JV) -> P2Arg? {
@@ -166,6 +173,7 @@ struct P2KeymapVectorTests {
         #expect(Self.appleGatesN1.subtracting(ids).isEmpty, "\(Self.appleGatesN1.subtracting(ids).sorted())")
         #expect(Self.appleGatesN2.subtracting(ids).isEmpty, "\(Self.appleGatesN2.subtracting(ids).sorted())")
         #expect(Self.appleGatesN5.subtracting(ids).isEmpty, "\(Self.appleGatesN5.subtracting(ids).sorted())")
+        #expect(Self.appleGatesN3.subtracting(ids).isEmpty, "\(Self.appleGatesN3.subtracting(ids).sorted())")
     }
 
     /// The panel editor's `Ctrl-w` (keymap `editor.normal`, state

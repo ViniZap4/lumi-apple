@@ -47,10 +47,12 @@ public struct P2ProjectView: View {
         .overlay { pickerOverlay }
         .overlay { viewPickerOverlay }
         .overlay { groupPickerOverlay }
+        .overlay { cycleOverlay }
         .overlay { P2PanelOverlay(model: model) }
         .animation(motion.animation(.snappy), value: model.picker != nil)
         .animation(motion.animation(.snappy), value: model.viewPicker != nil)
         .animation(motion.animation(.snappy), value: model.groupPicker != nil)
+        .animation(motion.animation(.snappy), value: model.cyc.picker != nil || model.cyc.carry != nil)
         .onChange(of: model.mode) { _, m in if m == .normal { resign?() } }
     }
 
@@ -198,8 +200,8 @@ public struct P2ProjectView: View {
             case .reports: P2Reports(model: model)
             // N4: the timeline; the panel makes room here too (§4)
             case .roadmap: GeometryReader { g in P2RoadmapView(model: model, panelInset: listInset(g.size.width)) }
-            // not built yet (N3): a calm body in place, never a toast (§2)
-            case .cycle: P2Soon(text: L("projects2.soon", label(model.view)))
+            // N3: the ruler over Backlog │ the viewed cycle (§6)
+            case .cycle: GeometryReader { g in P2CycleView(model: model, panelInset: listInset(g.size.width)) }
             }
         }
     }
@@ -332,8 +334,19 @@ public struct P2ProjectView: View {
         case .roadmap:
             return [("h l", L("projects2.legend.time")), ("j k", L("projects2.legend.bar")), ("Tab", L("projects2.legend.panel")),
                     ("+ -", L("projects2.legend.road_zoom")), ("/", L("projects2.legend.filter"))] + tail
-        case .cycle, .reports:
-            return [("1–6", L("projects2.legend.views")), ("v", L("projects2.legend.views"))] + tail
+        case .cycle:
+            if model.cyc.carry != nil {
+                return [("j k", L("projects2.legend.move")), ("⏎", L("projects2.legend.close_cycle")), ("Esc", L("projects2.legend.cancel"))]
+            }
+            if model.cyc.picker != nil {
+                return [("j k", L("projects2.legend.move")), ("/", L("projects2.legend.filter")), ("⏎", L("projects2.legend.cycle_step")),
+                        ("Esc", L("projects2.legend.panel_close"))]
+            }
+            return [("[c ]c", L("projects2.legend.cycle_step")), ("c", L("projects2.legend.cycles")), ("L H", L("projects2.legend.plan")),
+                    ("h l", L("projects2.legend.column")), ("X", L("projects2.legend.close_cycle"))] + tail
+        case .reports:
+            return [("h l", L("projects2.legend.chart")), ("t", L("projects2.legend.table")), ("[c ]c", L("projects2.legend.cycle_step")),
+                    ("1–6", L("projects2.legend.views"))] + tail
         }
     }
 
@@ -362,6 +375,26 @@ extension P2ProjectView {
                 Color.black.opacity(theme.isDark ? 0.3 : 0.1).onTapGesture { model.closeViewPicker() }
                 P2ViewPickerCard(model: model, picker: p)
                     .lumiEnter(.overlay(from: .top), spring: .bouncy)
+            }
+            .transition(motion.transition(.opacity))
+        }
+    }
+}
+
+extension P2ProjectView {
+    /// The cycle picker (`c`) and the carry prompt (`X`): cards over Ciclo.
+    @ViewBuilder
+    var cycleOverlay: some View {
+        if let c = model.cyc.carry {
+            ZStack {
+                Color.black.opacity(theme.isDark ? 0.3 : 0.1).onTapGesture { model.handleKey("<Esc>") }
+                P2CarryCard(model: model, prompt: c).lumiEnter(.overlay(from: .top), spring: .bouncy)
+            }
+            .transition(motion.transition(.opacity))
+        } else if let p = model.cyc.picker {
+            ZStack {
+                Color.black.opacity(theme.isDark ? 0.3 : 0.1).onTapGesture { model.closeCyclePicker() }
+                P2CyclePickerCard(model: model, picker: p).lumiEnter(.overlay(from: .top), spring: .bouncy)
             }
             .transition(motion.transition(.opacity))
         }
@@ -625,6 +658,8 @@ struct P2LineRow: View {
     @Bindable var model: P2ViewModel
     let line: P2Line
     let tree: Bool
+    /// Ciclo's half-width columns: no type word or project chips.
+    var compact = false
     @Environment(\.theme) private var theme
 
     var body: some View {
@@ -658,7 +693,7 @@ struct P2LineRow: View {
                         P2Meter(value: Double(ru.percent) / 100).frame(width: 44)
                     }
                 }
-                if !tree || r.projects.count > 0 { chips(r) }
+                if !compact, !tree || r.projects.count > 0 { chips(r) }
                 if !r.priority.isEmpty { Text(r.priority).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(p2PriorityColor(r.priority, theme)) }
                 if let e = r.est { Text(P2Fmt.num(e)).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3) }
             }
@@ -857,47 +892,6 @@ struct P2ColumnScroller<Card: View>: View {
         if abs(target - offset) < 0.5 { return }
         offset = target
         withAnimation(motion.animation(.snappy)) { position.scrollTo(y: target) }
-    }
-}
-
-// MARK: - reports drawer (counts; burndown stays with the TUI/web P3 follow-up)
-
-struct P2Reports: View {
-    @Bindable var model: P2ViewModel
-    @Environment(\.theme) private var theme
-
-    var body: some View {
-        let ramp = theme.ramp
-        let rows = model.book?.list(query: "status:all", project: model.isOverview ? "" : model.scope) ?? []
-        let open = rows.filter { P2Category.isOpen($0.category) }.count
-        let done = rows.filter { $0.category == P2Category.done }.count
-        VStack(alignment: .leading, spacing: LumiSpace.sp4) {
-            Text(L("projects2.reports.title").uppercased()).font(.system(size: LumiType.xxs, weight: .semibold)).tracking(LumiType.trackingCaps * LumiType.xxs).foregroundStyle(ramp.ink3)
-            HStack(spacing: LumiSpace.sp5) {
-                stat(L("projects2.reports.open"), open)
-                stat(L("projects2.reports.done"), done)
-                stat(L("projects2.reports.total"), rows.count)
-            }
-            ForEach(model.registry.statuses, id: \.id) { s in
-                let n = rows.filter { model.registry.status($0.status)?.id == s.id }.count
-                HStack(spacing: LumiSpace.sp2) {
-                    Image(systemName: p2StatusSymbol(s.category)).font(.system(size: 11)).foregroundStyle(p2StatusColor(s.category, theme))
-                    Text(s.name).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2).frame(width: 90, alignment: .leading)
-                    P2Meter(value: rows.isEmpty ? 0 : Double(n) / Double(rows.count)).frame(width: 160)
-                    Text("\(n)").font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(ramp.ink3)
-                }
-            }
-            Spacer()
-        }
-        .padding(LumiSpace.sp5)
-        .frame(maxWidth: .infinity, alignment: .topLeading)
-    }
-
-    private func stat(_ label: String, _ n: Int) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text("\(n)").font(.system(size: LumiType.xl, weight: .semibold)).foregroundStyle(theme.ramp.ink1)
-            Text(label).font(.system(size: LumiType.xxs)).foregroundStyle(theme.ramp.ink3)
-        }
     }
 }
 

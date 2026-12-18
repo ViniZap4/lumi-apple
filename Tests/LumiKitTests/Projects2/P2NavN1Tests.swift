@@ -98,7 +98,7 @@ struct P2NavN1Tests {
         let rows = vm.lines.compactMap(\.row)
         let pick = try #require(rows.last).path
         vm.click(pick)
-        vm.setView(.cycle)          // "em breve": no items, the issue stays
+        vm.setView(.reports)        // charts, no issue items: the issue stays
         #expect(vm.cursorPath == pick && vm.lines.isEmpty && vm.columns.isEmpty)
         vm.setView(.tree)
         #expect(vm.cursorPath == pick)
@@ -135,8 +135,8 @@ struct P2NavN1Tests {
         let vm = try await Self.model()
         let mem = try #require(vm.backend as? MemoryProjectBackend)
         let before = mem.texts
-        // Roadmap is real since N4 (P2NavN4N5Tests): Ciclo and Relatórios stay calm
-        for v in [P2ViewID.cycle, .reports] {
+        // Roadmap (N4) and Ciclo (N3) are real (P2NavN4N5Tests, P2NavN3Tests): Relatórios stays calm
+        for v in [P2ViewID.reports] {
             vm.setView(v)
             #expect(vm.cursorPath != nil && vm.selectedRow == nil, "\(v)")
             for keys in [["x"], ["X"], ["t"], ["p"], [">"], ["<"], ["m"], ["e"], ["d", "d"], ["H"], ["L"], ["a"]] {
@@ -147,7 +147,8 @@ struct P2NavN1Tests {
             #expect(!vm.panelOpen)
         }
         try await Task.sleep(for: .milliseconds(200))
-        #expect(mem.texts == before && mem.log.isEmpty)
+        // Relatórios reads (cycle.summary / cycle.report) and writes nothing
+        #expect(mem.texts == before && mem.log.allSatisfy { ["cycle.summary", "cycle.report"].contains($0) })
         // back on an issue view the cursor issue is there again
         vm.setView(.board)
         #expect(vm.selectedRow != nil)
@@ -204,14 +205,15 @@ struct P2NavN1Tests {
         vm.setView(.list)
         vm.handleKey("g"); vm.handleKey("4"); vm.handleKey("2")
         #expect(vm.pendingChord == "g42" && vm.view == .list)
+        await vm.loadCycles()
         vm.handleKey("<CR>")
-        // the jumps come with Ciclo (N3): they answer in place (§6.3)
+        // no cycle 42: the notice, and the view stays put (§6.3)
         #expect(vm.view == .list && vm.pendingChord.isEmpty)
-        #expect(vm.notice == L("projects2.soon", L("projects2.view.cycle")))
-        for keys in [["[", "c"], ["]", "c"], ["g", "a"]] {
-            for k in keys { vm.handleKey(k) }
-            #expect(vm.view == .list, "\(keys)")
-        }
+        #expect(vm.notice?.contains("42") == true)
+        // g a opens Ciclo on the active cycle (N3)
+        vm.handleKey("g"); vm.handleKey("a")
+        #expect(vm.view == .cycle && vm.cyc.viewed != nil)
+        vm.setView(.list)
         let first = vm.cursorPath
         vm.handleKey("g"); vm.handleKey("4"); vm.handleKey("j")
         #expect(vm.view == .list && vm.cursorPath != first)

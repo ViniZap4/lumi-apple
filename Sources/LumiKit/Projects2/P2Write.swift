@@ -689,13 +689,19 @@ extension P2Book {
         return P2Plan(steps: steps, result: res)
     }
 
-    /// Plan op `name` (issue.create | issue.set | issue.move | roadmap.read).
+    /// Plan op `name` (issue.create | issue.set | issue.move | roadmap.read | cycle.*).
     public func plan(_ name: String, args: JV, ctx: P2Context) throws -> P2Plan {
         switch name {
         case "issue.create": return try planCreate(args, ctx: ctx)
         case "issue.set": return try planSet(args, ctx: ctx)
         case "issue.move": return try planMove(args, ctx: ctx)
         case "roadmap.read": return try planRoadmapRead(args)
+        case "cycle.create": return try planCycleCreate(args)
+        case "cycle.set": return try planCycleSet(args)
+        case "cycle.plan": return try planCyclePlan(args)
+        case "cycle.close": return try planCycleClose(args)
+        case "cycle.summary": return try planCycleSummary(args)
+        case "cycle.report": return try planCycleReport(args)
         default: throw err("unsupported", "\(name) is not a local projects v2 op")
         }
     }

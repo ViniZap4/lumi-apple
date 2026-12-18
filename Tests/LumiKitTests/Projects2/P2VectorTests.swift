@@ -210,7 +210,8 @@ struct P2VectorTests {
 
     // MARK: ops
 
-    static let supportedOps: Set<String> = ["issue.create", "issue.set", "issue.move", "roadmap.read"]
+    static let supportedOps: Set<String> = ["issue.create", "issue.set", "issue.move", "roadmap.read",
+                                            "cycle.create", "cycle.set", "cycle.plan", "cycle.close", "cycle.summary", "cycle.report"]
 
     /// Apply a plan to frontmatter-only notes (the executor's job).
     static func apply(_ notes: [P2NoteIn], _ plan: P2Plan) -> [P2NoteIn] {
@@ -232,11 +233,12 @@ struct P2VectorTests {
         return out
     }
 
-    @Test("ops: issue.create, issue.set, issue.move, roadmap.read")
+    @Test("ops: issue.create, issue.set, issue.move, roadmap.read, cycle.* (summary, report, carried, closed-cycle refusal)")
     func ops() throws {
         let d = try P2SpecDir.json("ops.json")
         let fixture = P2SpecDir.notes(d["fixture"])
         var ran = 0
+        var cycleRan = 0
         for c in d["cases"]?.arr ?? [] {
             let op = c["op"]?.s.str ?? ""
             guard Self.supportedOps.contains(op) else { continue }
@@ -253,6 +255,7 @@ struct P2VectorTests {
             let book = P2Book(notes: notes, config: cfg, today: ctx.today, me: ctx.me)
             let expect = c["expect"]
             ran += 1
+            if op.hasPrefix("cycle.") { cycleRan += 1 }
             do {
                 let plan = try book.plan(op, args: c["args"] ?? .emptyObj(), ctx: ctx)
                 if let e = expect?["error"] {
@@ -285,5 +288,7 @@ struct P2VectorTests {
             }
         }
         #expect(ran >= 100)
+        // 1.13.0: summary 14, report 6, close 7, plan 5, create 4, set 3
+        #expect(cycleRan >= 39, "\(cycleRan) cycle cases")
     }
 }
