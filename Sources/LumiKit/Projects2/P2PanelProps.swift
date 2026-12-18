@@ -60,6 +60,8 @@ extension P2ViewModel {
     /// existing key edits its row).
     public func propAddKey(_ key: String) {
         let k = key.trimmingCharacters(in: .whitespaces)
+        // an issue's links have their own box (SPEC-PROJECTS §3.4)
+        if k == IssueLinks.key { propEdit = nil; beginLinkAdd(); return }
         guard PropRows.canAdd(k) else { onFlash?(L("props.add_invalid"), true, nil); return }
         if !panelPropsOpen { setPanelGrid(true) }
         propEdit = .edit(k)

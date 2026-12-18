@@ -63,6 +63,9 @@ extension Ops {
         "comment.reopen": { t, r, c in try QVComments.planFold(t, r, c, false) },
         "comment.edit": QVComments.planEdit,
         "comment.delete": QVComments.planDelete,
+        // SPEC-PROJECTS §3.4: issue links (1.12.0, OpsIssueLinks.swift)
+        "issue.link.add": IssueLinks.planAdd,
+        "issue.link.remove": IssueLinks.planRemove,
     ]
 
     /// Multi-note planners, by registry name.

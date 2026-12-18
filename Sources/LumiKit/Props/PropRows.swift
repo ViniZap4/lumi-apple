@@ -196,7 +196,8 @@ public enum PropRows {
 
     /// The rows of a note: built-in issue fields first (every one, empty
     /// ones too: the rail is where they are set), then the other keys in
-    /// file order. Hidden keys never show.
+    /// file order. Hidden keys never show, nor an issue's `links` (its
+    /// "Vínculos" section, IssueLinksPanel).
     public static func rows(_ fm: JV?, ctx: PropCtx) -> [PropRow] {
         var out: [PropRow] = []
         var seen = Set<String>()
@@ -212,7 +213,8 @@ public enum PropRows {
             guard !seen.contains(k) else { continue }
             seen.insert(k)
             let d = Props.resolve(k, kv.v, ctx)
-            if d.type == .hidden { continue }
+            // an issue's links have their own section (SPEC-PROJECTS §3.4)
+            if d.type == .hidden || d.type == .links { continue }
             out.append(PropRow(key: k, label: label(k), desc: d, value: kv.v, builtin: false))
         }
         return out

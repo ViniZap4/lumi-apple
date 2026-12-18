@@ -259,6 +259,7 @@ struct TypedIssueProps: View {
         if let f = focus { return f }
         let f = PropsFocus(leaf: leaf, path: path)
         f.rows = rows
+        appState.issueLinksFocus = nil
         appState.propsFocus = f
         return f
     }
@@ -290,6 +291,14 @@ struct TypedIssueProps: View {
     private func addKey(_ k: String) {
         let f = take()
         f.adding = false
+        // an issue's links have their own box (SPEC-PROJECTS §3.4)
+        if k == IssueLinks.key {
+            let lf = IssueLinksFocus(leaf: leaf, path: path)
+            lf.box = IssueLinkBox()
+            appState.propsFocus = nil
+            appState.issueLinksFocus = lf
+            return
+        }
         if let i = rows.firstIndex(where: { $0.key == k }) {
             f.keys.cursor = i
             f.editing = k

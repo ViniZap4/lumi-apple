@@ -676,6 +676,7 @@ extension Ops {
         if ctx.kind == "canvas" { throw errf(errWrongKind, "canvases have no frontmatter") }
         try validateMetaPatch(p)
         try checkIssueType(text, ctx, p)
+        try IssueLinks.checkMetaSet(text, ctx, p)
         let plan = Plan(result: .obj(["keys": .int(p.sets.obj.count + p.unset.count)]))
         withMeta(text, ctx, plan, p)
         return plan

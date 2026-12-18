@@ -303,6 +303,8 @@ final class AppState {
     /// The typed properties rows of an issue note that hold the keyboard
     /// (SPEC-PROPRIEDADES §9: `j`/`k`, `Enter`/`e`, `a`, `d d`, `Esc`).
     var propsFocus: PropsFocus?
+    /// The "Vínculos" rows of an issue note that hold the keyboard (SPEC-PROJECTS §3.4).
+    var issueLinksFocus: IssueLinksFocus?
     /// The conversation of each pane's note (SPEC-QUADRO-VIVO §10.5).
     var noteConversations: [PaneLeafID: NoteConversation] = [:]
     #if canImport(AppKit)

@@ -255,6 +255,12 @@ public final class P2ViewModel {
     public internal(set) var panelMeta: JV?
     /// The open property editor (`Enter` / `e` / `a` on a property row).
     public internal(set) var propEdit: P2PropEdit?
+    /// The open links box (`a` / `e` on a "Vínculos" row, SPEC-PROJECTS §3.4).
+    public var linkBox: IssueLinkBox?
+    /// Open an issue link in the system browser (the user's explicit act only).
+    @ObservationIgnored public var onOpenExternal: ((URL) -> Void)?
+    /// Copy text to the clipboard (`y` on a link).
+    @ObservationIgnored public var onCopyText: ((String) -> Void)?
     /// The host's suggestion sources (members, tags, schema, values used);
     /// nil = the notes and registry the view model knows.
     @ObservationIgnored public var propSources: (() -> PropSources)?
@@ -962,6 +968,11 @@ public final class P2ViewModel {
         case "prop.edit": if panelCurrentRow == .props { setPanelGrid(true) } else { beginPropEdit() }
         case "prop.add": beginPropAdd()
         case "prop.remove": removePanelProp()
+        case "link.item.open": openPanelLink()
+        case "link.item.copy": copyPanelLink()
+        case "link.item.retitle": beginLinkRetitle()
+        case "link.item.remove": removePanelLink()
+        case "link.item.add": beginLinkAdd()
         case "project.zoom": roadZoomTo(argStr(r, "dir"))
         case "project.today": roadTodayJump()
         case "project.date.shift": roadShift(edge: argStr(r, "edge"), n: argInt(r, "n"))

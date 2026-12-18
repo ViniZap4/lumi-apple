@@ -303,6 +303,7 @@ extension AppState {
         if templatePicker != nil { return false }
         // Typed property rows with the keyboard (an issue note's rail).
         if propsFocus != nil, handlePropsKey(k) { return true }
+        if issueLinksFocus != nil, handleIssueLinksKey(k) { return true }
         if projectSheet != nil { return handleProjectKey(k) }
         if hintSession != nil { return handleHintKey(k) }
         // A pane's conversation sheet (context `comments`, §10.5).

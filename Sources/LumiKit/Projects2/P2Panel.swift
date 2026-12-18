@@ -97,6 +97,7 @@ extension P2ViewModel {
         panelInBody = false
         panelMeta = nil
         propEdit = nil
+        linkBox = nil
         if mode == .bodyEdit { mode = .normal }
         conversation.close()
         conversation.flush()
@@ -206,6 +207,7 @@ extension P2ViewModel {
 
     public func setPanelGrid(_ open: Bool, focus key: String? = nil) {
         propEdit = nil
+        linkBox = nil
         panelPropsOpen = open
         onPropsOpen?(open)
         guard panelFocused else { return }
@@ -275,6 +277,7 @@ extension P2ViewModel {
         panelCaret = nil
         panelMeta = nil
         propEdit = nil
+        linkBox = nil
         panelBody = ""
         panelText = ""
         panelInfo = P2PanelInfo()

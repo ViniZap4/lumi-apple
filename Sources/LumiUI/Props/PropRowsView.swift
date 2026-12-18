@@ -44,6 +44,7 @@ public struct PropValueView: View {
         case .select, .status: return "chevron.up.chevron.down"
         case .person: return "person"
         case .note: return "doc.text"
+        case .links: return "link"
         case .raw: return "curlybraces"
         case .hidden: return "eye.slash"
         }

@@ -10,6 +10,8 @@ import Foundation
 /// The property types (§1).
 public enum PropType: String, CaseIterable, Sendable {
     case text, number, date, datetime, checkbox, list, tags, select, multiselect, person, note, status
+    /// An issue's external links (SPEC-PROJECTS §3.4): built-in only, written by `issue.link.*`.
+    case links
     /// A map or a nested value: shown read-only as YAML.
     case raw
     /// Never a row (identity, op-owned or structural).
@@ -96,6 +98,7 @@ public enum Props {
         "release": PropDesc(type: .note),
         "projects": PropDesc(type: .note, multi: true),
         "est": PropDesc(type: .number),
+        "links": PropDesc(type: .links),
     ]
 
     /// The built-in issue fields in display order (§7).
@@ -105,6 +108,8 @@ public enum Props {
     public enum Route: String, Sendable {
         case issueSet = "issue.set"
         case metaSet = "note.meta.set"
+        /// `issue.link.add` / `issue.link.remove`, one op per link (SPEC-PROJECTS §3.4).
+        case issueLink = "issue.link"
     }
 
     /// The built-in issue fields `issue.set` writes (projects.model 2).
@@ -115,7 +120,9 @@ public enum Props {
     /// PropRoute: `issue.set` for the built-in fields it takes on an issue,
     /// `note.meta.set` for every other key.
     public static func route(_ key: String, issue: Bool) -> Route {
-        issue && issueSetFields.contains(key) ? .issueSet : .metaSet
+        if issue && issueSetFields.contains(key) { return .issueSet }
+        if issue && key == IssueLinks.key { return .issueLink }
+        return .metaSet
     }
 
     static let reNumber = GoRegexp(#"^-?(?:0|[1-9]\d{0,14})(?:[.,]\d{1,15})?$"#)

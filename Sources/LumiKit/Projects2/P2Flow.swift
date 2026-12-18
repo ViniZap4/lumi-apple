@@ -66,9 +66,16 @@ public enum P2PanelRow: Equatable, Sendable {
     case flow
     /// The conversation line: `Enter` opens the sheet.
     case conversation
+    /// An item of the "Vínculos" section (SPEC-PROJECTS §3.4), index into
+    /// `panelLinkItems`: `Enter` opens it, `y` copies, `e` retitles, `d d`
+    /// removes, `a` adds.
+    case link(Int)
+    /// The empty "Vínculos" row (the grid open, no links yet): `a` adds.
+    case links
 
     public var kind: String {
         switch self {
+        case .link, .links: return "link"
         case .props, .field: return "field"
         case .task: return "task"
         case .body: return "body"
@@ -320,6 +327,7 @@ extension P2ViewModel {
 
     public var panelRows: [P2PanelRow] {
         var out: [P2PanelRow] = panelPropsOpen ? panelGridRows.indices.map { .field($0) } : (panelHasPropLine ? [.props] : [])
+        out += panelLinkRows
         if panelTargets != nil { out.append(.flow) }
         if panelLiveBody {
             out.append(.body)

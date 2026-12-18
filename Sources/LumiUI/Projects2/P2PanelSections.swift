@@ -38,6 +38,7 @@ struct P2PanelSections: View {
                 IPPanelLayout(zoomed: model.panelZoomed, liveBody: live) {
                     header
                     props(cur).padding(.top, 6)
+                    links(cur)
                     flowLine(cur)
                 } content: {
                     if live { liveBody(cur) } else { noteBody(cur) }
@@ -54,6 +55,7 @@ struct P2PanelSections: View {
                 case let .task(i)?: proxy.scrollTo("row-task-\(i)")
                 case let .field(i)?: if let r = model.panelGridRows[safe: i] { proxy.scrollTo("prop-" + r.key) }
                 case .props?, .flow?: proxy.scrollTo("row-props")
+                case .link?, .links?: proxy.scrollTo("row-links")
                 default: break
                 }
             }
@@ -131,6 +133,30 @@ struct P2PanelSections: View {
         }
         .padding(.horizontal, -6)
         .id("row-props")
+    }
+
+    // MARK: the "Vínculos" section (SPEC-PROJECTS §3.4)
+
+    @ViewBuilder
+    private func links(_ cur: P2PanelRow?) -> some View {
+        let items = model.panelLinkItems
+        if !items.isEmpty || model.linkBox != nil || model.panelRows.contains(.links) {
+            IssueLinksSection(items: items, cursor: Self.linkIndex(cur), emptyFocused: cur == .links, canWrite: model.canWrite,
+                              box: $model.linkBox, hintPrefix: prefix,
+                              open: { [model] i in model.openPanelLink(i) },
+                              focus: { [model] i in model.panelRowClicked(.link(i)) },
+                              add: { [model] in model.beginLinkAdd() },
+                              submit: { [model] in model.submitLinkBox() },
+                              cancel: { [model] in model.cancelLinkBox() })
+                .padding(.horizontal, -6).padding(.top, 4)
+                .id("row-links")
+                .transition(.opacity)
+        }
+    }
+
+    static func linkIndex(_ cur: P2PanelRow?) -> Int? {
+        if case let .link(i)? = cur { return i }
+        return nil
     }
 
     static func fieldIndex(_ cur: P2PanelRow?) -> Int? {

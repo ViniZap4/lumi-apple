@@ -135,6 +135,14 @@ public final class P2Keymap {
         b("e", "prop.edit", [:], nil, panel: true, inPanel: true, row: ["field"]),
         b("a", "prop.add", [:], nil, panel: true, inPanel: true, row: ["field"]),
         b("d d", "prop.remove", [:], nil, panel: true, inPanel: true, row: ["field"]),
+        // issue links (SPEC-PROJECTS §3.4): on a "Vínculos" row Enter opens
+        // the link in the browser, y copies its URL, e edits its title,
+        // d d removes it, a pastes a new one
+        b("<CR>", "link.item.open", [:], nil, panel: true, inPanel: true, row: ["link"]),
+        b("y", "link.item.copy", [:], nil, panel: true, inPanel: true, row: ["link"]),
+        b("e", "link.item.retitle", [:], nil, panel: true, inPanel: true, row: ["link"]),
+        b("d d", "link.item.remove", [:], nil, panel: true, inPanel: true, row: ["link"]),
+        b("a", "link.item.add", [:], nil, panel: true, inPanel: true, row: ["link"]),
         b("X", "task.cancel", [:], nil, panel: true, inPanel: true, row: ["task"]),
         // `Space t c` / `t r` where a task is focused (SPEC-KEYMAP §3):
         // only on a panel task row, so Space stays the shell's leader.
@@ -320,7 +328,8 @@ public final class P2Keymap {
         "project.zoom", "project.today", "project.date.shift",
         "card.advance", "task.cancel", "task.cycle", "task.recurrence.edit", "comment.new", "comment.reply",
         "comment.resolve.toggle", "comment.expand", "comment.send", "panel.flow.go", "panel.zoom", "issue.props.toggle", "comment.sheet.toggle",
-        "prop.edit", "prop.add", "prop.remove", "mode.escape", "noop", "refuse",
+        "prop.edit", "prop.add", "prop.remove", "mode.escape",
+        "link.item.open", "link.item.copy", "link.item.retitle", "link.item.remove", "link.item.add", "noop", "refuse",
         "cycle.prev", "cycle.next", "cycle.active", "cycle.goto", unbound,
     ]
 

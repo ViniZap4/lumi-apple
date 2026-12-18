@@ -111,6 +111,8 @@ struct IssueHeaderGate<Content: View>: View {
         HStack(alignment: .top, spacing: 0) {
             VStack(spacing: 0) {
                 if !rail { header(open: open, rail: false) }
+                // the issue's external links (SPEC-PROJECTS §3.4), either model
+                if let fm { IssueNoteLinks(leaf: leaf, path: path, meta: fm, onChanged: { load() }) }
                 content
             }
             if rail {
