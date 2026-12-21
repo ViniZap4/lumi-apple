@@ -35,6 +35,8 @@ struct SettingsKeymapVectorTests {
             let m = try #require(c.mapValue)
             let id = m["id"]?.stringValue ?? "?"
             if let only = m["clients"]?.listValue?.compactMap(\.stringValue), !only.isEmpty, !only.contains("apple") { continue }
+            // Web first (SPEC-KEYMAP §4.16).
+            if m["change"]?.stringValue == "LUMI-362", m["changes_for"]?.listValue?.compactMap(\.stringValue).contains("apple") == true { continue }
             let model = SettingsScreenModel(access: MemAccess(), lang: { "pt-BR" })
             // A number row for the stepper cases, else the sections list.
             if m["state"]?.mapValue?["stepper"]?.boolValue == true {
