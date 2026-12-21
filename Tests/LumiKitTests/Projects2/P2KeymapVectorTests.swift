@@ -61,6 +61,8 @@ struct P2KeymapVectorTests {
         let clients = (c["clients"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
         if !clients.isEmpty, !clients.contains("apple") { return false }
         let changesFor = (c["changes_for"]?.arr ?? []).compactMap { $0.isStr ? $0.s.str : nil }
+        // The web account switcher (SPEC-KEYMAP §4.15): Apple has none yet.
+        if c["change"]?.strOr("").str == "LUMI-363", changesFor.contains("apple") { return false }
         guard c["change"]?.strOr("").str == "PNAV", changesFor.contains("apple") else { return true }
         let id = c["id"]?.strOr("").str ?? ""
         return appleGatesN1.contains(id) || appleGatesN2.contains(id) || appleGatesN3.contains(id) || appleGatesN5.contains(id)
