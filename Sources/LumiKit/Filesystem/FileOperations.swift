@@ -205,20 +205,6 @@ public enum FileOperations {
 
     // MARK: - Delete / Duplicate
 
-    /// A folder goes to another path, with everything in it. Never over
-    /// something that is there.
-    public static func moveFolder(at oldURL: URL, to newURL: URL) throws {
-        let old = oldURL.standardizedFileURL.path, new = newURL.standardizedFileURL.path
-        guard new != old, !new.hasPrefix(old + "/") else { throw Error.rejected(L("explorer.error.into_itself")) }
-        guard !FileManager.default.fileExists(atPath: new) else { throw Error.alreadyExists(newURL) }
-        do {
-            try FileManager.default.createDirectory(at: newURL.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: oldURL, to: newURL)
-        } catch {
-            throw Error.underlying(error)
-        }
-    }
-
     /// Moves the item at `url` to the trash. Returns the trash URL.
     @discardableResult
     public static func delete(at url: URL) throws -> URL {
@@ -318,50 +304,33 @@ public enum FileOperations {
         return f.string(from: Date())
     }
 
-    /// Escapes a string for inclusion in a YAML scalar. We quote if it
-    /// contains characters that would change its YAML parsing.
-    private static func yamlString(_ s: String) -> String {
-        let needsQuotes = s.contains(":")
-            || s.contains("#")
-            || s.contains("\"")
-            || s.contains("\n")
-            || s.hasPrefix("-")
-            || s.hasPrefix("[")
-        if needsQuotes {
-            let escaped = s
-                .replacingOccurrences(of: "\\", with: "\\\\")
-                .replacingOccurrences(of: "\"", with: "\\\"")
-            return "\"\(escaped)\""
-        }
-        return s
+    /// A YAML scalar that reads back as this text: plain only when nothing
+    /// in it could mean something else, a number or a date included.
+    static func yamlString(_ s: String) -> String {
+        let g = GS(s)
+        let plain = Ops.reYAMLPlain.matches(g) && !s.hasSuffix(" ") && !Ops.isTypedYAML(g) && (s.contains(" ") || s.first?.isLetter == true || s.first == "_")
+        return plain ? s : FrontmatterParser.quoted(s)
+    }
+
+    /// The lines of the header that opens the file; nil when none does.
+    private static func header(_ lines: [String]) -> Range<Int>? {
+        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
+        return 1..<end
     }
 
     private static func readFrontmatterValue(_ raw: String, key: String) -> String? {
         let lines = TextLines.split(raw)
-        guard let firstDelim = lines.firstIndex(where: { $0 == "---" }) else { return nil }
-        for i in (firstDelim + 1)..<lines.count {
-            let line = lines[i]
-            if line == "---" { break }
-            let prefix = "\(key):"
-            if line.hasPrefix(prefix) {
-                let v = line.dropFirst(prefix.count).trimmingCharacters(in: .whitespaces)
-                return v
-            }
-        }
-        return nil
+        guard let line = header(lines).flatMap({ lines[$0].first { $0.hasPrefix("\(key):") } }) else { return nil }
+        return line.dropFirst(key.count + 1).trimmingCharacters(in: .whitespaces)
     }
 
     private static func bumpFrontmatterValue(_ raw: String, key: String, to newValue: String) -> String {
         let file = TextLines(raw)
         var lines = file.lines
-        guard let firstDelim = lines.firstIndex(of: "---") else { return raw }
-        for i in (firstDelim + 1)..<lines.count {
-            if lines[i] == "---" { break }
-            if lines[i].hasPrefix("\(key):") {
-                lines[i] = "\(key): \(newValue)"
-                break
-            }
-        }
+        guard let head = header(lines), let i = lines[head].firstIndex(where: { $0.hasPrefix("\(key):") }) else { return raw }
+        // The rest of a value of several lines goes with it.
+        let rest = lines[(i + 1)..<head.upperBound].prefix { $0.first == " " || $0.first == "\t" }
+        lines.replaceSubrange(i..<rest.endIndex, with: ["\(key): \(newValue)"])
         return file.text(with: lines)
     }
 

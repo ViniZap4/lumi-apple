@@ -98,6 +98,12 @@ public struct OpsResponse: @unchecked Sendable {
     /// `Idempotent-Replayed: true` (a retried request the server had
     /// already applied).
     public var replayed: Bool
+    /// The body named `results`: the executor itself answered.
+    var hasResults = false
+
+    /// This server does not have the op, or no executor at all. A 404 that
+    /// names results is about a note that is not there.
+    var lacksOp: Bool { status == 405 || status == 501 || status == 404 && !hasResults || firstError?.code == "unknown_op" }
 
     public var isPartial: Bool { status == 207 }
     public var allOK: Bool { error == nil && !results.isEmpty && results.allSatisfy(\.ok) }
@@ -189,6 +195,7 @@ public struct OpsExecutorClient: Sendable {
             out.error = OpError(code: code.s.str, message: doc["details"]?["reason"]?.s.str ?? "",
                                 details: doc["details"], messagePT: doc["message_pt"].flatMap { $0.isStr && !$0.s.isEmpty ? $0.s.str : nil })
         }
+        out.hasResults = doc["results"]?.isArr == true
         for r in doc["results"]?.arr ?? [] {
             var e: OpError?
             if let x = r["error"], x.isObj {

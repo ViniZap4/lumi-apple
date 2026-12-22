@@ -42,6 +42,8 @@ public struct LinkPlan: @unchecked Sendable {
         public var inverse: [TextEdit]
         public var before: String
         public var after: String
+        /// Links written in it; a title is not one.
+        public var links = 0
 
         public init(path: String, moveTo: String?, edits: [TextEdit], inverse: [TextEdit], before: String, after: String) {
             self.path = path; self.moveTo = moveTo; self.edits = edits; self.inverse = inverse; self.before = before; self.after = after
@@ -88,23 +90,27 @@ public struct NoteMoveProbe: Equatable, Sendable {
     /// to break, so the path alone can change. `impossible`: it has.
     public enum Leaving: Sendable { case own, plain, impossible }
 
-    /// nil: the server has no `note.move` for this caller. Throws when it
-    /// could not be asked. The refusal of `relink` is never answered by
-    /// moving without it.
+    /// nil: the server has no `note.move`, so the path alone can change.
+    /// Any other refusal, and a server that did not answer, is thrown: the
+    /// person sees it and nothing moves. The refusal of `relink` is never
+    /// answered by moving without it.
     @MainActor
     public static func ask(_ path: String, to: String, dryRun: @MainActor (OpCall) async throws -> OpsResponse) async throws -> NoteMoveProbe? {
-        @MainActor func run(_ relink: LinkOps.Relink) async throws -> (JV?, OpError?) {
-            do {
-                let r = try await dryRun(LinkOps.moveCall(path, to: to, relink: relink))
-                return (r.firstError == nil ? r.results.first?.result : nil, r.firstError)
-            } catch let e as LumiAPIError where e.isEndpointMissing { return (nil, nil) }
+        @MainActor func result(_ relink: LinkOps.Relink) async throws -> JV? {
+            let r: OpsResponse
+            do { r = try await dryRun(LinkOps.moveCall(path, to: to, relink: relink)) } catch let e as LumiAPIError where e.isEndpointMissing { return nil }
+            if r.lacksOp { return nil }
+            if let e = r.firstError { throw e }
+            guard let result = r.results.first?.result else { throw OpError(code: "internal") }
+            return result
         }
-        let (own, refusal) = try await run(.own)
-        if let own {
+        do {
+            guard let own = try await result(.own) else { return nil }
             let left = own["left"]?.arr ?? []
             return .init(links: LinkOps.links(left), notes: left.count, leaving: .own)
-        }
-        guard let refusal, refusesRelink(refusal), let all = try await run(.all).0 else { return nil }
+        } catch let e as OpError where refusesRelink(e) {}
+        // It has the op: from here on every failure is one.
+        guard let all = try await result(.all) else { throw OpError(code: "internal") }
         let rewritten = all["rewritten"]?.arr ?? []
         let others = rewritten.filter { $0["note"]?.s != all["to"]?.s }
         return .init(links: LinkOps.links(others), notes: others.count, leaving: others.count == rewritten.count ? .plain : .impossible)
@@ -156,6 +162,8 @@ public enum LinkOps {
             }
             let rw = r["rewritten"]?.arr ?? []
             plan.rewrittenNotes = rw.count
+            let count = Dictionary(rw.map { ($0["note"]?.s.str ?? "", links([$0])) }, uniquingKeysWith: +)
+            for i in plan.notes.indices { plan.notes[i].links = count[plan.notes[i].moveTo ?? plan.notes[i].path] ?? 0 }
             plan.rewrittenLinks = links(rw)
             let left = r["left"]?.arr ?? []
             (plan.leftLinks, plan.leftNotes) = (links(left), left.count)
@@ -248,13 +256,16 @@ public enum LinkOps {
 
     /// Every file of a local book (book-relative), and the texts of its
     /// notes and canvases. Dot-folders are skipped.
-    public static func scanLocalBook(root: URL, maxBytes: Int = 4 << 20) -> (paths: [String], texts: [String: String]) {
+    /// `unread`: notes over `maxBytes`, or that could not be read; `always`
+    /// is read whatever its size.
+    public static func scanLocalBook(root: URL, maxBytes: Int = 4 << 20, always: String? = nil) -> (paths: [String], texts: [String: String], unread: [String]) {
         let fm = FileManager.default
         let base = root.standardizedFileURL.path
         var paths: [String] = []
         var texts: [String: String] = [:]
+        var unread: [String] = []
         guard let e = fm.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey, .fileSizeKey],
-                                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return ([], [:]) }
+                                    options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return ([], [:], []) }
         for case let url as URL in e {
             guard let v = try? url.resourceValues(forKeys: [.isRegularFileKey, .fileSizeKey]), v.isRegularFile == true else { continue }
             let p = url.standardizedFileURL.path
@@ -262,12 +273,14 @@ public enum LinkOps {
             let rel = String(p.dropFirst(base.count + 1))
             paths.append(rel)
             let ext = url.pathExtension.lowercased()
-            if ext == "md" || ext == "canvas", (v.fileSize ?? 0) <= maxBytes,
-               let data = try? Data(contentsOf: url) {
+            guard ext == "md" || ext == "canvas" else { continue }
+            if (v.fileSize ?? 0) <= maxBytes || rel == always, let data = try? Data(contentsOf: url) {
                 texts[rel] = String(decoding: data, as: UTF8.self)
+            } else {
+                unread.append(rel)
             }
         }
         paths.sort()
-        return (paths, texts)
+        return (paths, texts, unread.sorted())
     }
 }

@@ -94,7 +94,10 @@ extension AppState {
                 guard doc.currentText == before else { return false }
                 doc.currentText = TextEdit.apply(edits, to: before)
                 doc.save()
-                return true
+                if !doc.isUnsettled { return true }
+                // Not written: the buffer goes back to what it was.
+                doc.currentText = before
+                return false
             }
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
                   let cur = try? String(contentsOf: url, encoding: .utf8), cur == before else { return false }
@@ -241,19 +244,18 @@ extension AppState {
         let text = L("links.convert.converted_in", Self.linkCount(plan.converted), Self.noteCount(done.count))
             + (missed > 0 ? " " + L("links.convert.missed", missed) : "")
         showToast(text, tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
-            self?.undoLocalLinkEdits(done)
+            self?.undoLocalLinkEdits(root: root, done)
         })
     }
 
     /// Undo a local book-wide rewrite: each note still holding what we
     /// wrote gets its inverse (minimal edits, like the forward ones).
-    func undoLocalLinkEdits(_ notes: [LinkPlan.NoteEdits], quiet: Bool = false) {
+    func undoLocalLinkEdits(root: URL, _ notes: [LinkPlan.NoteEdits]) {
+        guard explorer.source == .local(root: root) else { return showToast(L("links.move.undo_other_book", root.lastPathComponent), tone: .warning) }
         var restored = 0
         for n in notes {
-            let path = n.moveTo ?? n.path
-            if let cur = liveNoteText(path), cur == n.after, applyNoteEdits(path, n.inverse, before: n.after) { restored += 1 }
+            if let cur = liveNoteText(n.path), cur == n.after, applyNoteEdits(n.path, n.inverse, before: n.after) { restored += 1 }
         }
-        if quiet { return }
         showToast(restored == notes.count ? L("shell.undone") : L("shell.undone_partial"), tone: .info)
     }
 
@@ -387,7 +389,7 @@ extension AppState {
             }
         }
         showToast(L("settings.book.refs.done", max(plan.preview.converted, done.count)), tone: .success,
-                  action: ShellToast.Action(title: L("shell.undo")) { [weak self] in self?.undoLocalLinkEdits(done) })
+                  action: ShellToast.Action(title: L("shell.undo")) { [weak self] in self?.undoLocalLinkEdits(root: root, done) })
     }
 
     // MARK: One link (hover card)

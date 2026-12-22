@@ -119,20 +119,6 @@ struct LinkOpsTests {
         #expect(once == texts.mapValues(\.text))
     }
 
-    @Test("a folder on disk: never over another, never into itself; its parent is made")
-    func folderOnDisk() throws {
-        let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("lumi-folder-\(UUID().uuidString)")
-        defer { try? fm.removeItem(at: root) }
-        let a = root.appendingPathComponent("A"), b = root.appendingPathComponent("B")
-        for d in [a, b] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
-        try Data("x".utf8).write(to: a.appendingPathComponent("n.md"))
-        #expect(throws: FileOperations.Error.self) { try FileOperations.moveFolder(at: a, to: b) }
-        #expect(throws: FileOperations.Error.self) { try FileOperations.moveFolder(at: a, to: a.appendingPathComponent("C")) }
-        let far = root.appendingPathComponent("X/Y/A")
-        try FileOperations.moveFolder(at: a, to: far)
-        #expect(!fm.fileExists(atPath: a.path) && fm.fileExists(atPath: far.appendingPathComponent("n.md").path))
-    }
-
     // MARK: a server book
 
     func answer(_ json: String, _ status: Int = 200) -> OpsResponse { OpsExecutorClient.decode(RawJSONResponse(status: status, body: Data(json.utf8), headers: [:])) }
@@ -177,13 +163,48 @@ struct LinkOpsTests {
         await #expect(throws: LumiAPIError.self) { try await NoteMoveProbe.ask("a", to: "b") { _ in throw LumiAPIError.network(message: "x") } }
     }
 
+    static let notListed = #"{"error":"not_found","results":[{"ok":false,"op":"note.move","error":{"code":"not_found"}}]}"#
+
+    @Test("e143588 M1: an answer that is not `no such op` is shown and nothing moves: a 404 with results is a stale list", arguments: [
+        (429, #"{"error":"rate_limited"}"#), (503, ""), (500, #"{"error":"internal"}"#), (403, #"{"error":"forbidden"}"#), (409, #"{"error":"conflict"}"#),
+        (404, notListed), (200, #"{"results":[]}"#),
+    ])
+    @MainActor func probeRefused(_ status: Int, _ body: String) async throws {
+        await #expect(throws: OpError.self) { try await NoteMoveProbe.ask("a", to: "b") { _ in self.answer(body, status) } }
+        // after a server refused `relink`, whatever stops the second question
+        await #expect(throws: OpError.self) {
+            try await NoteMoveProbe.ask("a", to: "b") { c in
+                c.args["relink"] == nil ? self.answer(body, status) : self.answer(#"{"error":"invalid_args","details":{"errors":["relink: unknown argument"]}}"#, 422)
+            }
+        }
+    }
+
+    @Test("e143588 M1: a server with no executor, as it answers over HTTP: the path alone changes", arguments: [
+        (404, "Cannot POST /api/vaults/x/ops"), (404, #"{"error":"not_found"}"#), (405, ""), (501, ""), (422, #"{"error":"unknown_op"}"#),
+    ])
+    @MainActor func probeNoExecutor(_ status: Int, _ body: String) async throws {
+        #expect(try await NoteMoveProbe.ask("a", to: "b") { _ in self.answer(body, status) } == nil)
+    }
+
+    @Test("e143588 L5: only a header that opens the file has a title; a title YAML would read as something else is quoted")
+    func titles() {
+        for t in ["text\n---\ntitle: x\n---\n", "---\ntitle: x\nno end\n"] { #expect(FileOperations.retitled(t, "Novo") == t) }
+        func line(_ title: String) -> String { TextLines.split(FileOperations.retitled("---\ntitle: x\nid: a\n---\ntitle: y\n", title))[1] }
+        #expect(line("Plano de 2026") == "title: Plano de 2026")
+        for t in ["true", "null", "123", "2026-12-22", "*a", "&a", "!x", "% x", "@x", "`x", "{x}", "? x", "'x'", "| x", "a: b", "a #b", "- a"] {
+            #expect(line(t) == "title: \"\(t)\"")
+        }
+        #expect(line(#"a: "b" \c"#) == #"title: "a: \"b\" \\c""#)
+        // a title of more than one line goes whole
+        #expect(FileOperations.retitled("---\ntitle: >\n  um\n  dois\nid: a\n---\n", "Novo") == "---\ntitle: Novo\nid: a\n---\n")
+        #expect(FrontmatterParser.split(FileOperations.retitled("---\ntitle: x\n---\n", #"a: "b" \c"#)).frontmatter.title == #"a: "b" \c"#)
+    }
+
     @Test("the sheet: the box off never means a plain path change, except where the probe says nothing breaks")
     @MainActor func boxOff() throws {
         let f = try LeavingTests.function("moveNoteRewritingLinks(", in: "Shell/AppState+LinkMove.swift")
         #expect(f.contains("{ move($0 ? .all : .own) }") && f.contains("case .own: move(.own)") && f.contains("case .plain: Task { await plain() }"))
-        #expect(f.contains("L(\"links.move.own_unsupported\")") && f.components(separatedBy: "await plain()").count == 4)
-        let folder = try LeavingTests.function("moveLocalFolder(", in: "Shell/AppState+LinkMove.swift")
-        #expect(folder.contains("relocateFolder(root: root, from: to, to: from)") && folder.contains("undoLocalLinkEdits(done)"), "one undo")
+        #expect(f.contains("L(\"links.move.own_unsupported\")") && f.components(separatedBy: "await plain()").count == 3, "a local book never takes the plain path")
     }
 
     @Test("single-link convert writes the picked note even when the name is ambiguous")

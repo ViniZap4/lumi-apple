@@ -281,7 +281,7 @@ extension AppState {
         case .none:
             break
         }
-        guard let target, NoteTree.normalizePath(target) != NoteTree.normalizePath(entry.path) else {
+        guard let target, explorer.isLocal || NoteTree.normalizePath(target) != NoteTree.normalizePath(entry.path) else {
             await plainRename(entry, to: input)
             return
         }
@@ -291,20 +291,10 @@ extension AppState {
         }
     }
 
+    /// Server books: the title, or the path alone. Local ones go through
+    /// `moveNoteRewritingLinks` and `moveLocalFolder`.
     private func plainRename(_ entry: ExplorerEntry, to input: String) async {
         switch explorer.source {
-        case .local:
-            guard let url = explorer.localURL(for: entry) else { return }
-            do {
-                let newURL = try FileOperations.rename(at: url, to: input)
-                let dir = NoteTree.dirOf(entry.path)
-                let newRel = (dir.isEmpty ? "" : dir + "/") + newURL.lastPathComponent
-                if selectedEntry?.relativePath == entry.path { closePrimaryNoteForRemoval() }
-                explorer.rescanLocal(reveal: newRel)
-                pruneDeletedPanes()
-            } catch {
-                showToast(describe(error), tone: .error)
-            }
         case .remote:
             if entry.kind == .folder {
                 await renameRemoteFolder(entry, to: input)
@@ -335,7 +325,7 @@ extension AppState {
             } catch {
                 showToast(describe(error), tone: .error)
             }
-        case .none:
+        case .local, .none:
             break
         }
     }
@@ -372,7 +362,7 @@ extension AppState {
         guard let entry = explorer.pendingDelete else { return }
         explorer.pendingDelete = nil
         switch explorer.source {
-        case .local:
+        case let .local(root):
             guard let url = explorer.localURL(for: entry) else { return }
             do {
                 if let open = selectedEntry?.relativePath,
@@ -380,7 +370,7 @@ extension AppState {
                     closePrimaryNoteForRemoval()
                 }
                 try FileOperations.delete(at: url)
-                if entry.kind == .folder { followFolderMove(from: entry.path, to: nil) }
+                if entry.kind == .folder { followFolderMove(root: root, from: entry.path, to: nil) }
                 explorer.rescanLocal()
                 pruneDeletedPanes()
                 if let book = openBook { bookMemory.forget(entry.path, inBook: book.id); inicioRecents.forget(path: entry.path, book: book.id) }

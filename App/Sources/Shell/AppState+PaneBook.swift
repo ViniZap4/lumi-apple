@@ -130,7 +130,10 @@ extension AppState {
                 guard doc.currentText == before else { return false }
                 doc.currentText = TextEdit.apply(edits, to: before)
                 doc.save()
-                return true
+                if !doc.isUnsettled { return true }
+                // Not written: the buffer goes back to what it was.
+                doc.currentText = before
+                return false
             }
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
                   let cur = try? String(contentsOf: url, encoding: .utf8), cur == before else { return false }

@@ -23,13 +23,6 @@ enum FocusSlot: Equatable {
 }
 
 /// Local notes in the pool: the last pane to let go saves unsaved edits.
-extension EditorState: PoolableSession {
-    var isPoolUsable: Bool { true }
-    func destroy() {
-        if isDirty { save() }
-    }
-}
-
 // MARK: - Panes: geometry and focus (SPEC-PARTE2 §3)
 
 extension AppState {

@@ -1226,6 +1226,57 @@
         }
       }
     },
+    "links.move.and_more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ and %2$lld more"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ e mais %2$lld"
+          }
+        }
+      }
+    },
+    "links.move.busy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing was moved. Save these notes or resolve their conflict first: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada foi movido. Antes, salve ou resolva o conflito de: %@"
+          }
+        }
+      }
+    },
+    "links.move.changing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The book kept changing. Nothing was moved."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O livro continuou mudando. Nada foi movido."
+          }
+        }
+      }
+    },
     "links.move.done_local" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1260,23 +1311,6 @@
         }
       }
     },
-    "links.move.failed" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "couldn't move"
-          }
-        },
-        "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "não deu para mover"
-          }
-        }
-      }
-    },
     "links.move.invalid_path" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1290,6 +1324,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "caminho inválido"
+          }
+        }
+      }
+    },
+    "links.move.missed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links not updated in: %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Links não atualizados em: %@."
+          }
+        }
+      }
+    },
+    "links.move.missing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is not on disk any more"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não está mais no disco"
           }
         }
       }
@@ -1345,6 +1413,23 @@
         }
       }
     },
+    "links.move.not_restored" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is back in place, but these texts changed and were left as they are: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Voltou ao lugar, mas estes textos mudaram e ficaram como estão: %@"
+          }
+        }
+      }
+    },
     "links.move.own_unsupported" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1379,6 +1464,40 @@
         }
       }
     },
+    "links.move.retitled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "title changed to “%@”"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "título mudado para “%@”"
+          }
+        }
+      }
+    },
+    "links.move.stranded" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The rename stopped half way. Everything is in “%@”, in the same folder."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A troca de nome parou no meio. Está tudo em “%@”, na mesma pasta."
+          }
+        }
+      }
+    },
     "links.move.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1409,6 +1528,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Atualizar %1$@ em %2$@"
+          }
+        }
+      }
+    },
+    "links.move.undo_other_book" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open the book “%@” to undo this"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abra o livro “%@” para desfazer"
+          }
+        }
+      }
+    },
+    "links.move.unread" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too large to check: %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Grandes demais para conferir: %@."
           }
         }
       }

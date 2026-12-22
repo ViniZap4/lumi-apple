@@ -155,7 +155,7 @@ public enum FrontmatterParser {
         if fm.isEmpty { return "" }
         var out = "---\n"
         if let id = fm.id { out += "id: \(escapeIfNeeded(id))\n" }
-        if let title = fm.title { out += "title: \(escapeIfNeeded(title))\n" }
+        if let title = fm.title { out += "title: \(Ops.isTypedYAML(GS(title)) ? quoted(title) : escapeIfNeeded(title))\n" }
         if let createdAt = fm.createdAt { out += "created_at: \(formatDate(createdAt))\n" }
         if let updatedAt = fm.updatedAt { out += "updated_at: \(formatDate(updatedAt))\n" }
         if !fm.tags.isEmpty {
@@ -186,16 +186,33 @@ public enum FrontmatterParser {
         if (v.hasPrefix("\"") && v.hasSuffix("\""))
             || (v.hasPrefix("'") && v.hasSuffix("'"))
         {
+            let double = v.hasPrefix("\"")
             v = String(v.dropFirst().dropLast())
+            guard double else { return v.replacingOccurrences(of: "''", with: "'") }
+            var out = "", escaped = false
+            for c in v {
+                if escaped {
+                    // lumi writes only these two; another escape stays as it is.
+                    out += c == "\"" || c == "\\" ? String(c) : "\\" + String(c)
+                    escaped = false
+                } else if c == "\\" { escaped = true } else { out.append(c) }
+            }
+            return escaped ? out + "\\" : out
         }
         return v
+    }
+
+    /// A double-quoted scalar on one line.
+    static func quoted(_ s: String) -> String {
+        let line = s.components(separatedBy: .newlines).joined(separator: " ")
+        return "\"" + line.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
     }
 
     private static func escapeIfNeeded(_ s: String) -> String {
         let indicators: Set<Character> = ["[", "{", "*", "&", "!", "|", ">", "'", "\"", "%", "@", "`", "-", "?", ","]
         if s.contains(":") || s.contains("#") || s.hasPrefix(" ") || s.hasSuffix(" ")
             || s.first.map(indicators.contains) == true {
-            return "\"\(s.replacingOccurrences(of: "\"", with: "\\\""))\""
+            return quoted(s)
         }
         return s
     }

@@ -395,17 +395,6 @@ extension AppState {
     func plainMoveNote(path: String, toFolder folder: String) {
         guard let entry = explorer.tree.allNotes.first(where: { $0.path == path }) else { return }
         switch explorer.source {
-        case .local:
-            guard let src = explorer.localURL(for: entry), let dest = explorer.localDirURL(folder) else { return }
-            do {
-                if selectedEntry?.relativePath == path { closePrimaryNoteForRemoval() }
-                let moved = try FileOperations.move(src, into: dest)
-                let rel = (folder.isEmpty ? "" : folder + "/") + moved.lastPathComponent
-                explorer.rescanLocal(reveal: rel)
-                showToast(L("editor.toast.moved", entry.name, folder.isEmpty ? "/" : folder + "/"))
-            } catch {
-                showToast(describe(error), tone: .error)
-            }
         case .remote:
             guard requireOnline(L("editor.online.move_notes")) else { return }
             guard can(NoteCapability.move), let note = entry.note else {
@@ -423,7 +412,7 @@ extension AppState {
                     showToast(describe(error), tone: .error)
                 }
             }
-        case .none:
+        case .local, .none:
             break
         }
     }

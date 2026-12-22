@@ -14,25 +14,27 @@ import LumiKit
 
 extension AppState {
     /// Move / rename note `from` to book path `to`. `title`: a local
-    /// rename sets it too. `plain` only changes the path: no link follows,
-    /// so it is for a note with none, or a server without `note.move`.
+    /// rename sets it too, and it may be all that changes. `plain` only
+    /// changes the path, on a server without `note.move`.
     func moveNoteRewritingLinks(from: String, to: String, verb: String, title: String? = nil, then: (@MainActor () async -> Void)? = nil,
                                 plain: @escaping @MainActor () async -> Void) {
         let from = NoteTree.normalizePath(from), to = NoteTree.normalizePath(to)
-        guard from != to else { return }
+        guard from != to || title != nil else { return }
         switch explorer.source {
         case let .local(root):
-            flushLocalDocs()
-            guard let own = try? localMovePlan(root: root, from: from, to: to, relink: .own), own.leftLinks + own.rewrittenLinks > 0 else {
-                Task { await plain() }
-                return
-            }
+            let mover = localMover(root)
             let move = { @MainActor [weak self] (relink: LinkOps.Relink) -> Void in
-                self?.applyLocalMove(root: root, from: from, to: to, relink: relink, title: title)
-                if let then { Task { await then() } }
+                guard let self else { return }
+                do { self.localMoved(root: root, try mover.moveNote(from, to: to, relink: relink, title: title), title: title) } catch {
+                    self.showToast(self.describe(error), tone: .warning)
+                }
             }
-            guard own.leftLinks > 0 else { return move(.all) }
-            linksPrompt = movePrompt(verb: verb, from: from, to: to, links: own.leftLinks, notes: own.leftNotes) { move($0 ? .all : .own) }
+            do {
+                try mover.check(from, to: to)
+                let own = try mover.planNote(from, to: to, relink: .own)
+                guard own.leftLinks > 0 else { return move(.all) }
+                linksPrompt = movePrompt(verb: verb, from: from, to: to, links: own.leftLinks, notes: own.leftNotes) { move($0 ? .all : .own) }
+            } catch { showToast(describe(error), tone: .warning) }
         case let .remote(vault):
             let executor = opsExecutor
             Task { @MainActor [weak self] in
@@ -40,7 +42,9 @@ extension AppState {
                 do {
                     probe = try await NoteMoveProbe.ask(from, to: to) { try await executor.run(vaultID: vault, ops: [$0], dryRun: true) }
                 } catch {
-                    self?.showToast(Self.opsTransportMessage(error), tone: .warning)
+                    self?.showToast((error as? OpError)?.localizedMessage ?? Self.opsTransportMessage(error), tone: .warning)
+                    // A note that is not there: the list is an old one.
+                    if (error as? OpError)?.code == "not_found", let self { await self.refreshRemoteListing(vault) }
                     return
                 }
                 guard let probe else {
@@ -76,120 +80,60 @@ extension AppState {
                     confirm: verb, run: run)
     }
 
-    private func localMovePlan(root: URL, from: String, to: String, relink: LinkOps.Relink) throws -> LinkPlan {
-        let scan = LinkOps.scanLocalBook(root: root)
-        var texts = scan.texts
-        for p in texts.keys { if let live = liveNoteText(p) { texts[p] = live } }
-        return try LinkOps.move(from, to: to, relink: relink, texts: texts.mapValues { ($0, nil) }, paths: scan.paths, inline: true)
-    }
-
-    /// Rewrite the links (the moved note's own at its old path), then move
-    /// the file. "Desfazer" moves it back and restores the texts.
-    private func applyLocalMove(root: URL, from: String, to: String, relink: LinkOps.Relink, title: String?) {
-        flushLocalDocs()
-        var plan: LinkPlan
-        do { plan = try localMovePlan(root: root, from: from, to: to, relink: relink) } catch {
-            showToast((error as? OpError)?.localizedMessage ?? L("links.move.failed"), tone: .warning)
-            return
-        }
-        let count = plan.rewrittenLinks
-        if let title, let i = plan.notes.firstIndex(where: { $0.moveTo != nil }) { plan.notes[i].retitle(title) }
-        var done: [LinkPlan.NoteEdits] = []
-        for n in plan.changed where applyNoteEdits(n.path, n.edits, before: n.before) { done.append(n) }
-        flushLocalDocs()
-        guard moveLocalFile(root: root, from: from, to: to) else {
-            // The file stayed: put the texts back.
-            undoLocalLinkEdits(done.map { var x = $0; x.moveTo = nil; return x }, quiet: true)
-            return
-        }
-        let dir = NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/"
-        showToast(count > 0 ? L("links.move.done_local", NoteTree.stem(to), dir, Self.linkCount(count)) : L("editor.toast.moved", NoteTree.stem(to), dir),
-                  tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
-                      guard let self, self.moveLocalFile(root: root, from: to, to: from) else { return }
-                      self.undoLocalLinkEdits(done.map { var x = $0; x.moveTo = nil; return x })
-                  })
+    /// Moves in the local book at `root`, with the notes open in any window.
+    private func localMover(_ root: URL) -> LocalBookMove {
+        LocalBookMove(root: root, docs: { AppWindows.shared.all.flatMap { w in w.localDocs.keys.compactMap { w.localDocs.peek($0) } } },
+                      willReload: { doc, text in
+                          for w in AppWindows.shared.all {
+                              for key in w.localDocs.keys where w.localDocs.peek(key) === doc {
+                                  for e in w.editors(forDocKey: key) { e.applyExternalReload(text) }
+                              }
+                          }
+                      })
     }
 
     /// Rename or move a local folder. Everything in it goes along, and the
     /// links into and out of it follow; "Desfazer" puts all of it back.
     func moveLocalFolder(from: String, to: String) async {
         guard case let .local(root) = explorer.source, from != to else { return }
-        flushLocalDocs()
-        // Text on disk is what the open notes hold now. One that changes
-        // meanwhile fails its edit and is counted.
-        let planned = await Task.detached(priority: .userInitiated) {
-            let scan = LinkOps.scanLocalBook(root: root)
-            return Result { try LinkOps.moveFolder(from, to: to, texts: scan.texts.mapValues { ($0, nil) }, paths: scan.paths) }
-        }.value
-        guard case .local(root) = explorer.source else { return }
-        let plan: LinkPlan
-        do { plan = try planned.get() } catch {
-            let taken = (error as? OpError)?.code == "conflict"
-            showToast(taken ? L("links.move.exists", to) : (error as? OpError)?.localizedMessage ?? L("links.move.failed"), tone: .warning)
-            return
+        do {
+            localMoved(root: root, try await localMover(root).moveFolder(from, to: to) { explorer.source == .local(root: root) }, folder: true)
+        } catch {
+            showToast(describe(error), tone: .warning)
         }
-        var done: [LinkPlan.NoteEdits] = []
-        for var n in plan.changed where applyNoteEdits(n.path, n.edits, before: n.before) {
-            n.moveTo = nil
-            done.append(n)
-        }
-        flushLocalDocs()
-        guard relocateFolder(root: root, from: from, to: to) else {
-            undoLocalLinkEdits(done, quiet: true)
-            return
-        }
-        let missed = plan.changed.count - done.count
-        guard !plan.changed.isEmpty else { return }
-        let links = done.reduce(0) { $0 + $1.edits.count }
-        showToast(L("links.move.done_local", NoteTree.baseName(to), NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/", Self.linkCount(links))
-                    + (missed > 0 ? " " + L("links.convert.missed", missed) : ""),
-                  tone: missed > 0 ? .warning : .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
-                      guard let self, self.relocateFolder(root: root, from: to, to: from) else { return }
-                      self.undoLocalLinkEdits(done)
-                  })
     }
 
-    /// The folder on disk; its styles, the explorer and the panes follow.
-    private func relocateFolder(root: URL, from: String, to: String) -> Bool {
-        // A note open in it would be saved where the folder was.
-        if selectedEntry?.relativePath.hasPrefix(from + "/") == true { closePrimaryNoteForRemoval() }
-        do {
-            try FileOperations.moveFolder(at: root.appendingPathComponent(from), to: root.appendingPathComponent(to))
-        } catch {
-            showToast(describe(error), tone: .error)
-            return false
+    /// What was done, what was not, and "Desfazer".
+    private func localMoved(root: URL, _ m: LocalBookMove.Moved, title: String? = nil, folder: Bool = false) {
+        localFilesMoved(root: root, from: m.from, to: m.to, folder: folder)
+        let dir = NoteTree.dirOf(m.to).isEmpty ? "/" : NoteTree.dirOf(m.to) + "/"
+        let name = folder ? NoteTree.baseName(m.to) : m.from == m.to ? title ?? "" : NoteTree.stem(m.to)
+        var text = m.links > 0 ? L("links.move.done_local", name, dir, Self.linkCount(m.links)) : L("editor.toast.moved", name, dir)
+        if m.from == m.to { text = L("links.move.retitled", name) }
+        if !m.missed.isEmpty { text += " " + L("links.move.missed", LocalBookMove.list(m.missed)) }
+        if !m.unread.isEmpty { text += " " + L("links.move.unread", LocalBookMove.list(m.unread)) }
+        let book = openBook?.name ?? root.lastPathComponent
+        showToast(text, tone: m.missed.isEmpty && m.unread.isEmpty ? .success : .warning, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
+            guard let self else { return }
+            guard explorer.source == .local(root: root) else { return showToast(L("links.move.undo_other_book", book), tone: .warning) }
+            do {
+                let left = try localMover(root).undo(m)
+                localFilesMoved(root: root, from: m.to, to: m.from, folder: folder)
+                showToast(left.isEmpty ? L("shell.undone") : L("links.move.not_restored", LocalBookMove.list(left)), tone: left.isEmpty ? .info : .warning)
+            } catch { showToast(describe(error), tone: .error) }
+        })
+    }
+
+    /// The explorer, the panes and the folder's styles follow the files, in
+    /// every window on the book.
+    private func localFilesMoved(root: URL, from: String, to: String, folder: Bool) {
+        for w in AppWindows.shared.all where w.explorer.source == .local(root: root) {
+            if from != to, let open = w.selectedEntry?.relativePath, open == from || open.hasPrefix(from + "/") { w.closePrimaryNoteForRemoval() }
+            w.explorer.rescanLocal(reveal: w === self ? to : nil)
+            w.pruneDeletedPanes()
         }
         // The folder's styles follow it (SPEC-CORES-TIPOS §7.4).
-        followFolderMove(from: from, to: to)
-        explorer.rescanLocal(reveal: to)
-        pruneDeletedPanes()
-        return true
-    }
-
-    /// Move a local note file (folders created); the explorer follows.
-    @discardableResult
-    func moveLocalFile(root: URL, from: String, to: String) -> Bool {
-        guard let src = try? LumiOpenURL.localNoteURL(from, in: root),
-              let dst = try? LumiOpenURL.localNoteURL(to, in: root) else {
-            showToast(L("links.move.invalid_path"), tone: .warning)
-            return false
-        }
-        let fm = FileManager.default
-        guard !fm.fileExists(atPath: dst.path) else {
-            showToast(L("links.move.exists", to), tone: .warning)
-            return false
-        }
-        if selectedEntry?.relativePath == from { closePrimaryNoteForRemoval() }
-        do {
-            try fm.createDirectory(at: dst.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try fm.moveItem(at: src, to: dst)
-        } catch {
-            showToast(describe(error), tone: .error)
-            return false
-        }
-        explorer.rescanLocal(reveal: to)
-        pruneDeletedPanes()
-        return true
+        if folder { followFolderMove(root: root, from: from, to: to) }
     }
 
     /// `note.move` on the executor: one changeset, undone by "Desfazer".

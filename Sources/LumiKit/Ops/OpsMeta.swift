@@ -222,6 +222,9 @@ extension Ops {
         return JSONText.goQuote(s)
     }
 
+    /// Plain, YAML reads it as a number, a date or a word of its own.
+    static func isTypedYAML(_ s: GS) -> Bool { reYAMLNum.matches(s) || isYAMLKeyword(s) || isoDate(s) }
+
     fileprivate static func isYAMLKeyword(_ s: GS) -> Bool {
         switch GoStr.toLower(s) {
         case "true", "false", "yes", "no", "on", "off", "null", "~", "y", "n": return true
