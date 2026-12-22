@@ -176,9 +176,11 @@ extension AppState {
         let store = remoteVaultsStore.replicaStore
         // Out of sight, and unsent all the same.
         let withheld = store?.withheldCount(account: key, vaultID: vaultID) ?? 0
-        return UnsentCount(notes: notes.count + withheld, ops: unsent.items(key, vault: vaultID), copies: store?.recovered(account: key, vaultID: vaultID) ?? [],
+        var n = UnsentCount(notes: notes.count + withheld, ops: unsent.items(key, vault: vaultID), copies: store?.recovered(account: key, vaultID: vaultID) ?? [],
                            others: NoteStateStore.shared.drafts(account: key, vault: vaultID).count + (store?.strangers(account: key, vaultID: vaultID).count ?? 0)
                                + heldViews(key, vaultID: vaultID).reduce(0) { $0 + $1.held.count })
+        n.withheld = withheld
+        return n
     }
 
     /// "Tirar da lista" (and a book deleted on the server): the row first,
@@ -222,18 +224,26 @@ extension AppState {
     }
 
     /// "Trocar servidor": texts of the current account would stay behind,
-    /// so they go (or are discarded) first.
-    func switchServer(_ bookID: String, to key: AccountKey) async {
+    /// so they go (or are discarded) first. What is withheld can do neither,
+    /// and a server that is gone never answers about it: with `anyway` it
+    /// stays on this device under the old account, and is back if the book
+    /// is. False: the person is asked first.
+    @discardableResult
+    func switchServer(_ bookID: String, to key: AccountKey, anyway: Bool = false) async -> Bool {
         if let book = books.book(bookID), let from = book.accountKey, let vault = book.vaultUUID {
             let withheld = remoteVaultsStore.replicaStore?.withheldCount(account: from, vaultID: vault) ?? 0
             if unsentTexts(from, vaultID: vault) > withheld {
                 showToast(L("sync.switch.unsent"), tone: .warning)
-                return
+                return true
             }
-            // Nobody can send or discard these: the server has to answer.
-            if withheld > 0 {
-                showToast(L("sync.switch.withheld", withheld), tone: .warning)
-                return
+            if withheld > 0, !anyway {
+                let prompt = SwitchPrompt(bookID: bookID, to: key, count: withheld)
+                // once the menu or the sheet it came from is off the screen
+                Task { @MainActor [weak self] in
+                    try? await Task.sleep(for: .milliseconds(400))
+                    self?.switchPrompt = prompt
+                }
+                return false
             }
         }
         await sync.switchServer(bookID, to: key)
@@ -244,5 +254,15 @@ extension AppState {
         for w in AppWindows.shared.all where w.openBook?.id == bookID {
             if let book = books.book(bookID) { await w.selectBook(book, markOpened: false, explore: false) }
         }
+        return true
     }
+}
+
+/// "Trocar servidor" of a book with edits the old server has not answered
+/// about.
+struct SwitchPrompt: Identifiable, Equatable {
+    let id = UUID()
+    let bookID: String
+    let to: AccountKey
+    let count: Int
 }

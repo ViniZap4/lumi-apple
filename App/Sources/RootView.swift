@@ -510,9 +510,10 @@ private struct OfflinePrompts: ViewModifier {
             } message: { prompt in
                 switch prompt.kind {
                 case .signOut, .signOutEverywhere:
-                    Text(L("account.sign_out.pending", prompt.pending.total, appState.accountDisplay(prompt.key)) + " " + prompt.pending.message)
+                    Text(L("account.sign_out.pending", prompt.pending.total, appState.accountDisplay(prompt.key)) + " " + prompt.pending.message
+                        + (prompt.pending.withheldMessage.map { " " + $0 } ?? ""))
                 case .remove:
-                    Text(L("account.remove.pending", prompt.pending.total))
+                    Text(L("account.remove.pending", prompt.pending.total) + (prompt.pending.withheldMessage.map { " " + $0 } ?? ""))
                 }
             }
             .sheet(item: Binding(get: { appState.linksPrompt }, set: { appState.linksPrompt = $0 })) { prompt in
@@ -559,6 +560,40 @@ private struct OfflinePrompts: ViewModifier {
                 Button(L("books.common.cancel"), role: .cancel) {}
             } message: { prompt in
                 Text(prompt.message)
+            }
+            .confirmationDialog(
+                L("account.withheld.title"),
+                isPresented: Binding(get: { appState.withheldPrompt != nil }, set: { if !$0 { appState.withheldPrompt = nil } }),
+                titleVisibility: .visible,
+                presenting: appState.withheldPrompt
+            ) { prompt in
+                let everywhere = prompt.kind == .signOutEverywhere
+                if prompt.canKeep {
+                    Button(L("account.sign_out.keep")) { Task { await appState.performSignOut(prompt.key, everywhere: everywhere) } }
+                }
+                Button(L("account.withheld.erase"), role: .destructive) {
+                    Task {
+                        if prompt.kind == .remove {
+                            await appState.performRemoveAccount(prompt.key, export: true, withoutUnread: prompt.withoutUnread, eraseWithheld: true)
+                        } else {
+                            await appState.performSignOut(prompt.key, everywhere: everywhere, texts: .export, withoutUnread: prompt.withoutUnread, eraseWithheld: true)
+                        }
+                    }
+                }
+                Button(L("account.withheld.wait"), role: .cancel) {}
+            } message: { prompt in
+                Text(L("account.withheld.message", prompt.count))
+            }
+            .confirmationDialog(
+                L("sync.switch.title"),
+                isPresented: Binding(get: { appState.switchPrompt != nil }, set: { if !$0 { appState.switchPrompt = nil } }),
+                titleVisibility: .visible,
+                presenting: appState.switchPrompt
+            ) { prompt in
+                Button(L("sync.switch.anyway")) { Task { await appState.switchServer(prompt.bookID, to: prompt.to, anyway: true) } }
+                Button(L("books.common.cancel"), role: .cancel) {}
+            } message: { prompt in
+                Text(L("sync.switch.withheld", prompt.count))
             }
     }
 

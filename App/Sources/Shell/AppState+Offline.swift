@@ -28,6 +28,18 @@ struct UnreadPrompt: Identifiable, Equatable {
     }
 }
 
+/// Leaving with an export while edits wait for the server's answer: they are
+/// never exported, so the person says what becomes of them.
+struct WithheldPrompt: Identifiable, Equatable {
+    let id = UUID()
+    let kind: AccountActionPrompt.Kind
+    let key: AccountKey
+    let count: Int
+    let withoutUnread: Bool
+    /// There is a session to end while everything stays.
+    let canKeep: Bool
+}
+
 /// Offline editing of server books: replica lifecycle (LGPD wipes),
 /// pending counts and the "needs a connection" guard for explorer
 /// actions. Storage lives in `ReplicaStore`; sessions in
@@ -198,12 +210,12 @@ extension AppState {
     /// The unsent texts before the account goes: kept, exported or erased.
     /// False: something could not be done, nothing was closed or erased,
     /// and the account stays.
-    private func leaveTexts(_ key: AccountKey, kind: AccountActionPrompt.Kind, texts: SignOutTexts, withoutUnread: Bool) -> Bool {
+    private func leaveTexts(_ key: AccountKey, kind: AccountActionPrompt.Kind, texts: SignOutTexts, withoutUnread: Bool, eraseWithheld: Bool) -> Bool {
         let d = departure(key)
         let how: Departure.Outcome
         switch texts {
         case .keep: how = d.keep()
-        case .export: how = d.export(reason: kind == .remove ? .accountRemoved : .sessionEnded, withoutUnread: withoutUnread) { try self.writeToDocuments($0) }
+        case .export: how = d.export(reason: kind == .remove ? .accountRemoved : .sessionEnded, withoutUnread: withoutUnread, eraseWithheld: eraseWithheld) { try self.writeToDocuments($0) }
         case .erase:
             d.erase()
             how = .gone
@@ -216,6 +228,12 @@ extension AppState {
             return true
         case let .stuck(n), let .ended(n, _): showToast(L("sync.purge.stuck", n) + stays, tone: .error)
         case let .notExported(why): showToast(L("sync.recovery.export_failed", why) + stays, tone: .error)
+        case let .withheld(n):
+            let prompt = WithheldPrompt(kind: kind, key: key, count: n, withoutUnread: withoutUnread, canKeep: accounts.state(key).isSignedIn)
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                self?.withheldPrompt = prompt
+            }
         case let .unread(notes):
             let prompt = UnreadPrompt(kind: kind, key: key, notes: notes, showsTitles: accounts.state(key).isSignedIn)
             // once the question before it is off the screen
@@ -258,6 +276,8 @@ extension AppState {
         let copies = unsent.copies(account: key, drafts: .shared, replicas: replicas ?? .shared)
         do {
             if !copies.notes.isEmpty { try writeToDocuments(copies.notes) }
+            let withheld = (replicas ?? .shared).withheldCount(account: key)
+            if withheld > 0 { showToast(L("account.withheld.message", withheld), tone: .warning) }
             if !copies.unread.isEmpty { showToast(L("sync.purge.unread", copies.unread.count), tone: .warning) }
         } catch {
             showToast(L("sync.recovery.export_failed", error.localizedDescription), tone: .error)
@@ -314,8 +334,8 @@ extension AppState {
     /// signing in again as the same account. Everything the server already
     /// has leaves, with titles, recents and read markers (LGPD).
     /// `everywhere`: the Terminal's session ends too ("neste Mac").
-    func performSignOut(_ key: AccountKey, everywhere: Bool = false, texts: SignOutTexts = .keep, withoutUnread: Bool = false) async {
-        guard leaveTexts(key, kind: everywhere ? .signOutEverywhere : .signOut, texts: texts, withoutUnread: withoutUnread) else { return }
+    func performSignOut(_ key: AccountKey, everywhere: Bool = false, texts: SignOutTexts = .keep, withoutUnread: Bool = false, eraseWithheld: Bool = false) async {
+        guard leaveTexts(key, kind: everywhere ? .signOutEverywhere : .signOut, texts: texts, withoutUnread: withoutUnread, eraseWithheld: eraseWithheld) else { return }
         // Its notes close first: the server may take a minute to answer.
         accountTraces(key)
         var told = true
@@ -332,7 +352,7 @@ extension AppState {
 
     /// Account removal wipes everything of the account on this device
     /// (LGPD); `export` first writes unsent texts to Documents.
-    func performRemoveAccount(_ key: AccountKey, export: Bool, withoutUnread: Bool = false) async {
+    func performRemoveAccount(_ key: AccountKey, export: Bool, withoutUnread: Bool = false, eraseWithheld: Bool = false) async {
         // as it is on disk now, not after an earlier failure
         accounts.reload(force: true)
         // The row could not leave the shared file: nothing is wiped, and
@@ -341,7 +361,7 @@ extension AppState {
             showToast(why + " " + L("account.remove.blocked", accountDisplay(key)), tone: .error)
             return
         }
-        guard leaveTexts(key, kind: .remove, texts: export ? .export : .erase, withoutUnread: withoutUnread) else { return }
+        guard leaveTexts(key, kind: .remove, texts: export ? .export : .erase, withoutUnread: withoutUnread, eraseWithheld: eraseWithheld) else { return }
         let ids = bookIDs(of: key), who = accountDisplay(key)
         inicioRecents.clear(account: key.description)
         forgetTraces(ids)

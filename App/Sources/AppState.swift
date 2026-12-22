@@ -556,6 +556,8 @@ final class AppState {
     /// export or discard.
     var recovery = RecoveryQueue()
     var unreadPrompt: UnreadPrompt?
+    var withheldPrompt: WithheldPrompt?
+    var switchPrompt: SwitchPrompt?
     /// The theme credits in Sobre are open.
     var showThemeCredits = false
     /// "Textos não enviados" over the panes (nil: closed).
@@ -711,7 +713,13 @@ final class AppState {
         // written in it is kept.
         let unseen = outcome.map { $0.waiting.union($0.closing) } ?? []
         if !unseen.isEmpty { refreshPendingReplicas() }
-        if let n = outcome?.closing.subtracting(stillOpen).count, n > 0 { showToast(L("sync.access.notes_waiting", n), tone: .warning) }
+        // Once, however many windows had it open: the last one knows of all.
+        let all = AppWindows.shared.all
+        if all.last === self, let closing = outcome?.closing, !closing.isEmpty {
+            let open = all.reduce(into: Set<String>()) { for store in $1.stores(of: bookID) { $0.formUnion(store.stillOpen) } }
+            let n = closing.subtracting(open).count
+            if n > 0 { (AppWindows.shared.front ?? self).showToast(L("sync.access.notes_waiting", n), tone: .warning) }
+        }
         // ...and are simply absent from Início's recents too
         if accessPass {
             let keeping = outcome?.foldersChanged == true ? outcome.flatMap { o in

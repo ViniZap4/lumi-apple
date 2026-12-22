@@ -2555,6 +2555,104 @@
           }
         }
       }
+    },
+    "account.withheld.erase" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export the rest, erase these"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar o resto e apagar essas"
+          }
+        }
+      }
+    },
+    "account.withheld.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld edit is of a note the server has not said yet whether you can open. It cannot be exported, and erasing the texts of this account from here deletes it for good."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld edits are of notes the server has not said yet whether you can open. They cannot be exported, and erasing the texts of this account from here deletes them for good."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld edição é de uma nota que o servidor ainda não disse se você pode abrir. Ela não pode ser exportada, e apagar daqui os textos desta conta apaga essa edição para sempre."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld edições são de notas que o servidor ainda não disse se você pode abrir. Elas não podem ser exportadas, e apagar daqui os textos desta conta apaga essas edições para sempre."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld edições são de notas que o servidor ainda não disse se você pode abrir. Elas não podem ser exportadas, e apagar daqui os textos desta conta apaga essas edições para sempre."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "account.withheld.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edits that cannot be exported yet"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edições que ainda não podem ser exportadas"
+          }
+        }
+      }
+    },
+    "account.withheld.wait" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wait"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esperar"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

@@ -99,6 +99,8 @@ public final class FolderMirrorHub {
         let dir = cacheDir, send = agreed.removeValue(forKey: bookID) ?? []
         Task { [weak self] in
             let result = await Self.runPass(dir: dir, bookID: bookID, target: target, agreed: send)
+            // Nothing says yet that they were sent.
+            if case .failure = result, !send.isEmpty { self?.agreed[bookID, default: []].formUnion(send) }
             let pause = await target.api.pause()
             self?.finished(bookID, result, server: target.serverURL, pause: pause)
         }
@@ -147,13 +149,8 @@ public final class FolderMirrorHub {
     nonisolated private static func runPass(dir: URL, bookID: String, target: Target, agreed: Set<String>) async -> Result<FolderMirrorStats, FolderMirrorError> {
         defer { target.release() }
         let cache = FolderMirrorCache.load(dir: dir, bookID: bookID, vaultID: target.vaultID, serverURL: target.serverURL)
-        var start = cache
-        // Never one that was hidden, whatever was asked.
-        for id in agreed {
-            if let l = start.left?[id], l.reason == .deleted || l.reason == .unknown { start.left?[id] = nil }
-        }
         let owed = try? Data(contentsOf: owedURL(dir, bookID))
-        let (out, result) = await FolderMirror.pass(root: target.root, api: target.api, cache: start, sendNew: target.sendNew, relist: owed != nil)
+        let (out, result) = await FolderMirror.pass(root: target.root, api: target.api, cache: cache, sendNew: target.sendNew, relist: owed != nil, agreed: agreed)
         // The cache as far as the pass got, even when it stopped.
         var saved = true
         if out != cache {

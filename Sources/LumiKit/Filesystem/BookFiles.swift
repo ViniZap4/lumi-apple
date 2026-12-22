@@ -14,6 +14,9 @@ struct BookFiles: Sendable {
 
     enum Moment { case swap, back }
 
+    /// How long a temporary name is left alone after it last changed.
+    var tempAge: TimeInterval = 600
+
     enum Problem: Error, Equatable {
         case missing
         /// A link is on the way, or in its place.
@@ -179,13 +182,31 @@ struct BookFiles: Sendable {
     private static let temps = Mutex<Set<String>>([])
 
     /// `.lumi-<name>.<8 hex>.tmp`, so that what is left behind says whose it
-    /// is. A name that does not fit is left out.
+    /// is.
     private static func takeTemp(_ name: String) -> String {
         let mark = String(UUID().uuidString.prefix(8)).lowercased()
-        let temp = ".lumi-" + (name.utf8.count > 200 ? "" : name + ".") + mark + ".tmp"
+        let temp = ".lumi-" + short(name) + "." + mark + ".tmp"
         temps.withLock { _ = $0.insert(temp) }
         return temp
     }
+
+    /// A name of up to 200 bytes, so that the temporary one fits on any disk.
+    static func short(_ name: String) -> String {
+        guard name.utf8.count > 200 else { return name }
+        let s = name as NSString
+        let ext = s.pathExtension.isEmpty || s.pathExtension.utf8.count > 20 ? "" : "." + s.pathExtension
+        var out = "", bytes = ext.utf8.count
+        for c in name {
+            let n = String(c).utf8.count
+            if bytes + n > 200 { break }
+            bytes += n
+            out.append(c)
+        }
+        return out + ext
+    }
+
+    /// The place a leftover of the file at `path` says.
+    static func shortPath(_ path: String) -> String { sibling(path, short((path as NSString).lastPathComponent)) }
 
     private static func dropTemp(_ temp: String) { temps.withLock { _ = $0.remove(temp) } }
 
@@ -199,8 +220,9 @@ struct BookFiles: Sendable {
     }
 
     /// A text that a write or a delete left under its temporary name, and
-    /// the place it was for.
-    struct Leftover: Equatable { var temp: String, place: String }
+    /// the place it was for. A young one may be in use on another device that
+    /// has the same folder: looked at, never touched.
+    struct Leftover: Equatable { var temp: String, place: String, isYoung: Bool }
 
     func leftovers() -> [Leftover] {
         var out: [Leftover] = []
@@ -213,7 +235,10 @@ struct BookFiles: Sendable {
                 if v?.isDirectory == true {
                     if !name.hasPrefix(".") { go(u, prefix + name + "/") }
                 } else if let place = Self.place(ofTemp: name) {
-                    out.append(Leftover(temp: prefix + name, place: prefix + place))
+                    var s = stat()
+                    guard lstat(u.path, &s) == 0 else { continue }
+                    let age = Date().timeIntervalSince1970 - Double(s.st_ctimespec.tv_sec)
+                    out.append(Leftover(temp: prefix + name, place: prefix + place, isYoung: age < tempAge))
                 }
             }
         }

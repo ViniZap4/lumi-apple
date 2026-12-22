@@ -67,7 +67,7 @@ public struct UnsentList: Equatable, Sendable {
     public init() {}
 
     public init(ops: [UnsentOp], copies: [RecoveredNote], notes: [ReplicaSummary], drafts: [(AccountKey, NoteStateStore.Draft)] = [], draftsOnDisk: Int = 0,
-                unread: [UnreadReplica] = [], signedIn: Set<AccountKey>, books: [Book]) {
+                unread: [UnreadReplica] = [], withheld: [AccountKey: Int] = [:], signedIn: Set<AccountKey>, books: [Book]) {
         func entry(_ item: UnsentEntry.Item, _ account: AccountKey, _ vault: UUID, _ path: String?) -> UnsentEntry {
             let b = books.first { $0.vaultID == vault.uuidString.lowercased() && $0.accountKey == account }
             return UnsentEntry(item: item, bookID: b?.id, bookName: b?.name, path: path)
@@ -82,8 +82,9 @@ public struct UnsentList: Equatable, Sendable {
             + drafts.map { entry(.draft($0.1, $0.0), $0.0, $0.1.vaultID, $0.1.state.path) }
         otherDrafts = max(0, draftsOnDisk - drafts.count)
         entries = all.filter { signedIn.contains($0.account) }
-        hidden = Dictionary(grouping: all.filter { !signedIn.contains($0.account) }, by: \.account)
-            .map { Hidden(account: $0.key, count: $0.value.count) }
+        var counts = withheld.filter { $0.value > 0 && !signedIn.contains($0.key) }
+        for e in all where !signedIn.contains(e.account) { counts[e.account, default: 0] += 1 }
+        hidden = counts.map { Hidden(account: $0.key, count: $0.value) }
             .sorted { $0.id < $1.id }
     }
 }

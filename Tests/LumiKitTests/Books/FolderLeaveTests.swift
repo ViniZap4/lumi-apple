@@ -169,11 +169,60 @@ struct FolderLeaveTests {
         await s.put("z", "z.md", "z\n")
         await s.answer("z", .transient("HTTP 500"))
         await #expect(throws: FolderMirrorError.self) { try await M.pass(root, s, box) }
-        #expect(box.cache.notes["s"]?.hash.isEmpty == false)
+        #expect(box.cache.replaced?["s"]?.hash.isEmpty == false)
         await s.answer("z", nil)
         await s.delete("s", reason: "hidden")
         #expect(try await M.pass(root, s, box).unsynced == ["s.md"])
         #expect(await s.imports.isEmpty)
+    }
+
+    @Test("M2: the id changed in one pass, and the note hidden in a later one, or its own id back")
+    func idChangedBefore() async throws {
+        for back in [false, true] {
+            let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+            let s = FakeMirrorServer(), box = M.Box()
+            await s.put("s", "s.md", "segredo\n")
+            try await M.pass(root, s, box)
+            writeFile(root, "s.md", Self.file("nova", "segredo"))
+            try await M.pass(root, s, box)
+            box.cache = try JSONDecoder().decode(FolderMirrorCache.self, from: JSONEncoder().encode(box.cache))
+            #expect(box.cache.notes["s"] == nil && box.cache.replaced?["s"] != nil)
+            if back {
+                writeFile(root, "s.md", Self.file("s", "segredo"))
+                await s.put("s", "s.md", "outro\n")
+                #expect(try await M.pass(root, s, box).written == 1)
+                #expect(box.cache.replaced == nil && M.read(root, "s.md") == Self.file("s", "outro"))
+            } else {
+                await s.delete("s", reason: "hidden")
+                #expect(try await M.pass(root, s, box).unsynced == ["s.md"])
+                #expect(box.cache.replaced == nil && box.cache.left?["s"] != nil)
+            }
+            #expect(await s.realImports.isEmpty)
+        }
+    }
+
+    @MainActor
+    @Test("agreed, and the server refuses the file: it is listed again; the text of a hidden note does not go with it")
+    func agreedRefused() async throws {
+        let root = makeTempDir("leave"), dir = makeTempDir("leave-cache")
+        defer { for u in [root, dir] { try? FileManager.default.removeItem(at: u) } }
+        let s = FakeMirrorServer()
+        for id in ["g", "k", "h"] { await s.put(id, id + ".md", "texto \(id)\n") }
+        let hub = FolderMirrorHub(cacheDir: dir) { _ in .init(root: root, api: s, vaultID: "v", serverURL: "https://s", sendNew: true) }
+        defer { hub.stopAll() }
+        hub.trigger("b"); await hub.idle()
+        await s.delete("h", reason: "hidden")
+        hub.trigger("b"); await hub.idle()
+        for id in ["g", "k"] { await s.forget(id) }
+        hub.trigger("b"); await hub.idle()
+        // Another note has the place now, and `k` has the hidden text.
+        await s.put("outra", "g.md", "outra\n")
+        writeFile(root, "k.md", Self.file("k", "texto h"))
+        hub.sendAgain("b", noteIDs: ["g", "k"]); await hub.idle()
+        let left = try #require(try hub.lastResult["b"]?.get().left)
+        #expect(left.contains(FolderLeft(path: "g.md", noteID: "g", reason: .unknown)))
+        #expect(left.contains(FolderLeft(path: "k.md", noteID: "h", reason: .hidden)))
+        #expect(await s.realImports.isEmpty)
     }
 
     @MainActor
@@ -233,7 +282,17 @@ struct FolderLeaveTests {
         writeFile(root, ".lumi-solta.md.0123abcd.tmp", "sem id\n")
         writeFile(root, ".lumi-outro.tmp", "de outro programa")
         await s.put("b", "b.md", "dois\n")
-        let st = try await M.pass(root, s, box)
+        // Another device may be writing them now.
+        func temps() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: root.path).filter { $0.hasPrefix(".") } }
+        #expect(try await M.pass(root, s, box).held.isEmpty)
+        #expect(try temps().count == 5)
+        await s.put("a", "a.md", "dois\n") // what was the server's then still is no one's text
+        #expect(try await M.pass(root, s, box).held.isEmpty)
+        #expect(try temps().count == 5)
+        let mirror = FolderMirror(root: root, api: s, cache: box.cache)
+        mirror.files.tempAge = 0
+        let st = try await mirror.run()
+        box.cache = mirror.cache
         #expect(st.held.sorted() == ["c (2).md", "solta.md"])
         #expect(M.read(root, "c.md") == Self.file("c", "um") && M.read(root, "c (2).md") == Self.file("c", "meu texto"))
         #expect(M.read(root, "solta.md") == "sem id\n" && M.read(root, "b.md") == Self.file("b", "dois"))
@@ -243,6 +302,18 @@ struct FolderLeaveTests {
         #expect(await s.imports.isEmpty)
         writeFile(root, "solta.md", "sem id, e continuei\n")
         #expect(try await M.pass(root, s, box).sent == 1)
+    }
+
+    @Test("a name too long for a temporary one is shortened, and the text comes back under that")
+    func longLeftover() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let long = String(repeating: "ã", count: 60) + String(repeating: "b", count: 120) + ".md", short = BookFiles.short(long)
+        #expect(long.utf8.count > 200 && short.utf8.count <= 200 && short.hasSuffix(".md") && BookFiles.short(short) == short && BookFiles.short("a.md") == "a.md")
+        writeFile(root, ".lumi-" + short + ".0123abcd.tmp", "meu texto\n")
+        let mirror = FolderMirror(root: root, api: FakeMirrorServer(), cache: M.Box().cache)
+        mirror.files.tempAge = 0
+        #expect(try await mirror.run().held == [short])
+        #expect(M.read(root, short) == "meu texto\n")
     }
 
     @Test("saved twice while the server's text was put in place: both texts stay, and the second is told")
@@ -356,6 +427,36 @@ struct FolderLeaveTests {
     func comments(header: String, same: Bool) {
         let c = RemoteNoteContent(id: "a", vaultID: UUID(), path: "a.md", body: "x\n", frontmatter: .object(["id": .string("a"), "cor": .string("azul")]))
         #expect(FolderMirror.sameHeader("---\nid: a\n" + header + "---\n\nx\n", c, rel: "a.md") == same)
+    }
+
+    @Test("files that stay changed are listed with the reason on every pass, until they are put right", arguments: [
+        ("n: 1.10\n", FolderMirrorCache.HeaderFault.number), ("n: 1.1 # meu\n", .comment), ("n: 2\n", .other),
+    ])
+    func differs(header: String, why: FolderMirrorCache.HeaderFault) async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        writeFile(root, "a.md", "---\nid: a\n" + header + "---\n\na\n")
+        let s = FakeMirrorServer(), box = M.Box()
+        await s.put("a", "a.md", "a\n", props: ["n": .number(1.1)])
+        for _ in 0..<2 { #expect(try await M.pass(root, s, box).differs == [FolderDiffers(path: "a.md", why: why)]) }
+        writeFile(root, "a.md", "---\nid: a\nn: 1.1\n---\n\na\n")
+        try await M.pass(root, s, box)
+        #expect(try await M.pass(root, s, box).differs.isEmpty)
+        #expect(box.cache.notes["a"]?.head?.isEmpty == false && box.cache.unsure == nil)
+    }
+
+    @Test("sent by the mirror: a header lumi would write another way is not the server's, so a change there loses no digit", arguments: [
+        ("n: 9007199254740993\n", false), ("n: [1, {a: 1.10}]\n", false), ("n: 1 # um\n", false), ("n: [1, {a: 1.1}]\n", true), ("cor: azul\n", true),
+    ])
+    func sentHeader(header: String, asServer: Bool) async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer(), box = M.Box(), mine = "---\nid: a\n" + header + "---\n\na\n"
+        writeFile(root, "a.md", mine)
+        let st = try await M.pass(root, s, box)
+        #expect(st.sent == 1 && st.differs.isEmpty == asServer)
+        #expect((box.cache.notes["a"]?.head?.isEmpty == false) == asServer)
+        await s.put("a", "a.md", "b\n", props: ["n": .number(9_007_199_254_740_992)])
+        try await M.pass(root, s, box)
+        #expect((M.read(root, "a.md") == mine) == !asServer)
     }
 
     @Test("first contact with other properties: told, and never overwritten")

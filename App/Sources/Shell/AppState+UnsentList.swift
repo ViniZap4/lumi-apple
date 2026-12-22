@@ -45,7 +45,7 @@ extension AppState {
         // before the copies: one that reads again becomes a copy
         let unread = knownAccounts().flatMap { store.unread(account: $0) }
         m.show(UnsentList(ops: unsent.items, copies: store.recovered(), notes: store.pending(), drafts: drafts(), draftsOnDisk: NoteStateStore.shared.draftCount(),
-                          unread: unread,
+                          unread: unread, withheld: Dictionary(uniqueKeysWithValues: knownAccounts().map { ($0, store.withheldCount(account: $0)) }),
                           signedIn: Set(accounts.accounts.map(\.key).filter { accounts.state($0).isSignedIn }), books: books.books))
     }
 

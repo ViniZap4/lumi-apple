@@ -203,7 +203,7 @@ struct ManageBooksSheet: View {
             editing = book.id
             renameFocused = true
         case .switchServer(let alt):
-            Task { await appState.switchServer(book.id, to: alt); rebuild() }
+            Task { if await appState.switchServer(book.id, to: alt) { rebuild() } else { dismiss() } }
         case .relink(let key, let vaultID):
             if let vid = UUID(uuidString: vaultID) {
                 _ = appState.books.relink(book.id, to: key, vaultID: vid)

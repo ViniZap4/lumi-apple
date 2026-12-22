@@ -213,7 +213,9 @@ struct LeavingTests {
     func withheldCounted() throws {
         #expect(try Self.function("unsentCounts(", in: "Shell/AppState+Leaving.swift").contains("withheldCount(account: key, vaultID: vaultID)"))
         #expect(try Self.function("switchServer(", in: "Shell/AppState+Leaving.swift").contains("withheldCount(account: from, vaultID: vault)"))
+        #expect(try Self.function("switchServer(", in: "Shell/AppState+Leaving.swift").contains("if withheld > 0, !anyway"), "asked, never refused")
         #expect(try Self.function("notesChanged(", in: "AppState.swift").contains("for store in stores(of: bookID)"))
+        #expect(try Self.function("notesChanged(", in: "AppState.swift").contains("if all.last === self"), "one notice for many windows")
         #expect(try Self.function("knownNotes(", in: "AppState.swift").contains("stores(of: bookID)"))
         #expect(try Self.function("stores(of", in: "AppState.swift").contains("foreignStores[bookID]"))
         #expect(try Self.function("foreignStore(", in: "Shell/AppState+CrossBook.swift").contains("hidesWaiting(in: s)"))

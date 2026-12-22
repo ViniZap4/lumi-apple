@@ -1491,6 +1491,194 @@
         }
       }
     },
+    "sync.mirror.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Send %lld file as a new note?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Send %lld files as new notes?"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Enviar %lld arquivo como nota nova?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Enviar %lld arquivos como notas novas?"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Enviar %lld arquivos como notas novas?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.differs_comment" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file has a comment in its properties, which the server does not keep. It stays as it is here, and changes made on the server do not reach it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files have comments in their properties, which the server does not keep. They stay as they are here, and changes made on the server do not reach them."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo tem um comentário nas propriedades, que o servidor não guarda. Ele fica como está aqui, e o que muda no servidor não chega nele."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos têm comentários nas propriedades, que o servidor não guarda. Eles ficam como estão aqui, e o que muda no servidor não chega neles."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos têm comentários nas propriedades, que o servidor não guarda. Eles ficam como estão aqui, e o que muda no servidor não chega neles."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.differs_number" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file has a number in its properties that lumi would write another way, such as 1.10 or a very long one. It stays as it is here, and changes made on the server do not reach it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files have numbers in their properties that lumi would write another way, such as 1.10 or very long ones. They stay as they are here, and changes made on the server do not reach them."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo tem nas propriedades um número que o lumi escreveria de outro jeito, como 1.10 ou um número muito longo. Ele fica como está aqui, e o que muda no servidor não chega nele."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos têm nas propriedades números que o lumi escreveria de outro jeito, como 1.10 ou números muito longos. Eles ficam como estão aqui, e o que muda no servidor não chega neles."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos têm nas propriedades números que o lumi escreveria de outro jeito, como 1.10 ou números muito longos. Eles ficam como estão aqui, e o que muda no servidor não chega neles."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.differs_other" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file has properties that are not the ones on the server. It stays as it is here, and changes made on the server do not reach it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files have properties that are not the ones on the server. They stay as they are here, and changes made on the server do not reach them."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo tem propriedades diferentes das que estão no servidor. Ele fica como está aqui, e o que muda no servidor não chega nele."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos têm propriedades diferentes das que estão no servidor. Eles ficam como estão aqui, e o que muda no servidor não chega neles."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos têm propriedades diferentes das que estão no servidor. Eles ficam como estão aqui, e o que muda no servidor não chega neles."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.mirror.dirty" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3223,6 +3411,40 @@
         }
       }
     },
+    "sync.switch.anyway" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch anyway"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar mesmo assim"
+          }
+        }
+      }
+    },
+    "sync.switch.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch server?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trocar de servidor?"
+          }
+        }
+      }
+    },
     "sync.switch.withheld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3232,13 +3454,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld note of this book has unsent edits, and the server has not said yet whether you can still open it. Switch after it answers."
+                  "value" : "%lld note of this book has unsent edits, and the current server has not said yet whether you can still open it. If you switch, they stay on this device under the current account, and come back if the book returns to this server and the note is still yours to open. To ask the server again first, use “Try now” in the book’s details."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld notes of this book have unsent edits, and the server has not said yet whether you can still open them. Switch after it answers."
+                  "value" : "%lld notes of this book have unsent edits, and the current server has not said yet whether you can still open them. If you switch, the edits stay on this device under the current account, and come back if the book returns to this server and the notes are still yours to open. To ask the server again first, use “Try now” in the book’s details."
                 }
               }
             }
@@ -3250,19 +3472,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nota deste livro tem edições não enviadas, e o servidor ainda não disse se você pode abrir. Troque depois que ele responder."
+                  "value" : "%lld nota deste livro tem edições não enviadas, e o servidor atual ainda não disse se você pode abrir. Se você trocar, as edições ficam neste aparelho, na conta atual, e voltam se o livro voltar para este servidor e você ainda puder abrir a nota. Para perguntar de novo antes, use “Tentar agora” nos detalhes do livro."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor ainda não disse se você pode abrir. Troque depois que ele responder."
+                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor atual ainda não disse se você pode abrir. Se você trocar, as edições ficam neste aparelho, na conta atual, e voltam se o livro voltar para este servidor e você ainda puder abrir as notas. Para perguntar de novo antes, use “Tentar agora” nos detalhes do livro."
                 }
               },
               "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor ainda não disse se você pode abrir. Troque depois que ele responder."
+                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor atual ainda não disse se você pode abrir. Se você trocar, as edições ficam neste aparelho, na conta atual, e voltam se o livro voltar para este servidor e você ainda puder abrir as notas. Para perguntar de novo antes, use “Tentar agora” nos detalhes do livro."
                 }
               }
             }

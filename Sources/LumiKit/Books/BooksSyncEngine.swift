@@ -23,6 +23,8 @@ public final class BooksSyncEngine {
     /// Files in a book's folder whose note left, by book. Shown on this
     /// device and nowhere else: no log and no server gets a path.
     public var folderLeft: [String: [FolderLeft]] = [:]
+    /// Files in a book's folder with properties that are not the server's.
+    public var folderDiffers: [String: [FolderDiffers]] = [:]
     /// Books whose folder waits because the server asked for time.
     public var folderPauses: [String: Date] = [:]
     /// Federation notices not yet acknowledged by the user.
@@ -162,6 +164,7 @@ public final class BooksSyncEngine {
         setCursor(bookID, 0)
         oweNothing(bookID)
         (folderLeft[bookID], folderPauses[bookID]) = (nil, nil)
+        folderDiffers[bookID] = nil
         catchUp[bookID] = nil
         revoked.remove(bookID)
         remote[bookID] = nil
@@ -175,6 +178,7 @@ public final class BooksSyncEngine {
         remote[bookID] = nil
         oweNothing(bookID)
         (folderLeft[bookID], folderPauses[bookID]) = (nil, nil)
+        folderDiffers[bookID] = nil
         setCursor(bookID, nil)
     }
 

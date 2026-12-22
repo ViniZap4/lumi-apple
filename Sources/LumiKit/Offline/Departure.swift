@@ -21,6 +21,9 @@ public struct UnsentCount: Equatable, Sendable {
     /// drafts, lines never saved, notes that cannot be read.
     public var waiting = 0
     public var total: Int { going + waiting }
+    /// Of those that go: edits of notes the server has not said yet whether
+    /// the person can see. They are never exported.
+    public var withheld = 0
 
     public init(going: Int = 0, waiting: Int = 0) { (self.going, self.waiting) = (going, waiting) }
 
@@ -29,6 +32,9 @@ public struct UnsentCount: Equatable, Sendable {
         going = notes + go
         waiting = ops.count + copies.count - go + others
     }
+
+    /// What erasing does to those that cannot be exported.
+    public var withheldMessage: String? { withheld > 0 ? L("account.withheld.message", withheld) : nil }
 
     /// What becomes of them when they stay.
     public var message: String {
@@ -52,6 +58,9 @@ public struct Departure {
         case ended(open: Int, lost: Int)
         /// These cannot be read: go on without them?
         case unread([UnreadReplica])
+        /// So many are of notes the server has not said yet whether the
+        /// person can see: not in the export. Erase them all the same?
+        case withheld(Int)
         case notExported(String)
     }
 
@@ -118,12 +127,15 @@ public struct Departure {
 
     /// Every text is written by `write`, then all of the account leaves.
     /// Notes that cannot be read are asked about first; `withoutUnread`:
-    /// they stay on this device.
-    public func export(reason: RecoveredNote.Reason, withoutUnread: Bool = false, write: ([RecoveredNote]) throws -> Void) -> Outcome {
+    /// they stay on this device. Texts that may not be exported are asked
+    /// about too, and go only with `eraseWithheld`.
+    public func export(reason: RecoveredNote.Reason, withoutUnread: Bool = false, eraseWithheld: Bool = false, write: ([RecoveredNote]) throws -> Void) -> Outcome {
         let stuck = saveLive()
         guard stuck == 0 else { return .stuck(stuck) }
         let c = unsent.copies(account: account, reason: reason, drafts: drafts, replicas: replicas, materialize: materialize)
         if !c.unread.isEmpty, !withoutUnread { return .unread(c.unread) }
+        let withheld = replicas.withheldCount(account: account)
+        if withheld > 0, !eraseWithheld { return .withheld(withheld) }
         let held = views.flatMap { v in v.unsentScope.map { s in v.held.map { RecoveredNote($0, account: s.account, vaultID: s.vault, reason: reason) } } ?? [] }
         let notes = c.notes + held
         if !notes.isEmpty {

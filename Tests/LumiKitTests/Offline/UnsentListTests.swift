@@ -69,6 +69,12 @@ struct UnsentListTests {
         #expect(!local.isEmpty && local.otherDrafts == 1 && store.draftCount() == 3)
     }
 
+    @Test("withheld edits of an account that is not signed in are counted, with no row")
+    func withheldHidden() {
+        let l = UnsentList(ops: [], copies: [], notes: [], withheld: [ana: 1, bia: 2], signedIn: [ana], books: [])
+        #expect(l.entries.isEmpty && l.hidden.map(\.account) == [bia] && l.hidden.map(\.count) == [2] && !l.isEmpty)
+    }
+
     @Test("the same note offline in two accounts makes two rows")
     func rowIDs() {
         let notes = [ana, bia].map { a in

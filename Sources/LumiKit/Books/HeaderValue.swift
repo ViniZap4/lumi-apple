@@ -124,6 +124,17 @@ indirect enum HeaderValue {
         return v.isNum ? HeaderValue.number(s) : HeaderValue.text(s, plain: true)
     }
 
+    /// Whether lumi would write every number in it the same way: one that it
+    /// would not loses digits when the server's header comes back.
+    var keepsNumbers: Bool {
+        switch self {
+        case .number(let s): return Double(s).map { LinkServerText.number($0) == s } ?? false
+        case .list(let a): return a.allSatisfy(\.keepsNumbers)
+        case .map(let m): return m.values.allSatisfy(\.keepsNumbers)
+        case .null, .bool, .text: return true
+        }
+    }
+
     // MARK: Comparing
 
     /// Whether it is what the server sent.

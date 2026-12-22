@@ -268,16 +268,16 @@ public final class RemoteVaultsStore {
     /// The whole list, read again: a row that the pages leave out stays
     /// until the server says it is gone.
     private func everyNote(_ vaultID: UUID) async throws(LumiAPIError) -> [RemoteNote] {
-        let rows = knownRows(vaultID)
+        let rows = knownRows(vaultID), account = replicaAccount
         let r = try await CatchUp.everyNote(client: client, vaultID: vaultID, pageSize: notesPageSize, known: Set(rows.map(\.id)))
-        giveBackListed(r.notes, vaultID)
+        if let account, account == replicaAccount { giveBackListed(r.notes, vaultID, account) }
         return r.notes + rows.filter { r.unsure.contains($0.id) }
     }
 
     /// The server lists these: what was withheld for any of them is theirs
     /// again, whether or not somebody was still waiting for the answer.
-    private func giveBackListed(_ listed: [RemoteNote], _ vaultID: UUID) {
-        guard let store = replicaStore, let account = replicaAccount else { return }
+    private func giveBackListed(_ listed: [RemoteNote], _ vaultID: UUID, _ account: AccountKey) {
+        guard let store = replicaStore else { return }
         let waiting = waitingNotes?(vaultID) ?? []
         let ids = store.withheld(account: account, vaultID: vaultID, among: listed.map(\.id)).subtracting(waiting)
         let returned = ids.filter { store.giveBack(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) }

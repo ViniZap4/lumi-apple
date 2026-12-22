@@ -94,6 +94,43 @@ struct DepartureTests {
         #expect(Departure.rescue([c], reason: .accessRevoked, offer: false) { _ in Issue.record("T24") } == UnsentLeaving(dropped: 1) && c.held.isEmpty)
     }
 
+    @Test("B1: exporting with a withheld edit asks first: nothing is written, closed or erased; it goes only when that is said")
+    func withheld() throws {
+        let c = try filled()
+        try replicas.save(ReplicaMeta(key: key("salarios"), title: "Segredo", dirty: true), state: Data([1]))
+        replicas.withhold(account: ana, vaultID: vault, noteIDs: ["salarios"])
+        func files() -> [String] { ((try? FileManager.default.subpathsOfDirectory(atPath: replicas.root.path)) ?? []).filter { $0.contains("withheld") }.sorted() }
+        let before = files(), was = here(c)
+        #expect(!before.isEmpty && replicas.withheldCount(account: ana) == 1)
+        var closed = 0, wrote: [String] = []
+        let d = departure(c, letGo: { closed += 1 })
+        for reason in [RecoveredNote.Reason.sessionEnded, .accountRemoved] {
+            #expect(d.export(reason: reason, write: { _ in Issue.record("asked first") }) == .withheld(1))
+            #expect(closed == 0 && here(c) == was && files() == before && replicas.exists(key("sent")))
+        }
+        // Signing out and keeping everything keeps it too.
+        #expect(d.keep() == .gone && files() == before)
+        #expect(d.export(reason: .sessionEnded, eraseWithheld: true, write: { wrote = $0.map(\.text) }) == .gone)
+        #expect(Set(wrote) == ["fila", "rascunho", "nota", "cópia"] && wrote.count == 4)
+        #expect(files().isEmpty && replicas.withheldCount(account: ana) == 0)
+    }
+
+    @Test("B1: what erasing does to withheld edits is said before Remove and before the sign-out that erases, in both languages")
+    func withheldSaid() throws {
+        #expect(UnsentCount(going: 3).withheldMessage == nil)
+        var n = UnsentCount(going: 3)
+        n.withheld = 2
+        for lang in [ResolvedLanguage.ptBR, .en] {
+            L10n.$override.withValue(lang) {
+                let said = n.withheldMessage ?? ""
+                #expect(said.contains("2 ") && said.contains(lang == .en ? "for good" : "para sempre"))
+            }
+        }
+        let root = try BookSettingsFileTests.appSource("RootView.swift")
+        #expect(root.components(separatedBy: "prompt.pending.withheldMessage").count == 3)
+        #expect(try LeavingTests.function("leaveTexts(", in: "Shell/AppState+Offline.swift").contains("case let .withheld(n)"))
+    }
+
     @Test("F3: an unreadable note is asked about before anything moves; going on without it exports the rest and keeps it")
     func unread() throws {
         let c = try filled(), v = FakeView(ana, vault, ["linha"])

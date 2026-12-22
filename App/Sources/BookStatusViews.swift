@@ -101,6 +101,32 @@ struct SyncStatusIndicator: View {
     }
 }
 
+/// Why some files are listed, and their paths: on this screen only.
+struct FolderPaths: View {
+    let text: String
+    let paths: [String]
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Text(text)
+            .font(.system(.caption, design: .monospaced)).foregroundStyle(theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(paths, id: \.self) { path in
+                    Text(path)
+                        .font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.textDim)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(path)
+                        .accessibilityLabel(Text(path))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: min(120, CGFloat(paths.count) * 16))
+    }
+}
+
 /// Files in the book's folder whose note left, by reason, with their paths:
 /// on this screen only. What may go up again has its button.
 struct FolderLeftList: View {
@@ -108,6 +134,8 @@ struct FolderLeftList: View {
     let files: [FolderLeft]
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
+    /// Nobody knows why these left: sending them is asked once more.
+    @State private var asking = false
 
     private static let order: [FolderMirrorCache.Left.Reason] = [.deleted, .unknown, .hidden, .rekeyed]
 
@@ -121,27 +149,23 @@ struct FolderLeftList: View {
     @ViewBuilder
     private func section(_ reason: FolderMirrorCache.Left.Reason, _ some: [FolderLeft]) -> some View {
         Divider()
-        Text(Self.text(reason, some.count))
-            .font(.system(.caption, design: .monospaced)).foregroundStyle(theme.text)
-            .fixedSize(horizontal: false, vertical: true)
-        ScrollView {
-            LazyVStack(alignment: .leading, spacing: 2) {
-                ForEach(some) { file in
-                    Text(file.path)
-                        .font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.textDim)
-                        .lineLimit(1).truncationMode(.middle)
-                        .help(file.path)
-                        .accessibilityLabel(Text(file.path))
+        FolderPaths(text: Self.text(reason, some.count), paths: some.map(\.path))
+        if some.contains(where: \.maySend) {
+            HStack(spacing: 8) {
+                if reason == .unknown, asking {
+                    Text(L("sync.mirror.confirm", some.count)).foregroundStyle(theme.toneText("warning"))
+                        .fixedSize(horizontal: false, vertical: true)
+                    Button(L("sync.mirror.send")) { asking = false; appState.sendLeft(bookID, reason) }
+                    Button(L("books.common.cancel")) { asking = false }
+                } else {
+                    Button(L("sync.mirror.send")) { if reason == .unknown { asking = true } else { appState.sendLeft(bookID, reason) } }
                 }
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .frame(height: min(120, CGFloat(some.count) * 16))
-        if some.contains(where: \.maySend) {
-            Button(L("sync.mirror.send")) { appState.sendLeft(bookID, reason) }
-                .buttonStyle(.bordered)
-                .controlSize(.small)
-                .font(.system(.caption, design: .monospaced))
+            .buttonStyle(.bordered)
+            .controlSize(.small)
+            .font(.system(.caption, design: .monospaced))
+            // Another list is another question.
+            .onChange(of: some) { asking = false }
         }
     }
 
@@ -212,6 +236,15 @@ struct BookDetailsPanel: View {
             if let files = appState.sync.folderLeft[book.id], !files.isEmpty {
                 FolderLeftList(bookID: book.id, files: files)
             }
+            if let files = appState.sync.folderDiffers[book.id], !files.isEmpty {
+                ForEach(FolderMirrorCache.HeaderFault.allCases, id: \.self) { why in
+                    let some = files.filter { $0.why == why }.map(\.path)
+                    if !some.isEmpty {
+                        Divider()
+                        FolderPaths(text: Self.text(why, some.count), paths: some)
+                    }
+                }
+            }
 
             Divider()
             actions(status)
@@ -219,6 +252,14 @@ struct BookDetailsPanel: View {
         .padding(14)
         .frame(minWidth: 340, alignment: .leading)
         .background(theme.background)
+    }
+
+    private static func text(_ why: FolderMirrorCache.HeaderFault, _ n: Int) -> String {
+        switch why {
+        case .comment: L("sync.mirror.differs_comment", n)
+        case .number: L("sync.mirror.differs_number", n)
+        case .other: L("sync.mirror.differs_other", n)
+        }
     }
 
     @ViewBuilder

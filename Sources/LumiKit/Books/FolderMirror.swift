@@ -123,6 +123,20 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
         /// sha256 of the header, `updated_at` aside, when the server's says
         /// the same; "" when it does not. nil: from before it was kept.
         public var head: String?
+        /// Why the header is not the server's, when that is known.
+        public var why: HeaderFault?
+        /// sha256 of the header when that was found: another one is asked
+        /// about.
+        public var seen: String?
+    }
+
+    /// What keeps a file's properties from being the server's.
+    public enum HeaderFault: String, Codable, Sendable, CaseIterable {
+        /// A comment: no server has it.
+        case comment
+        /// A number that lumi would write another way.
+        case number
+        case other
     }
 
     /// A note that left, and what is needed not to send it back: its text is
@@ -182,9 +196,15 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
     /// Notes that left, by id, until the server lists them again: another
     /// note at the path, or the file being gone, changes nothing.
     public var left: [String: Left]?
+    /// Records of notes whose file has another id now: kept until the note
+    /// has a file again or leaves, since its text is known only by them.
+    public var replaced: [String: Entry]?
+    /// Leftovers under a temporary name whose text the server has, by path →
+    /// sha256: they go once they are old enough.
+    public var spent: [String: String]?
 
     enum CodingKeys: String, CodingKey {
-        case vaultID = "vault_id", serverURL = "server_url", cursor, lastSyncedAt = "last_synced_at", notes, stuck, held, undeleted, unsure, refusals, left
+        case vaultID = "vault_id", serverURL = "server_url", cursor, lastSyncedAt = "last_synced_at", notes, stuck, held, undeleted, unsure, refusals, left, replaced, spent
     }
 
     public init(vaultID: String, serverURL: String) {
@@ -209,6 +229,8 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
         if disk.vaultID != vaultID || disk.serverURL != serverURL {
             fresh.notes = disk.notes
             fresh.left = disk.left
+            fresh.replaced = disk.replaced
+            fresh.spent = disk.spent
             return fresh
         }
         return disk
@@ -247,6 +269,15 @@ public struct FolderLeft: Sendable, Hashable, Identifiable {
     public var maySend: Bool { reason == .deleted || reason == .unknown }
 }
 
+/// A file whose note is the server's but for its properties: the server's
+/// changes do not reach it. For this device's screen, as `FolderLeft`.
+public struct FolderDiffers: Sendable, Hashable, Identifiable {
+    public var path: String
+    public var why: FolderMirrorCache.HeaderFault
+    public init(path: String, why: FolderMirrorCache.HeaderFault) { (self.path, self.why) = (path, why) }
+    public var id: String { path }
+}
+
 /// One pass summary.
 public struct FolderMirrorStats: Sendable, Equatable {
     public var written = 0
@@ -265,6 +296,8 @@ public struct FolderMirrorStats: Sendable, Equatable {
     public var held: [String] = []
     /// Files here of notes that left.
     public var left: [FolderLeft] = []
+    /// Files with properties that are not the server's.
+    public var differs: [FolderDiffers] = []
 
     public init() {}
 
@@ -311,32 +344,31 @@ public final class FolderMirror {
     /// The folder rules changed: what is visible may differ with no entry in
     /// `/changes` about it.
     private let relist: Bool
+    /// Notes that left and the person said to send again.
+    private let agreed: Set<String>
 
     /// note id → book-relative path.
     private var index: [String: String]?
-    /// Records that `buildIndex` let go in this pass, because the file at the
-    /// place says another id now: when the note leaves, its text is still
-    /// known by them.
-    private var replaced: [String: FolderMirrorCache.Entry] = [:]
     /// What an earlier pass left under temporary names, and what lost its
     /// place in this one.
     private var leftovers: [BookFiles.Leftover] = []
     private var kept: [String] = []
 
-    public init(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache, sendNew: Bool = true, relist: Bool = false) {
+    public init(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache, sendNew: Bool = true, relist: Bool = false, agreed: Set<String> = []) {
         self.root = root.standardizedFileURL
         self.files = BookFiles(root: self.root)
         self.api = api
         self.cache = cache
         self.sendNew = sendNew
         self.relist = relist
+        self.agreed = agreed
     }
 
     /// One pass off the caller's actor. Returns the cache as far as it got
     /// (always save it) and the outcome.
     public static func pass(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache,
-                            sendNew: Bool = true, relist: Bool = false) async -> (FolderMirrorCache, Result<FolderMirrorStats, FolderMirrorError>) {
-        let m = FolderMirror(root: root, api: api, cache: cache, sendNew: sendNew, relist: relist)
+                            sendNew: Bool = true, relist: Bool = false, agreed: Set<String> = []) async -> (FolderMirrorCache, Result<FolderMirrorStats, FolderMirrorError>) {
+        let m = FolderMirror(root: root, api: api, cache: cache, sendNew: sendNew, relist: relist, agreed: agreed)
         do {
             let stats = try await m.run()
             return (m.cache, .success(stats))
@@ -347,32 +379,41 @@ public final class FolderMirror {
 
     public func run() async throws(FolderMirrorError) -> FolderMirrorStats {
         var st = FolderMirrorStats()
-        var done = false
-        // The next pass builds its index again: it needs them too.
-        defer { if !done { for (id, e) in replaced where cache.notes[id] == nil && cache.left?[id] == nil { cache.notes[id] = e } } }
         settleOldRecords()
         dropLeftovers()
         try await catchUp(&st)
         placeLeftovers()
         st.held += kept
         if sendNew { try await sendNewFiles(&st) } else { reportLeft(&st) }
+        listDiffers(&st)
         cache.lastSyncedAt = Date()
-        done = true
         return st
     }
 
     // MARK: Texts under a temporary name
 
-    /// Before anything changes the records: what the server has goes.
+    /// Before anything changes the records: what the server has goes, or is
+    /// written down as such while it is too young to touch.
     private func dropLeftovers() {
-        leftovers = files.leftovers().filter { l in
-            guard let data = try? files.read(l.temp, hidden: true) else { return false }
-            guard let text = String(data: data, encoding: .utf8) else { return true }
-            let hash = Self.bodyHash(Self.body(of: text, rel: l.place)), head = Self.headHash(text, rel: l.place)
-            guard cache.notes.values.contains(where: { $0.path == l.place && $0.hash == hash && $0.head == head }) else { return true }
-            files.discard(l)
-            return false
+        let before = cache.spent ?? [:]
+        cache.spent = nil
+        for l in files.leftovers() {
+            guard let data = try? files.read(l.temp, hidden: true) else { continue }
+            if before[l.temp] == Self.sha256Hex(data) || isRecorded(data, l) { spend(l, data) } else { leftovers.append(l) }
         }
+    }
+
+    private func isRecorded(_ data: Data, _ l: BookFiles.Leftover) -> Bool {
+        guard let text = String(data: data, encoding: .utf8) else { return false }
+        let hash = Self.bodyHash(Self.body(of: text, rel: l.place)), head = Self.headHash(text, rel: l.place)
+        return cache.notes.values.contains { $0.hash == hash && $0.head == head && BookFiles.shortPath($0.path) == l.place }
+    }
+
+    private func spend(_ l: BookFiles.Leftover, _ data: Data) {
+        guard l.isYoung else { return files.discard(l) }
+        var spent = cache.spent ?? [:]
+        spent[l.temp] = Self.sha256Hex(data)
+        cache.spent = spent
     }
 
     /// The rest, with the folder as the server has it: the start of what is
@@ -380,9 +421,10 @@ public final class FolderMirror {
     private func placeLeftovers() {
         for l in leftovers {
             guard let data = try? files.read(l.temp, hidden: true) else { continue }
-            if let now = try? files.read(l.place), now.starts(with: data) {
-                files.discard(l)
-            } else if let path = files.restore(l) {
+            let at = cache.notes.values.first { BookFiles.shortPath($0.path) == l.place }?.path ?? l.place
+            if let now = read(at), now.starts(with: data) {
+                spend(l, data)
+            } else if !l.isYoung, let path = files.restore(l) {
                 keep(path)
             }
         }
@@ -430,7 +472,7 @@ public final class FolderMirror {
                 for n in notes { try await apply(n, &st) }
                 // The list is read in pages, and a live note can fall
                 // between two of them: its absence alone says nothing.
-                let known = Set(cache.notes.keys).union((cache.stuck ?? [:]).keys)
+                let known = Set(cache.notes.keys).union((cache.stuck ?? [:]).keys).union((cache.replaced ?? [:]).keys)
                 try await ask(known.subtracting(live), &st)
                 cache.cursor = head
                 continue
@@ -457,12 +499,13 @@ public final class FolderMirror {
         if relist, resyncs == 0 {
             let notes = try await api.allNotes()
             for n in notes where cache.notes[n.id] == nil { try await apply(n, &st) }
-            let known = Set(cache.notes.keys).union((cache.stuck ?? [:]).keys).union(cache.unsure ?? [])
+            let known = Set(cache.notes.keys).union((cache.stuck ?? [:]).keys).union((cache.replaced ?? [:]).keys).union(cache.unsure ?? [])
             try await ask(known.subtracting(notes.map(\.id)), &st)
         } else if resyncs == 0, let unsure = cache.unsure {
             try await ask(unsure, &st)
         }
         if cache.left?.isEmpty == true { cache.left = nil }
+        if cache.replaced?.isEmpty == true { cache.replaced = nil }
         if cache.refusals?.isEmpty == true { cache.refusals = nil }
         if cache.stuck?.isEmpty == true { cache.stuck = nil }
         if cache.unsure?.isEmpty == true { cache.unsure = nil }
@@ -543,7 +586,7 @@ public final class FolderMirror {
             guard try write(text, to: dest, over: nil) else { st.dirty.append(dest); return }
             st.written += 1
             index?[rn.id] = dest
-            record(rn.id, dest, text, asServer: true)
+            record(rn.id, dest, text)
             return
         }
         // Saved while the server answered: the person's.
@@ -557,7 +600,7 @@ public final class FolderMirror {
             if !sameBody || !sameHead { st.dirty.append(lr) }
             // Same text with no record: adopt it, as clean when the
             // properties are the same too.
-            if sameBody { record(rn.id, lr, local, asServer: sameHead) }
+            if sameBody { record(rn.id, lr, local, why: Self.headerFault(local, c, rel: lr)) }
             return
         }
         if lr != dest {
@@ -574,7 +617,7 @@ public final class FolderMirror {
             guard try write(text, to: dest, over: was) else { st.dirty.append(dest); return }
             st.written += 1
         }
-        record(rn.id, dest, text, asServer: true)
+        record(rn.id, dest, text)
     }
 
     /// Deleted on the server: a clean file goes too. The mark stays either
@@ -614,7 +657,7 @@ public final class FolderMirror {
         // Its file has another id now, and maybe another text: only the text
         // that was the note's is known to be.
         let isHere = index?[id] != nil || cache.notes[id] != nil
-        let e = cache.notes[id] ?? replaced[id], path = index?[id] ?? e?.path
+        let e = cache.notes[id] ?? cache.replaced?[id], path = index?[id] ?? e?.path
         var l = cache.left?[id] ?? .init(path: "", reason: reason, since: Date())
         // "Deleted" is what may be sent when asked: it never replaces more.
         if reason != .deleted || l.reason == .unknown { l.reason = reason }
@@ -625,6 +668,7 @@ public final class FolderMirror {
         var all = cache.left ?? [:]
         all[id] = l
         cache.left = all
+        cache.replaced?[id] = nil
         cache.stuck?[id] = nil
         cache.unsure?.remove(id)
         cache.refusals?[id] = nil
@@ -660,7 +704,7 @@ public final class FolderMirror {
         index?[old] = nil
         guard let rel else { return }
         index?[new] = rel
-        cache.notes[new] = .init(path: rel, hash: e?.hash ?? "", head: e?.head ?? "")
+        cache.notes[new] = .init(path: rel, hash: e?.hash ?? "", head: e?.head ?? "", why: e?.why)
         guard !Self.isCanvas(rel), let data = read(rel), let text = String(data: data, encoding: .utf8) else { return }
         let parts = NoteHeader.split(text), asServer = e?.head == Self.headHash(text, rel: rel)
         var h = parts.header
@@ -728,7 +772,13 @@ public final class FolderMirror {
         let present = Dictionary(manifest.entries.map { ($0.path, $0.sha256) }, uniquingKeysWith: { a, _ in a })
         for (p, sha) in held where present[p] != sha { held[p] = nil }
         var found: [(entry: LinkEntry, text: String, hash: String)] = []
-        var leavers = Leavers(cache.left ?? [:])
+        // Never one that was hidden, whatever was asked.
+        let said = (cache.left ?? [:]).filter { id, l in agreed.contains(id) && (l.reason == .deleted || l.reason == .unknown) }
+        var leavers = Leavers((cache.left ?? [:]).filter { said[$0.key] == nil })
+        let asked = Leavers(said)
+        // Files the person said to send, by path → the note that left. The
+        // mark stays until none of them is refused.
+        var going: [String: String] = [:]
         for e in manifest.entries where e.isNote && e.state == .pending {
             if knownPaths.contains(e.path) || cache.notes[e.noteID] != nil || stuckIDs.contains(e.noteID) { continue }
             guard let text = read(e.path).flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
@@ -743,11 +793,14 @@ public final class FolderMirror {
                 continue
             }
             if cache.notes[id] != nil || stuckIDs.contains(id) { continue }
+            if let owner = asked.owner(id: id, named: named, path: e.path) ?? asked.copied(hash) { going[e.path] = owner }
             found.append((e, text, hash))
         }
         var candidates: [(entry: LinkEntry, note: LinkImportNote)] = []
         for (e, text, hash) in found {
-            if let owner = leavers.copied(hash) { report(e.path, owner, &st); continue }
+            // The text of another one that left stays, whoever else had it.
+            if let owner = leavers.copied(hash) { going[e.path] = nil; report(e.path, owner, &st); continue }
+            if going[e.path] != nil { held[e.path] = nil }
             if held[e.path] != nil { continue }
             let key = "mirror-" + String(Self.sha256Hex(Data((cache.vaultID + "\n" + e.path + "\n" + e.sha256).utf8)).prefix(40))
             candidates.append((e, LinkImportNote(key: key, path: e.path, content: text, mtime: e.mtime)))
@@ -780,7 +833,7 @@ public final class FolderMirror {
                         guard case .refused = error else { throw error }
                         there = nil
                     }
-                    record(id, c.entry.path, c.note.content, asServer: there.map { Self.sameHeader(c.note.content, $0, rel: c.entry.path) } ?? false)
+                    record(id, c.entry.path, c.note.content, why: there.map { Self.headerFault(c.note.content, $0, rel: c.entry.path) } ?? .other)
                     st.adopted += 1
                 } else {
                     held[c.entry.path] = c.entry.sha256
@@ -809,10 +862,18 @@ public final class FolderMirror {
                 }
                 let id = r.noteID.isEmpty ? c.entry.noteID : r.noteID
                 index?[id] = c.entry.path
-                record(id, c.entry.path, c.note.content, asServer: true)
+                // The server has the values, but maybe not as they are written.
+                record(id, c.entry.path, c.note.content, why: Self.unwritable(c.note.content, rel: c.entry.path))
                 st.sent += 1
             }
         }
+        var refused = Set<String>()
+        for (path, owner) in going where held[path] != nil {
+            refused.insert(owner)
+            report(path, owner, &st)
+        }
+        for owner in Set(going.values).subtracting(refused) { cache.left?[owner] = nil }
+        if cache.left?.isEmpty == true { cache.left = nil }
     }
 
     static func batches(_ items: [(entry: LinkEntry, note: LinkImportNote)]) -> [[(entry: LinkEntry, note: LinkImportNote)]] {
@@ -840,10 +901,46 @@ public final class FolderMirror {
         return e.head == Self.headHash(text, rel: rel)
     }
 
-    /// `text` is the file's now, and its body the server's; `asServer`: the
-    /// header too.
-    private func record(_ id: String, _ rel: String, _ text: String, asServer: Bool) {
-        cache.notes[id] = .init(path: rel, hash: Self.bodyHash(Self.body(of: text, rel: rel)), head: asServer ? Self.headHash(text, rel: rel) : "")
+    /// `text` is the file's now, and its body the server's; the header too,
+    /// unless `why` says it is not.
+    private func record(_ id: String, _ rel: String, _ text: String, why: FolderMirrorCache.HeaderFault? = nil) {
+        cache.notes[id] = .init(path: rel, hash: Self.bodyHash(Self.body(of: text, rel: rel)), head: why == nil ? Self.headHash(text, rel: rel) : "", why: why,
+                                seen: why == nil ? nil : Self.headHash(text, rel: rel))
+        cache.replaced?[id] = nil
+    }
+
+    /// Files whose properties are not the server's, on every pass. When they
+    /// changed here, the next one asks the server whether they are now.
+    private func listDiffers(_ st: inout FolderMirrorStats) {
+        for (id, e) in cache.notes {
+            guard let why = e.why, let text = read(e.path).flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
+            if e.seen != Self.headHash(text, rel: e.path), Self.bodyHash(Self.body(of: text, rel: e.path)) == e.hash {
+                cache.unsure = (cache.unsure ?? []).union([id])
+            }
+            st.differs.append(FolderDiffers(path: e.path, why: why))
+        }
+        st.differs.sort { $0.path < $1.path }
+    }
+
+    /// Why the file's properties are not the server's; nil: they are.
+    static func headerFault(_ text: String, _ c: RemoteNoteContent, rel: String) -> FolderMirrorCache.HeaderFault? {
+        sameHeader(text, c, rel: rel) ? nil : unwritable(text, rel: rel) ?? .other
+    }
+
+    /// What in the file's own header lumi would lose if it wrote it again.
+    static func unwritable(_ text: String, rel: String) -> FolderMirrorCache.HeaderFault? {
+        if isCanvas(rel) { return nil }
+        let header = NoteHeader.split(text).header
+        if header.isCommented { return .comment }
+        if header.isClosed, !header.isValid { return .other }
+        for e in header.keyed.values {
+            if let read = HeaderValue(e) {
+                if !read.keepsNumbers { return .number }
+            } else if !YAMLLine.isBlock(e.value) {
+                return .other
+            }
+        }
+        return nil
     }
 
     static func headHash(_ text: String, rel: String) -> String {
@@ -949,9 +1046,22 @@ public final class FolderMirror {
             let id = LinkScan.noteID(path: rel, content: text)
             if idx[id] == nil { idx[id] = rel }
         }
+        // One that has a file again goes on from its record.
+        for (id, e) in cache.replaced ?? [:] {
+            guard let rel = idx[id] else { continue }
+            if cache.notes[id] == nil {
+                cache.notes[id] = e
+                cache.notes[id]?.path = rel
+            }
+            cache.replaced?[id] = nil
+        }
         // Its own file is elsewhere now, or nowhere.
         for id in gone {
-            if let rel = idx[id] { cache.notes[id]?.path = rel } else { replaced[id] = cache.notes.removeValue(forKey: id) }
+            if let rel = idx[id] { cache.notes[id]?.path = rel } else {
+                var kept = cache.replaced ?? [:]
+                kept[id] = cache.notes.removeValue(forKey: id)
+                cache.replaced = kept
+            }
         }
         index = idx
     }
