@@ -80,8 +80,16 @@ struct RemoteVaultDetailView: View {
             Button(L("books.remote.delete_book.confirm"), role: .destructive) { Task { await commitDelete() } }
             Button(L("books.common.cancel"), role: .cancel) {}
         } message: {
-            Text(L("books.remote.delete_book.message"))
+            Text(L("books.remote.delete_book.message") + withheldWarning)
         }
+    }
+
+    /// Edits the server has not answered about go with the book: said before,
+    /// since after it is gone there is nobody left to answer.
+    private var withheldWarning: String {
+        guard let book = appState.books.book(vaultID: vault.id.uuidString.lowercased()) else { return "" }
+        let n = appState.bookWithheld(book)
+        return n > 0 ? " " + L("sync.leave.message", n) : ""
     }
 
     /// Roles are an admin concern: shown with `members.manage` / `roles.*`.
@@ -156,7 +164,7 @@ struct RemoteVaultDetailView: View {
         do {
             try await appState.remoteVaultsStore.deleteVault(vaultID: vault.id)
             if let book = appState.books.book(vaultID: vault.id.uuidString.lowercased()) {
-                // gone on the server: nothing is left to wait for
+                // asked before the delete; now nothing is left to wait for
                 appState.removeBook(book, anyway: true)
             }
             // The store clears selectedVaultID; mirror to AppState so the

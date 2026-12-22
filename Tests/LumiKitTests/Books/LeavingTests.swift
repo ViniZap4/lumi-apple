@@ -219,6 +219,8 @@ struct LeavingTests {
             let ask = try #require(s.range(of: "if !anyway, asksWithheld(")), done = try #require(s.range(of: act))
             #expect(ask.lowerBound < done.lowerBound, "M3: \(f) asks before anything leaves")
         }
+        let detail = try BookSettingsFileTests.appSource("RemoteVaultDetailView.swift")
+        #expect(detail.contains("delete_book.message\") + withheldWarning") && detail.contains("appState.bookWithheld(book)"), "deleting on the server says it before")
         #expect(try Self.function("notesChanged(", in: "AppState.swift").contains("for store in stores(of: bookID)"))
         #expect(try Self.function("notesChanged(", in: "AppState.swift").contains("if all.last === self"), "one notice for many windows")
         #expect(try Self.function("knownNotes(", in: "AppState.swift").contains("stores(of: bookID)"))
