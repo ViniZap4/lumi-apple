@@ -180,7 +180,7 @@ final class ReminderScheduler: NSObject {
     /// (editor / document pool), else the file itself.
     private func applyLocal(_ op: OpRequest, root: URL, path: String, openBook: Bool) {
         guard let app, let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return }
-        let text = openBook ? app.liveNoteText(path) : try? String(contentsOf: url, encoding: .utf8)
+        let text = openBook ? app.liveNoteText(path) : try? NoteFile.text(at: url)
         guard let text else { return }
         let ctx = OpsLive.context(kind: AppState.opKind(path, text: text), frontmatter: "inline", meta: Ops.readFrontmatter(GS(text)))
         guard let out = try? Ops.run(op.name, GS(text), op.args, ctx), !out.edits.isEmpty else { return }
@@ -188,7 +188,7 @@ final class ReminderScheduler: NSObject {
         if openBook {
             app.applyNoteEdits(path, edits, before: text)
         } else {
-            try? Data(TextEdit.apply(edits, to: text).utf8).write(to: url, options: .atomic)
+            _ = NoteFile.replace(text, with: TextEdit.apply(edits, to: text), at: url)
         }
     }
 

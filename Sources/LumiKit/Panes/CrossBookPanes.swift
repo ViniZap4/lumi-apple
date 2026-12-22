@@ -255,11 +255,10 @@ public enum CrossBookKey {
 
     public static func make(book: String, path: String) -> String { prefix + book + "\u{1}" + path }
 
-    /// The key of a note that moved from `path` to `new`, for the one it
-    /// had; nil when `key` calls the note something else.
-    public static func moved(_ key: String, from path: String, to new: String) -> String? {
-        guard let k = parse(key) else { return key == path ? new : nil }
-        return k.path == path ? make(book: k.book, path: new) : nil
+    /// The key of the note `key` named, whose file is at `file` now, in the
+    /// same book, at `root`; nil: it is not in that book.
+    public static func placed(_ key: String, at file: URL, in root: URL) -> String? {
+        FileMove.path(of: file.path, in: root).map { p in parse(key).map { make(book: $0.book, path: p) } ?? p }
     }
 
     /// `(book, path)` of a key `make` built; nil for a plain path.

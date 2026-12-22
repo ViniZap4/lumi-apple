@@ -58,64 +58,18 @@ extension AppState {
         return nil
     }
 
-    /// The current text of note `path` on a path edits can be applied
-    /// to (editor, local document or file, server session); nil when a
+    /// The current text of note `path` on a path edits can be applied to
+    /// (editor, local document or file, server session): a local note's
+    /// whole file, header included, and a server note's body; nil when a
     /// server note has no live session.
-    func liveNoteText(_ path: String) -> String? {
-        if let e = editingEditor(for: path) { return e.buffer.text }
-        switch explorer.source {
-        case let .local(root):
-            if let doc = localDocs.peek(path) { return doc.currentText }
-            guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
-            return try? String(contentsOf: url, encoding: .utf8)
-        case let .remote(vault):
-            guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-                  let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced, s.isEditable else { return nil }
-            return s.text
-        case .none:
-            return nil
-        }
-    }
+    func liveNoteText(_ path: String) -> String? { liveNoteText(path, in: openProjectBook) }
 
     /// Apply sequential `edits` (planned on `before`) to note `path`
     /// through its live path; false when the text moved on or nothing
     /// live holds the note.
     @discardableResult
     func applyNoteEdits(_ path: String, _ edits: [TextEdit], before: String) -> Bool {
-        if edits.isEmpty { return true }
-        if let e = editingEditor(for: path) {
-            guard e.buffer.text == before else { return false }
-            e.applyOpEdits(edits)
-            return true
-        }
-        switch explorer.source {
-        case let .local(root):
-            if let doc = localDocs.peek(path) {
-                guard doc.currentText == before else { return false }
-                doc.currentText = TextEdit.apply(edits, to: before)
-                doc.save()
-                if !doc.isUnsettled { return true }
-                // Not written: the buffer goes back to what it was.
-                doc.currentText = before
-                return false
-            }
-            guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
-                  let cur = try? String(contentsOf: url, encoding: .utf8), cur == before else { return false }
-            do {
-                try Data(TextEdit.apply(edits, to: before).utf8).write(to: url, options: .atomic)
-                return true
-            } catch {
-                return false
-            }
-        case let .remote(vault):
-            guard let row = remoteVaultsStore.notes.first(where: { $0.path == path || $0.id == path }),
-                  let s = remoteVaultsStore.pooledSession(vaultID: vault, noteID: row.id), s.isEditable, s.text == before
-            else { return false }
-            fanout(for: s).applyExternal(edits, asOp: true)
-            return true
-        case .none:
-            return false
-        }
+        applyNoteEdits(path, edits, before: before, in: openProjectBook)
     }
 
     static func linkCount(_ n: Int) -> String { L("links.count.links", n) }
@@ -255,7 +209,7 @@ extension AppState {
         do { try LocalBookMove.requireOpen(root, named: name, open: openLocalRoot) } catch { return showToast(describe(error), tone: .warning) }
         var restored = 0
         for n in notes {
-            if let cur = liveNoteText(n.path), cur == n.after, applyNoteEdits(n.path, n.inverse, before: n.after) { restored += 1 }
+            if let cur = liveNoteText(n.path), NoteHeader.same(cur, n.after), applyNoteEdits(n.path, n.inverse, before: n.after) { restored += 1 }
         }
         showToast(restored == notes.count ? L("shell.undone") : L("shell.undone_partial"), tone: .info)
     }
@@ -417,7 +371,10 @@ extension AppState {
         let to = LinkRouting.notePath(picked)
         let title = LinkWriter.title(path: to, title: picked.title)
         if let text = liveNoteText(source.path) {
-            let edits = LinkOps.convertPicked(in: text, target: source.target, to: to, title: title, from: source.path)
+            // Only the body's: in the header a link is a property's value.
+            let body = linkBookInline ? NoteHeader.split(text).body : text, header = text.utf16.count - body.utf16.count
+            let edits = LinkOps.convertPicked(in: body, target: source.target, to: to, title: title, from: source.path)
+                .map { TextEdit(location: $0.location + header, length: $0.length, replacement: $0.replacement) }
             guard !edits.isEmpty else {
                 showToast(L("links.convert.link_not_found"), tone: .warning)
                 return

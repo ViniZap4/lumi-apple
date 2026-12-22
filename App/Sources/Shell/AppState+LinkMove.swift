@@ -90,12 +90,14 @@ extension AppState {
                               }
                           }
                       },
-                      didMove: { doc, from, to in
-                          // Windows on one book share a pool: a key that is
-                          // there under its new name is done.
+                      didMove: { doc in
+                          // By each book's own name for it: the note may be
+                          // open in a book inside this one, or around it.
+                          guard let file = doc.noteURL else { return }
                           for w in AppWindows.shared.all {
-                              for key in w.localDocs.keys where w.localDocs.peek(key) === doc && CrossBookKey.moved(key, from: to, to: to) == nil {
-                                  w.localDocs.rename(key, to: CrossBookKey.moved(key, from: from, to: to))
+                              for key in w.localDocs.keys where w.localDocs.peek(key) === doc {
+                                  let root = CrossBookKey.parse(key).map { Self.foreignRoot($0.book) } ?? w.openLocalRoot
+                                  w.localDocs.rename(key, to: root.flatMap { CrossBookKey.placed(key, at: file, in: $0) })
                               }
                           }
                       })
@@ -122,7 +124,7 @@ extension AppState {
 
     /// What was done, what was not, and "Desfazer".
     private func localMoved(root: URL, _ m: LocalBookMove.Moved, title: String? = nil, folder: Bool = false) {
-        localFilesMoved(root: root, from: m.from, to: m.to, folder: folder)
+        localFilesMoved(root: root, m.place, from: m.from, to: m.to, folder: folder)
         let dir = NoteTree.dirOf(m.to).isEmpty ? "/" : NoteTree.dirOf(m.to) + "/"
         let name = folder ? NoteTree.baseName(m.to) : NoteTree.stem(m.to)
         var text: [String] = []
@@ -137,12 +139,12 @@ extension AppState {
         }
         if !m.missed.isEmpty { text.append(L("links.move.missed", LocalBookMove.list(m.missed))) }
         if !m.unread.isEmpty { text.append(L("links.move.unread", LocalBookMove.list(m.unread))) }
-        let undoable = m.from != m.to || !m.notes.isEmpty, book = openBook?.name ?? root.lastPathComponent
+        let undoable = m.from != m.to || !m.notes.isEmpty, book = localBook(at: root)?.name ?? root.lastPathComponent
         showToast(text.joined(separator: " "), tone: m.missed.isEmpty && m.unread.isEmpty ? .success : .warning, action: !undoable ? nil : ShellToast.Action(title: L("shell.undo")) { [weak self] in
             guard let self else { return }
             do {
-                let left = try localMover(root).undo(m, open: openLocalRoot, named: book)
-                localFilesMoved(root: root, from: m.to, to: m.from, folder: folder)
+                let (place, left) = try localMover(root).undo(m, open: openLocalRoot, named: book)
+                localFilesMoved(root: root, place, from: m.to, to: m.from, folder: folder)
                 showToast(left.isEmpty ? L("shell.undone") : L("links.move.not_restored", LocalBookMove.list(left)), tone: left.isEmpty ? .info : .warning)
             } catch { showToast(describe(error), tone: .warning) }
         })
@@ -151,22 +153,31 @@ extension AppState {
     /// The open local book's folder.
     var openLocalRoot: URL? { if case let .local(root) = explorer.source { root } else { nil } }
 
+    /// The book whose folder is `root`: not always the open one by the time
+    /// a folder has moved.
+    func localBook(at root: URL) -> Book? {
+        func real(_ p: String) -> String { URL(fileURLWithPath: (p as NSString).expandingTildeInPath).resolvingSymlinksInPath().path }
+        return books.books.first { $0.kind == .local && $0.path.map(real) == real(root.path) }
+    }
+
+    /// The folder of a book shown beside the open one, in any window.
+    private static func foreignRoot(_ book: String) -> URL? {
+        AppWindows.shared.all.lazy.compactMap { $0.foreignSessions[book]?.rootURL }.first
+    }
+
     /// The explorer, the panes and the folder's styles follow the files, in
-    /// every window on the book. A note on screen stays on screen.
-    private func localFilesMoved(root: URL, from: String, to: String, folder: Bool) {
-        let book = openBook?.id
-        for w in AppWindows.shared.all where from != to {
-            let here = w.explorer.source == .local(root: root)
-            guard here || book != nil else { continue }
-            let before = w.noteLayout
-            w.noteLayout.noteMoved(from: from, to: to, book: here ? nil : book)
-            if w.noteLayout != before { w.persistLayout() }
-        }
-        for w in AppWindows.shared.all where w.explorer.source == .local(root: root) {
-            if from != to, let open = w.selectedEntry?.relativePath, open == from || open.hasPrefix(from + "/") {
-                w.followOpenNote(from: open, to: to + open.dropFirst(from.count), root: root)
+    /// every window that shows them, whatever book it shows them in. A note
+    /// on screen stays on screen.
+    private func localFilesMoved(root: URL, _ place: FileMove?, from: String, to: String, folder: Bool) {
+        for w in AppWindows.shared.all {
+            let own = w.openLocalRoot, before = w.noteLayout
+            if let place {
+                w.noteLayout.notesMoved { path, book in (book.map(Self.foreignRoot) ?? own).flatMap { place.path(path, in: $0) } }
+                if w.noteLayout != before { w.persistLayout() }
+                if let own, let open = w.selectedEntry?.relativePath, let new = place.path(open, in: own) { w.followOpenNote(from: open, to: new, root: own) }
             }
-            w.explorer.rescanLocal(reveal: w === self ? to : nil)
+            guard own == root || w.noteLayout != before else { continue }
+            w.explorer.rescanLocal(reveal: w === self && own == root ? to : nil)
             w.pruneDeletedPanes()
         }
         // The folder's styles follow it (SPEC-CORES-TIPOS §7.4).

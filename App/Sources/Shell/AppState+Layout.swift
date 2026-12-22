@@ -425,7 +425,7 @@ extension AppState {
         if selectedEntry != nil {
             // Local: the editor holds the body; the flag is in the frontmatter.
             if editor.isKanban { return .kanban }
-            return NoteKind.resolve(path: path, frontmatterText: editor.frontmatter.unknownLines.joined(separator: "\n"),
+            return NoteKind.resolve(path: path, frontmatterText: editor.header.text,
                                     text: editor.currentText)
         }
         let row = selectedRemoteNoteID.flatMap { id in remoteVaultsStore.notes.first { $0.id == id } }

@@ -269,6 +269,11 @@ struct StructuredPane: View {
                     readOnly: context.view == .reading,
                     onMode: modeRequest,
                     canEdit: !context.isReadOnly && (!context.isRemote || LumiCRDT.isSupported),
+                    // The buffer is the body: WIP limits are in the header.
+                    meta: handle?.local.flatMap { Ops.readFrontmatter(GS($0.file(""))) }.map(AuditJSONValue.init(jv:)),
+                    onMetaPatch: { [leaf = context.leaf, path = context.notePath] in
+                        if let book = appState.projectBook(for: leaf) { appState.writeLocalNoteMeta(path, $0, in: book) }
+                    },
                     onLinkURL: { context.routeURL($0) },
                     linkHover: context.linkHover,
                     uploadAttachment: canUpload ? appState.attachmentUploader(for: context.leaf).map { u in { name, data in await u.upload(name, data) } } : nil,
@@ -316,6 +321,7 @@ struct StructuredPane: View {
         guard !context.isRemote, handle == nil, let h = context.acquireSession(host) else { return }
         handle = h
         let lt = MemoryLiveText(h.text, editable: !context.isReadOnly)
+        if kind == .kanban { lt.opsFrontmatter = "external" }
         lt.onWrite = { text in h.writeVerbatim(text) }
         localText = lt
     }

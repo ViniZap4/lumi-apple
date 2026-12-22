@@ -52,7 +52,7 @@ extension AppState {
             }
             localChangesets[token] = nil
             for rw in cs.rewrites.reversed() {
-                guard let cur = liveNoteText(rw.path, in: book), cur == rw.after else {
+                guard let cur = liveNoteText(rw.path, in: book), NoteHeader.same(cur, rw.after) else {
                     throw ProjectError(L("projects.error.changed_no_undo", rw.path), code: "conflict")
                 }
             }
@@ -63,7 +63,7 @@ extension AppState {
             var removed = false
             for c in cs.creates {
                 guard let url = try? LumiOpenURL.localNoteURL(c.path, in: root),
-                      (liveNoteText(c.path, in: book) ?? (try? String(contentsOf: url, encoding: .utf8))) == c.text else { continue }
+                      let cur = liveNoteText(c.path, in: book), NoteHeader.same(cur, c.text) else { continue }
                 try? FileManager.default.removeItem(at: url)
                 removed = true
             }
@@ -175,7 +175,7 @@ extension AppState {
         case let .failure(e): throw e
         case let .success(v): (plan, results) = v
         }
-        for rw in plan.rewrites where liveNoteText(rw.path, in: target) != rw.before {
+        for rw in plan.rewrites where liveNoteText(rw.path, in: target).map({ NoteHeader.same($0, rw.before) }) != true {
             throw ProjectError(L("projects.error.changed_retry", rw.path), code: "conflict")
         }
         var written: [URL] = []

@@ -611,6 +611,11 @@ final class AppState {
         #endif
         if parent == nil { startSettingsWatcher() }
         tellTextsSetAside(by: remoteVaultsStore)
+        explorer.onRecovery = { [weak self] back, stuck in
+            let text = (back.isEmpty ? [] : [L("links.move.recovered", back.joined(separator: ", "))])
+                + (stuck.isEmpty ? [] : [L("links.move.not_recovered", stuck.joined(separator: ", "))])
+            self?.showToast(text.joined(separator: " "), tone: stuck.isEmpty ? .info : .warning)
+        }
         NoteViewHooks.registerBuiltIns()
         // Kick the math/diagram render service awake at launch so the
         // hidden KaTeX/Mermaid WebView finishes loading scripts in

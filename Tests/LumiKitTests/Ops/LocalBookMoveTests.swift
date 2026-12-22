@@ -219,7 +219,7 @@ struct LocalBookMoveTests {
         #expect(LocalBookMove.list(["A.md", "B.md", "C.md", "D.md", "E.md"]).hasPrefix("A, B, C"))
     }
 
-    func undo(_ m: LocalBookMove.Moved) throws -> [String] { try mover.undo(m, open: root, named: "Livro") }
+    func undo(_ m: LocalBookMove.Moved) throws -> [String] { try mover.undo(m, open: root, named: "Livro").left }
 
     @Test("M2: undo with another book open, or none, says which book it needs and touches neither, even with the same paths in both")
     func undoBook() async throws {
@@ -257,14 +257,24 @@ struct LocalBookMoveTests {
             #expect(try names() == [b, "Início.md", "Outra.md"].sorted())
         }
         // the crash
+        #expect(LocalBookMove.setMark(url("Notas"), true))
         try fm.moveItem(at: url("Notas"), to: url(".lumi-moving-Notas"))
-        #expect(mover.recover(".lumi-moving-Notas"))
+        #expect(LocalBookMove.isHalfway(url(".lumi-moving-Notas")))
+        #expect(mover.recover(".lumi-moving-Notas") == "Notas" && !LocalBookMove.isHalfway(url("Notas")))
         #expect(text("Notas/Plano.md") != nil && !fm.fileExists(atPath: url(".lumi-moving-Notas").path))
         // the name is taken by now
+        try put("X/Sub/a.md", "a")
+        #expect(LocalBookMove.setMark(url("X/Sub"), true))
+        try fm.moveItem(at: url("X/Sub"), to: url("X/.lumi-moving-Sub"))
         try fm.createDirectory(at: url("X/Sub"), withIntermediateDirectories: true)
-        try put("X/.lumi-moving-Sub/a.md", "a")
-        #expect(mover.recover("X/.lumi-moving-Sub") && text("X/Sub-2/a.md") == "a")
-        for p in [".git", "Notas", ".lumi-moving-", "../.lumi-moving-x"] { #expect(!mover.recover(p)) }
+        #expect(mover.recover("X/.lumi-moving-Sub") == "Sub-2" && text("X/Sub-2/a.md") == "a")
+        for p in [".git", "Notas", ".lumi-moving-", "../.lumi-moving-x"] { #expect(mover.recover(p) == nil) }
+        // somebody's own, by that name, or a marked one given another
+        try put(".lumi-moving-Meu/a.md", "a")
+        try put("Y/a.md", "a")
+        #expect(LocalBookMove.setMark(url("Y"), true))
+        try fm.moveItem(at: url("Y"), to: url(".lumi-moving-Z"))
+        for p in [".lumi-moving-Meu", ".lumi-moving-Z"] { #expect(!LocalBookMove.isHalfway(url(p)) && mover.recover(p) == nil && text(p + "/a.md") == "a") }
     }
 
     @Test("1294827 item 8: after a move, a note opened at the old path is that note, not the one that left; what is held saves where it is")
@@ -278,8 +288,8 @@ struct LocalBookMoveTests {
                 return e
             }
         }
-        let m = LocalBookMove(root: root, docs: { pool.keys.compactMap { pool.peek($0) } }, didMove: { d, from, to in
-            for k in pool.keys where pool.peek(k) === d { pool.rename(k, to: CrossBookKey.moved(k, from: from, to: to)) }
+        let m = LocalBookMove(root: root, docs: { pool.keys.compactMap { pool.peek($0) } }, didMove: { [root] d in
+            for k in pool.keys where pool.peek(k) === d { pool.rename(k, to: CrossBookKey.placed(k, at: d.noteURL!, in: root)) }
         })
         let closed = acquire("Notas/Plano.md")
         pool.release("Notas/Plano.md", session: closed, defer: true) // closed, still in its grace
@@ -304,17 +314,14 @@ struct LocalBookMoveTests {
 
     @Test("the panes showing a note that moved go on showing it, in the open book and beside another one")
     func panesFollow() {
-        #expect(CrossBookKey.moved("A/x.md", from: "A/x.md", to: "B/x.md") == "B/x.md")
-        #expect(CrossBookKey.moved(CrossBookKey.make(book: "b", path: "A/x.md"), from: "A/x.md", to: "x.md") == CrossBookKey.make(book: "b", path: "x.md"))
-        #expect(CrossBookKey.moved("x.md", from: "A/x.md", to: "B/x.md") == nil)
         var t = PaneTree()
         let first = t.focused
         t.setContent(.note(path: "A/x.md", view: .reading), for: first)
         let same = t.split(.vertical, content: .note(path: "AB/x.md", view: .reading))
         let other = t.split(.vertical, content: .note(path: "A/x.md", view: .reading), book: "b")
-        t.noteMoved(from: "A", to: "C/D")
+        t.notesMoved { p, b in b == nil && p.hasPrefix("A/") ? "C/D/" + p.dropFirst(2) : nil }
         #expect([first, same, other].map { t.notePath($0) } == ["C/D/x.md", "AB/x.md", "A/x.md"])
-        t.noteMoved(from: "A/x.md", to: "y.md", book: "b")
+        t.notesMoved { p, b in b == "b" && p == "A/x.md" ? "y.md" : nil }
         #expect(t.notePath(other) == "y.md" && t.notePath(first) == "C/D/x.md")
     }
 
@@ -326,7 +333,7 @@ struct LocalBookMoveTests {
         one.renameItem = { _, _ in Issue.record("moved"); return true }
         let m = try one.moveNote("Notas/Plano.md", to: "Notas/Plano.md", title: "Outro")
         #expect(m.retitled)
-        #expect(try one.undo(m, open: root, named: "") == [])
+        #expect(try one.undo(m, open: root, named: "").left == [])
         #expect(snapshot() == before)
         for (p, t) in [("Notas/Plano.md", "Plano"), ("Outra.md", "Outra coisa")] {
             let same = try mover.moveNote(p, to: p, title: t)
@@ -347,5 +354,27 @@ struct LocalBookMoveTests {
         #expect(try LeavingTests.function("commitPrompt(", in: "Shell/AppState+FileOps.swift").contains("text != renamePrefill(entry)"))
         #expect(try BookSettingsFileTests.appSource("Shell/ExplorerModel.swift").contains("mover.recover("))
         #expect(try LeavingTests.appSources().allSatisfy { !$0.value.contains("FileOperations.rename(") })
+    }
+
+    @Test("d25acbd: a move is followed by every book the file is in, and in any letter case: never a second buffer on one file")
+    func everyBook() throws {
+        defer { try? fm.removeItem(at: root) }
+        let inner = url("Notas"), outer = root.deletingLastPathComponent(), name = root.lastPathComponent
+        try put("Notas/Sub/a.md", "a\n")
+        let m = try #require(try mover.moveNote("Notas/Sub/a.md", to: "Notas/b.md").place)
+        #expect(m.path("Notas/Sub/a.md", in: root) == "Notas/b.md")
+        #expect(m.path("Sub/a.md", in: inner) == "b.md")
+        #expect(m.path(name + "/Notas/Sub/a.md", in: outer) == name + "/Notas/b.md")
+        #expect(m.path("notas/SUB/A.md", in: root) == "Notas/b.md")
+        for other in ["Notas/Plano.md", "Notas/Sub", "a.md"] { #expect(m.path(other, in: root) == nil) }
+        #expect(m.path("Sub/a.md", in: root) == nil)
+        // out of the inner book: it has no name there
+        let out = try #require(try mover.moveNote("Notas/b.md", to: "b.md").place)
+        #expect(out.path("b.md", in: inner) == nil && FileMove.path(of: out.to, in: inner) == nil)
+        #expect(CrossBookKey.placed("b.md", at: url("b.md"), in: inner) == nil)
+        // a folder, asked for in another case
+        let f = try #require(try mover.moveNote("Notas/Ata.md", to: "Notas/ATA.md").place)
+        #expect(f.path("notas/ata.md", in: root) == "Notas/ATA.md" && f.path("Notas/Plano.md", in: root) == nil)
+        #expect(CrossBookKey.placed(CrossBookKey.make(book: "n", path: "ata.md"), at: url("notas/ata.md"), in: inner) == CrossBookKey.make(book: "n", path: "ATA.md"))
     }
 }

@@ -4,43 +4,23 @@ import Foundation
 
 @Suite("NoteFile load + write")
 struct NoteFileTests {
-    @Test("write then load roundtrips body and frontmatter")
-    func roundtrip() throws {
+    @Test("a file is read as text and replaced only while it says what was read; its byte order mark stays")
+    func replace() throws {
         let dir = try makeTempDir()
         defer { try? FileManager.default.removeItem(at: dir) }
-
-        let url = dir.appendingPathComponent("hello.md")
-        let fm = Frontmatter(id: "hello", title: "Hello", tags: ["greeting"])
-        try NoteFile.write(body: "# Hello world\n", frontmatter: fm, to: url)
-
-        let loaded = try NoteFile.load(at: url, vaultRoot: dir)
-        #expect(loaded.note.title == "Hello")
-        #expect(loaded.note.id == "hello")
-        #expect(loaded.note.tags == ["greeting"])
-        #expect(loaded.note.content == "# Hello world\n")
-        #expect(loaded.frontmatter.updatedAt != nil)
-    }
-
-    @Test("write preserves unknown frontmatter keys across roundtrip")
-    func unknownKeys() throws {
-        let dir = try makeTempDir()
-        defer { try? FileManager.default.removeItem(at: dir) }
-
-        let url = dir.appendingPathComponent("note.md")
-        let raw = """
-        ---
-        title: T
-        custom: stays
-        ---
-        body
-        """
-        try raw.write(to: url, atomically: true, encoding: .utf8)
-
-        let loaded = try NoteFile.load(at: url, vaultRoot: dir)
-        try NoteFile.write(body: loaded.note.content, frontmatter: loaded.frontmatter, to: url)
-
-        let reloaded = try NoteFile.load(at: url, vaultRoot: dir)
-        #expect(reloaded.frontmatter.unknownLines.contains("custom: stays"))
+        let url = dir.appendingPathComponent("n.md")
+        for mark in ["", "\u{FEFF}"] {
+            try Data((mark + "---\nid: a\n---\nx\n").utf8).write(to: url)
+            let text = try NoteFile.text(at: url)
+            #expect(text == "---\nid: a\n---\nx\n")
+            #expect(!NoteFile.replace("outro", with: "y", at: url))
+            #expect(NoteFile.replace(text, with: "y\n", at: url))
+            #expect(try Data(contentsOf: url) == Data((mark + "y\n").utf8))
+        }
+        // Not text: it would not come back the same.
+        try Data([0x61, 0xFF, 0x62]).write(to: url)
+        #expect(throws: (any Error).self) { try NoteFile.load(at: url, vaultRoot: dir) }
+        #expect(!NoteFile.replace("a\u{FFFD}b", with: "y", at: url))
     }
 
     @Test("hasChangedExternally returns true after writing later")

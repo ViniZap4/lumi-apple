@@ -95,63 +95,66 @@ extension AppState {
         return nil
     }
 
+    /// The buffer, and the editor on it, of note `path` in `book`.
+    private func liveNote(_ path: String, in book: ProjectBook) -> (doc: EditorState?, editor: VimController?) {
+        guard let id = book.id else { return (localDocs.peek(path), editingEditor(for: path)) }
+        return (localDocs.peek(CrossBookKey.make(book: id, path: path)), editingEditor(for: path, inBook: id))
+    }
+
     /// `liveNoteText` in `book` (a cross-book pane's: its pooled buffer,
     /// its file, its live session).
     func liveNoteText(_ path: String, in book: ProjectBook) -> String? {
-        guard let id = book.id else { return liveNoteText(path) }
-        if let e = editingEditor(for: path, inBook: id) { return e.buffer.text }
+        let note = liveNote(path, in: book)
         switch book.source {
         case let .local(root):
-            if let doc = localDocs.peek(CrossBookKey.make(book: id, path: path)) { return doc.currentText }
+            if let doc = note.doc { return doc.file(note.editor?.buffer.text) }
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
-            return try? String(contentsOf: url, encoding: .utf8)
+            return try? NoteFile.text(at: url)
         case let .remote(vault):
+            if let e = note.editor { return e.buffer.text }
             guard let row = book.store.notes.first(where: { $0.path == path || $0.id == path }),
                   let s = book.store.pooledSession(vaultID: vault, noteID: row.id), s.hasSynced, s.isEditable else { return nil }
             return s.text
         case .none:
-            return nil
+            return note.editor?.buffer.text
         }
     }
 
-    /// `applyNoteEdits` in `book`.
+    /// `applyNoteEdits` in `book`. `write` puts the body's edits in the
+    /// editor (default: as one operation).
     @discardableResult
-    func applyNoteEdits(_ path: String, _ edits: [TextEdit], before: String, in book: ProjectBook) -> Bool {
-        guard let id = book.id else { return applyNoteEdits(path, edits, before: before) }
+    func applyNoteEdits(_ path: String, _ edits: [TextEdit], before: String, in book: ProjectBook,
+                        write: @escaping (VimController, [TextEdit]) -> Void = { $0.applyOpEdits($1) }) -> Bool {
         if edits.isEmpty { return true }
-        if let e = editingEditor(for: path, inBook: id) {
+        let note = liveNote(path, in: book)
+        if case let .local(root) = book.source {
+            if let doc = note.doc {
+                return doc.applyFile(edits, before: before, live: note.editor.map { e in .init(text: e.buffer.text) { write(e, $0) } })
+            }
+            guard let url = try? LumiOpenURL.localNoteURL(path, in: root), let now = try? NoteFile.text(at: url),
+                  let new = NoteHeader.applying(edits, before: before, to: now) else { return false }
+            return NoteFile.replace(now, with: new, at: url)
+        }
+        if let e = note.editor {
             guard e.buffer.text == before else { return false }
-            e.applyOpEdits(edits)
+            write(e, edits)
             return true
         }
-        switch book.source {
-        case let .local(root):
-            if let doc = localDocs.peek(CrossBookKey.make(book: id, path: path)) {
-                guard doc.currentText == before else { return false }
-                doc.currentText = TextEdit.apply(edits, to: before)
-                doc.save()
-                if !doc.isUnsettled { return true }
-                // Not written: the buffer goes back to what it was.
-                doc.currentText = before
-                return false
-            }
-            guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
-                  let cur = try? String(contentsOf: url, encoding: .utf8), cur == before else { return false }
-            do {
-                try Data(TextEdit.apply(edits, to: before).utf8).write(to: url, options: .atomic)
-                return true
-            } catch {
-                return false
-            }
-        case let .remote(vault):
-            guard let row = book.store.notes.first(where: { $0.path == path || $0.id == path }),
-                  let s = book.store.pooledSession(vaultID: vault, noteID: row.id), s.isEditable, s.text == before
-            else { return false }
-            fanout(for: s).applyExternal(edits, asOp: true)
-            return true
-        case .none:
-            return false
-        }
+        guard case let .remote(vault) = book.source, let row = book.store.notes.first(where: { $0.path == path || $0.id == path }),
+              let s = book.store.pooledSession(vaultID: vault, noteID: row.id), s.isEditable, s.text == before
+        else { return false }
+        fanout(for: s).applyExternal(edits, asOp: true)
+        return true
+    }
+
+    /// `note.meta.set` on a local note: its header's lines, and no others.
+    func writeLocalNoteMeta(_ path: String, _ patch: MetaPatch, in book: ProjectBook) {
+        guard !patch.isEmpty, let text = liveNoteText(path, in: book) else { return }
+        let ctx = OpsLive.context(kind: Self.opKind(path, text: text), frontmatter: "inline", meta: Ops.readFrontmatter(GS(text)))
+        do {
+            let out = try Ops.run("note.meta.set", GS(text), patch.jv, ctx)
+            if !applyNoteEdits(path, out.edits.reversed().map(\.textEdit), before: text, in: book) { showToast(L("dates.toast.note_changed"), tone: .warning) }
+        } catch { showToast((error as? OpError)?.localizedMessage ?? L("dates.toast.note_changed"), tone: .warning) }
     }
 
     /// The live texts of the book's open notes (what a local plan must
@@ -161,9 +164,6 @@ extension AppState {
             flushLocalDocs()
             var live: [String: String] = [:]
             for p in localDocs.keys where CrossBookKey.parse(p) == nil { if let t = liveNoteText(p) { live[p] = t } }
-            for l in [focusedLeaf] + noteLayout.leaves where !isCrossBook(l) {
-                if let p = panePath(l), let e = editingEditor(for: p) { live[p] = e.buffer.text }
-            }
             return live
         }
         var live: [String: String] = [:]
@@ -181,11 +181,8 @@ extension AppState {
     func tableFrontmatter(path: String, in book: ProjectBook) -> JV? {
         guard let id = book.id else { return tableFrontmatter(path: path) }
         switch book.source {
-        case let .local(root):
-            guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
-                  let t = (localDocs.peek(CrossBookKey.make(book: id, path: path))?.currentText).flatMap({ $0.hasPrefix("---") ? $0 : nil })
-                    ?? (try? String(contentsOf: url, encoding: .utf8)) else { return nil }
-            return Ops.readFrontmatter(GS(t))
+        case .local:
+            return liveNoteText(path, in: book).flatMap { Ops.readFrontmatter(GS($0)) }
         case .remote:
             guard let nid = noteID(path, in: book), let fm = book.store.frontmatters[nid] else { return nil }
             return AppProjectBackend.jv(fm)

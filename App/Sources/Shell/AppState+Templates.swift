@@ -285,8 +285,8 @@ extension AppState {
 
     /// `template.insert` at the focused editor's caret: the template read
     /// into ctx.template, planned on the editor's text and applied as ONE
-    /// `lumi:op` transaction; frontmatter keys of a server note go
-    /// through `note.meta.set`; the caret lands on the result's cursor.
+    /// `lumi:op` transaction; frontmatter keys (the editor holds only the
+    /// body) go through `note.meta.set`; the caret lands on the result's cursor.
     func insertTemplate(_ entry: TemplateEntry) async -> String? {
         guard let first = focusedTemplateEditor else { return L("templates.open_editor") }
         guard entry.kind == "markdown" else { return L("templates.markdown_only") }
@@ -323,9 +323,9 @@ extension AppState {
         let caret = editor.cursorUTF16Offset
         let path = remoteNotePath(target.path)
         let noteID = inline ? nil : remoteNoteID(target.path)
-        let meta: JV? = inline ? Ops.readFrontmatter(GS(text)) : noteID.flatMap { remoteVaultsStore.frontmatters[$0]?.jv }
+        let meta: JV? = inline ? liveNoteText(target.path).flatMap { Ops.readFrontmatter(GS($0)) } : noteID.flatMap { remoteVaultsStore.frontmatters[$0]?.jv }
         let ctx = TemplateContext.make(settings: bookSettings, book: openBook?.name ?? "", kind: "markdown",
-                                       frontmatter: inline ? "inline" : "external", meta: meta, path: path)
+                                       frontmatter: "external", meta: meta, path: path)
         ctx.template = LocalTemplateOps.readTemplate(entry, text: tplText, meta: tplMeta)
         let args = JV.obj(["template": .str(entry.path), "at": .obj(["cursor": .int(caret)])])
         let out: OpOutput
@@ -337,7 +337,9 @@ extension AppState {
             return L("templates.insert_failed")
         }
         editor.applyOpEdits(out.edits.reversed().map(\.textEdit))
-        if let m = out.meta, !m.isEmpty, let noteID { writeServerNoteMeta(noteID: noteID, m) }
+        if let m = out.meta, !m.isEmpty {
+            if inline { writeLocalNoteMeta(target.path, m, in: openProjectBook) } else if let noteID { writeServerNoteMeta(noteID: noteID, m) }
+        }
         if let c = out.result?["cursor"], c.isNum { editor.revealUTF16Offset(Int(c.n)) }
         showToast(L("templates.toast.inserted", entry.name), tone: .success)
         return nil
@@ -377,11 +379,13 @@ extension AppState {
         }
         let text = target.editor.buffer.text
         let path = remoteNotePath(target.path)
-        if Self.opKind(path, text: text) == "board" {
+        if Self.opKind(path, text: liveNoteText(target.path) ?? text) == "board" {
             showToast(L("templates.board_promote"), tone: .info)
             return
         }
-        guard let addr = TaskAtCaret.address(in: text, caret: target.editor.cursorUTF16Offset) else {
+        // The plan reads the whole note: a local one's header comes first.
+        let whole = liveNoteText(target.path) ?? text
+        guard let addr = TaskAtCaret.address(in: whole, caret: target.editor.cursorUTF16Offset + whole.utf16.count - text.utf16.count) else {
             showToast(L("templates.cursor_on_task"), tone: .info)
             return
         }
@@ -427,7 +431,7 @@ extension AppState {
     private func boardPath(text boardText: String) -> String? {
         let leaves = [focusedLeaf] + noteLayout.leaves
         for l in leaves {
-            if let p = panePath(l), liveNoteText(p) == boardText { return remoteNotePath(p) }
+            if let p = panePath(l), let t = liveNoteText(p), t == boardText || NoteHeader.split(t).body == boardText { return remoteNotePath(p) }
         }
         return panePath(focusedLeaf).map(remoteNotePath)
     }
@@ -617,9 +621,9 @@ extension AppState {
         func current(_ path: String) -> String? {
             if live { return liveNoteText(path, in: target) }
             guard let url = try? LumiOpenURL.localNoteURL(path, in: root) else { return nil }
-            return try? String(contentsOf: url, encoding: .utf8)
+            return try? NoteFile.text(at: url)
         }
-        for rw in plan.rewrites where current(rw.path) != rw.before {
+        for rw in plan.rewrites where current(rw.path).map({ NoteHeader.same($0, rw.before) }) != true {
             return .failure(L("templates.changed_retry_path", rw.path))
         }
         var written: [URL] = []
@@ -639,9 +643,8 @@ extension AppState {
             if live {
                 if !applyNoteEdits(rw.path, rw.edits, before: rw.before, in: target) { return .failure(L("templates.changed_retry_path", rw.path)) }
             } else if let url = try? LumiOpenURL.localNoteURL(rw.path, in: root) {
-                do { try Data(rw.after.utf8).write(to: url, options: .atomic) } catch {
-                    return .failure(L("templates.write_failed", rw.path))
-                }
+                guard let now = current(rw.path), let new = NoteHeader.applying(rw.edits, before: rw.before, to: now),
+                      NoteFile.replace(now, with: new, at: url) else { return .failure(L("templates.write_failed", rw.path)) }
             }
         }
         if live, !plan.creates.isEmpty { localNotesAdded(in: target, reveal: plan.creates.first?.path) }

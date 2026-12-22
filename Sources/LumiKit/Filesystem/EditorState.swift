@@ -18,13 +18,17 @@ public final class EditorState {
 
     public private(set) var noteID: String?
     public private(set) var noteURL: URL?
+    /// What the header says.
     public private(set) var frontmatter = Frontmatter()
     public private(set) var loadedMTime: Date?
-    /// The file's bytes before the body (frontmatter as written), kept so
-    /// structured notes save verbatim.
-    public private(set) var rawHeader: String?
+    /// The file's bytes before the body, and the ones it was loaded with. A
+    /// save writes them back; only an edit of the file's text changes them.
+    public private(set) var header = NoteHeader() {
+        didSet { if header != oldValue { readHeader() } }
+    }
+    private var originalHeader = NoteHeader()
     /// An Obsidian Kanban board (`kanban-plugin` in the frontmatter):
-    /// saved byte for byte — no `updated_at`, no frontmatter rewrite.
+    /// saved without an `updated_at`.
     public private(set) var isKanban = false
 
     public var originalText: String = ""
@@ -32,7 +36,7 @@ public final class EditorState {
 
     public private(set) var status: Status = .idle
 
-    public var isDirty: Bool { currentText != originalText }
+    public var isDirty: Bool { currentText != originalText || header != originalHeader }
 
     /// Unsaved text, or a file changed under it: neither may be written over.
     public var isUnsettled: Bool { isDirty || status == .conflict }
@@ -50,13 +54,9 @@ public final class EditorState {
     public func load(noteID: String, at url: URL, vaultRoot: URL) {
         do {
             let loaded = try NoteFile.load(at: url, vaultRoot: vaultRoot)
-            let raw = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
-            let body = loaded.note.content
-            self.rawHeader = raw.hasSuffix(body) ? String(raw.dropLast(body.count)) : nil
-            self.isKanban = Kanban.isKanbanText(raw)
+            (self.header, self.originalHeader) = (loaded.header, loaded.header)
             self.noteID = noteID
             self.noteURL = url
-            self.frontmatter = loaded.frontmatter
             self.originalText = loaded.note.content
             self.currentText = loaded.note.content
             self.loadedMTime = loaded.mtime
@@ -87,7 +87,7 @@ public final class EditorState {
 
     /// Discard in-memory edits, restoring the loaded baseline.
     public func discard() {
-        currentText = originalText
+        (header, currentText) = (originalHeader, originalText)
         if case .conflict = status { status = .loaded }
     }
 
@@ -118,43 +118,84 @@ public final class EditorState {
     public func reset() {
         noteID = nil
         noteURL = nil
-        rawHeader = nil
-        isKanban = false
-        frontmatter = Frontmatter()
+        (header, originalHeader) = (NoteHeader(), NoteHeader())
         loadedMTime = nil
         originalText = ""
         currentText = ""
         status = .idle
     }
 
+    private func readHeader() {
+        frontmatter = FrontmatterParser.parse(header)
+        isKanban = Kanban.isKanbanText(NoteHeader.unmarked(header.text))
+    }
+
     private func commit(to url: URL) {
         status = .saving
-        // A canvas is raw JSON (never wrap it in frontmatter); a board keeps
-        // its frontmatter bytes (structured notes save verbatim).
-        let isCanvas = url.pathExtension.lowercased() == "canvas"
-        if isCanvas || (isKanban && rawHeader != nil) {
-            do {
-                try ((isCanvas ? "" : rawHeader ?? "") + currentText).write(to: url, atomically: true, encoding: .utf8)
-                originalText = currentText
-                loadedMTime = (try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate) ?? Date()
-                status = .saved(at: Date())
-            } catch {
-                status = .error(message: L("books.note.write_failed", error.localizedDescription))
-            }
-            return
-        }
+        // A canvas is JSON and a board is the plugin's: no `updated_at`.
+        let plain = isKanban || url.pathExtension.lowercased() == "canvas"
+        let written = plain ? header : header.stamped(Date())
         do {
-            let newMTime = try NoteFile.write(
-                body: currentText,
-                frontmatter: frontmatter,
-                to: url
-            )
-            originalText = currentText
-            loadedMTime = newMTime
+            loadedMTime = try NoteFile.write(header: written, body: currentText, to: url)
+            (header, originalHeader, originalText) = (written, written, currentText)
             status = .saved(at: Date())
         } catch {
             status = .error(message: L("books.note.write_failed", error.localizedDescription))
         }
+    }
+
+    // MARK: Edits of the whole file
+
+    /// An editor on this note: its text may be ahead of `currentText`.
+    public struct Live {
+        var text: String
+        var apply: ([TextEdit]) -> Void
+
+        public init(text: String, apply: @escaping ([TextEdit]) -> Void) { (self.text, self.apply) = (text, apply) }
+    }
+
+    /// The file as it would be saved now, header and body: what an operation
+    /// is planned on. Planned on the body alone, one that changes the header
+    /// would find none and write a second.
+    public func file(_ body: String? = nil) -> String { NoteHeader.unmarked(header.file(body ?? currentText)) }
+
+    /// `edits`, planned on `before`, which `file` gave: the header's part
+    /// goes to the header, the body's to the editor when there is one (its
+    /// own undo and cursor), and the file is saved when nobody else will.
+    /// False, and nothing changes: the note says something else by now, or
+    /// could not be saved.
+    public func applyFile(_ edits: [TextEdit], before: String, live: Live? = nil) -> Bool {
+        let was = (header: header, body: live?.text ?? currentText)
+        guard let next = NoteHeader.applying(edits, before: before, to: file(was.body)) else { return false }
+        var (h, body) = NoteHeader.split(next)
+        if was.header.text.utf8.starts(with: "\u{FEFF}".utf8) { h = NoteHeader.split("\u{FEFF}" + next).header }
+        // An ending the closing line got is the file's, not the edit's.
+        let changed = h != was.header && !(was.header.isClosed && h.text == NoteHeader.split(was.header.file("x")).header.text)
+        let retyped = !body.utf8.elementsEqual(was.body.utf8)
+        guard retyped || changed else { return true }
+        if retyped {
+            if let live {
+                live.apply(Self.inBody(edits, of: before) ?? TextDiff.edit(from: was.body, to: body).map { [$0] } ?? [])
+            }
+            currentText = body
+        }
+        if live != nil, !changed { return true }
+        currentText = body
+        if changed { header = h }
+        save()
+        if !isUnsettled { return true }
+        // Not written: everything goes back to what it was.
+        header = was.header
+        if let live, let back = TextDiff.edit(from: body, to: was.body) { live.apply([back]) }
+        currentText = was.body
+        return false
+    }
+
+    /// The same edits counted from the body; nil when one is in the header.
+    private static func inBody(_ edits: [TextEdit], of before: String) -> [TextEdit]? {
+        let n = NoteHeader.split(before).header.text.utf16.count
+        guard edits.allSatisfy({ $0.location >= n }) else { return nil }
+        return edits.map { TextEdit(location: $0.location - n, length: $0.length, replacement: $0.replacement) }
     }
 }
 

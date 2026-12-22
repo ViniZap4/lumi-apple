@@ -278,7 +278,7 @@ public enum LinkOps {
             let ext = url.pathExtension.lowercased()
             guard ext == "md" || ext == "canvas" else { continue }
             if (v.fileSize ?? 0) <= maxBytes || rel == always, let data = try? Data(contentsOf: url) {
-                texts[rel] = String(decoding: data, as: UTF8.self)
+                texts[rel] = NoteHeader.unmarked(String(decoding: data, as: UTF8.self))
             } else {
                 unread.append(rel)
             }

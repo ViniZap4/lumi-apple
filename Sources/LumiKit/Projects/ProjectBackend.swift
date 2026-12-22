@@ -219,13 +219,9 @@ public final class MemoryProjectBackend: ProjectUndoable {
 public enum ProjectText {
     /// The text after a leading `---` frontmatter block.
     public static func stripFrontmatter(_ t: String) -> String {
-        guard t.hasPrefix("---\n") else { return t }
-        let lines = t.split(separator: "\n", omittingEmptySubsequences: false)
-        for (i, l) in lines.enumerated().dropFirst() where l == "---" || l == "..." {
-            var rest = lines[(i + 1)...].joined(separator: "\n")
-            if rest.hasPrefix("\n") { rest.removeFirst() }
-            return rest
-        }
-        return t
+        let g = GS(t), b = Ops.findFrontmatter(g)
+        guard b.ok else { return t }
+        let rest = g.from(b.end).str
+        return rest.first?.isNewline == true ? String(rest.dropFirst()) : rest
     }
 }

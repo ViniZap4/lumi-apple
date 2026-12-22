@@ -631,43 +631,22 @@ final class LocalBookAIHost: AILocalBookHost {
             || (($0 as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() == name }
     }
 
-    private func isOpen(_ path: String) -> Bool {
-        guard let app, app.selectedEntry != nil, let open = app.openNotePath else { return false }
-        return NoteTree.normalizePath(open) == NoteTree.normalizePath(path)
-    }
-
     func readNote(_ ref: String) -> (path: String, text: String)? {
         guard let path = resolve(ref), let u = url(path) else { return nil }
-        if isOpen(path), let app {
-            // The live buffer, with the file's header in front.
-            let header = app.editor.rawHeader ?? ""
-            let body = app.isEditing ? (app.activeEditor?.buffer.text ?? app.editor.currentText) : app.editor.currentText
-            return (path, header + body)
-        }
-        guard let t = try? String(contentsOf: u, encoding: .utf8) else { return nil }
+        // Open in the app: the text it has now, unsaved included.
+        if let app, app.openLocalRoot == root, let t = app.liveNoteText(path) { return (path, t) }
+        guard let t = try? NoteFile.text(at: u) else { return nil }
         return (path, t)
     }
 
     func applyEdits(path: String, _ edits: [TextEdit]) throws {
         guard let u = url(path) else { throw CocoaError(.fileNoSuchFile) }
-        if isOpen(path), let app {
-            let header = (app.editor.rawHeader ?? "") as NSString
-            if edits.allSatisfy({ $0.location >= header.length }) {
-                let body = edits.map { TextEdit(location: $0.location - header.length, length: $0.length, replacement: $0.replacement) }
-                if app.isEditing, let e = app.activeEditor, e.isEditable {
-                    e.applyAIEdits(body)
-                } else {
-                    app.editor.currentText = TextEdit.apply(body, to: app.editor.currentText)
-                    app.editor.save()
-                }
-                return
-            }
-            // A frontmatter change: save what is open, write, reload.
-            app.editor.save()
-        }
-        let text = try String(contentsOf: u, encoding: .utf8)
-        try TextEdit.apply(edits, to: text).write(to: u, atomically: true, encoding: .utf8)
-        if isOpen(path), let app, let root = app.session?.rootURL { app.editor.reloadFromDisk(vaultRoot: root) }
+        let text = readNote(path)?.text
+        guard let text else { throw CocoaError(.fileReadUnknown) }
+        let done = if let app, app.openLocalRoot == root {
+            app.applyNoteEdits(path, edits, before: text, in: app.openProjectBook) { $0.applyAIEdits($1) }
+        } else { NoteFile.replace(text, with: TextEdit.apply(edits, to: text), at: u) }
+        guard done else { throw CocoaError(.fileWriteUnknown) }
     }
 
     func createNote(path: String, text: String) throws -> String {

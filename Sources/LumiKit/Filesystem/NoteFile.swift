@@ -1,24 +1,19 @@
 import Foundation
 
 /// Single-file load + write for notes. Mirrors the behavior of VaultScanner
-/// for one path, but exposes the parsed frontmatter and on-disk mtime so the
-/// editor can detect external changes and roundtrip unknown frontmatter keys.
+/// for one path, but exposes the header and on-disk mtime so the editor can
+/// detect external changes and keep the header's bytes.
 public enum NoteFile {
-    public struct Loaded: Sendable, Hashable {
+    public struct Loaded: Sendable {
         public let note: Note
-        public let frontmatter: Frontmatter
+        /// `note.content` comes after it.
+        public let header: NoteHeader
         public let mtime: Date
-
-        public init(note: Note, frontmatter: Frontmatter, mtime: Date) {
-            self.note = note
-            self.frontmatter = frontmatter
-            self.mtime = mtime
-        }
     }
 
     public static func load(at url: URL, vaultRoot: URL) throws -> Loaded {
-        let raw = try String(contentsOf: url, encoding: .utf8)
-        let (frontmatter, body) = FrontmatterParser.split(raw)
+        let (header, body) = NoteHeader.split(try bytes(at: url))
+        let frontmatter = FrontmatterParser.parse(header)
 
         let mtime = (try? attribute(.modificationDate, at: url)) ?? Date()
         let ctime = (try? attribute(.creationDate, at: url)) ?? mtime
@@ -39,24 +34,35 @@ public enum NoteFile {
             path: relativePath,
             content: body
         )
-        return Loaded(note: note, frontmatter: frontmatter, mtime: mtime)
+        return Loaded(note: note, header: header, mtime: mtime)
     }
 
-    /// Atomic write of frontmatter + body to `url`. Bumps `frontmatter.updatedAt`
-    /// to now. Returns the new on-disk mtime so the caller can update its
-    /// conflict-detection baseline.
+    /// The file as it is, its byte order mark too.
+    private static func bytes(at url: URL) throws -> String {
+        let data = try Data(contentsOf: url), text = String(decoding: data, as: UTF8.self)
+        // Bytes that are not text would not come back.
+        guard text.utf8.elementsEqual(data) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+        return text
+    }
+
+    /// The file's text, as edits are planned on it: without the mark.
+    public static func text(at url: URL) throws -> String { NoteHeader.unmarked(try bytes(at: url)) }
+
+    /// Puts `new` in a file that still says `old`; its mark stays. False:
+    /// it says something else, or could not be written.
+    public static func replace(_ old: String, with new: String, at url: URL) -> Bool {
+        guard let now = try? bytes(at: url) else { return false }
+        let text = NoteHeader.unmarked(now)
+        guard text.utf8.elementsEqual(old.utf8) else { return false }
+        return (try? Data(((text.utf8.count == now.utf8.count ? "" : "\u{FEFF}") + new).utf8).write(to: url, options: .atomic)) != nil
+    }
+
+    /// Atomic write of the header as it is, and the body. Returns the new
+    /// on-disk mtime so the caller can update its conflict-detection baseline.
     @discardableResult
-    public static func write(
-        body: String,
-        frontmatter: Frontmatter,
-        to url: URL,
-        now: Date = Date()
-    ) throws -> Date {
-        var fm = frontmatter
-        fm.updatedAt = now
-        let serialized = FrontmatterParser.serialize(fm) + body
-        try serialized.write(to: url, atomically: true, encoding: .utf8)
-        return (try? attribute(.modificationDate, at: url)) ?? now
+    public static func write(header: NoteHeader, body: String, to url: URL) throws -> Date {
+        try Data(header.file(body).utf8).write(to: url, options: .atomic)
+        return (try? attribute(.modificationDate, at: url)) ?? Date()
     }
 
     /// True when the on-disk mtime is newer than the loaded baseline (with a

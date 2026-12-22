@@ -1532,6 +1532,40 @@
         }
       }
     },
+    "links.move.recovered" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A rename had stopped half way. “%@” is back."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma troca de nome tinha parado no meio. “%@” está de volta."
+          }
+        }
+      }
+    },
+    "links.move.not_recovered" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A rename had stopped half way, and “%@” could not get its name back. Everything is in it; rename it in the Finder."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma troca de nome tinha parado no meio, e “%@” não pôde voltar ao nome que tinha. Está tudo dentro; mude o nome no Finder."
+          }
+        }
+      }
+    },
     "links.move.title" : {
       "extractionState" : "manual",
       "localizations" : {

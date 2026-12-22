@@ -236,17 +236,15 @@ public enum FileOperations {
         } catch {
             throw Error.underlying(error)
         }
-        // Bump the title + id in the frontmatter so the duplicate is
-        // a fresh logical note, not a clone of the original's identity.
-        if let raw = try? String(contentsOf: candidate, encoding: .utf8) {
-            var updated = raw
-            updated = bumpFrontmatterValue(updated, key: "id", to: candidate.deletingPathExtension().lastPathComponent)
-            if let existingTitle = readFrontmatterValue(updated, key: "title") {
-                let cleanTitle = existingTitle.replacingOccurrences(of: "\"", with: "")
-                let newTitle = cleanTitle + " (copy)"
-                updated = bumpFrontmatterValue(updated, key: "title", to: yamlString(newTitle))
+        // Another title + id in the header, so the duplicate is a fresh
+        // logical note, not a clone of the original's identity.
+        if let raw = try? NoteFile.text(at: candidate) {
+            var (header, body) = NoteHeader.split(raw)
+            if header.isValid {
+                header.set("id", yamlString(candidate.deletingPathExtension().lastPathComponent), insert: false)
+                if let title = FrontmatterParser.parse(header).title { header.set("title", yamlString(title + " (copy)"), insert: false) }
+                _ = NoteFile.replace(raw, with: header.file(body), at: candidate)
             }
-            try? updated.write(to: candidate, atomically: true, encoding: .utf8)
         }
         return candidate
     }
@@ -312,35 +310,18 @@ public enum FileOperations {
         return plain ? s : FrontmatterParser.quoted(s)
     }
 
-    /// The lines of the header that opens the file; nil when none does.
-    private static func header(_ lines: [String]) -> Range<Int>? {
-        guard lines.first == "---", let end = lines.dropFirst().firstIndex(of: "---") else { return nil }
-        return 1..<end
-    }
-
-    private static func readFrontmatterValue(_ raw: String, key: String) -> String? {
-        let lines = TextLines.split(raw)
-        guard let line = header(lines).flatMap({ lines[$0].first { $0.hasPrefix("\(key):") } }) else { return nil }
-        return line.dropFirst(key.count + 1).trimmingCharacters(in: .whitespaces)
-    }
-
-    private static func bumpFrontmatterValue(_ raw: String, key: String, to newValue: String) -> String {
-        let file = TextLines(raw)
-        var lines = file.lines
-        guard let head = header(lines), let i = lines[head].firstIndex(where: { $0.hasPrefix("\(key):") }) else { return raw }
-        // The rest of a value of several lines goes with it.
-        lines.replaceSubrange(i..<FrontmatterParser.valueEnd(lines, after: i, until: head.upperBound), with: ["\(key): \(newValue)"])
-        return file.text(with: lines)
-    }
-
     private static func updateFrontmatterTitle(at url: URL, newTitle: String) throws {
-        guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return }
-        try? retitled(raw, newTitle).write(to: url, atomically: true, encoding: .utf8)
+        guard let raw = try? NoteFile.text(at: url) else { return }
+        _ = NoteFile.replace(raw, with: retitled(raw, newTitle), at: url)
     }
 
     /// The note's text with another frontmatter title; as it is when it has
-    /// none, or has this one already, however it is written.
+    /// none, has this one already, however it is written, or its header is
+    /// not one lumi can read.
     static func retitled(_ text: String, _ title: String) -> String {
-        FrontmatterParser.split(text).frontmatter.title == title ? text : bumpFrontmatterValue(text, key: "title", to: yamlString(title))
+        var (header, body) = NoteHeader.split(text)
+        guard header.isValid, FrontmatterParser.parse(header).title != title else { return text }
+        header.set("title", yamlString(title), insert: false)
+        return header.file(body)
     }
 }

@@ -293,12 +293,12 @@ extension AppState {
                 }
             }
         } else if let root = inicioLocalRoot(book), let url = try? LumiOpenURL.localNoteURL(e.item.note.str, in: root),
-                  let text = try? String(contentsOf: url, encoding: .utf8) {
+                  let text = try? NoteFile.text(at: url) {
             let ctx = OpsLive.context(kind: Self.opKind(e.item.note.str, text: text), frontmatter: "inline",
                                       meta: Ops.readFrontmatter(GS(text)))
             do {
                 let out = try Ops.run(op.name, GS(text), op.args, ctx)
-                try Data(TextEdit.apply(out.edits.reversed().map(\.textEdit), to: text).utf8).write(to: url, options: .atomic)
+                guard NoteFile.replace(text, with: TextEdit.apply(out.edits.reversed().map(\.textEdit), to: text), at: url) else { throw CocoaError(.fileWriteUnknown) }
                 showToast(done, tone: .success)
             } catch let err as OpError {
                 showToast(err.localizedMessage, tone: .warning)

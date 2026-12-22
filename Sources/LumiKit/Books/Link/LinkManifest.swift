@@ -329,20 +329,8 @@ public enum LinkScan {
 
     /// The YAML block of a markdown file ("" when none).
     static func frontmatterBlock(_ content: String) -> String {
-        guard content.hasPrefix("---\n") || content.hasPrefix("---\r\n") else { return "" }
-        // UTF-16 offsets: a "\r\n" is one Character in Swift, never equal to "\n".
-        let ns = content as NSString
-        var offset = ns.range(of: "\n").location + 1
-        let start = offset
-        while offset < ns.length {
-            let nl = ns.range(of: "\n", range: NSRange(location: offset, length: ns.length - offset))
-            let lineEnd = nl.location == NSNotFound ? ns.length : nl.location
-            let line = ns.substring(with: NSRange(location: offset, length: lineEnd - offset)).trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
-            if line == "---" { return ns.substring(with: NSRange(location: start, length: offset - start)) }
-            if nl.location == NSNotFound { break }
-            offset = lineEnd + 1
-        }
-        return ""
+        let (h, _) = NoteHeader.split(content)
+        return h.isClosed ? h.text : ""
     }
 
     /// The id the server will give a file: the frontmatter `id`, else the
@@ -350,8 +338,7 @@ public enum LinkScan {
     /// without `.md`). The server's answer replaces this guess.
     public static func noteID(path rel: String, content: String) -> String {
         if rel.lowercased().hasSuffix(".canvas") { return rel }
-        let fm = frontmatterBlock(content)
-        if !fm.isEmpty, let id = FrontmatterParser.parse(fm).id?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
+        if let id = FrontmatterParser.split(content).frontmatter.id?.trimmingCharacters(in: .whitespaces), !id.isEmpty {
             return id
         }
         let ext = (rel as NSString).pathExtension
@@ -379,23 +366,21 @@ public enum LinkScan {
         return r.isEmpty ? "note" : r
     }
 
-    /// Whether a markdown file already carries an `id`.
-    public static func hasFrontmatterID(_ content: String) -> Bool {
-        let fm = frontmatterBlock(content)
-        guard !fm.isEmpty else { return false }
-        return FrontmatterParser.parse(fm).id != nil
-            || fm.split(separator: "\n").contains { $0.hasPrefix("id:") }
-    }
+    /// Whether a markdown file already carries an `id`, even an empty one.
+    public static func hasFrontmatterID(_ content: String) -> Bool { NoteHeader.split(content).header.entry("id") != nil }
 
     /// `content` with `id: <id>` added to its frontmatter (a new block when
     /// there is none). Everything else is preserved byte for byte.
     public static func withID(_ content: String, id: String) -> String {
-        let nl = content.contains("\r\n") ? "\r\n" : "\n"
-        if !frontmatterBlock(content).isEmpty, let first = content.firstIndex(of: "\n") {
-            let i = content.index(after: first)
-            return String(content[..<i]) + "id: " + id + nl + String(content[i...])
+        let (h, body) = NoteHeader.split(content)
+        if h.isClosed {
+            // After the opening line, whatever it ends with.
+            let b = Array(h.text.utf8), at = b.firstIndex(of: 0x0A)! + 1
+            let nl = at > 1 && b[at - 2] == 0x0D ? "\r\n" : "\n"
+            return String(decoding: b[..<at], as: UTF8.self) + "id: " + id + nl + String(decoding: b[at...], as: UTF8.self) + body
         }
-        return "---" + nl + "id: " + id + nl + "---" + nl + nl + content
+        let nl = content.utf8.contains(0x0D) ? "\r\n" : "\n"
+        return h.text + "---" + nl + "id: " + id + nl + "---" + nl + nl + body
     }
 
     static func sensitiveRE(_ s: String) -> Bool {

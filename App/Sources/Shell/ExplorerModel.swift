@@ -58,6 +58,10 @@ final class ExplorerModel {
     var pageRows: Int = 20
 
     private var scanToken = UUID()
+    /// Told of items a stopped rename left: the names that are back, and the
+    /// ones that could not be put back.
+    @ObservationIgnored var onRecovery: ([String], [String]) -> Void = { _, _ in }
+    @ObservationIgnored private var toldStuck: Set<String> = []
     /// Folded paths of the restricted folders the caller can see
     /// (SPEC-ENTERPRISE §8, E5): their rows draw a lock.
     private(set) var lockedFolders: Set<String> = []
@@ -128,9 +132,16 @@ final class ExplorerModel {
             let scan = LocalScan.run(root: root)
             await MainActor.run {
                 // A rename that was cut half way (a crash): the name it had
-                // comes back before anything is listed.
+                // comes back before anything is listed, and the person is
+                // told, once.
                 let mover = LocalBookMove(root: root, docs: { [] })
-                if scan.halfway.reduce(false, { mover.recover($1) || $0 }) {
+                var back: [String] = [], stuck: [String] = []
+                for item in scan.halfway {
+                    if let name = mover.recover(item) { back.append(name) }
+                    else if self.toldStuck.insert(root.path + "/" + item).inserted { stuck.append(NoteTree.baseName(item)) }
+                }
+                if !back.isEmpty || !stuck.isEmpty { self.onRecovery(back, stuck) }
+                if !back.isEmpty {
                     if self.scanToken == token { self.rescanLocal(reveal: path) }
                     return
                 }
@@ -229,7 +240,7 @@ enum LocalScan {
             var rel = String(path.dropFirst(base.count))
             while rel.hasPrefix("/") { rel.removeFirst() }
             if rel.isEmpty { continue }
-            if name.hasPrefix(LocalBookMove.halfway) {
+            if LocalBookMove.isHalfway(url) {
                 walker.skipDescendants()
                 halfway.append(rel)
                 continue

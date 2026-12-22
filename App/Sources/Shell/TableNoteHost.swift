@@ -11,14 +11,11 @@ import LumiUI
 
 extension AppState {
     /// The frontmatter of a note, as the table view needs it (local:
-    /// the file on disk; server: the frontmatter learned from /content).
+    /// its header; server: the frontmatter learned from /content).
     func tableFrontmatter(path: String) -> JV? {
         switch explorer.source {
-        case let .local(root):
-            guard let url = try? LumiOpenURL.localNoteURL(path, in: root),
-                  let t = (localDocs.peek(path)?.currentText).flatMap({ $0.hasPrefix("---") ? $0 : nil })
-                    ?? (try? String(contentsOf: url, encoding: .utf8)) else { return nil }
-            return Ops.readFrontmatter(GS(t))
+        case .local:
+            return liveNoteText(path).flatMap { Ops.readFrontmatter(GS($0)) }
         case .remote:
             guard let id = remoteNoteID(path), let fm = remoteVaultsStore.frontmatters[id] else { return nil }
             return AppProjectBackend.jv(fm)

@@ -355,13 +355,14 @@ public struct PaneTree: Hashable, Codable, Sendable {
         root = Self.map(root) { leafID, old in leafID == id ? content : old }
     }
 
-    /// A note, or a folder of them, moved in the open book (`book` nil) or
-    /// in another one: the panes showing it go on showing it.
-    public mutating func noteMoved(from: String, to: String, book: String? = nil) {
+    /// Files moved: the panes showing them go on showing them. `now` gives
+    /// the path a note has, by its path in the open book (nil) or another
+    /// one; nil when it is the same.
+    public mutating func notesMoved(_ now: (_ path: String, _ book: String?) -> String?) {
         let foreign = leafBooks
         root = Self.map(root) { id, old in
-            guard case let .note(path, view) = old, foreign[id.raw] == book, path == from || path.hasPrefix(from + "/") else { return old }
-            return .note(path: to + path.dropFirst(from.count), view: view)
+            guard case let .note(path, view) = old, let new = now(path, foreign[id.raw]) else { return old }
+            return .note(path: new, view: view)
         }
     }
 

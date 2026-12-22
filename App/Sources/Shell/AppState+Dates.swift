@@ -235,7 +235,7 @@ extension AppState {
             let inverse = out.inverse.reversed().map(\.textEdit)
             showToast(done, tone: .success, action: ShellToast.Action(title: L("dates.toast.undo")) { [weak self] in
                 guard let self else { return }
-                if self.liveNoteText(path) == after, self.applyNoteEdits(path, inverse, before: after) {
+                if let cur = self.liveNoteText(path), NoteHeader.same(cur, after), self.applyNoteEdits(path, inverse, before: after) {
                     self.showToast(L("dates.toast.undone"), tone: .info)
                 }
                 self.reloadAgenda()
@@ -368,7 +368,7 @@ extension AppState {
                 guard after != text, let edit = TextDiff.edit(from: text, to: after) else { return }
                 if applyNoteEdits(path, [edit], before: text) {
                     showToast(label, tone: .success, action: ShellToast.Action(title: L("dates.toast.undo")) { [weak self] in
-                        guard let self, self.liveNoteText(path) == after, let back = TextDiff.edit(from: after, to: text) else { return }
+                        guard let self, let cur = self.liveNoteText(path), NoteHeader.same(cur, after), let back = TextDiff.edit(from: after, to: text) else { return }
                         if self.applyNoteEdits(path, [back], before: after) { self.showToast(L("dates.toast.undone"), tone: .info) }
                         self.reloadAgenda()
                     })

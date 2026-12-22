@@ -126,15 +126,10 @@ extension LinkScan {
     /// `withID` that replaces an existing frontmatter `id:` line (TUI `SetID`),
     /// everything else byte for byte.
     public static func setID(_ content: String, id: String) -> String {
-        let fm = frontmatterBlock(content)
-        let ns = content as NSString
-        let lineRE = try! NSRegularExpression(pattern: #"^id:[^\r\n]*"#, options: .anchorsMatchLines)
-        if !fm.isEmpty {
-            let start = ns.range(of: "\n").location + 1
-            let block = NSRange(location: start, length: (fm as NSString).length)
-            if let m = lineRE.firstMatch(in: content, range: block) {
-                return ns.replacingCharacters(in: m.range, with: "id: " + id)
-            }
+        var (h, body) = NoteHeader.split(content)
+        if h.entry("id") != nil {
+            h.set("id", id, insert: false)
+            return h.file(body)
         }
         return withID(content, id: id)
     }
