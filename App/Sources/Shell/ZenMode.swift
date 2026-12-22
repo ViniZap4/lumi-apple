@@ -188,10 +188,10 @@ struct ZenChrome: ViewModifier {
                     .ignoresSafeArea()
                     .accessibilityHidden(true)
             }
-            #endif
             // SwiftUI scroll views: no edge effect under the title bar
             // (AppKit ones: ZenWindowSurface, through the bridge).
             .scrollEdgeEffectHidden(zen.isOn, for: .top)
+            #endif
             // The revealed strip: opaque chrome under the lights and the
             // dock, so the note scrolling beneath never shows through
             // them. Overlaid (the page never moves); hidden, it is fully

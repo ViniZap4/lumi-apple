@@ -1,6 +1,6 @@
 import SwiftUI
 
-extension View {
+public extension View {
     /// Esc in a field or a small panel. iOS has no exit command: there it
     /// is the Esc of a hardware keyboard.
     @ViewBuilder

@@ -131,7 +131,7 @@ struct AIBookPolicySection: View {
                 Text(AIRules.defaultLabel(shared: v.shared)).tag(Choice.standard)
                 ForEach(AIPolicy.allCases) { p in Text(p.label).tag(Choice.policy(p)) }
             }
-            .pickerStyle(.radioGroup)
+            .lumiRadioPicker()
             .disabled(saving)
             if v.shared {
                 Text(L("ai.book.shared_notice"))

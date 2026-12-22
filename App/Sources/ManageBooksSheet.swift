@@ -123,7 +123,7 @@ struct ManageBooksSheet: View {
                     .textFieldStyle(.roundedBorder)
                     .focused($renameFocused)
                     .onSubmit { Task { await commitRename(book) } }
-                    .onExitCommand { cancelRename() }
+                    .lumiOnExit { cancelRename() }
                 Button(L("books.common.save")) { Task { await commitRename(book) } }
                 Button(L("books.common.cancel")) { cancelRename() }
             } else {

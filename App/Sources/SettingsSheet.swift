@@ -514,7 +514,7 @@ private struct ExtraRowCard: View {
 extension View {
     /// Moves the key view into this row while `active` and maps Esc to `exit`.
     func keyboardHandoff(active: Bool, exit: @escaping () -> Void) -> some View {
-        background(KeyViewHandoff(active: active)).onExitCommand(perform: exit)
+        background(KeyViewHandoff(active: active)).lumiOnExit(perform: exit)
     }
 }
 

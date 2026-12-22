@@ -59,7 +59,7 @@ struct InAppAIOverlay: View {
                 s.edit(instruction: ai.instructionDraft)
                 ai.instructionDraft = ""
             }
-            .onExitCommand { ai.editingInstruction = false }
+            .lumiOnExit { ai.editingInstruction = false }
     }
 }
 

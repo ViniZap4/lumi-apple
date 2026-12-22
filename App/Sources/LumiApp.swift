@@ -82,7 +82,9 @@ struct LumiWindowRoot: View {
             }
             .handlesExternalEvents(preferring: ["lumi"], allowing: ["lumi"])
             .focusedSceneValue(\.lumiWindowState, appState)
+            #if canImport(AppKit)
             .background(WindowAccessor(state: appState))
+            #endif
             .onAppear {
                 AppWindows.shared.opener = { openWindow(id: "lumi") }
                 ThemeCenter.shared.follow()

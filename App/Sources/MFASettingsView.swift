@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(AppKit)
 import AppKit
+#else
+import UIKit
+#endif
 import LumiKit
 import LumiUI
 
@@ -273,8 +277,9 @@ struct MFASettingsView: View {
     /// transient so clipboard managers skip it, and cleared after 60 s
     /// unless something else was copied since.
     private func copy(_ text: String) {
+        #if canImport(AppKit)
         let pb = NSPasteboard.general
-        pb.clearContents()
+        pb.prepareForNewContents(with: .currentHostOnly)
         pb.setString(text, forType: .string)
         pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.ConcealedType"))
         pb.setString("", forType: NSPasteboard.PasteboardType("org.nspasteboard.TransientType"))
@@ -283,6 +288,11 @@ struct MFASettingsView: View {
             try? await Task.sleep(for: .seconds(60))
             if NSPasteboard.general.changeCount == mark { NSPasteboard.general.clearContents() }
         }
+        #else
+        // The system itself forgets it, and no other device gets it.
+        UIPasteboard.general.setItems([["public.utf8-plain-text": text]],
+                                      options: [.expirationDate: Date().addingTimeInterval(60), .localOnly: true])
+        #endif
     }
 }
 

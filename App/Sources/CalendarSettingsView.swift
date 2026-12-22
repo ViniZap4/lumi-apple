@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(AppKit)
 import AppKit
+#else
+import UIKit
+#endif
 import UserNotifications
 import LumiKit
 import LumiUI
@@ -148,8 +152,13 @@ struct CalendarSettingsView: View {
         HStack(spacing: 6) {
             Text(s).font(.system(size: 11, design: .monospaced)).textSelection(.enabled).lineLimit(1).truncationMode(.middle)
             Button(L("settings.calendar.copy")) {
-                NSPasteboard.general.clearContents()
+                // Whoever has the link reads the agenda: no other device gets it.
+                #if canImport(AppKit)
+                NSPasteboard.general.prepareForNewContents(with: .currentHostOnly)
                 NSPasteboard.general.setString(s, forType: .string)
+                #else
+                UIPasteboard.general.setItems([["public.utf8-plain-text": s]], options: [.localOnly: true])
+                #endif
             }
             .controlSize(.small)
         }

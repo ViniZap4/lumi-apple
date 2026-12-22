@@ -1,4 +1,6 @@
+#if canImport(AppKit)
 import AppKit
+#endif
 import Foundation
 import LumiKit
 import LumiUI
@@ -36,8 +38,10 @@ extension AppState {
         editor.applyOpEdits(edits)
     }
 
-    /// `gS` on a task line: the status picker under the caret.
+    /// `gS` on a task line: the status picker under the caret (a Mac menu;
+    /// elsewhere there is none yet).
     func pickTaskStatusAtCaret() {
+        #if canImport(AppKit)
         guard let (editor, m) = taskAtCaret() else {
             showToast(L("tasks.toast.gs_cursor"), tone: .info)
             return
@@ -51,6 +55,7 @@ extension AppState {
             self?.applyCaretStatus(editor, offset: m.offset, change: change)
         }
         editor.popUpMenuAtCaret(menu)
+        #endif
     }
 
     private func applyCaretStatus(_ editor: VimController, offset: Int, change: TaskStatusChange) {
