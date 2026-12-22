@@ -28,12 +28,14 @@ public final class ReplicaBinding {
     private var buffer: [ReplicaLogRecord] = []
     private var flushTask: Task<Void, Never>?
     private var persisted: Bool
-    private var closed = false
+    private var closed = false { didSet { if closed { hold = nil } } }
+    private var hold: ReplicaStore.Hold?
 
     public init(store: ReplicaStore, key: ReplicaKey, title: String? = nil, path: String? = nil) {
         self.store = store
         self.key = key
-        let restored = store.load(key)
+        let (hold, restored) = store.hold(key)
+        self.hold = hold
         self.restored = restored
         var meta = restored?.meta ?? ReplicaMeta(key: key)
         if let title, !title.isEmpty { meta.title = title }

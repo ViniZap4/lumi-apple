@@ -65,6 +65,20 @@ extension AppState {
         reloadUnsentList()
     }
 
+    /// A note changed id and an unsent text could not go with it: no longer
+    /// "Pendente", but counted and listed in every window, and said once.
+    func tellTextsSetAside(by store: RemoteVaultsStore) {
+        store.onTextsSetAside = { [weak self] _ in
+            for w in AppWindows.shared.all {
+                w.remoteVaultsStore.reloadRecovered()
+                w.refreshPendingReplicas()
+                w.reloadUnsentList()
+            }
+            guard let self else { return }
+            (AppWindows.shared.front ?? self).showToast(L("sync.aside.notice"), tone: .warning, action: self.unsentListAction)
+        }
+    }
+
     private func discardUnsent(_ e: UnsentEntry) {
         switch e.item {
         case let .op(op): unsent.discard(op.id)

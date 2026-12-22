@@ -1,6 +1,22 @@
 import Foundation
 import Observation
 
+/// The fields of the sign-in sheet as they were when it was submitted.
+/// Everything sent comes from here, so an edit made while a request is out
+/// changes nothing.
+public struct AccountForm: Equatable, Sendable {
+    /// Normalized.
+    public let server: String
+    public let username, password, displayName, tosVersion, privacyVersion: String
+
+    /// nil: not an address.
+    public init?(server typed: String, username: String, password: String, displayName: String = "", tosVersion: String = "", privacyVersion: String = "") {
+        guard let server = SignupGate.server(typed) else { return nil }
+        (self.server, self.username, self.password) = (server, username, password)
+        (self.displayName, self.tosVersion, self.privacyVersion) = (displayName, tosVersion, privacyVersion)
+    }
+}
+
 /// Does the server the person typed take new accounts? (`registration` of
 /// `GET /api/info`, SPEC-ADMIN.) It only counts while the field still names
 /// that server; no answer means unknown, and nothing is hidden. An invite
@@ -19,7 +35,7 @@ public final class SignupGate {
     public init(read: @escaping @MainActor (String) async -> Answer) { self.read = read }
 
     /// The server a typed address names; nil while it names none.
-    public static func server(_ typed: String) -> String? { try? ServerURL.normalize(typed) }
+    public nonisolated static func server(_ typed: String) -> String? { try? ServerURL.normalize(typed) }
 
     public func isClosed(_ typed: String) -> Bool {
         guard let policy, policy.isClosed else { return false }
@@ -40,32 +56,41 @@ public final class SignupGate {
         case .failure:
             flight = nil
         case let .success(info):
-            if let r = info.registration, !r.isEmpty { policy = (server, r != "open") }
+            if let closed = Self.isClosed(info) { policy = (server, closed) }
         }
         return answer
     }
 
     /// The server refused to create an account: that is its policy now.
-    public func refused(_ typed: String) {
-        guard let server = Self.server(typed) else { return }
+    private func refused(_ server: String) {
         policy = (server, true)
-        Task { await ask(typed, again: true) }
+        Task { await ask(server, again: true) }
     }
 
-    /// Create an account through `send`, unless the server says it takes
-    /// none; then nothing is sent and the answer is its own error.
-    public func signUp<T>(_ typed: String, send: () async throws(LumiAPIError) -> T) async throws(LumiAPIError) -> T {
-        await ask(typed)
-        if isClosed(typed) {
-            refused(typed)
+    /// Create an account through `send`, unless the server says, when asked
+    /// now, that it takes none; then nothing is sent and the answer is its
+    /// own error. `send` gets the form this checked, not what is typed by
+    /// the time the answer comes.
+    public func signUp<T>(_ form: AccountForm, send: (AccountForm) async throws(LumiAPIError) -> T) async throws(LumiAPIError) -> T {
+        let answer = await ask(form.server, again: true)
+        // The person gave up while this waited.
+        if Task.isCancelled { throw .network(message: "cancelled") }
+        // Its own answer first: another read may have been asked meanwhile.
+        if (try? answer?.get()).flatMap(Self.isClosed) ?? isClosed(form.server) {
+            policy = (form.server, true)
             throw .server(status: 403, code: Self.closedCode, detail: nil)
         }
         do {
-            return try await send()
+            return try await send(form)
         } catch {
-            if Self.isClosed(error) { refused(typed) }
+            if Self.isClosed(error) { refused(form.server) }
             throw error
         }
+    }
+
+    /// nil: it does not say.
+    private static func isClosed(_ info: ServerInfo) -> Bool? {
+        info.registration.flatMap { $0.isEmpty ? nil : $0 != "open" }
     }
 
     public static let closedCode = "registration_closed"

@@ -48,6 +48,23 @@
         }
       }
     },
+    "sync.aside.notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A note moved on the server. What you wrote and did not send is kept in “Unsent texts”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uma nota mudou de lugar no servidor. O que você escreveu e não foi enviado está guardado em “Textos não enviados”."
+          }
+        }
+      }
+    },
     "sync.conflict.banner" : {
       "extractionState" : "manual",
       "localizations" : {

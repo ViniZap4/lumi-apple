@@ -72,4 +72,20 @@ struct LinkWriterTests {
             }
         }
     }
+
+    @Test("eb8598e L6: a name with %, # or ? resolves back to its file, and only what would change it is escaped")
+    func escapes() {
+        #expect(LinkWriter.attachment("attachments/a#b.png", from: "p/n.md") == "![a#b.png](../attachments/a%23b.png)")
+        #expect(LinkWriter.attachment("attachments/a #b.png", from: "p/n.md") == "![a #b.png](<../attachments/a %23b.png>)")
+        #expect(LinkWriter.attachment("attachments/100%.png", from: "n.md") == "![100%.png](attachments/100%.png)")
+        #expect(LinkWriter.markdown(label: "n", path: "C#/n.md", fragment: "Fim", from: nil) == "[n](/C%23/n.md#Fim)")
+        for n in ["x.png", "a b (1).png", "a#b.png", "o que?.png", "a%20b.png", "100%.png", "100% de #1.png", "%zz %20.png", "C# notas/x.png", "a<b>.png"] {
+            // the decoded twin must not capture the link
+            let ix = Ops.LinkIndex([GS(n), "a b.png"])
+            for from in ["n.md", "p/q/n.md"] {
+                let dest = Ops.scanLinks(GS(LinkWriter.attachment(n, from: from)), 0).first?.dest ?? ""
+                #expect(ix.resolveMarkdown(GS(from), dest)?.str == n, "\(n) from \(from): \(dest.str)")
+            }
+        }
+    }
 }

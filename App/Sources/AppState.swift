@@ -610,6 +610,7 @@ final class AppState {
         AppWindows.shared.installKeyRouter()
         #endif
         if parent == nil { startSettingsWatcher() }
+        tellTextsSetAside(by: remoteVaultsStore)
         NoteViewHooks.registerBuiltIns()
         // Kick the math/diagram render service awake at launch so the
         // hidden KaTeX/Mermaid WebView finishes loading scripts in

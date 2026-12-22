@@ -282,9 +282,20 @@ extension Ops {
     }
 
     static func markdownDest(_ from: GS, _ target: GS, _ frag: GS, _ hasFrag: Bool) -> GS {
-        var d = relLinkPath(from, target)
+        var d = escapeDestPath(relLinkPath(from, target), false)
         if hasFrag { d += "#" + frag }
         return wrapDest(d)
+    }
+
+    /// A path safe to write as a destination that is otherwise not encoded
+    /// (SPEC-OPS §7.8 "Escaping"): a `#` or `?` would cut it and a `%XX`
+    /// would be decoded, so when it holds one, or the destination it
+    /// replaces was encoded, every `%`, `#` and `?` is.
+    static func escapeDestPath(_ p: GS, _ wasEncoded: Bool) -> GS {
+        let b = Array(p.b)
+        func isHex(_ i: Int) -> Bool { i < b.count && (0x30...0x39 ~= b[i] || 0x41...0x46 ~= b[i] & 0xDF) }
+        let cut = GoStr.containsAny(p, "#?") || b.indices.contains { b[$0] == ch("%") && isHex($0 + 1) && isHex($0 + 2) }
+        return wasEncoded || cut ? GoStr.replacer([("%", "%25"), ("#", "%23"), ("?", "%3F")], p) : p
     }
 
     static func wrapDest(_ d: GS) -> GS {

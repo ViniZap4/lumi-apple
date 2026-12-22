@@ -37,7 +37,11 @@ struct SignInSheet: View {
     @State private var signup: SignupGate?
     /// `mode` changes because signup closed: the message stays.
     @State private var closing = false
+    /// From the click to the answer: nothing can be changed or sent again.
+    @State private var submitting = false
+    @State private var submission: Task<Void, Never>?
     @FocusState private var passwordFocus: Bool
+    @FocusState private var serverFocus: Bool
 
     // Invite-accept-only state.
     @State private var inviteToken: String = ""
@@ -58,8 +62,11 @@ struct SignInSheet: View {
                     .font(.headline)
                     .foregroundStyle(theme.text)
                 Spacer()
-                Button(L("books.common.cancel")) { dismiss() }
-                    .buttonStyle(.borderless)
+                Button(L("books.common.cancel")) {
+                    submission?.cancel()
+                    dismiss()
+                }
+                .buttonStyle(.borderless)
             }
 
             Picker(L("account.mode.picker"), selection: $mode) {
@@ -68,6 +75,7 @@ struct SignInSheet: View {
                 }
             }
             .pickerStyle(.segmented)
+            .disabled(submitting)
             .onChange(of: mode) { _, _ in
                 if !closing { errorMessage = nil }
                 closing = false
@@ -78,6 +86,8 @@ struct SignInSheet: View {
                 guard closed, mode == .register else { return }
                 closing = true
                 mode = .signIn
+                // It was for an account that will not be created.
+                password = ""
             }
             if signupClosed, mode != .invite {
                 Text(L("account.signup_closed"))
@@ -92,6 +102,7 @@ struct SignInSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .textContentType(.URL)
                         .autocorrectionDisabled()
+                        .focused($serverFocus)
                         #if os(iOS) || os(visionOS)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -226,6 +237,7 @@ struct SignInSheet: View {
                     }
                 }
             }
+            .disabled(submitting)
 
             // The second factor of a password or SSO sign-in (§13.3).
             if ssoPrompt.isAsking {
@@ -241,10 +253,8 @@ struct SignInSheet: View {
 
             HStack {
                 Spacer()
-                Button {
-                    Task { await submit() }
-                } label: {
-                    if appState.accounts.isBusy {
+                Button { submit() } label: {
+                    if submitting || appState.accounts.isBusy {
                         ProgressView().controlSize(.small)
                     } else {
                         Text(submitButtonLabel)
@@ -257,17 +267,15 @@ struct SignInSheet: View {
         .padding(24)
         .frame(minWidth: 380)
         .background(theme.background)
-        // Learned quietly, a moment after the last key: no note, no error.
-        .task(id: SignupGate.server(serverURL)) {
-            try? await Task.sleep(for: .milliseconds(350))
-            guard !Task.isCancelled else { return }
-            await gate.ask(serverURL)
-        }
+        // Learned quietly once the address is written, never half-typed: no
+        // note, no error.
+        .onChange(of: serverFocus) { _, on in if !on { Task { await gate.ask(serverURL) } } }
         .onAppear {
             if let prefill = appState.signInPrefill {
                 serverURL = prefill.serverURL
                 username = prefill.username
                 Task { await loadSSOProviders() }
+                Task { await gate.ask(prefill.serverURL) }
             }
         }
     }
@@ -348,6 +356,7 @@ struct SignInSheet: View {
                     if let otherInfo = try? await appState.accounts.serverInfo(serverURL: other), otherInfo.publicKey == key {
                         serverInfoNote = L("account.same_server", other)
                         serverURL = other
+                        await gate.ask(other)
                         break
                     }
                 }
@@ -427,7 +436,7 @@ struct SignInSheet: View {
     }
 
     private var canSubmit: Bool {
-        guard !appState.accounts.isBusy,
+        guard !submitting, !appState.accounts.isBusy,
               (try? ServerURL.normalize(serverURL)) != nil
         else { return false }
         switch mode {
@@ -460,16 +469,27 @@ struct SignInSheet: View {
         }
     }
 
-    private func submit() async {
+    private func submit() {
+        guard !submitting, let form = AccountForm(server: serverURL, username: username, password: password, displayName: displayName,
+                                                  tosVersion: tosVersion, privacyVersion: privacyVersion) else { return }
         errorMessage = nil
-        // What was asked for: the policy may change `mode` below.
-        let asked = mode
+        submitting = true
+        // Copied before anything waits: the policy may change `mode` below.
+        submission = Task { [mode, inviteToken, invitePreview, existingAccountOnThisServer] in
+            await send(form, as: mode, invite: inviteToken, preview: invitePreview, existing: existingAccountOnThisServer)
+            submitting = false
+        }
+    }
+
+    /// Reads no field of the sheet: only what was submitted.
+    private func send(_ form: AccountForm, as asked: Mode, invite: String, preview: InvitePreview?, existing: AccountKey?) async {
+        let accounts = appState.accounts
         do {
             switch asked {
             case .signIn:
                 let prompt = ssoPrompt
-                let r = try await appState.accounts.signIn(
-                    serverURL: serverURL, username: username, password: password,
+                let r = try await accounts.signIn(
+                    serverURL: form.server, username: form.username, password: form.password,
                     askCode: { methods, err in await prompt.ask(.code, methods: methods, error: err) })
                 if r.restricted {
                     // Enrolment-only session: straight to Contas → Segundo fator.
@@ -480,37 +500,25 @@ struct SignInSheet: View {
                     return
                 }
             case .register:
-                _ = try await gate.signUp(serverURL) { () async throws(LumiAPIError) -> Account in
-                    try await appState.accounts.register(
-                        serverURL: serverURL,
-                        username: username,
-                        password: password,
-                        displayName: displayName,
-                        tosVersion: tosVersion,
-                        privacyVersion: privacyVersion
-                    )
+                _ = try await gate.signUp(form) { (f) async throws(LumiAPIError) -> Account in
+                    try await accounts.register(serverURL: f.server, username: f.username, password: f.password, displayName: f.displayName,
+                                                tosVersion: f.tosVersion, privacyVersion: f.privacyVersion)
                 }
             case .invite:
-                guard let preview = invitePreview else {
+                guard let preview else {
                     errorMessage = L("account.error.preview_first")
                     return
                 }
                 if preview.requiresSignup {
-                    _ = try await appState.accounts.acceptInviteWithSignup(
-                        serverURL: serverURL,
-                        token: inviteToken,
-                        username: username,
-                        password: password,
-                        displayName: displayName,
-                        tosVersion: tosVersion,
-                        privacyVersion: privacyVersion
-                    )
+                    _ = try await accounts.acceptInviteWithSignup(
+                        serverURL: form.server, token: invite, username: form.username, password: form.password, displayName: form.displayName,
+                        tosVersion: form.tosVersion, privacyVersion: form.privacyVersion)
                 } else {
-                    guard let key = existingAccountOnThisServer else {
+                    guard let key = existing else {
                         errorMessage = L("account.error.sign_in_first")
                         return
                     }
-                    _ = try await appState.accounts.acceptInviteAsExistingUser(key, token: inviteToken)
+                    _ = try await accounts.acceptInviteAsExistingUser(key, token: invite)
                 }
             }
             appState.signInPrefill = nil

@@ -256,6 +256,25 @@ public final class ReplicaStore: Sendable {
     /// Soft cap for the sum of all replicas; LRU eviction skips dirty ones.
     public let maxBytes: Int
     private let lock = Mutex(false) // value = root prepared
+    /// Replicas a `ReplicaBinding` holds now: only it writes them.
+    private let held = Mutex<[ReplicaKey: Int]>([:])
+
+    /// While it lives, nothing but its owner writes the replica of `key`.
+    final class Hold: Sendable {
+        private let store: ReplicaStore, key: ReplicaKey
+
+        fileprivate init(_ store: ReplicaStore, _ key: ReplicaKey) {
+            (self.store, self.key) = (store, key)
+            store.held.withLock { $0[key, default: 0] += 1 }
+        }
+
+        deinit { store.held.withLock { h in h[key] = h[key].flatMap { $0 > 1 ? $0 - 1 : nil } } }
+    }
+
+    /// Read and held in one step, so nothing is added to it in between.
+    func hold(_ key: ReplicaKey) -> (hold: Hold, stored: StoredReplica?) {
+        locked { (Hold(self, key), loadLocked(key)) }
+    }
 
     static let magic = Data("LRP1".utf8)
 
@@ -478,10 +497,9 @@ public final class ReplicaStore: Sendable {
     }
 
     /// The open note `key` has another id now: `meta` and `state` are what
-    /// it holds in memory. True once that is on disk, as the replica of the
-    /// new id or beside the one already there.
-    public func move(_ meta: ReplicaMeta, state: Data, from key: ReplicaKey, to newNoteID: String) -> Bool {
-        locked { moveLocked(meta, state, from: key, to: newNoteID) != .stuck }
+    /// it holds in memory.
+    public func move(_ meta: ReplicaMeta, state: Data, from key: ReplicaKey, to newNoteID: String) -> Move {
+        locked { moveLocked(meta, state, from: key, to: newNoteID) }
     }
 
     /// Accounts with replicas here, listed on this device or not.
@@ -527,6 +545,8 @@ public final class ReplicaStore: Sendable {
                     kept.formUnion([Self.place(replicaURL(s.key)), Self.place(logURL(s.key))])
                 }
             }
+            // their access was the note's, and it is gone
+            if !offer { dropAsideTextsLocked(account, vaultID) { _ in true } }
             removeLocked(account, vaultID, keeping: kept)
             return recovered
         }
@@ -580,24 +600,28 @@ public final class ReplicaStore: Sendable {
 
     /// Move a replica to another note id (a `rekeyed` tombstone): same
     /// state and meta, new key. One with unsent edits that cannot take the
-    /// new id (it does not decode, or a replica is already there) is set
-    /// aside under it, so it lives and goes with the note.
+    /// new id (it does not decode, or a replica it cannot join is already
+    /// there) is set aside under it, so it lives and goes with the note.
     @discardableResult
-    public func rekey(_ key: ReplicaKey, to newNoteID: String) -> Bool {
+    public func rekey(_ key: ReplicaKey, to newNoteID: String) -> Move {
         locked {
-            guard newNoteID != key.noteID else { return false }
+            guard newNoteID != key.noteID else { return .nothing }
             guard let stored = loadLocked(key) else {
                 moveAsideLocked(key, to: newNoteID)
-                return false
+                return .nothing
             }
-            return moveLocked(stored.meta, ReplicaText.merge(stored.updates), from: key, to: newNoteID) == .moved
+            return moveLocked(stored.meta, ReplicaText.merge(stored.updates), from: key, to: newNoteID)
         }
     }
 
-    private enum Move { case moved, aside, stuck }
+    /// Where a note's edits went when it changed id. `aside`: apart, for
+    /// their author to export or discard. `stuck`: not all of them could be
+    /// written. `nothing`: there was nothing the server lacks.
+    public enum Move: Sendable { case moved, aside, stuck, nothing }
 
-    /// Never writes over a replica of the new id, unsent or not: that note
-    /// may be open, and its next save would drop what was put there.
+    /// Never writes over a replica of the new id, unsent or not. A sent one
+    /// of the same lineage that nobody holds takes the edits and is unsent
+    /// again; an open one would drop them in its next save.
     private func moveLocked(_ meta: ReplicaMeta, _ state: Data?, from key: ReplicaKey, to newNoteID: String) -> Move {
         var meta = meta
         meta.noteID = newNoteID
@@ -612,7 +636,11 @@ public final class ReplicaStore: Sendable {
         guard meta.dirty else {
             // a cache: the server has it
             removeFilesLocked(key)
-            return .aside
+            return .nothing
+        }
+        if let state, isTaken, joinLocked(state, epoch: meta.crdtEpoch, into: target) {
+            removeFilesLocked(key)
+            return .moved
         }
         if let state {
             nameOwnerLocked(key.account)
@@ -622,8 +650,21 @@ public final class ReplicaStore: Sendable {
             }
         }
         // no room to write: a rename still keeps what is on disk
-        if setAsideLocked(key) { moveAsideLocked(key, to: newNoteID) }
-        return .stuck
+        guard setAsideLocked(key) else { return .stuck }
+        moveAsideLocked(key, to: newNoteID)
+        return state == nil ? .aside : .stuck
+    }
+
+    private func joinLocked(_ state: Data, epoch: String?, into key: ReplicaKey) -> Bool {
+        guard held.withLock({ $0[key] == nil }), let stored = loadLocked(key), !stored.meta.dirty,
+              ReplicaLineage.compareEpoch(replica: epoch, server: stored.meta.crdtEpoch) == .same,
+              let joined = ReplicaText.merge(stored.updates + [state]) else { return false }
+        var meta = stored.meta
+        meta.dirty = true
+        // First: read over the joined state, it would say it was sent. What
+        // it holds is in `joined`, and the server has it.
+        try? FileManager.default.removeItem(at: logURL(key))
+        return (try? writeAtomically(Self.file(meta, joined), to: replicaURL(key))) != nil
     }
 
     // MARK: Listing cache
@@ -830,7 +871,7 @@ public final class ReplicaStore: Sendable {
     }
 
     /// Texts read again from set-aside files go with the access to their note.
-    private func dropAsideTextsLocked(_ account: AccountKey, _ vaultID: UUID, where gone: (String) -> Bool) {
+    private func dropAsideTextsLocked(_ account: AccountKey, _ vaultID: UUID?, where gone: (String) -> Bool) {
         for rec in recoveredLocked(account, vaultID) where rec.asideOf.map(gone) == true {
             try? FileManager.default.removeItem(at: recoveredDir.appendingPathComponent(rec.id.uuidString.lowercased() + ".json"))
         }

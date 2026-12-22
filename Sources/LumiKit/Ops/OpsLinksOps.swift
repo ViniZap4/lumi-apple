@@ -307,14 +307,14 @@ extension Ops {
             let (_, encoded) = decodePercent(unescapeMD(p))
             var d: GS
             if l.angle {
-                d = np
+                d = escapeDestPath(np, encoded)
                 if hasFrag { d += "#" + rawFrag }
                 d = "<" + GoStr.replacer([("\\", "\\\\"), ("<", "\\<"), (">", "\\>")], d) + ">"
             } else if encoded {
                 d = encodeDestPath(np)
                 if hasFrag { d += "#" + rawFrag }
             } else {
-                d = np
+                d = escapeDestPath(np, false)
                 if hasFrag { d += "#" + rawFrag }
                 d = wrapDest(d)
             }

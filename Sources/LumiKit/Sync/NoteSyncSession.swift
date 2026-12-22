@@ -83,6 +83,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// the text as a recoverable copy and, for `.lineageChanged`,
     /// replaces this session with a fresh one.
     @ObservationIgnored public var onReplicaConflict: ((ReplicaConflict) -> Void)?
+    /// The note has another id and its unsent edits could not go with it.
+    @ObservationIgnored var onSetAside: (() -> Void)?
 
     @ObservationIgnored private var crdt: LumiCRDT
     /// `.read` (M2): a Viewer / mirror-book socket. Never editable, never
@@ -645,8 +647,10 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         meta.dirty = true // only a note with pending edits gets here
         meta.lastAccess = Date()
         replica.close()
-        savedAsMoved = replica.store.move(meta, state: crdt.encodeStateAsUpdate(), from: replica.key, to: newID)
+        let went = replica.store.move(meta, state: crdt.encodeStateAsUpdate(), from: replica.key, to: newID)
+        savedAsMoved = went != .stuck
         movedToNoteID = newID
+        if went == .aside { onSetAside?() }
     }
 
     /// The persisted replica belongs to another lineage: never merge.

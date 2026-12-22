@@ -148,6 +148,13 @@ struct SuggestTests {
         // Picking another file inside an embed that has its own fields
         // changes the name only: the rest of what is there stays.
         #expect(try #require(Self.accept("![[cov||400]]")).0 == "![[img/cover.png|400]]")
+        // eb8598e L5: inside a name that is already there, the rest of it goes.
+        #expect(try #require(Self.accept("ver ![[cov|er.png]] fim")).0 == "ver ![cover.png](img/cover.png) fim")
+        #expect(try #require(Self.accept("![[cov|er.png|400]]")).0 == "![[img/cover.png|400]]")
+        #expect(try #require(Self.accept("![[inb|ox]] fim")).0 == "![[inbox]] fim")
+        #expect(try #require(Self.accept("![[inb|ox#Título]]")).0 == "![[inbox#Título]]")
+        // Nothing closes it: what follows is other text.
+        #expect(try #require(Self.accept("![[cov| e [[x]]")).0 == "![cover.png](img/cover.png) e [[x]]")
         let (n, _) = Self.run("![[inb|")
         #expect(try #require(n).items.first?.insert == "inbox]]")
     }

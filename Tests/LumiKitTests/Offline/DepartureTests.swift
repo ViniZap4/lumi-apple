@@ -506,6 +506,95 @@ extension YrsSerial {
             r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: ["n1"])
             #expect(texts(r).isEmpty)
         }
+
+        // MARK: the review of eb8598e
+
+        @Test("eb8598e L1: access ended with no export: the recovered text of a note set aside goes too, another book's stays")
+        func revokedAside() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            let other = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            for (key, text) in [(k, "segredo"), (other, "outro livro")] {
+                try r.save(ReplicaMeta(key: key, dirty: true), state: Replica.server(text).encodeStateAsUpdate())
+                r.setAside(key)
+            }
+            try r.saveRecovered(RecoveredNote(key: k, title: "C", path: nil, text: "conflito", reason: .noteDeleted, uploadable: true))
+            #expect(texts(r) == ["conflito", "outro livro", "segredo"])
+            r.purge(account: accountA, vaultID: k.vaultID, reason: .accessRevoked, offer: false, materialize: ReplicaText.materialize)
+            #expect(texts(r) == ["conflito", "outro livro"])
+        }
+
+        /// The note "velho" with an unsent edit and a copy of it under its
+        /// new id, both from the same server text.
+        func pair(_ r: ReplicaStore, epochs: (String?, String?) = ("e1", "e1"), sent: Bool = true) throws -> (old: ReplicaKey, new: ReplicaKey) {
+            let vault = UUID(), old = ReplicaKey(account: accountA, vaultID: vault, noteID: "velho"), new = ReplicaKey(account: accountA, vaultID: vault, noteID: "novo")
+            let server = Replica.server("plano"), mine = LumiCRDT()
+            try mine.applyRemote(update: server.encodeStateAsUpdate())
+            mine.applyLocal(Replica.ins(0, "meu "))
+            var a = ReplicaMeta(key: old, title: "Ata", dirty: true), b = ReplicaMeta(key: new, title: "Ata", dirty: !sent)
+            (a.crdtEpoch, b.crdtEpoch) = epochs
+            try r.save(a, state: mine.encodeStateAsUpdate())
+            try r.save(b, state: server.encodeStateAsUpdate())
+            return (old, new)
+        }
+
+        @Test("eb8598e M2: a sent copy of the same lineage under the new id takes the edit, which then goes out by itself")
+        func rekeyMerges() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), (old, new) = try pair(r)
+            #expect(r.rekey(old, to: "novo") == .moved)
+            #expect(!r.exists(old) && r.pending().map(\.key) == [new])
+            #expect(r.load(new).flatMap { LumiCRDT.materializeText($0.updates) } == "meu plano" && r.unread(account: accountA).isEmpty && r.recovered().isEmpty)
+        }
+
+        @Test("eb8598e M2: never merged: another lineage, one not known, an unsent copy there", arguments: 0..<4)
+        func rekeyApart(_ i: Int) throws {
+            let r = ReplicaStore(root: tempReplicaRoot())
+            let epochs: [(String?, String?)] = [("e1", "e2"), (nil, nil), ("e1", nil), ("e1", "e1")]
+            let (old, new) = try pair(r, epochs: epochs[i], sent: i != 3)
+            #expect(r.rekey(old, to: "novo") == .aside)
+            #expect(r.load(new).flatMap { LumiCRDT.materializeText($0.updates) } == "plano")
+            #expect(r.unread(account: accountA).isEmpty && r.recovered().map(\.text) == ["meu plano"])
+        }
+
+        @Test("eb8598e M2: a note open under the new id is not touched: its next save would drop the edit")
+        func rekeyOpen() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), (old, new) = try pair(r)
+            var b: ReplicaBinding? = ReplicaBinding(store: r, key: new)
+            #expect(r.rekey(old, to: "novo") == .aside)
+            #expect(r.unread(account: accountA).isEmpty && r.recovered().map(\.text) == ["meu plano"])
+            b?.close()
+            b = nil
+            // closed: the next one merges again
+            let again = LumiCRDT()
+            try again.applyRemote(update: try #require(r.load(new)).updates[0])
+            again.applyLocal(Replica.ins(0, "outro "))
+            var m = ReplicaMeta(key: old, dirty: true)
+            m.crdtEpoch = "e1"
+            try r.save(m, state: again.encodeStateAsUpdate())
+            #expect(r.rekey(old, to: "novo") == .moved)
+            #expect(r.load(new).flatMap { LumiCRDT.materializeText($0.updates) } == "outro plano")
+        }
+
+        @Test("eb8598e M2: a text set aside by a new id is counted and said at once, closed or open", arguments: [true, false])
+        func rekeyTold(_ open: Bool) async throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), (old, _) = try pair(r, epochs: ("e1", "e2"))
+            let connector = FakeConnector(room: FakeRoom(text: "x"))
+            connector.goneReason = .rekeyed(newID: "novo")
+            connector.modes = [.closeBeforeOpen(4404)]
+            let store = RemoteVaultsStore(client: LumiAPIClient())
+            store.makeConnector = { _ in connector }
+            store.replicaStore = r
+            store.setClient(store.apiClient, account: accountA)
+            var told: [AccountKey] = []
+            store.onTextsSetAside = { told.append($0) }
+            if open {
+                let s = try #require(store.acquireSession(vaultID: old.vaultID, noteID: "velho", user: nil))
+                #expect(await eventually { s.movedToNoteID == "novo" })
+            } else {
+                store.applyAccessChanges(CatchUpOutcome(deleted: ["velho"], newCursor: 9, accessChanges: [.init(id: "velho", seq: 9, reason: "rekeyed", newID: "novo")]),
+                                         account: accountA, vaultID: old.vaultID)
+            }
+            #expect(store.recoveredNotes.map(\.text) == ["meu plano"] && r.pending().isEmpty && told == [accountA])
+        }
     }
 }
 #endif

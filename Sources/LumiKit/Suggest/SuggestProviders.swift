@@ -357,6 +357,8 @@ public enum SuggestProviders {
     // MARK: `![[query`
 
     private static let embedRE = re(#"!\[\[([^\]\[|#\n]{0,120})$"#)
+    /// The rest of the name after the caret, when the embed is closed.
+    private static let embedRestRE = re(#"^([^\]\[|#\n]*)(\]\]|[|#](?=[^\]\[\n]*\]\]))"#)
 
     /// How `![[…]]` names a note: its file name when unique, else the
     /// path (both without `.md`).
@@ -369,24 +371,32 @@ public enum SuggestProviders {
 
     static func wikiEmbed(_ inp: SuggestInput, _ idx: SuggestIndexView) -> SuggestResult? {
         guard let m = match(embedRE, inp.before), let q = m[1] else { return nil }
-        let close = closeWiki(inp.after)
+        // Inside an embed that is already there, the rest of its name goes
+        // too, and what follows it (a heading, a size) stays.
+        let rest = match(embedRestRE, inp.after), nameTo = inp.pos + u16(rest?[1] ?? "")
+        let close = rest == nil ? "]]" : ""
         // A file is written as a markdown image over the whole `![[…`
-        // (LUMI-337); with fields after the caret only its name changes.
-        let whole = !inp.after.hasPrefix("|")
-        let wholeFrom = inp.pos - u16(m[0] ?? ""), wholeTo = inp.after.hasPrefix("]]") ? inp.pos + 2 : inp.pos
+        // (LUMI-337); with fields only its name changes.
+        let whole = rest.map { $0[2] == "]]" } ?? true
+        let wholeFrom = inp.pos - u16(m[0] ?? ""), wholeTo = rest == nil ? inp.pos : nameTo + 2
+        func named(_ item: SuggestItem) -> SuggestItem {
+            var item = item
+            if nameTo > inp.pos { (item.spanFrom, item.spanTo) = (inp.pos - u16(q), nameTo) }
+            return item
+        }
         struct Cand { var item: SuggestItem; var keys: [String] }
         var cands: [Cand] = []
         for n in byRecent(idx.notes) where !idx.isSelf(n) && !n.bookPath.lowercased().hasSuffix(".canvas") {
             // Transclusions always name the full path (CONTRACT links §2).
-            cands.append(Cand(item: SuggestItem(kind: .note, label: n.displayTitle, detail: folder(n.bookPath),
-                                                insert: n.linkTarget + close),
+            cands.append(Cand(item: named(SuggestItem(kind: .note, label: n.displayTitle, detail: folder(n.bookPath),
+                                                      insert: n.linkTarget + close)),
                               keys: [n.displayTitle, n.bookPath]))
         }
         for p in idx.index.media {
             let base = (p as NSString).lastPathComponent
             var item = SuggestItem(kind: .media, label: base, detail: SuggestIndex.fileKind(p),
                                    insert: whole ? LinkWriter.attachment(p, from: idx.selfPath) : p + close)
-            if whole { (item.spanFrom, item.spanTo) = (wholeFrom, wholeTo) }
+            if whole { (item.spanFrom, item.spanTo) = (wholeFrom, wholeTo) } else { item = named(item) }
             cands.append(Cand(item: item, keys: [base, p]))
         }
         let items = rank(cands, q) { $0.keys }.map(\.item)

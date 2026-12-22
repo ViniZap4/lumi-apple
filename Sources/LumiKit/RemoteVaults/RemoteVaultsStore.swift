@@ -275,7 +275,7 @@ public final class RemoteVaultsStore {
     public func applyAccessChanges(_ outcome: CatchUpOutcome?, account: AccountKey?, vaultID: UUID) -> Set<String> {
         guard let outcome else { return [] }
         let account = account ?? replicaAccount
-        var lost = Set<String>()
+        var lost = Set<String>(), aside = false
         var visible: Set<String>?
         if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)) }
         for d in outcome.accessChanges {
@@ -285,7 +285,7 @@ public final class RemoteVaultsStore {
                 // closes it (4404 → `/changes` → rekeyed).
                 if let store = replicaStore, let account, pooledSession(vaultID: vaultID, noteID: d.id) == nil,
                    openSession.map({ $0.vaultID != vaultID || $0.noteID != d.id }) ?? true {
-                    store.rekey(ReplicaKey(account: account, vaultID: vaultID, noteID: d.id), to: newID)
+                    if store.rekey(ReplicaKey(account: account, vaultID: vaultID, noteID: d.id), to: newID) == .aside { aside = true }
                 }
             case .deleted:
                 break
@@ -310,6 +310,7 @@ public final class RemoteVaultsStore {
                 for key in store.dropReplicas(account: account, vaultID: vaultID, keeping: visible) { lost.insert(key.noteID) }
             }
             if !lost.isEmpty { store.dropReplicas(account: account, vaultID: vaultID, noteIDs: lost) }
+            if aside { textsSetAside(account) }
         }
         if selectedVaultID == vaultID, !lost.isEmpty {
             if let open = openNoteSnapshot, lost.contains(open.id) { openNoteSnapshot = nil }
@@ -647,8 +648,10 @@ public final class RemoteVaultsStore {
             binding = ReplicaBinding(store: store, key: key, title: row?.title, path: row?.path)
             store.evict(protecting: [key])
         }
-        return NoteSyncSession(vaultID: vaultID, noteID: noteID, connector: makeConnector(client),
-                               user: user, replica: binding, mode: mode)
+        let session = NoteSyncSession(vaultID: vaultID, noteID: noteID, connector: makeConnector(client),
+                                      user: user, replica: binding, mode: mode)
+        if let account = binding?.key.account { session.onSetAside = { [weak self] in self?.textsSetAside(account) } }
+        return session
     }
 
     /// A replica that could not be merged: keep pending text as a
@@ -676,6 +679,17 @@ public final class RemoteVaultsStore {
     #endif
 
     // MARK: - Recovered offline texts
+
+    /// Unsent texts of an account were set aside: the host says so and
+    /// counts them. They are in the list already.
+    @ObservationIgnored public var onTextsSetAside: ((AccountKey) -> Void)?
+
+    private func textsSetAside(_ account: AccountKey) {
+        // those that read become recovered texts
+        _ = replicaStore?.unread(account: account)
+        reloadRecovered()
+        onTextsSetAside?(account)
+    }
 
     public func reloadRecovered() {
         guard let store = replicaStore, let account = replicaAccount else {

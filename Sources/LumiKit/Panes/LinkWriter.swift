@@ -47,10 +47,11 @@ public enum LinkWriter {
     }
 
     /// A link destination: `<…>` when it holds a space, a parenthesis or
-    /// an angle bracket (`<`, `>`, `\` escaped inside), else bare; nothing
-    /// percent-encoded (spec `wrapDest`).
+    /// an angle bracket (`<`, `>`, `\` escaped inside), else bare; only a
+    /// `%`, `#` or `?` that would change the path is percent-encoded (spec
+    /// `MarkdownDest`).
     public static func destination(_ path: String, fragment: String? = nil) -> String {
-        var body = path
+        var body = Ops.escapeDestPath(GS(path), false).str
         if let fragment, !fragment.isEmpty { body += "#" + fragment }
         return Ops.wrapDest(GS(body)).str
     }
@@ -166,12 +167,9 @@ public enum LinkWriter {
     /// `![name](<../attachments/file.png>)`: the file at book path `path`,
     /// written in note `from` (nil: rooted at the book).
     public static func attachment(_ path: String, from: String?) -> String {
-        var dest = relativePath(from: from, to: path)
-        // These would end the path, or read as an escape.
-        for (c, e) in [("%", "%25"), ("#", "%23"), ("?", "%3F")] { dest = dest.replacingOccurrences(of: c, with: e) }
         // `|` in the text starts the size and alignment.
         let name = (path as NSString).lastPathComponent.replacingOccurrences(of: "|", with: " ")
-        return "![\(escapeLabel(name))](\(destination(dest)))"
+        return "![\(escapeLabel(name))](\(destination(relativePath(from: from, to: path))))"
     }
 
     /// The link to note `path` in `format`, written in note `from` (nil:
