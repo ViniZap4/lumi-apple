@@ -10,6 +10,10 @@ public struct LocalBookMove {
         /// Notes with text that could not be saved, or in conflict.
         case busy([String])
         case changing, missing, invalidPath, intoItself
+        /// The book on screen is another one now.
+        case left
+        /// "Desfazer" with another book open; this is the one it needs.
+        case otherBook(String)
         case exists(String)
         case op(String)
         case io(String)
@@ -20,6 +24,8 @@ public struct LocalBookMove {
             switch self {
             case let .busy(notes): return L("links.move.busy", LocalBookMove.list(notes))
             case .changing: return L("links.move.changing")
+            case .left: return L("links.move.left")
+            case let .otherBook(name): return L("links.move.undo_other_book", name)
             case .missing: return L("links.move.missing")
             case .invalidPath: return L("links.move.invalid_path")
             case .intoItself: return L("explorer.error.into_itself")
@@ -32,27 +38,36 @@ public struct LocalBookMove {
 
     /// What was done, for the message and for "Desfazer".
     public struct Moved: Sendable {
+        public var root: URL
         public var from: String, to: String
         /// Texts written, each at the path its note has now.
         public internal(set) var notes: [LinkPlan.NoteEdits] = []
         /// Notes whose links should have changed and did not.
         public internal(set) var missed: [String] = []
-        /// Notes too large to look for links in.
+        /// Notes too large, or not readable, to look for links in.
         public internal(set) var unread: [String] = []
         /// Folders made for it, the outermost first.
         var made: [URL] = []
 
         public var links: Int { notes.reduce(0) { $0 + $1.links } }
+        /// The title in the note's header is another one now.
+        public internal(set) var retitled = false
     }
 
     public let root: URL
     private let docs: () -> [EditorState]
     private let willReload: (EditorState, String) -> Void
+    private let didMove: (EditorState, String, String) -> Void
+    /// rename(2); tests give one that refuses.
+    var renameItem: (String, String) -> Bool = { rename($0, $1) == 0 }
 
     /// `docs`: the open notes of every window, whatever book they are of.
-    /// `willReload` is told before a note's buffer takes another text.
-    public init(root: URL, docs: @escaping () -> [EditorState], willReload: @escaping (EditorState, String) -> Void = { _, _ in }) {
-        (self.root, self.docs, self.willReload) = (root, docs, willReload)
+    /// `willReload` is told before a note's buffer takes another text, and
+    /// `didMove` that an open note went from one path to another: nobody
+    /// may get it for the path it was opened at.
+    public init(root: URL, docs: @escaping () -> [EditorState], willReload: @escaping (EditorState, String) -> Void = { _, _ in },
+                didMove: @escaping (EditorState, _ from: String, _ to: String) -> Void = { _, _, _ in }) {
+        (self.root, self.docs, self.willReload, self.didMove) = (root, docs, willReload, didMove)
     }
 
     /// At most three names, then how many more.
@@ -77,8 +92,11 @@ public struct LocalBookMove {
     public func moveNote(_ from: String, to: String, relink: LinkOps.Relink = .all, title: String? = nil) throws -> Moved {
         try check(from, to: to)
         var (plan, unread) = try Self.plan(root: root, from: from, to: to, relink: relink)
-        if let title, let i = plan.notes.firstIndex(where: { $0.path == from }) { plan.notes[i].retitle(title) }
-        return try apply(plan, unread, from, to)
+        let own = plan.notes.firstIndex { $0.path == from }
+        if let title, let own { plan.notes[own].retitle(title) }
+        var out = try apply(plan, unread, from, to)
+        out.retitled = own.map { plan.notes[$0].hasNewTitle } == true && out.notes.contains { $0.path == to }
+        return out
     }
 
     // MARK: Folders
@@ -90,7 +108,7 @@ public struct LocalBookMove {
         for _ in 0..<3 {
             let root = root
             let (plan, unread) = try await Task.detached(priority: .userInitiated) { try Self.plan(root: root, from: from, to: to, relink: nil) }.value
-            guard valid() else { throw Failure.changing }
+            guard valid() else { throw Failure.left }
             if try !settle(from) { return try apply(plan, unread, from, to) }
         }
         throw Failure.changing
@@ -98,13 +116,38 @@ public struct LocalBookMove {
 
     // MARK: Undo
 
-    /// Puts it back. Returns the notes whose text changed since and was left.
-    public func undo(_ m: Moved) throws -> [String] {
+    /// An undo is for the book it was made in, and only while that one is
+    /// open: the same paths may be other notes in the next.
+    public nonisolated static func requireOpen(_ root: URL, named name: String, open: URL?) throws {
+        guard open?.standardizedFileURL.path == root.standardizedFileURL.path else { throw Failure.otherBook(name) }
+    }
+
+    /// Puts it back. Returns the notes whose text is not the one written
+    /// then, or could not be written, and was left.
+    public func undo(_ m: Moved, open book: URL?, named name: String) throws -> [String] {
+        try Self.requireOpen(m.root, named: name, open: book)
         try check(m.to, to: m.from)
-        try relocate(m.to, to: m.from)
+        if m.from != m.to { try relocate(m.to, to: m.from) }
         // Only the ones left empty go.
         for d in m.made.reversed() { rmdir(d.path) }
         return m.notes.filter { !write(Self.moved($0.path, m.to, m.from), $0.inverse, before: $0.after) }.map { Self.moved($0.path, m.to, m.from) }
+    }
+
+    // MARK: A rename that stopped half way
+
+    /// What a folder is called between the two steps of a rename, on a disk
+    /// that cannot do it in one. The name it had comes after.
+    public nonisolated static let halfway = ".lumi-moving-"
+
+    /// Gives the item at `path` the name it had; a number after it when
+    /// something has that name now. False: it is still there.
+    @discardableResult
+    public func recover(_ path: String) -> Bool {
+        let name = NoteTree.baseName(path), dir = NoteTree.dirOf(path)
+        guard name.hasPrefix(Self.halfway), let to = try? BookPaths.place((dir.isEmpty ? "" : dir + "/") + name.dropFirst(Self.halfway.count), in: root, new: false)
+        else { return false }
+        let from = to.deletingLastPathComponent().appendingPathComponent(name)
+        return (try? FileManager.default.moveItem(at: from, to: FileOperations.uniqueURL(to))) != nil
     }
 
     // MARK: Steps
@@ -132,7 +175,7 @@ public struct LocalBookMove {
     }
 
     private func apply(_ plan: LinkPlan, _ unread: [String], _ from: String, _ to: String) throws -> Moved {
-        var out = Moved(from: from, to: to, unread: unread.map { Self.moved($0, from, to) })
+        var out = Moved(root: root, from: from, to: to, unread: unread.map { Self.moved($0, from, to) })
         if from != to { out.made = try relocate(from, to: to) }
         for var n in plan.changed {
             (n.path, n.moveTo) = (Self.moved(n.path, from, to), nil)
@@ -217,9 +260,13 @@ public struct LocalBookMove {
             try fm.createDirectory(at: b.deletingLastPathComponent(), withIntermediateDirectories: true)
             if BookPaths.identity(b.path) == nil {
                 try fm.moveItem(at: a, to: b)
-            } else {
-                // Only the case changes: the disk says the name is taken.
-                let mid = a.deletingLastPathComponent().appendingPathComponent(".lumi-\(UUID().uuidString)")
+            } else if BookPaths.isNamed(b) {
+                // Not the same name to this disk: two links to one file.
+                throw Failure.exists(to)
+            } else if !(renameItem(a.path, b.path) && BookPaths.isNamed(b)) {
+                // Only the case changes. One rename does it, all or nothing;
+                // for a disk that refuses, two, and `recover` in between.
+                let mid = a.deletingLastPathComponent().appendingPathComponent(Self.halfway + a.lastPathComponent)
                 try fm.moveItem(at: a, to: mid)
                 do { try fm.moveItem(at: mid, to: b) } catch {
                     do { try fm.moveItem(at: mid, to: a) } catch { throw Failure.stranded(mid.lastPathComponent) }
@@ -230,7 +277,10 @@ public struct LocalBookMove {
             for d in made.reversed() { rmdir(d.path) }
             throw error as? Failure ?? .io(error.localizedDescription)
         }
-        for (d, rest) in inside { d.fileMoved(to: URL(fileURLWithPath: b.path + rest)) }
+        for (d, rest) in inside {
+            d.fileMoved(to: URL(fileURLWithPath: b.path + rest), from: from + rest, as: to + rest)
+            didMove(d, from + rest, to + rest)
+        }
         return made
     }
 }
@@ -249,6 +299,11 @@ enum BookPaths {
     static func identity(_ path: String) -> Identity? {
         var s = stat()
         return lstat(path, &s) == 0 ? Identity(device: s.st_dev, file: s.st_ino) : nil
+    }
+
+    /// Whether the disk spells the item's name this way, case included.
+    static func isNamed(_ url: URL) -> Bool {
+        (try? FileManager.default.contentsOfDirectory(atPath: url.deletingLastPathComponent().path))?.contains(url.lastPathComponent) == true
     }
 
     /// The place of `path`: its folder with symlinks followed, inside the

@@ -243,15 +243,16 @@ extension AppState {
         }
         let text = L("links.convert.converted_in", Self.linkCount(plan.converted), Self.noteCount(done.count))
             + (missed > 0 ? " " + L("links.convert.missed", missed) : "")
+        let book = openBook?.name ?? root.lastPathComponent
         showToast(text, tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
-            self?.undoLocalLinkEdits(root: root, done)
+            self?.undoLocalLinkEdits(root: root, named: book, done)
         })
     }
 
     /// Undo a local book-wide rewrite: each note still holding what we
     /// wrote gets its inverse (minimal edits, like the forward ones).
-    func undoLocalLinkEdits(root: URL, _ notes: [LinkPlan.NoteEdits]) {
-        guard explorer.source == .local(root: root) else { return showToast(L("links.move.undo_other_book", root.lastPathComponent), tone: .warning) }
+    func undoLocalLinkEdits(root: URL, named name: String, _ notes: [LinkPlan.NoteEdits]) {
+        do { try LocalBookMove.requireOpen(root, named: name, open: openLocalRoot) } catch { return showToast(describe(error), tone: .warning) }
         var restored = 0
         for n in notes {
             if let cur = liveNoteText(n.path), cur == n.after, applyNoteEdits(n.path, n.inverse, before: n.after) { restored += 1 }
@@ -388,8 +389,9 @@ extension AppState {
                 done.append(LinkPlan.NoteEdits(path: path, moveTo: nil, edits: edits, inverse: inverse, before: before, after: after))
             }
         }
+        let book = openBook?.name ?? root.lastPathComponent
         showToast(L("settings.book.refs.done", max(plan.preview.converted, done.count)), tone: .success,
-                  action: ShellToast.Action(title: L("shell.undo")) { [weak self] in self?.undoLocalLinkEdits(root: root, done) })
+                  action: ShellToast.Action(title: L("shell.undo")) { [weak self] in self?.undoLocalLinkEdits(root: root, named: book, done) })
     }
 
     // MARK: One link (hover card)

@@ -153,4 +153,37 @@ struct FrontmatterParserTests {
         #expect(fm2.unknownLines == fm.unknownLines)
         #expect(body2 == body)
     }
+
+    /// What a save writes for the title lines of `yaml`.
+    private func saved(_ yaml: String) -> (title: String?, text: String) {
+        let fm = FrontmatterParser.split("---\n" + yaml + "\nx: 1\n---\nbody").frontmatter
+        return (fm.title, FrontmatterParser.serialize(fm))
+    }
+
+    @Test("1294827 item 3: a title written by another tool keeps its own line when a note is saved, and is read as YAML reads it", arguments: [
+        (#"title: "Caf\xE9: x""#, "Café: x"), (#"title: "a\u00e9 \U0001F600""#, "aé 😀"), (#"title: "\ud83d\ude00""#, "😀"), (#"title: "um\ndois""#, "um dois"),
+        (#"title: "a \"b\" \\c \/d""#, #"a "b" \c /d"#), (#"title: "x" # why"#, "x"), ("title: 'it''s'", "it's"), (#"title: caf\u00e9"#, #"caf\u00e9"#),
+        ("title: >-\n  um\n\n  dois", "um dois"), ("title: |\n  um", "um"), ("title: \"um\n  dois\"", "um dois"), ("title:\n  um", "um"), ("title: 123", "123"),
+    ])
+    func titleKept(_ yaml: String, _ title: String) {
+        let s = saved(yaml)
+        #expect(s.title == title)
+        #expect(s.text == "---\n" + yaml + "\nx: 1\n---\n")
+    }
+
+    @Test("a title lumi changes is written so that it reads back, whatever is in it", arguments: ["a: \"b\" \\c", "um\ndois", "a\tb: c", "true", "\u{1B}x", "it's", "é: \\xE9"])
+    func titleChanged(_ title: String) {
+        var fm = FrontmatterParser.split("---\ntitle: \"Caf\\xE9\"\n---\n").frontmatter
+        fm.title = title
+        let line = FrontmatterParser.serialize(fm)
+        #expect(line.split(separator: "\n").count == 3)
+        #expect(FrontmatterParser.split(line).frontmatter.title == title.replacingOccurrences(of: "\n", with: " "))
+    }
+
+    @Test("1294827 item 5: a title of several lines with a blank one in it is replaced whole; the same title is left as it is")
+    func retitleLines() {
+        let t = "---\ntitle: >\n  um\n\n  dois\n\nid: a\n---\n"
+        #expect(FileOperations.retitled(t, "Novo") == "---\ntitle: Novo\n\nid: a\n---\n")
+        for same in [("---\ntitle: \"Caf\\xE9: x\"\n---\n", "Café: x"), (t, "um dois")] { #expect(FileOperations.retitled(same.0, same.1) == same.0) }
+    }
 }

@@ -21,6 +21,18 @@ struct MemoryLiveTextTests {
         #expect(lt.read() == "Xabcdef")
     }
 
+    @Test("the file changed under a board or a canvas: undo no longer puts the text from before it back")
+    func undoAfterReload() {
+        let lt = MemoryLiveText("[a](velho.md)")
+        lt.apply([TextEdit(from: 0, to: 0, insert: "x ")])
+        lt.replaceExternally("x [a](novo.md)")
+        lt.undo()
+        #expect(lt.read() == "x [a](novo.md)" && !lt.canUndo)
+        lt.apply([TextEdit(from: 0, to: 0, insert: "y")])
+        lt.undo()
+        #expect(lt.read() == "x [a](novo.md)")
+    }
+
     @Test("reports local vs remote; read-only ignores apply; onWrite fires for local changes only")
     func flags() {
         let lt = MemoryLiveText("x")

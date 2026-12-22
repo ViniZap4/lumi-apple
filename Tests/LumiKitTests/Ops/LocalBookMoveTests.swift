@@ -66,7 +66,7 @@ struct LocalBookMoveTests {
         d.currentText += "mais\n"
         d.save()
         #expect(text("Arquivo/2026/Notas/Plano.md")?.hasSuffix("Início.md)\nmais\n") == true && !fm.fileExists(atPath: url("Notas").path))
-        #expect(try mover.undo(m) == ["Notas/Plano.md"], "a text written since is left, and named")
+        #expect(try undo(m) == ["Notas/Plano.md"], "a text written since is left, and named")
         #expect(text("Início.md") == before["Início.md"] && text("Notas/Plano.md")?.hasSuffix("mais\n") == true)
         #expect(!fm.fileExists(atPath: url("Arquivo").path), "the folders made for it go")
     }
@@ -80,7 +80,7 @@ struct LocalBookMoveTests {
         #expect(d.frontmatter.title == #"Novo: "a" \b"# && !d.isDirty)
 #expect(m.links == 2, "the title is not a link, nor is an accent the disk spells in two")
         #expect(Data(text("Notas/novo.md")!.utf8).suffix(20) == Data(Self.plano.utf8).suffix(20))
-        _ = try mover.undo(m)
+        _ = try undo(m)
         #expect(snapshot() == before && d.frontmatter.title == "Plano")
         d.currentText += "x"
         d.save()
@@ -132,7 +132,7 @@ struct LocalBookMoveTests {
             return true
         }
         #expect(asked == 2 && d.currentText == "[o](../../Outra.md)\n" && text("A/N/Ata.md")?.hasSuffix(d.currentText) == true)
-        await #expect(throws: LocalBookMove.Failure.changing) { try await mover.moveFolder("A/N", to: "B") { false } }
+        await #expect(throws: LocalBookMove.Failure.left) { try await mover.moveFolder("A/N", to: "B") { false } }
         #expect(text("A/N/Ata.md") != nil)
     }
 
@@ -183,8 +183,8 @@ struct LocalBookMoveTests {
         d.currentText.removeLast()
         try put("notas/plano.md", n.notes.first { $0.path == "notas/plano.md" }!.after)
         d.adoptDisk(vaultRoot: root)
-        #expect(try mover.undo(n) == [])
-        #expect(try mover.undo(m) == [])
+        #expect(try undo(n) == [])
+        #expect(try undo(m) == [])
         #expect(snapshot() == before)
     }
 
@@ -205,7 +205,7 @@ struct LocalBookMoveTests {
         let before = snapshot()
         let m = try mover.moveNote("Outra.md", to: "Nova.md")
         #expect(m.links == 0 && m.notes.isEmpty && m.unread == ["Grande.md"])
-        #expect(try mover.undo(m) == [])
+        #expect(try undo(m) == [])
         #expect(snapshot() == before)
         let g = try mover.moveNote("Grande.md", to: "S/grande.md", title: "Maior")
         #expect(g.unread.isEmpty && text("S/grande.md")?.hasPrefix("---\ntitle: Maior\n---\n[o](../Outra.md)\n") == true)
@@ -219,12 +219,133 @@ struct LocalBookMoveTests {
         #expect(LocalBookMove.list(["A.md", "B.md", "C.md", "D.md", "E.md"]).hasPrefix("A, B, C"))
     }
 
-    @Test("M2: undo asks for the book it was made in, and the folder's styles follow in that book")
-    func undoBook() throws {
-        let f = try LeavingTests.function("localMoved(", in: "Shell/AppState+LinkMove.swift")
-        #expect(f.contains("guard explorer.source == .local(root: root) else") && f.contains("links.move.undo_other_book"))
-        #expect(try LeavingTests.function("localFilesMoved(", in: "Shell/AppState+LinkMove.swift").contains("followFolderMove(root: root"))
-        #expect(try LeavingTests.function("undoLocalLinkEdits(", in: "Shell/AppState+LinkConvert.swift").contains("guard explorer.source == .local(root: root) else"))
+    func undo(_ m: LocalBookMove.Moved) throws -> [String] { try mover.undo(m, open: root, named: "Livro") }
+
+    @Test("M2: undo with another book open, or none, says which book it needs and touches neither, even with the same paths in both")
+    func undoBook() async throws {
+        defer { try? fm.removeItem(at: root) }
+        let other = try LocalBookMoveTests()
+        defer { try? fm.removeItem(at: other.root) }
+        let m = try mover.moveNote("Notas/Plano.md", to: "Plano.md"), f = try await mover.moveFolder("Notas", to: "N")
+        _ = try other.mover.moveNote("Notas/Plano.md", to: "Plano.md")
+        let here = snapshot(), there = other.snapshot()
+        for open in [other.root, nil] {
+            for x in [m, f] { #expect(throws: LocalBookMove.Failure.otherBook("Livro")) { try mover.undo(x, open: open, named: "Livro") } }
+            #expect(throws: LocalBookMove.Failure.otherBook("Livro")) { try LocalBookMove.requireOpen(root, named: "Livro", open: open) }
+        }
+        #expect(snapshot() == here && other.snapshot() == there)
+        #expect(try undo(f) == []); #expect(try undo(m) == [])
+        #expect(LocalBookMove.Failure.otherBook("Livro").localizedDescription.contains("Livro"))
+    }
+
+    @Test("1294827 item 1: only the case changes in one rename; a disk that refuses gets two, and a crash between them is put right")
+    func oneRename() async throws {
+        defer { try? fm.removeItem(at: root) }
+        var calls: [String] = []
+        var one = mover
+        one.renameItem = { a, b in
+            calls.append("\((a as NSString).lastPathComponent) \((b as NSString).lastPathComponent)")
+            return rename(a, b) == 0
+        }
+        _ = try await one.moveFolder("Notas", to: "notas")
+        #expect(calls == ["Notas notas"]); #expect(try names().contains("notas"))
+        for refuses in [false, true] {
+            var two = mover
+            two.renameItem = { _, _ in !refuses } // refuses, or says yes and does nothing
+            let (a, b) = refuses ? ("NOTAS", "Notas") : ("notas", "NOTAS")
+            _ = try await two.moveFolder(a, to: b)
+            #expect(try names() == [b, "Início.md", "Outra.md"].sorted())
+        }
+        // the crash
+        try fm.moveItem(at: url("Notas"), to: url(".lumi-moving-Notas"))
+        #expect(mover.recover(".lumi-moving-Notas"))
+        #expect(text("Notas/Plano.md") != nil && !fm.fileExists(atPath: url(".lumi-moving-Notas").path))
+        // the name is taken by now
+        try fm.createDirectory(at: url("X/Sub"), withIntermediateDirectories: true)
+        try put("X/.lumi-moving-Sub/a.md", "a")
+        #expect(mover.recover("X/.lumi-moving-Sub") && text("X/Sub-2/a.md") == "a")
+        for p in [".git", "Notas", ".lumi-moving-", "../.lumi-moving-x"] { #expect(!mover.recover(p)) }
+    }
+
+    @Test("1294827 item 8: after a move, a note opened at the old path is that note, not the one that left; what is held saves where it is")
+    func oldPath() throws {
+        defer { try? fm.removeItem(at: root) }
+        let pool = SessionPool<String, EditorState>()
+        func acquire(_ p: String) -> EditorState {
+            pool.acquire(p) {
+                let e = EditorState()
+                e.load(noteID: p, at: url(p), vaultRoot: root)
+                return e
+            }
+        }
+        let m = LocalBookMove(root: root, docs: { pool.keys.compactMap { pool.peek($0) } }, didMove: { d, from, to in
+            for k in pool.keys where pool.peek(k) === d { pool.rename(k, to: CrossBookKey.moved(k, from: from, to: to)) }
+        })
+        let closed = acquire("Notas/Plano.md")
+        pool.release("Notas/Plano.md", session: closed, defer: true) // closed, still in its grace
+        let held = acquire("Notas/Ata.md")
+        _ = try m.moveNote("Notas/Plano.md", to: "Longe.md")
+        _ = try m.moveNote("Notas/Ata.md", to: "Ata.md")
+        try put("Notas/Plano.md", "outra\n")
+        let d = acquire("Notas/Plano.md")
+        #expect(d !== closed && d.currentText == "outra\n")
+        d.currentText = "outra, editada\n"
+        d.save()
+        // One buffer for one file: who opens it where it is gets the same.
+        #expect(pool.peek("Notas/Ata.md") == nil && acquire("Ata.md") === held && held.noteID == "Ata.md")
+        held.currentText += "mais\n"
+        pool.release("Notas/Ata.md", session: held, defer: true)
+        #expect(pool.refCount("Ata.md") == 1 && held.isDirty)
+        pool.release("Ata.md", session: held)
+        #expect(pool.peek("Ata.md") == nil)
+        #expect(text("Notas/Plano.md")?.hasSuffix("outra, editada\n") == true && text("Longe.md")?.contains("title: Plano") == true)
+        #expect(text("Ata.md")?.hasSuffix("mais\n") == true && !fm.fileExists(atPath: url("Notas/Ata.md").path))
+    }
+
+    @Test("the panes showing a note that moved go on showing it, in the open book and beside another one")
+    func panesFollow() {
+        #expect(CrossBookKey.moved("A/x.md", from: "A/x.md", to: "B/x.md") == "B/x.md")
+        #expect(CrossBookKey.moved(CrossBookKey.make(book: "b", path: "A/x.md"), from: "A/x.md", to: "x.md") == CrossBookKey.make(book: "b", path: "x.md"))
+        #expect(CrossBookKey.moved("x.md", from: "A/x.md", to: "B/x.md") == nil)
+        var t = PaneTree()
+        let first = t.focused
+        t.setContent(.note(path: "A/x.md", view: .reading), for: first)
+        let same = t.split(.vertical, content: .note(path: "AB/x.md", view: .reading))
+        let other = t.split(.vertical, content: .note(path: "A/x.md", view: .reading), book: "b")
+        t.noteMoved(from: "A", to: "C/D")
+        #expect([first, same, other].map { t.notePath($0) } == ["C/D/x.md", "AB/x.md", "A/x.md"])
+        t.noteMoved(from: "A/x.md", to: "y.md", book: "b")
+        #expect(t.notePath(other) == "y.md" && t.notePath(first) == "C/D/x.md")
+    }
+
+    @Test("1294827 items 4 and 6: undo of a title moves no file; a title counts as changed only when it was")
+    func onlyTitle() throws {
+        defer { try? fm.removeItem(at: root) }
+        let before = snapshot()
+        var one = mover
+        one.renameItem = { _, _ in Issue.record("moved"); return true }
+        let m = try one.moveNote("Notas/Plano.md", to: "Notas/Plano.md", title: "Outro")
+        #expect(m.retitled)
+        #expect(try one.undo(m, open: root, named: "") == [])
+        #expect(snapshot() == before)
+        for (p, t) in [("Notas/Plano.md", "Plano"), ("Outra.md", "Outra coisa")] {
+            let same = try mover.moveNote(p, to: p, title: t)
+            #expect(!same.retitled && same.notes.isEmpty)
+        }
+        #expect(snapshot() == before)
+        // the file cannot be written: not changed, and named
+        try fm.setAttributes([.immutable: true], ofItemAtPath: url("Notas/Plano.md").path)
+        let no = try mover.moveNote("Notas/Plano.md", to: "Notas/Plano.md", title: "Outro")
+        try fm.setAttributes([.immutable: false], ofItemAtPath: url("Notas/Plano.md").path)
+        #expect(!no.retitled && no.missed == ["Notas/Plano.md"])
+    }
+
+    @Test("the app: every local rename goes through here, and an unchanged name is not one")
+    func app() throws {
         #expect(try LeavingTests.function("localMover(", in: "Shell/AppState+LinkMove.swift").contains("AppWindows.shared.all"), "every window's notes")
+        #expect(try LeavingTests.function("renameOpenNote(", in: "Shell/AppState+Parity.swift").contains("moveNoteRewritingLinks("))
+        #expect(try LeavingTests.function("commitPrompt(", in: "Shell/AppState+FileOps.swift").contains("text != renamePrefill(entry)"))
+        #expect(try BookSettingsFileTests.appSource("Shell/ExplorerModel.swift").contains("mover.recover("))
+        #expect(try LeavingTests.appSources().allSatisfy { !$0.value.contains("FileOperations.rename(") })
     }
 }

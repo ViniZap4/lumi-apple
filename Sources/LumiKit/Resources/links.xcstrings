@@ -1311,6 +1311,40 @@
         }
       }
     },
+    "links.move.left" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another book was opened. Nothing was moved."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro livro foi aberto. Nada foi movido."
+          }
+        }
+      }
+    },
+    "links.move.same_name" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing changed: the file is still “%@”"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nada mudou: o arquivo continua “%@”"
+          }
+        }
+      }
+    },
     "links.move.invalid_path" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1334,13 +1368,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Links not updated in: %@."
+            "value" : "Not updated: %@."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Links não atualizados em: %@."
+            "value" : "Não atualizados: %@."
           }
         }
       }
@@ -1419,13 +1453,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "It is back in place, but these texts changed and were left as they are: %@"
+            "value" : "Back in place. These texts were left as they are now: %@"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voltou ao lugar, mas estes textos mudaram e ficaram como estão: %@"
+            "value" : "De volta ao lugar. Estes textos ficaram como estão agora: %@"
           }
         }
       }
@@ -1555,13 +1589,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Too large to check: %@."
+            "value" : "Links not checked in: %@."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Grandes demais para conferir: %@."
+            "value" : "Links não conferidos em: %@."
           }
         }
       }

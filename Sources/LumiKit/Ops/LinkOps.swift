@@ -44,6 +44,8 @@ public struct LinkPlan: @unchecked Sendable {
         public var after: String
         /// Links written in it; a title is not one.
         public var links = 0
+        /// The edits set another title (`retitle`).
+        var hasNewTitle = false
 
         public init(path: String, moveTo: String?, edits: [TextEdit], inverse: [TextEdit], before: String, after: String) {
             self.path = path; self.moveTo = moveTo; self.edits = edits; self.inverse = inverse; self.before = before; self.after = after
@@ -76,6 +78,7 @@ extension LinkPlan.NoteEdits {
         edits.append(on)
         inverse.insert(back, at: 0)
         after = next
+        hasNewTitle = true
     }
 }
 

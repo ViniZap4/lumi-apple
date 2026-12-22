@@ -39,8 +39,12 @@ public final class EditorState {
 
     public init() {}
 
-    /// The file was moved by lumi: saving goes to where it is now.
-    public func fileMoved(to url: URL) { noteURL = url }
+    /// The file was moved by lumi: saving goes to where it is now, and a
+    /// note known by `path` is `new` from here on.
+    public func fileMoved(to url: URL, from path: String, as new: String) {
+        noteURL = url
+        if noteID == path { noteID = new }
+    }
 
     /// Read a note off disk and seed the editor. Replaces any prior state.
     public func load(noteID: String, at url: URL, vaultRoot: URL) {

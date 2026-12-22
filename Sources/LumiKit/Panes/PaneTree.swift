@@ -355,6 +355,16 @@ public struct PaneTree: Hashable, Codable, Sendable {
         root = Self.map(root) { leafID, old in leafID == id ? content : old }
     }
 
+    /// A note, or a folder of them, moved in the open book (`book` nil) or
+    /// in another one: the panes showing it go on showing it.
+    public mutating func noteMoved(from: String, to: String, book: String? = nil) {
+        let foreign = leafBooks
+        root = Self.map(root) { id, old in
+            guard case let .note(path, view) = old, foreign[id.raw] == book, path == from || path.hasPrefix(from + "/") else { return old }
+            return .note(path: to + path.dropFirst(from.count), view: view)
+        }
+    }
+
     /// Split `target` (default: the focused pane) along `axis`. The new
     /// pane holds `content` (default: the same content — vim's `⌃w v`)
     /// and goes after (right / below) the target. Returns its id.

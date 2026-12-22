@@ -89,7 +89,24 @@ extension AppState {
                                   for e in w.editors(forDocKey: key) { e.applyExternalReload(text) }
                               }
                           }
+                      },
+                      didMove: { doc, from, to in
+                          // Windows on one book share a pool: a key that is
+                          // there under its new name is done.
+                          for w in AppWindows.shared.all {
+                              for key in w.localDocs.keys where w.localDocs.peek(key) === doc && CrossBookKey.moved(key, from: to, to: to) == nil {
+                                  w.localDocs.rename(key, to: CrossBookKey.moved(key, from: from, to: to))
+                              }
+                          }
                       })
+    }
+
+    /// A note's file name for what a person typed, and the title that goes
+    /// with it (a markdown note's).
+    func localRename(_ path: String, to name: String) -> (to: String, title: String?) {
+        let dir = NoteTree.dirOf(path).isEmpty ? "" : NoteTree.dirOf(path) + "/", lower = path.lowercased()
+        if lower.hasSuffix(".canvas") { return (dir + FileOperations.canvasFileName(name), nil) }
+        return lower.hasSuffix(".md") ? (dir + FileOperations.slugify(name) + ".md", name) : (dir + name, nil)
     }
 
     /// Rename or move a local folder. Everything in it goes along, and the
@@ -107,33 +124,62 @@ extension AppState {
     private func localMoved(root: URL, _ m: LocalBookMove.Moved, title: String? = nil, folder: Bool = false) {
         localFilesMoved(root: root, from: m.from, to: m.to, folder: folder)
         let dir = NoteTree.dirOf(m.to).isEmpty ? "/" : NoteTree.dirOf(m.to) + "/"
-        let name = folder ? NoteTree.baseName(m.to) : m.from == m.to ? title ?? "" : NoteTree.stem(m.to)
-        var text = m.links > 0 ? L("links.move.done_local", name, dir, Self.linkCount(m.links)) : L("editor.toast.moved", name, dir)
-        if m.from == m.to { text = L("links.move.retitled", name) }
-        if !m.missed.isEmpty { text += " " + L("links.move.missed", LocalBookMove.list(m.missed)) }
-        if !m.unread.isEmpty { text += " " + L("links.move.unread", LocalBookMove.list(m.unread)) }
-        let book = openBook?.name ?? root.lastPathComponent
-        showToast(text, tone: m.missed.isEmpty && m.unread.isEmpty ? .success : .warning, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
+        let name = folder ? NoteTree.baseName(m.to) : NoteTree.stem(m.to)
+        var text: [String] = []
+        if m.from != m.to {
+            text.append(m.links > 0 ? L("links.move.done_local", name, dir, Self.linkCount(m.links)) : L("editor.toast.moved", name, dir))
+        } else if m.retitled {
+            text.append(L("links.move.retitled", title ?? ""))
+        } else if m.missed.isEmpty {
+            // Another way to write the same file name, in a note with no
+            // title of its own.
+            return showToast(L("links.move.same_name", NoteTree.baseName(m.to)), tone: .info)
+        }
+        if !m.missed.isEmpty { text.append(L("links.move.missed", LocalBookMove.list(m.missed))) }
+        if !m.unread.isEmpty { text.append(L("links.move.unread", LocalBookMove.list(m.unread))) }
+        let undoable = m.from != m.to || !m.notes.isEmpty, book = openBook?.name ?? root.lastPathComponent
+        showToast(text.joined(separator: " "), tone: m.missed.isEmpty && m.unread.isEmpty ? .success : .warning, action: !undoable ? nil : ShellToast.Action(title: L("shell.undo")) { [weak self] in
             guard let self else { return }
-            guard explorer.source == .local(root: root) else { return showToast(L("links.move.undo_other_book", book), tone: .warning) }
             do {
-                let left = try localMover(root).undo(m)
+                let left = try localMover(root).undo(m, open: openLocalRoot, named: book)
                 localFilesMoved(root: root, from: m.to, to: m.from, folder: folder)
                 showToast(left.isEmpty ? L("shell.undone") : L("links.move.not_restored", LocalBookMove.list(left)), tone: left.isEmpty ? .info : .warning)
-            } catch { showToast(describe(error), tone: .error) }
+            } catch { showToast(describe(error), tone: .warning) }
         })
     }
 
+    /// The open local book's folder.
+    var openLocalRoot: URL? { if case let .local(root) = explorer.source { root } else { nil } }
+
     /// The explorer, the panes and the folder's styles follow the files, in
-    /// every window on the book.
+    /// every window on the book. A note on screen stays on screen.
     private func localFilesMoved(root: URL, from: String, to: String, folder: Bool) {
+        let book = openBook?.id
+        for w in AppWindows.shared.all where from != to {
+            let here = w.explorer.source == .local(root: root)
+            guard here || book != nil else { continue }
+            let before = w.noteLayout
+            w.noteLayout.noteMoved(from: from, to: to, book: here ? nil : book)
+            if w.noteLayout != before { w.persistLayout() }
+        }
         for w in AppWindows.shared.all where w.explorer.source == .local(root: root) {
-            if from != to, let open = w.selectedEntry?.relativePath, open == from || open.hasPrefix(from + "/") { w.closePrimaryNoteForRemoval() }
+            if from != to, let open = w.selectedEntry?.relativePath, open == from || open.hasPrefix(from + "/") {
+                w.followOpenNote(from: open, to: to + open.dropFirst(from.count), root: root)
+            }
             w.explorer.rescanLocal(reveal: w === self ? to : nil)
             w.pruneDeletedPanes()
         }
         // The folder's styles follow it (SPEC-CORES-TIPOS §7.4).
         if folder { followFolderMove(root: root, from: from, to: to) }
+    }
+
+    /// The primary pane goes on with its note, at the path it has now.
+    private func followOpenNote(from: String, to: String, root: URL) {
+        guard let url = try? LumiOpenURL.localNoteURL(to, in: root) else { return closePrimaryNoteForRemoval() }
+        bookMemory.forget(from, inBook: openBook?.id ?? "")
+        bindPrimaryLocal(path: to, url: url)
+        selectedNoteID = to
+        selectedEntry = NoteEntry(url: url, relativePath: to, updatedAt: Date())
     }
 
     /// `note.move` on the executor: one changeset, undone by "Desfazer".

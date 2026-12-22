@@ -146,6 +146,9 @@ public final class MemoryLiveText: LiveTextBase, LiveText {
     /// editor): adopt it as a remote change with a minimal diff.
     public func replaceExternally(_ newText: String) {
         guard let e = RangedEdits.diff(text, newText) else { return }
+        // Undo only reverts the person's own edits: the texts kept from
+        // before would put the outside change back.
+        (history, future) = ([], [])
         run([e], remote: true)
     }
 

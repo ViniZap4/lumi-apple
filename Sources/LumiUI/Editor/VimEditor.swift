@@ -137,7 +137,7 @@ public struct VimEditor: View {
             // Our own pushes arrive here equal to the buffer; anything
             // else is an outside change (reload, revert).
             if let new, new != controller.buffer.text {
-                controller.replaceAll(with: new)
+                controller.takeOutsideText(new)
             }
         }
         .onChange(of: controller.state.mode) { _, mode in

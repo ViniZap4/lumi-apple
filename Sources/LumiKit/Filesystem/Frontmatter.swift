@@ -19,6 +19,15 @@ public struct Frontmatter: Sendable, Hashable {
     /// in the order they appeared, including indented list-item continuations.
     public var unknownLines: [String]
 
+    /// The title's lines as the file has them, and what they say: a save
+    /// that does not change the title does not rewrite it.
+    var titleSource: (lines: [String], title: String)? {
+        get { titleLines.isEmpty ? nil : (titleLines, titleRead) }
+        set { (titleLines, titleRead) = newValue.map { ($0.lines, $0.title) } ?? ([], "") }
+    }
+    private var titleLines: [String] = []
+    private var titleRead = ""
+
     public init(
         id: String? = nil,
         title: String? = nil,
@@ -97,8 +106,11 @@ public enum FrontmatterParser {
             }
         }
 
-        for rawLine in yaml.components(separatedBy: "\n") {
-            let line = rawLine.trimmingCharacters(in: CharacterSet(charactersIn: "\r"))
+        let lines = yaml.components(separatedBy: "\n").map { $0.trimmingCharacters(in: CharacterSet(charactersIn: "\r")) }
+        var next = 0
+        while next < lines.count {
+            let line = lines[next]
+            next += 1
             if line.trimmingCharacters(in: .whitespaces).isEmpty { continue }
 
             if line.hasPrefix("- ") || line.hasPrefix("  - ") {
@@ -125,6 +137,17 @@ public enum FrontmatterParser {
             let key = String(line[..<colon]).trimmingCharacters(in: .whitespaces)
             let value = String(line[line.index(after: colon)...]).trimmingCharacters(in: .whitespaces)
 
+            if key == "title" {
+                let end = valueEnd(lines, after: next - 1, until: lines.count)
+                let more = lines[next..<end].map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+                if !value.isEmpty || more.first.map({ !$0.hasPrefix("- ") }) == true {
+                    let title = titleText(value, more)
+                    (fm.title, fm.titleSource) = (title, (Array(lines[(next - 1)..<end]), title))
+                    next = end
+                    continue
+                }
+            }
+
             if value.isEmpty {
                 if key == "tags" {
                     pendingListKey = key
@@ -136,7 +159,6 @@ public enum FrontmatterParser {
 
             switch key {
             case "id": fm.id = unquote(value)
-            case "title": fm.title = unquote(value)
             case "created_at": fm.createdAt = parseDate(value)
             case "updated_at": fm.updatedAt = parseDate(value)
             case "tags": fm.tags = parseInlineList(value)
@@ -155,7 +177,13 @@ public enum FrontmatterParser {
         if fm.isEmpty { return "" }
         var out = "---\n"
         if let id = fm.id { out += "id: \(escapeIfNeeded(id))\n" }
-        if let title = fm.title { out += "title: \(Ops.isTypedYAML(GS(title)) ? quoted(title) : escapeIfNeeded(title))\n" }
+        if let title = fm.title {
+            if let s = fm.titleSource, s.title == title {
+                out += s.lines.joined(separator: "\n") + "\n"
+            } else {
+                out += "title: \(Ops.isTypedYAML(GS(title)) ? quoted(title) : escapeIfNeeded(title))\n"
+            }
+        }
         if let createdAt = fm.createdAt { out += "created_at: \(formatDate(createdAt))\n" }
         if let updatedAt = fm.updatedAt { out += "updated_at: \(formatDate(updatedAt))\n" }
         if !fm.tags.isEmpty {
@@ -181,37 +209,98 @@ public enum FrontmatterParser {
         return formatter.string(from: date)
     }
 
-    private static func unquote(_ s: String) -> String {
-        var v = s
-        if (v.hasPrefix("\"") && v.hasSuffix("\""))
-            || (v.hasPrefix("'") && v.hasSuffix("'"))
-        {
-            let double = v.hasPrefix("\"")
-            v = String(v.dropFirst().dropLast())
-            guard double else { return v.replacingOccurrences(of: "''", with: "'") }
-            var out = "", escaped = false
-            for c in v {
-                if escaped {
-                    // lumi writes only these two; another escape stays as it is.
-                    out += c == "\"" || c == "\\" ? String(c) : "\\" + String(c)
-                    escaped = false
-                } else if c == "\\" { escaped = true } else { out.append(c) }
-            }
-            return escaped ? out + "\\" : out
+    /// Where the value of the key at line `i` ends: its indented lines go
+    /// with it, and the blank ones between them.
+    static func valueEnd(_ lines: [String], after i: Int, until end: Int) -> Int {
+        var last = i
+        for j in (i + 1)..<max(end, i + 1) {
+            if lines[j].allSatisfy(\.isWhitespace) { continue }
+            guard lines[j].first == " " || lines[j].first == "\t" else { break }
+            last = j
         }
-        return v
+        return last + 1
     }
 
-    /// A double-quoted scalar on one line.
+    /// A title is one line, however the file writes it.
+    private static func titleText(_ value: String, _ more: [String]) -> String {
+        let block = value.range(of: #"^[|>][-+0-9]*([ \t]+#.*)?$"#, options: .regularExpression) != nil
+        let text = block ? more.joined(separator: " ") : unquote(([value] + more).filter { !$0.isEmpty }.joined(separator: " "))
+        return text.components(separatedBy: .newlines).joined(separator: " ")
+    }
+
+    /// The text of a quoted scalar, a comment after it left out; anything
+    /// else as it is.
+    private static func unquote(_ s: String) -> String {
+        guard let q = s.first, q == "\"" || q == "'" else { return s }
+        var out = "", rest = s.dropFirst()
+        while let c = rest.popFirst() {
+            if c == q {
+                if q == "'", rest.first == q {
+                    out.append(q)
+                    rest.removeFirst()
+                    continue
+                }
+                let after = rest.drop { $0 == " " || $0 == "\t" }
+                return after.isEmpty || after.first == "#" && after.startIndex > rest.startIndex ? out : s
+            }
+            if c == "\\", q == "\"" { out += escape(&rest) } else { out.append(c) }
+        }
+        return s
+    }
+
+    private static let escapes: [Character: String] = [
+        "0": "\0", "a": "\u{7}", "b": "\u{8}", "t": "\t", "\t": "\t", "n": "\n", "v": "\u{B}", "f": "\u{C}", "r": "\r", "e": "\u{1B}",
+        " ": " ", "\"": "\"", "/": "/", "\\": "\\", "N": "\u{85}", "_": "\u{A0}", "L": "\u{2028}", "P": "\u{2029}",
+    ]
+
+    /// What the YAML escape at the start of `s`, after its `\`, stands for.
+    /// One YAML does not have stays as it is written.
+    private static func escape(_ s: inout Substring) -> String {
+        func hex(_ t: Substring) -> UInt32? {
+            guard let n = ["x": 2, "u": 4, "U": 8][t.first ?? " "] else { return nil }
+            let d = t.dropFirst().prefix(n)
+            return d.count == n && d.allSatisfy(\.isHexDigit) ? UInt32(d, radix: 16) : nil
+        }
+        guard let c = s.first else { return "\\" }
+        if let v = hex(s) {
+            let size = c == "x" ? 3 : c == "u" ? 5 : 9
+            if let u = Unicode.Scalar(v) {
+                s = s.dropFirst(size)
+                return String(u)
+            }
+            // JSON writers give one character as two halves.
+            let low = s.dropFirst(size)
+            if (0xD800..<0xDC00).contains(v), low.hasPrefix("\\u"), let w = hex(low.dropFirst()), (0xDC00..<0xE000).contains(w),
+               let u = Unicode.Scalar(0x10000 + (v - 0xD800) << 10 + (w - 0xDC00)) {
+                s = low.dropFirst(6)
+                return String(u)
+            }
+        }
+        s.removeFirst()
+        return escapes[c] ?? "\\" + String(c)
+    }
+
+    /// Characters a scalar holds only as an escape.
+    private static func isControl(_ u: Unicode.Scalar) -> Bool { u.value < 0x20 || (0x7F...0x9F).contains(u.value) || u.value == 0x2028 || u.value == 0x2029 }
+
+    /// A double-quoted scalar on one line; `unquote` gives `s` back.
     static func quoted(_ s: String) -> String {
-        let line = s.components(separatedBy: .newlines).joined(separator: " ")
-        return "\"" + line.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"") + "\""
+        var out = "\""
+        for u in s.unicodeScalars {
+            switch u {
+            case "\\", "\"": out += "\\" + String(u)
+            case "\n": out += "\\n"
+            case "\t": out += "\\t"
+            default: out += isControl(u) ? String(format: "\\u%04x", u.value) : String(u)
+            }
+        }
+        return out + "\""
     }
 
     private static func escapeIfNeeded(_ s: String) -> String {
         let indicators: Set<Character> = ["[", "{", "*", "&", "!", "|", ">", "'", "\"", "%", "@", "`", "-", "?", ","]
         if s.contains(":") || s.contains("#") || s.hasPrefix(" ") || s.hasSuffix(" ")
-            || s.first.map(indicators.contains) == true {
+            || s.first.map(indicators.contains) == true || s.unicodeScalars.contains(where: isControl) {
             return quoted(s)
         }
         return s

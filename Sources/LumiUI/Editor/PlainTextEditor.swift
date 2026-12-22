@@ -69,6 +69,7 @@ public struct PlainTextEditor: NSViewRepresentable {
                 textView.setSelectedRange(r.selection)
                 // Undo only reverts the user's own edits: the steps
                 // recorded on the old text would put the outside change back.
+                textView.breakUndoCoalescing()
                 textView.undoManager?.removeAllActions(withTarget: textView)
                 textView.undoManager?.removeAllActions(withTarget: storage)
             } else {
@@ -134,6 +135,8 @@ public struct PlainTextEditor: UIViewRepresentable {
             if let r = PlainTextReload.plan(from: textView.text ?? "", to: text, selection: textView.selectedRange) {
                 textView.textStorage.replaceCharacters(in: NSRange(location: r.edit.location, length: r.edit.length), with: r.edit.replacement)
                 textView.selectedRange = r.selection
+                // Undo only reverts the person's own edits.
+                textView.undoManager?.removeAllActions()
             } else {
                 textView.text = text
             }

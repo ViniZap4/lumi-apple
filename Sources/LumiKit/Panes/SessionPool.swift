@@ -70,9 +70,11 @@ public final class SessionPool<Key: Hashable, Session: PoolableSession> {
 
     /// Drop a reference. The last one destroys the session — after the
     /// grace when `defer` (and the session is still usable). A session
-    /// the pool does not know (it was replaced) is destroyed directly.
-    public func release(_ key: Key, session: Session? = nil, defer deferred: Bool = false) {
-        guard var e = entries[key], session == nil || e.session === session else {
+    /// that was given another key is found by itself; one the pool does
+    /// not know (it was replaced) is destroyed directly.
+    public func release(_ named: Key, session: Session? = nil, defer deferred: Bool = false) {
+        let known = session == nil || entries[named]?.session === session
+        guard let key = known ? named : entries.first(where: { $0.value.session === session })?.key, var e = entries[key] else {
             session?.destroy()
             return
         }
@@ -95,6 +97,22 @@ public final class SessionPool<Key: Hashable, Session: PoolableSession> {
             entries[key] = nil
             e.session.destroy()
         }
+    }
+
+    /// What `key` names is `new` now (a note that moved); nil: nothing the
+    /// pool can name. Held, the session answers to `new` alone, and its
+    /// holders let go of it as before; closed and in its grace, it goes.
+    public func rename(_ key: Key, to new: Key?) {
+        guard new != key, let e = entries.removeValue(forKey: key) else { return }
+        if let t = e.timer { timers.cancel(t) }
+        guard e.refs > 0 else { return e.session.destroy() }
+        guard let new else { return }
+        // A session of something that was called `new` before.
+        if let old = entries[new] {
+            if let t = old.timer { timers.cancel(t) }
+            if old.refs == 0 { old.session.destroy() }
+        }
+        entries[new] = e
     }
 
     /// Destroy everything (sign out, book switch).

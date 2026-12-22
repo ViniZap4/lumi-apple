@@ -329,8 +329,7 @@ public enum FileOperations {
         var lines = file.lines
         guard let head = header(lines), let i = lines[head].firstIndex(where: { $0.hasPrefix("\(key):") }) else { return raw }
         // The rest of a value of several lines goes with it.
-        let rest = lines[(i + 1)..<head.upperBound].prefix { $0.first == " " || $0.first == "\t" }
-        lines.replaceSubrange(i..<rest.endIndex, with: ["\(key): \(newValue)"])
+        lines.replaceSubrange(i..<FrontmatterParser.valueEnd(lines, after: i, until: head.upperBound), with: ["\(key): \(newValue)"])
         return file.text(with: lines)
     }
 
@@ -339,8 +338,9 @@ public enum FileOperations {
         try? retitled(raw, newTitle).write(to: url, atomically: true, encoding: .utf8)
     }
 
-    /// The note's text with another frontmatter title; as it is when it has none.
+    /// The note's text with another frontmatter title; as it is when it has
+    /// none, or has this one already, however it is written.
     static func retitled(_ text: String, _ title: String) -> String {
-        bumpFrontmatterValue(text, key: "title", to: yamlString(title))
+        FrontmatterParser.split(text).frontmatter.title == title ? text : bumpFrontmatterValue(text, key: "title", to: yamlString(title))
     }
 }

@@ -611,6 +611,15 @@ public final class VimController {
         showEngineSelection()
     }
 
+    /// The bound text changed somewhere else (a reload, another pane, an
+    /// op): undo only reverts edits made here, so the snapshots from before
+    /// go, or `u` would put the old text back.
+    public func takeOutsideText(_ text: String) {
+        guard text != buffer.text else { return }
+        state.history = VimHistory()
+        replaceAll(with: text)
+    }
+
     /// The note changed on disk outside the app (a local book: the TUI,
     /// `$EDITOR`, a sync) while this buffer had no unsaved changes: take
     /// the file's text as one minimal ranged edit, like a peer's — the

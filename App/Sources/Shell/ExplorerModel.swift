@@ -127,6 +127,13 @@ final class ExplorerModel {
         Task.detached(priority: .userInitiated) {
             let scan = LocalScan.run(root: root)
             await MainActor.run {
+                // A rename that was cut half way (a crash): the name it had
+                // comes back before anything is listed.
+                let mover = LocalBookMove(root: root, docs: { [] })
+                if scan.halfway.reduce(false, { mover.recover($1) || $0 }) {
+                    if self.scanToken == token { self.rescanLocal(reveal: path) }
+                    return
+                }
                 guard self.scanToken == token else { return }
                 self.nav.tree = NoteTree.build(scan.notes, extraFolders: scan.folders)
                 self.isLoading = false
@@ -189,6 +196,8 @@ enum LocalScan {
     struct Result: Sendable {
         var notes: [ExplorerNote]
         var folders: [String]
+        /// Items a rename left with its temporary name.
+        var halfway: [String] = []
     }
 
     /// Hard cap so a mis-linked home folder cannot stall the app.
@@ -203,6 +212,7 @@ enum LocalScan {
         let base = root.standardizedFileURL.path
         var notes: [ExplorerNote] = []
         var folders: [String] = []
+        var halfway: [String] = []
         var seen = 0
         for case let url as URL in walker {
             seen += 1
@@ -219,12 +229,17 @@ enum LocalScan {
             var rel = String(path.dropFirst(base.count))
             while rel.hasPrefix("/") { rel.removeFirst() }
             if rel.isEmpty { continue }
+            if name.hasPrefix(LocalBookMove.halfway) {
+                walker.skipDescendants()
+                halfway.append(rel)
+                continue
+            }
             if values?.isDirectory == true {
                 folders.append(rel)
             } else if ["md", "canvas"].contains(url.pathExtension.lowercased()) {
                 notes.append(ExplorerNote(id: rel, path: rel, title: "", updatedAt: values?.contentModificationDate))
             }
         }
-        return Result(notes: notes, folders: folders)
+        return Result(notes: notes, folders: folders, halfway: halfway)
     }
 }

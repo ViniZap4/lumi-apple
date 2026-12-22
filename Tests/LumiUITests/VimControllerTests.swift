@@ -240,6 +240,15 @@ struct VimControllerTests {
         #expect(!c.state.history.undo.isEmpty)
     }
 
+    @Test("the text changed somewhere else (a rename's links, another pane): `u` cannot put the old one back")
+    func outsideText() {
+        let c = VimController(initialText: "[a](velho.md)")
+        c.surface = FakeSurface("[a](velho.md)")
+        keys(c, "A!")
+        c.takeOutsideText("[a](novo.md)!")
+        #expect(c.state.mode == .insert && c.buffer.text == "[a](novo.md)!" && c.state.history.undo.isEmpty)
+    }
+
     @Test("dead-key / IME commits are fed to the engine as typed text")
     func insertTyped() {
         let doc = FakeDocument("")

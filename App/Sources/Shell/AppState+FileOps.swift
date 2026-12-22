@@ -113,8 +113,12 @@ extension AppState {
                 return
             }
         }
-        let prefill = cur.kind == .folder ? cur.name : (explorer.isLocal ? NoteTree.stem(cur.path) : cur.name)
-        explorer.prompt = .init(kind: .rename(cur), text: prefill)
+        explorer.prompt = .init(kind: .rename(cur), text: renamePrefill(cur))
+    }
+
+    /// What the rename prompt starts with.
+    private func renamePrefill(_ e: ExplorerEntry) -> String {
+        e.kind == .folder || !explorer.isLocal ? e.name : NoteTree.stem(e.path)
     }
 
     func beginDelete() {
@@ -155,7 +159,9 @@ extension AppState {
             Task { await create(text, board: true) }
         case let .rename(entry):
             explorer.prompt = nil
-            guard !text.isEmpty else { return }
+            // Enter with nothing changed is not a rename (it would turn
+            // "Plano de Ação" into its file name's form).
+            guard !text.isEmpty, text != renamePrefill(entry) else { return }
             Task { await rename(entry, to: text) }
         }
     }
@@ -252,17 +258,7 @@ extension AppState {
         var then: (@MainActor () async -> Void)?
         switch explorer.source {
         case .local:
-            let lower = entry.path.lowercased()
-            let file: String
-            if lower.hasSuffix(".canvas") {
-                file = FileOperations.canvasFileName(name)
-            } else if lower.hasSuffix(".md") {
-                file = FileOperations.slugify(name) + ".md"
-                title = name
-            } else {
-                file = name
-            }
-            target = (dir.isEmpty ? "" : dir + "/") + file
+            (target, title) = localRename(entry.path, to: name)
         case .remote:
             if NoteKind.isCanvasPath(entry.path) {
                 let rel = NoteTree.normalizePath(dir.isEmpty ? name : dir + "/" + name)

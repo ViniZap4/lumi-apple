@@ -550,23 +550,10 @@ extension AppState {
         renamingTitle = false
         let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != openNoteTitle else { return }
-        if let entry = selectedEntry, let session {
-            do {
-                if editor.isDirty { editor.save() }
-                let newURL = try FileOperations.rename(at: entry.url, to: name)
-                let dir = NoteTree.dirOf(entry.relativePath)
-                let rel = (dir.isEmpty ? "" : dir + "/") + newURL.lastPathComponent
-                let ne = NoteEntry(url: newURL, relativePath: rel, updatedAt: Date())
-                _ = session
-                bookMemory.forget(entry.relativePath, inBook: openBook?.id ?? "")
-                bindPrimaryLocal(path: rel, url: newURL)
-                selectedNoteID = rel
-                selectedEntry = ne
-                explorer.rescanLocal(reveal: rel)
-            } catch {
-                showToast(describe(error), tone: .error)
-            }
-            return
+        if let entry = selectedEntry, session != nil {
+            // As the explorer's `r`: the links follow, in one undo.
+            let (to, title) = localRename(entry.relativePath, to: name)
+            return moveNoteRewritingLinks(from: entry.relativePath, to: to, verb: L("links.move.rename"), title: title) {}
         }
         if let id = selectedRemoteNoteID {
             guard requireOnline(L("editor.online.rename_notes")) else { return }
