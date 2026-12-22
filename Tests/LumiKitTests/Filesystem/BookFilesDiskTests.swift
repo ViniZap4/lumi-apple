@@ -57,7 +57,8 @@ struct BookFilesDiskTests {
         try await onExFAT { root in
             let s = FakeMirrorServer(), box = FolderMirrorTests.Box()
             await s.put("a", "sub/a.md", "a\n")
-            #expect(try await FolderMirrorTests.pass(root, s, box).written == 1)
+            let st = try await FolderMirrorTests.pass(root, s, box)
+            #expect(st.written == 1)
             #expect(FolderMirrorTests.read(root, "sub/a.md") == "---\nid: a\n---\n\na\n")
             #expect(box.cache.stuck == nil)
         }

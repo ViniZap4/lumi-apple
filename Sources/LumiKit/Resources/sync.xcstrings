@@ -827,7 +827,7 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld note of this book has unsent edits, and the server has not said yet whether you can still open it. They cannot be exported, and going on erases them for good."
+                  "value" : "%lld note of this book has unsent edits, and the server has not said yet whether you can still open it. The edits cannot be exported, and going on erases them for good."
                 }
               },
               "other" : {
@@ -845,7 +845,7 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nota deste livro tem edições não enviadas, e o servidor ainda não disse se você pode abrir. Elas não podem ser exportadas, e continuar apaga essas edições para sempre."
+                  "value" : "%lld nota deste livro tem edições não enviadas, e o servidor ainda não disse se você pode abrir. As edições não podem ser exportadas, e continuar apaga todas para sempre."
                 }
               },
               "other" : {

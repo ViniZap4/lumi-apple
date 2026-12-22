@@ -156,7 +156,7 @@ struct LinkedFolderTests {
         let p = try Place()
         let mine = "---\nid: a\ntags: [x]\n---\n\nmesmo\n"
         writeFile(p.root, "a.md", mine)
-        writeFile(p.root, "igual.md", "---\nid: igual\ntags: [ y ]   # meu\n---\n\nmesmo\n")
+        writeFile(p.root, "igual.md", "---\nid: igual\ntags: [ y ]\n---\n\nmesmo\n")
         let s = FakeMirrorServer(), box = M.Box()
         await s.put("a", "a.md", "mesmo\n")
         await s.put("igual", "igual.md", "mesmo\n", props: ["tags": .array([.string("y")])])
