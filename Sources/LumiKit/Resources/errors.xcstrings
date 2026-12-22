@@ -647,6 +647,40 @@
         }
       }
     },
+    "errors.canvas_unconfirmed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not confirm the copy of the canvas: check the folder before trying again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível confirmar a cópia do canvas: confira na pasta antes de tentar de novo."
+          }
+        }
+      }
+    },
+    "errors.no_create_in_folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server cannot create a note straight in a folder, and at the root the whole book could read it. Nothing was sent: update the server."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor não consegue criar uma nota direto numa pasta, e na raiz o livro inteiro poderia ler. Nada foi enviado: atualize o servidor."
+          }
+        }
+      }
+    },
     "errors.op.ambiguous" : {
       "extractionState" : "manual",
       "localizations" : {

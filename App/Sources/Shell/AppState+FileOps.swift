@@ -180,8 +180,11 @@ extension AppState {
         guard !rel.isEmpty else { return }
         // A folder rule (SPEC-TEMPLATES §3) names, fills or shapes the
         // note: note.create instead of the plain create.
+        let source = explorer.source
         if !isFolder, await createByRule(rel: rel, board: board) { return }
-        switch explorer.source {
+        // Another book was opened meanwhile: the name was not typed for it.
+        guard explorer.source == source else { return }
+        switch source {
         case .local:
             guard let target = explorer.localDirURL(isFolder ? rel : NoteTree.dirOf(rel)) else { return }
             do {
@@ -205,7 +208,7 @@ extension AppState {
             } catch {
                 showToast(describe(error), tone: .error)
             }
-        case .remote:
+        case let .remote(vault):
             if isFolder {
                 showToast(L("explorer.toast.no_empty_folders", rel), tone: .warning)
                 return
@@ -217,15 +220,13 @@ extension AppState {
                 let title = isCanvas ? String(base.dropLast(7)) : base
                 // A board: `kanban-plugin: board` in the frontmatter (server
                 // allow-list) and the default lanes as the body.
-                var created = board
-                    ? try await remoteVaultsStore.createNote(title: title, body: Kanban.newBoardBody(),
-                                                             frontmatter: ["kanban-plugin": "board"])
-                    : try await remoteVaultsStore.createNote(title: title, kind: isCanvas ? "canvas" : nil)
+                // In its folder from the first request: it may be restricted.
                 let folder = NoteTree.dirOf(rel)
-                if !folder.isEmpty {
-                    let file = NoteTree.baseName(created.path.isEmpty ? created.id + ".md" : created.path)
-                    created = try await remoteVaultsStore.updateNoteMeta(noteID: created.id, path: folder + "/" + file)
-                }
+                let created = board
+                    ? try await remoteVaultsStore.createNote(title: title, body: Kanban.newBoardBody(),
+                                                             frontmatter: ["kanban-plugin": "board"], folder: folder, in: vault)
+                    : try await remoteVaultsStore.createNote(title: title, kind: isCanvas ? "canvas" : nil, folder: folder, in: vault)
+                guard explorer.source == source else { return }
                 explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
                 explorer.nav.reveal(noteID: created.id)
                 if let entry = explorer.nav.current, entry.note?.id == created.id {
@@ -428,13 +429,9 @@ extension AppState {
                     // frontmatter).
                     let isCanvas = NoteKind.isCanvasPath(note.path)
                     let format = remoteVaultsStore.kanbanFormats[note.id].flatMap { $0.isEmpty ? nil : $0 }
-                    var created = try await remoteVaultsStore.createNote(
+                    let created = try await remoteVaultsStore.createNote(
                         title: yanked.name + " copy", body: body, kind: isCanvas ? "canvas" : nil,
-                        frontmatter: format.map { ["kanban-plugin": $0] })
-                    if !dir.isEmpty {
-                        let file = NoteTree.baseName(created.path.isEmpty ? created.id + ".md" : created.path)
-                        created = try await remoteVaultsStore.updateNoteMeta(noteID: created.id, path: dir + "/" + file)
-                    }
+                        frontmatter: format.map { ["kanban-plugin": $0] }, folder: dir)
                     explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
                     explorer.nav.reveal(noteID: created.id)
                 } catch {

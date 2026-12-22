@@ -67,6 +67,8 @@ public final class RemoteVaultsStore {
     /// The restricted-folder rules the caller can see in the selected
     /// vault (SPEC-ENTERPRISE §8.9); [] without restricted folders.
     public private(set) var folderRules: [RestrictedFolderRule] = []
+    /// The selected book is known to have restricted folders.
+    private var hasFolderRules: Bool { !folderRules.isEmpty || notes.contains { $0.restricted == true || $0.folderLevel != nil } }
     /// Folded paths of the folders that draw a lock (§8, E5).
     public var lockedFolders: Set<String> { RestrictedFolders.locked(rules: folderRules, notes: notes) }
 
@@ -821,7 +823,10 @@ public final class RemoteVaultsStore {
     /// the book are read once: a book switch midway never sends a text
     /// through another account. An outage stops the run (the rest goes on
     /// the next listing); a copy the server refuses keeps its reason and
-    /// is not sent again on its own.
+    /// is not sent again on its own. A copy goes where its note is, or was:
+    /// the folder may be a restricted one. When that is not known it stays
+    /// here, to export; and that of a note with a new history waits for the
+    /// note to be listed, since it may be somewhere else now.
     public func uploadRecoveredNotes() async {
         guard let store = replicaStore, let account = replicaAccount, let vault = selectedVaultID, !isOffline else { return }
         let client = client
@@ -829,8 +834,18 @@ public final class RemoteVaultsStore {
             guard !Self.uploading.contains(rec.id), store.hasRecovered(rec.id) else { continue }
             Self.uploading.insert(rec.id)
             defer { Self.uploading.remove(rec.id) }
+            let row = notes.first { $0.vaultID == vault && $0.id == rec.noteID }
+            if row == nil, rec.reason == .lineageChanged { continue }
             do {
-                let created = try await client.createNote(vaultID: vault, title: rec.conflictTitle, body: rec.text, tags: [])
+                guard let at = row?.path ?? rec.path, !at.isEmpty else {
+                    rec.refused = L("sync.conflict.no_folder")
+                    try? store.saveRecovered(rec)
+                    offlineNotice = L("sync.conflict.refused", rec.conflictTitle, L("sync.conflict.no_folder"))
+                    continue
+                }
+                let created = try await client.createNote(vaultID: vault, folder: NoteTree.dirOf(NoteTree.normalizePath(at)),
+                                                          title: rec.conflictTitle, body: rec.text,
+                                                          hasRules: selectedVaultID == vault && hasFolderRules)
                 store.deleteRecovered(rec.id)
                 if selectedVaultID == vault, replicaAccount == account, !notes.contains(where: { $0.id == created.id }) {
                     notes.insert(created, at: 0)
@@ -1093,21 +1108,26 @@ public final class RemoteVaultsStore {
 
     /// Create a new note in the currently-selected vault and prepend it to
     /// the cached `notes` list. Returns the new row on success so the host
-    /// can navigate to it (e.g. auto-open in edit mode).
+    /// can navigate to it (e.g. auto-open in edit mode). `folder`: where the
+    /// note goes, in the one request that creates it.
     @discardableResult
     public func createNote(title: String, body: String = "", tags: [String] = [], kind: String? = nil,
-                           frontmatter: [String: String]? = nil) async throws(LumiAPIError) -> RemoteNote {
-        guard let id = selectedVaultID else {
+                           frontmatter: [String: String]? = nil, folder: String = "", in vaultID: UUID? = nil) async throws(LumiAPIError) -> RemoteNote {
+        guard let id = vaultID ?? selectedVaultID else {
             throw LumiAPIError.network(message: L("errors.no_book_selected"))
         }
         let created = try await client.createNote(
             vaultID: id,
+            folder: folder,
             title: title,
             body: body,
             tags: tags,
             kind: kind,
-            frontmatter: frontmatter
+            frontmatter: frontmatter,
+            hasRules: selectedVaultID == id && hasFolderRules
         )
+        // Another book's list meanwhile: the note is not in it.
+        guard selectedVaultID == id else { return created }
         if !notes.contains(where: { $0.id == created.id }) {
             notes.insert(created, at: 0)
         }

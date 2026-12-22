@@ -755,7 +755,7 @@ struct UnsentOpsTests {
         QueueServer.answer(host) { _ in .success((200, "[]")) }
         await store.selectVault(vault)
         for t in ["um", "dois"] {
-            try replicas.saveRecovered(RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: nil, text: t,
+            try replicas.saveRecovered(RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: t + ".md", text: t,
                                                      reason: .noteDeleted, uploadable: true))
         }
         func posts() -> Int { QueueServer.asked(host).count { $0.path.hasSuffix("/notes") && !$0.body.isEmpty } }

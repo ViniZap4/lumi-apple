@@ -135,8 +135,10 @@ extension LumiAPIClient {
             let list: RestrictedFolderRuleList = try await request(
                 method: "GET", path: "/api/vaults/\(vaultID.uuidString.lowercased())/folders",
                 body: nil as EmptyBody?, requireToken: true)
+            FolderRoutes.saw(baseURL)
             return list.rules
         } catch {
+            if FolderRoutes.isAnswer(error) { FolderRoutes.saw(baseURL) }
             return []
         }
     }
@@ -155,8 +157,10 @@ extension LumiAPIClient {
             let _: EmptyResponse = try await request(
                 method: "GET", path: "/api/vaults/\(vaultID.uuidString.lowercased())/folders",
                 body: nil as EmptyBody?, requireToken: true)
+            FolderRoutes.saw(baseURL)
             return true
         } catch {
+            if FolderRoutes.isAnswer(error) { FolderRoutes.saw(baseURL) }
             switch error {
             case .server(404, _, _), .server(405, _, _), .server(501, _, _),
                  .invalidResponse(404), .invalidResponse(405), .invalidResponse(501): return false

@@ -227,6 +227,23 @@
         }
       }
     },
+    "sync.conflict.no_folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "nobody knows which folder the note was in, and that folder may be restricted. The text stays here, to export"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "não dá para saber em que pasta a nota estava, e ela pode ser restrita. O texto fica aqui, para exportar"
+          }
+        }
+      }
+    },
     "sync.conflict.saved_as" : {
       "extractionState" : "manual",
       "localizations" : {
