@@ -471,6 +471,44 @@ extension ToolbarContent {
 }
 #endif
 
+/// Questions about a book that leaves its server with edits the server has
+/// not answered about.
+private struct BookPrompts: ViewModifier {
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content
+            .confirmationDialog(
+                L(appState.bookLeavePrompt?.unlinks == true ? "sync.leave.unlink_title" : "sync.leave.remove_title"),
+                isPresented: Binding(get: { appState.bookLeavePrompt != nil }, set: { if !$0 { appState.bookLeavePrompt = nil } }),
+                titleVisibility: .visible,
+                presenting: appState.bookLeavePrompt
+            ) { prompt in
+                Button(L(prompt.unlinks ? "sync.leave.unlink" : "sync.leave.remove"), role: .destructive) {
+                    if prompt.unlinks {
+                        appState.unlinkBook(prompt.book, anyway: true)
+                    } else {
+                        appState.removeBook(prompt.book, anyway: true)
+                    }
+                }
+                Button(L("account.withheld.wait"), role: .cancel) {}
+            } message: { prompt in
+                Text(L("sync.leave.message", prompt.count) + appState.withheldHint(prompt.book.accountKey))
+            }
+            .confirmationDialog(
+                L("sync.switch.title"),
+                isPresented: Binding(get: { appState.switchPrompt != nil }, set: { if !$0 { appState.switchPrompt = nil } }),
+                titleVisibility: .visible,
+                presenting: appState.switchPrompt
+            ) { prompt in
+                Button(L("sync.switch.anyway")) { Task { await appState.switchServer(prompt.bookID, to: prompt.to, anyway: true) } }
+                Button(L("books.common.cancel"), role: .cancel) {}
+            } message: { prompt in
+                Text(L("sync.switch.withheld", prompt.count) + appState.withheldHint(appState.books.book(prompt.bookID)?.accountKey))
+            }
+    }
+}
+
 /// Decisions owed before offline data leaves the device: sign out /
 /// remove an account with pending edits, and texts that can no longer be
 /// synced (export or discard).
@@ -480,6 +518,7 @@ private struct OfflinePrompts: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            .modifier(BookPrompts())
             .confirmationDialog(
                 accountTitle,
                 isPresented: Binding(get: { appState.accountActionPrompt != nil },
@@ -511,9 +550,9 @@ private struct OfflinePrompts: ViewModifier {
                 switch prompt.kind {
                 case .signOut, .signOutEverywhere:
                     Text(L("account.sign_out.pending", prompt.pending.total, appState.accountDisplay(prompt.key)) + " " + prompt.pending.message
-                        + (prompt.pending.withheldMessage.map { " " + $0 } ?? ""))
+                        + withheld(prompt))
                 case .remove:
-                    Text(L("account.remove.pending", prompt.pending.total) + (prompt.pending.withheldMessage.map { " " + $0 } ?? ""))
+                    Text(L("account.remove.pending", prompt.pending.total) + withheld(prompt))
                 }
             }
             .sheet(item: Binding(get: { appState.linksPrompt }, set: { appState.linksPrompt = $0 })) { prompt in
@@ -569,9 +608,11 @@ private struct OfflinePrompts: ViewModifier {
             ) { prompt in
                 let everywhere = prompt.kind == .signOutEverywhere
                 if prompt.canKeep {
-                    Button(L("account.sign_out.keep")) { Task { await appState.performSignOut(prompt.key, everywhere: everywhere) } }
+                    Button(L(prompt.kind == .remove ? "account.withheld.only_sign_out" : "account.sign_out.keep")) {
+                        Task { await appState.performSignOut(prompt.key, everywhere: everywhere) }
+                    }
                 }
-                Button(L("account.withheld.erase"), role: .destructive) {
+                Button(L(prompt.kind == .remove ? "account.withheld.erase_remove" : "account.withheld.erase_sign_out"), role: .destructive) {
                     Task {
                         if prompt.kind == .remove {
                             await appState.performRemoveAccount(prompt.key, export: true, withoutUnread: prompt.withoutUnread, eraseWithheld: true)
@@ -582,19 +623,14 @@ private struct OfflinePrompts: ViewModifier {
                 }
                 Button(L("account.withheld.wait"), role: .cancel) {}
             } message: { prompt in
-                Text(L("account.withheld.message", prompt.count))
+                Text(L("account.withheld.message", prompt.count) + appState.withheldHint(prompt.key))
             }
-            .confirmationDialog(
-                L("sync.switch.title"),
-                isPresented: Binding(get: { appState.switchPrompt != nil }, set: { if !$0 { appState.switchPrompt = nil } }),
-                titleVisibility: .visible,
-                presenting: appState.switchPrompt
-            ) { prompt in
-                Button(L("sync.switch.anyway")) { Task { await appState.switchServer(prompt.bookID, to: prompt.to, anyway: true) } }
-                Button(L("books.common.cancel"), role: .cancel) {}
-            } message: { prompt in
-                Text(L("sync.switch.withheld", prompt.count))
-            }
+    }
+
+    /// What erasing does to edits that cannot be exported, when there are any.
+    private func withheld(_ prompt: AccountActionPrompt) -> String {
+        guard let said = prompt.pending.withheldMessage else { return "" }
+        return " " + said + appState.withheldHint(prompt.key)
     }
 
     /// The next prompt shows once this one is off the screen.

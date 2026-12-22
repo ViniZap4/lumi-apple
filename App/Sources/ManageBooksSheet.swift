@@ -215,9 +215,11 @@ struct ManageBooksSheet: View {
             dismiss()
             appState.showAddServer = true
         case .unlink:
+            if appState.bookWithheld(book) > 0 { dismiss() }
             appState.unlinkBook(book)
             refresh()
         case .remove:
+            if appState.bookWithheld(book) > 0 { dismiss() }
             appState.removeBook(book)
             refresh()
         }

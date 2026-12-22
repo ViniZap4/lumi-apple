@@ -257,9 +257,15 @@ public struct FolderLeft: Sendable, Hashable, Identifiable {
     public var path: String
     public var noteID: String
     public var reason: FolderMirrorCache.Left.Reason
+    /// sha256 of the file when it was listed, and where from: what the
+    /// person agrees to send is this text, there.
+    public var sha: String
+    public var server: String
+    public var vault: String
 
-    public init(path: String, noteID: String, reason: FolderMirrorCache.Left.Reason) {
+    public init(path: String, noteID: String, reason: FolderMirrorCache.Left.Reason, sha: String = "", server: String = "", vault: String = "") {
         (self.path, self.noteID, self.reason) = (path, noteID, reason)
+        (self.sha, self.server, self.vault) = (sha, server, vault)
     }
 
     public var id: String { path }
@@ -298,6 +304,10 @@ public struct FolderMirrorStats: Sendable, Equatable {
     public var left: [FolderLeft] = []
     /// Files with properties that are not the server's.
     public var differs: [FolderDiffers] = []
+    /// Temporary names too young to touch: another pass once they are not.
+    public var hasYoungTemps = false
+    /// Temporary names whose age cannot be known: left alone.
+    public var agelessTemps = 0
 
     public init() {}
 
@@ -344,8 +354,8 @@ public final class FolderMirror {
     /// The folder rules changed: what is visible may differ with no entry in
     /// `/changes` about it.
     private let relist: Bool
-    /// Notes that left and the person said to send again.
-    private let agreed: Set<String>
+    /// What the person said to send, as it was listed: for this pass only.
+    private let agreed: Set<FolderLeft>
 
     /// note id → book-relative path.
     private var index: [String: String]?
@@ -354,7 +364,7 @@ public final class FolderMirror {
     private var leftovers: [BookFiles.Leftover] = []
     private var kept: [String] = []
 
-    public init(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache, sendNew: Bool = true, relist: Bool = false, agreed: Set<String> = []) {
+    public init(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache, sendNew: Bool = true, relist: Bool = false, agreed: Set<FolderLeft> = []) {
         self.root = root.standardizedFileURL
         self.files = BookFiles(root: self.root)
         self.api = api
@@ -367,7 +377,7 @@ public final class FolderMirror {
     /// One pass off the caller's actor. Returns the cache as far as it got
     /// (always save it) and the outcome.
     public static func pass(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache,
-                            sendNew: Bool = true, relist: Bool = false, agreed: Set<String> = []) async -> (FolderMirrorCache, Result<FolderMirrorStats, FolderMirrorError>) {
+                            sendNew: Bool = true, relist: Bool = false, agreed: Set<FolderLeft> = []) async -> (FolderMirrorCache, Result<FolderMirrorStats, FolderMirrorError>) {
         let m = FolderMirror(root: root, api: api, cache: cache, sendNew: sendNew, relist: relist, agreed: agreed)
         do {
             let stats = try await m.run()
@@ -380,7 +390,7 @@ public final class FolderMirror {
     public func run() async throws(FolderMirrorError) -> FolderMirrorStats {
         var st = FolderMirrorStats()
         settleOldRecords()
-        dropLeftovers()
+        dropLeftovers(&st)
         try await catchUp(&st)
         placeLeftovers()
         st.held += kept
@@ -394,10 +404,12 @@ public final class FolderMirror {
 
     /// Before anything changes the records: what the server has goes, or is
     /// written down as such while it is too young to touch.
-    private func dropLeftovers() {
+    private func dropLeftovers(_ st: inout FolderMirrorStats) {
         let before = cache.spent ?? [:]
         cache.spent = nil
         for l in files.leftovers() {
+            if l.age == .young { st.hasYoungTemps = true }
+            if l.age == .unknown { st.agelessTemps += 1 }
             guard let data = try? files.read(l.temp, hidden: true) else { continue }
             if before[l.temp] == Self.sha256Hex(data) || isRecorded(data, l) { spend(l, data) } else { leftovers.append(l) }
         }
@@ -410,7 +422,7 @@ public final class FolderMirror {
     }
 
     private func spend(_ l: BookFiles.Leftover, _ data: Data) {
-        guard l.isYoung else { return files.discard(l) }
+        if l.age == .old { return files.discard(l) }
         var spent = cache.spent ?? [:]
         spent[l.temp] = Self.sha256Hex(data)
         cache.spent = spent
@@ -424,7 +436,7 @@ public final class FolderMirror {
             let at = cache.notes.values.first { BookFiles.shortPath($0.path) == l.place }?.path ?? l.place
             if let now = read(at), now.starts(with: data) {
                 spend(l, data)
-            } else if !l.isYoung, let path = files.restore(l) {
+            } else if l.age == .old, let path = files.restore(l) {
                 keep(path)
             }
         }
@@ -729,11 +741,11 @@ public final class FolderMirror {
         init(_ left: [String: FolderMirrorCache.Left]) {
             self.left = left
             var paths: [String: String] = [:], texts: [String: String] = [:]
-            // Of two, the one that is not just deleted: it may never be sent.
+            // Of two, the one that may not be sent.
             for (id, l) in left {
-                let place = Leavers.fold(l.path), yields = l.reason == .deleted
-                if !l.path.isEmpty, paths[place] == nil || !yields { paths[place] = id }
-                for t in l.texts where texts[t] == nil || !yields { texts[t] = id }
+                let place = Leavers.fold(l.path), wins = !Leavers.maySend(l.reason)
+                if !l.path.isEmpty, paths[place] == nil || wins { paths[place] = id }
+                for t in l.texts where texts[t] == nil || wins { texts[t] = id }
             }
             (byPath, byText) = (paths, texts)
         }
@@ -745,25 +757,34 @@ public final class FolderMirror {
             return named ? nil : byPath[Leavers.fold(path)]
         }
 
-        mutating func learn(_ text: String, of id: String) { if byText[text] == nil { byText[text] = id } }
+        private static func maySend(_ r: FolderMirrorCache.Left.Reason) -> Bool { r == .deleted || r == .unknown }
+        func maySend(_ id: String) -> Bool { left[id].map { Leavers.maySend($0.reason) } ?? false }
+        mutating func learn(_ text: String, of id: String) { if byText[text] == nil || !maySend(id) { byText[text] = id } }
         func copied(_ text: String) -> String? { byText[text] }
     }
 
-    private func report(_ path: String, _ id: String, _ st: inout FolderMirrorStats) {
+    private func report(_ path: String, _ id: String, sha: String, _ st: inout FolderMirrorStats) {
         guard let reason = cache.left?[id]?.reason else { return }
-        st.left.append(FolderLeft(path: path, noteID: id, reason: reason))
+        st.left.append(FolderLeft(path: path, noteID: id, reason: reason, sha: sha, server: cache.serverURL, vault: cache.vaultID))
+    }
+
+    /// The person said to send this file, with this text, to this book.
+    private func isAgreed(_ path: String, sha: String) -> Bool {
+        agreed.contains { $0.maySend && $0.path == path && $0.sha == sha && $0.server == cache.serverURL && $0.vault == cache.vaultID }
     }
 
     /// With nothing to send, only the files that are where they were.
     private func reportLeft(_ st: inout FolderMirrorStats) {
         let known = Set(cache.notes.values.map(\.path))
-        for (id, l) in cache.left ?? [:] where !l.path.isEmpty && !known.contains(l.path) && (try? files.exists(l.path)) == true && !isAnother(l.path, than: id, head: nil) { report(l.path, id, &st) }
+        for (id, l) in cache.left ?? [:] where !l.path.isEmpty && !known.contains(l.path) && (try? files.exists(l.path)) == true && !isAnother(l.path, than: id, head: nil) {
+            report(l.path, id, sha: read(l.path).map(Self.sha256Hex) ?? "", &st)
+        }
     }
 
     // MARK: New local files (§3.3)
 
     func sendNewFiles(_ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
-        guard let manifest = try? LinkScan.scan(root: root) else { return }
+        guard let manifest = try? LinkScan.scan(root: root) else { return reportLeft(&st) }
         buildIndex()
         let knownPaths = Set(cache.notes.values.map(\.path)).union((cache.stuck ?? [:]).values.map(\.path))
         let stuckIDs = Set((cache.stuck ?? [:]).keys)
@@ -771,36 +792,39 @@ public final class FolderMirror {
         // A held file that changed or went away is forgotten (sent again).
         let present = Dictionary(manifest.entries.map { ($0.path, $0.sha256) }, uniquingKeysWith: { a, _ in a })
         for (p, sha) in held where present[p] != sha { held[p] = nil }
-        var found: [(entry: LinkEntry, text: String, hash: String)] = []
-        // Never one that was hidden, whatever was asked.
-        let said = (cache.left ?? [:]).filter { id, l in agreed.contains(id) && (l.reason == .deleted || l.reason == .unknown) }
-        var leavers = Leavers((cache.left ?? [:]).filter { said[$0.key] == nil })
-        let asked = Leavers(said)
-        // Files the person said to send, by path → the note that left. The
-        // mark stays until none of them is refused.
-        var going: [String: String] = [:]
+        var found: [(entry: LinkEntry, text: String, hash: String, owner: String?, isKnown: Bool)] = []
+        var leavers = Leavers(cache.left ?? [:])
         for e in manifest.entries where e.isNote && e.state == .pending {
             if knownPaths.contains(e.path) || cache.notes[e.noteID] != nil || stuckIDs.contains(e.noteID) { continue }
             guard let text = read(e.path).flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
             let hash = Self.bodyHash(Self.body(of: text, rel: e.path))
             // Asked of the text as it is now, not as it was scanned.
             let id = LinkScan.noteID(path: e.path, content: text), named = !Self.isCanvas(e.path) && LinkScan.hasFrontmatterID(text)
-            if let owner = leavers.owner(id: id, named: named, path: e.path) {
+            let owner = leavers.owner(id: id, named: named, path: e.path), isKnown = cache.notes[id] != nil || stuckIDs.contains(id)
+            if let owner {
                 // Written on since it left: a copy of that is no new note.
                 cache.left?[owner]?.add(hash)
                 if hash != Self.noText { leavers.learn(hash, of: owner) }
-                report(e.path, owner, &st)
+            } else if isKnown {
                 continue
             }
-            if cache.notes[id] != nil || stuckIDs.contains(id) { continue }
-            if let owner = asked.owner(id: id, named: named, path: e.path) ?? asked.copied(hash) { going[e.path] = owner }
-            found.append((e, text, hash))
+            found.append((e, text, hash, owner, isKnown))
         }
+        // Files the person said to send, by path → the note that left and
+        // what was read. The mark stays until none of them is refused.
+        var going: [String: (owner: String, sha: String)] = [:]
         var candidates: [(entry: LinkEntry, note: LinkImportNote)] = []
-        for (e, text, hash) in found {
-            // The text of another one that left stays, whoever else had it.
-            if let owner = leavers.copied(hash) { going[e.path] = nil; report(e.path, owner, &st); continue }
-            if going[e.path] != nil { held[e.path] = nil }
+        for (e, text, hash, owner, isKnown) in found {
+            let sha = Self.sha256Hex(Data(text.utf8)), mayGo = isAgreed(e.path, sha: sha)
+            var who = owner
+            // The text of one that may not be sent stays, whoever else had it.
+            if let other = leavers.copied(hash), who == nil || !leavers.maySend(other) { who = other }
+            if let who {
+                // Never a hidden one, whatever was agreed.
+                guard mayGo, !isKnown, leavers.maySend(who) else { report(e.path, who, sha: sha, &st); continue }
+                going[e.path] = (who, sha)
+            }
+            if mayGo { held[e.path] = nil }
             if held[e.path] != nil { continue }
             let key = "mirror-" + String(Self.sha256Hex(Data((cache.vaultID + "\n" + e.path + "\n" + e.sha256).utf8)).prefix(40))
             candidates.append((e, LinkImportNote(key: key, path: e.path, content: text, mtime: e.mtime)))
@@ -868,11 +892,15 @@ public final class FolderMirror {
             }
         }
         var refused = Set<String>()
-        for (path, owner) in going where held[path] != nil {
-            refused.insert(owner)
-            report(path, owner, &st)
+        for (path, g) in going where held[path] != nil {
+            refused.insert(g.owner)
+            report(path, g.owner, sha: g.sha, &st)
         }
-        for owner in Set(going.values).subtracting(refused) { cache.left?[owner] = nil }
+        let sent = Set(going.values.map(\.owner)).subtracting(refused)
+        // The other files of a note that went were not agreed to: with no
+        // mark to hold them, this does.
+        for l in st.left where sent.contains(l.noteID) { held[l.path] = present[l.path] }
+        for owner in sent { cache.left?[owner] = nil }
         if cache.left?.isEmpty == true { cache.left = nil }
     }
 

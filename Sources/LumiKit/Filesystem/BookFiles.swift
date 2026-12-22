@@ -14,8 +14,12 @@ struct BookFiles: Sendable {
 
     enum Moment { case swap, back }
 
-    /// How long a temporary name is left alone after it last changed.
-    var tempAge: TimeInterval = 600
+    /// Tests: the time on the book's disk.
+    var now: (@Sendable () -> Int?)?
+
+    /// How long a temporary name is left alone after it last changed, in
+    /// seconds.
+    static let tempAge = 600
 
     enum Problem: Error, Equatable {
         case missing
@@ -221,11 +225,15 @@ struct BookFiles: Sendable {
 
     /// A text that a write or a delete left under its temporary name, and
     /// the place it was for. A young one may be in use on another device that
-    /// has the same folder: looked at, never touched.
-    struct Leftover: Equatable { var temp: String, place: String, isYoung: Bool }
+    /// has the same folder: looked at, never touched. Neither is one whose age
+    /// makes no sense, or cannot be known.
+    struct Leftover: Equatable {
+        enum Age { case young, old, unknown }
+        var temp: String, place: String, age: Age
+    }
 
     func leftovers() -> [Leftover] {
-        var out: [Leftover] = []
+        var found: [(temp: String, place: String, changed: Int)] = []
         func go(_ dir: URL, _ prefix: String) {
             guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return }
             for u in items {
@@ -237,13 +245,32 @@ struct BookFiles: Sendable {
                 } else if let place = Self.place(ofTemp: name) {
                     var s = stat()
                     guard lstat(u.path, &s) == 0 else { continue }
-                    let age = Date().timeIntervalSince1970 - Double(s.st_ctimespec.tv_sec)
-                    out.append(Leftover(temp: prefix + name, place: prefix + place, isYoung: age < tempAge))
+                    found.append((prefix + name, prefix + place, s.st_ctimespec.tv_sec))
                 }
             }
         }
         go(root, "")
-        return out.sorted { $0.temp < $1.temp }
+        guard !found.isEmpty else { return [] }
+        let now = self.now.map { $0() } ?? diskTime()
+        return found.sorted { $0.temp < $1.temp }.map { f in
+            let age = now.map { $0 - f.changed } ?? -1
+            return Leftover(temp: f.temp, place: f.place, age: age < 0 ? .unknown : age < Self.tempAge ? .young : .old)
+        }
+    }
+
+    /// The time where the files are, which on a shared disk is not this
+    /// device's: a file made there says it, and goes at once.
+    private func diskTime() -> Int? {
+        let dir = open(root.path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard dir >= 0 else { return nil }
+        defer { close(dir) }
+        // With no place in it: never taken for somebody's text.
+        let name = ".lumi-" + UUID().uuidString.prefix(8).lowercased() + ".tmp"
+        let fd = openat(dir, name, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, 0o600)
+        guard fd >= 0 else { return nil }
+        defer { close(fd); unlinkat(dir, name, 0) }
+        var s = stat()
+        return fstat(fd, &s) == 0 ? s.st_ctimespec.tv_sec : nil
     }
 
     /// Only for one whose text is somewhere else too.

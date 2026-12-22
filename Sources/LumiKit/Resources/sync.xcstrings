@@ -818,6 +818,121 @@
         }
       }
     },
+    "sync.leave.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note of this book has unsent edits, and the server has not said yet whether you can still open it. They cannot be exported, and going on erases them for good."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes of this book have unsent edits, and the server has not said yet whether you can still open them. The edits cannot be exported, and going on erases them for good."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota deste livro tem edições não enviadas, e o servidor ainda não disse se você pode abrir. Elas não podem ser exportadas, e continuar apaga essas edições para sempre."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor ainda não disse se você pode abrir. As edições não podem ser exportadas, e continuar apaga todas para sempre."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor ainda não disse se você pode abrir. As edições não podem ser exportadas, e continuar apaga todas para sempre."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.leave.remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erase the edits and remove the book"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar as edições e tirar o livro"
+          }
+        }
+      }
+    },
+    "sync.leave.remove_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove the book from the list?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tirar o livro da lista?"
+          }
+        }
+      }
+    },
+    "sync.leave.unlink" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erase the edits and unlink the book"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apagar as edições e desligar o livro"
+          }
+        }
+      }
+    },
+    "sync.leave.unlink_title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unlink the book from the server?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desligar o livro do servidor?"
+          }
+        }
+      }
+    },
     "sync.list.close" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1444,6 +1559,53 @@
         }
       }
     },
+    "sync.mirror.ageless" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld temporary file of lumi in the folder was left alone: its age on this disk cannot be told"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld temporary files of lumi in the folder were left alone: their age on this disk cannot be told"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo temporário do lumi na pasta ficou como estava: não dá para saber a idade dele neste disco"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos temporários do lumi na pasta ficaram como estavam: não dá para saber a idade deles neste disco"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos temporários do lumi na pasta ficaram como estavam: não dá para saber a idade deles neste disco"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.mirror.ask" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1816,6 +1978,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "sync.mirror.not_sent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent: the files still in the list changed after you confirmed, or the server did not answer or did not take them. Look at them and confirm again to send."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não enviado: os arquivos que continuam na lista mudaram depois que você confirmou, ou o servidor não respondeu ou não aceitou. Confira e confirme de novo para enviar."
           }
         }
       }

@@ -2556,19 +2556,36 @@
         }
       }
     },
-    "account.withheld.erase" : {
+    "account.withheld.erase_remove" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Export the rest, erase these"
+            "value" : "Export the rest, erase these and remove the account"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Exportar o resto e apagar essas"
+            "value" : "Exportar o resto, apagar essas e remover a conta"
+          }
+        }
+      }
+    },
+    "account.withheld.erase_sign_out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export the rest, erase these and sign out"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar o resto, apagar essas e sair"
           }
         }
       }
@@ -2616,6 +2633,40 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "account.withheld.only_sign_out" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Only sign out: the account and its texts stay on this device"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Só sair: a conta e os textos ficam neste aparelho"
+          }
+        }
+      }
+    },
+    "account.withheld.sign_in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in again for the server to answer."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Entre de novo para o servidor responder."
           }
         }
       }

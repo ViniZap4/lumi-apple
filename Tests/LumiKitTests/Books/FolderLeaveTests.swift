@@ -120,7 +120,8 @@ struct FolderLeaveTests {
         hub.trigger("b"); await hub.idle()
         #expect(try hub.lastResult["b"]?.get().asking == ["d.md": "d"])
         #expect(await s.imports.isEmpty)
-        hub.sendAgain("b", noteIDs: ["d", "h"]); await hub.idle()
+        // The hidden one is not in what may go, whoever asks.
+        hub.sendAgain("b", files: try #require(try hub.lastResult["b"]?.get().left)); await hub.idle()
         #expect(await s.realImports.flatMap(\.notes).map(\.path) == ["d.md"])
         #expect(await s.notes["d"]?.body.contains("meu d") == true)
     }
@@ -138,9 +139,9 @@ struct FolderLeaveTests {
         await s.forget("g")
         hub.trigger("b"); await hub.idle()
         let left = try #require(try hub.lastResult["b"]?.get().left)
-        #expect(left == [FolderLeft(path: "sub/g.md", noteID: "g", reason: .unknown)])
+        #expect(left.map(\.path) == ["sub/g.md"] && left.map(\.reason) == [.unknown])
         #expect(await s.imports.isEmpty)
-        hub.sendAgain("b", noteIDs: ["g"]); await hub.idle()
+        hub.sendAgain("b", files: left); await hub.idle()
         #expect(await s.realImports.flatMap(\.notes).map(\.path) == ["sub/g.md"])
         #expect(try hub.lastResult["b"]?.get().left == [])
         for r in [FolderMirrorCache.Left.Reason.hidden, .rekeyed] { #expect(!FolderLeft(path: "a", noteID: "a", reason: r).maySend) }
@@ -214,15 +215,123 @@ struct FolderLeaveTests {
         await s.delete("h", reason: "hidden")
         hub.trigger("b"); await hub.idle()
         for id in ["g", "k"] { await s.forget(id) }
-        hub.trigger("b"); await hub.idle()
-        // Another note has the place now, and `k` has the hidden text.
-        await s.put("outra", "g.md", "outra\n")
+        // `k` has the hidden text: listed as hidden, and not to be sent.
         writeFile(root, "k.md", Self.file("k", "texto h"))
-        hub.sendAgain("b", noteIDs: ["g", "k"]); await hub.idle()
-        let left = try #require(try hub.lastResult["b"]?.get().left)
-        #expect(left.contains(FolderLeft(path: "g.md", noteID: "g", reason: .unknown)))
-        #expect(left.contains(FolderLeft(path: "k.md", noteID: "h", reason: .hidden)))
+        hub.trigger("b"); await hub.idle()
+        func left() throws -> [FolderLeft] { try hub.lastResult["b"]?.get().left ?? [] }
+        #expect(try left().first { $0.path == "k.md" }?.reason == .hidden)
+        // Another note has the place now, and somebody says `k` may go.
+        await s.put("outra", "g.md", "outra\n")
+        let said = try left().map { FolderLeft(path: $0.path, noteID: $0.noteID, reason: .unknown, sha: $0.sha, server: $0.server, vault: $0.vault) }
+        hub.sendAgain("b", files: said); await hub.idle()
+        #expect(try left().first { $0.path == "g.md" }?.reason == .unknown)
+        #expect(try left().first { $0.path == "k.md" }?.reason == .hidden)
         #expect(await s.realImports.isEmpty)
+    }
+
+    enum After: String, CaseIterable, Sendable { case copy, edit, server }
+
+    /// `g.md`, whose note is not on the server and nobody knows why.
+    @MainActor
+    private final class Agreement {
+        let root = makeTempDir("leave"), dir = makeTempDir("leave-cache"), s = FakeMirrorServer()
+        var server = "https://s", notSent = 0
+        private(set) var hub: FolderMirrorHub!
+
+        init() async {
+            hub = FolderMirrorHub(cacheDir: dir) { [unowned self] _ in .init(root: root, api: s, vaultID: "v", serverURL: server, sendNew: true) }
+            hub.onNotSent = { [unowned self] _ in notSent += 1 }
+            await s.put("g", "g.md", "texto\n")
+            await pass()
+            await s.forget("g")
+            await pass()
+        }
+
+        func pass() async { hub.trigger("b"); await hub.idle() }
+        func left() throws -> [FolderLeft] { try hub.lastResult["b"]?.get().left ?? [] }
+        func end() { hub.stopAll(); for u in [root, dir] { try? FileManager.default.removeItem(at: u) } }
+    }
+
+    @MainActor
+    @Test("H1: a pass that failed takes the agreement with it: later ones send nothing, and all is listed again", arguments: After.allCases)
+    func agreementEnds(after: After) async throws {
+        let a = await Agreement(); defer { a.end() }
+        let listed = try a.left()
+        #expect(listed.map(\.path) == ["g.md"] && listed.first?.sha.count == 64)
+        await a.s.setDown(true)
+        a.hub.sendAgain("b", files: listed); await a.hub.idle()
+        #expect(throws: FolderMirrorError.self) { try a.left() }
+        #expect(a.notSent == 1)
+        await a.s.setDown(false)
+        switch after {
+        case .copy: writeFile(a.root, "copia.md", "texto\n")
+        case .edit: writeFile(a.root, "g.md", Self.file("g", "o que ninguém viu"))
+        case .server: a.server = "https://outro"
+        }
+        for _ in 0..<2 { await a.pass() }
+        #expect(try a.left().map(\.path).sorted() == (after == .copy ? ["copia.md", "g.md"] : ["g.md"]))
+        #expect(await a.s.realImports.isEmpty)
+        // What was listed then is not what is there now, or not that server's.
+        if after != .copy {
+            a.hub.sendAgain("b", files: listed); await a.hub.idle()
+            #expect(try a.left().map(\.path) == ["g.md"] && a.notSent == 2)
+            #expect(await a.s.realImports.isEmpty)
+        }
+    }
+
+    @MainActor
+    @Test("H1: edited between the list and the confirmation: listed again as it is now, and goes only when that is confirmed")
+    func editedBeforeConfirming() async throws {
+        let a = await Agreement(); defer { a.end() }
+        let listed = try a.left()
+        writeFile(a.root, "g.md", Self.file("g", "mudou"))
+        a.hub.sendAgain("b", files: listed); await a.hub.idle()
+        let now = try a.left()
+        #expect(now.map(\.path) == ["g.md"] && now != listed && a.notSent == 1)
+        #expect(await a.s.realImports.isEmpty)
+        a.hub.sendAgain("b", files: now); await a.hub.idle()
+        #expect(await a.s.realImports.flatMap(\.notes).map(\.path) == ["g.md"])
+        #expect(a.notSent == 1)
+    }
+
+    @MainActor
+    @Test("H1: a copy that was not listed does not go with the one that was, then or later")
+    func unlistedCopy() async throws {
+        let a = await Agreement(); defer { a.end() }
+        let listed = try a.left()
+        writeFile(a.root, "copia.md", "texto\n")
+        a.hub.sendAgain("b", files: listed); await a.hub.idle()
+        #expect(try a.left().map(\.path) == ["copia.md"])
+        for _ in 0..<2 { await a.pass() }
+        #expect(await a.s.realImports.flatMap(\.notes).map(\.path) == ["g.md"])
+    }
+
+    @MainActor
+    @Test("H1: with no pass coming, because the server asked for time, the agreement is over too")
+    func agreementPaused() async throws {
+        let a = await Agreement(); defer { a.end() }
+        let listed = try a.left()
+        await a.s.setWait(600)
+        await a.pass()
+        a.hub.sendAgain("b", files: listed)
+        #expect(!a.hub.isRunning("b") && a.notSent == 1)
+        await a.s.setWait(0)
+        a.server = "https://outro"
+        await a.pass()
+        #expect(await a.s.realImports.isEmpty)
+    }
+
+    @MainActor
+    @Test("L2: a temporary name too young to touch gets another pass later")
+    func youngLater() async throws {
+        let a = await Agreement(); defer { a.end() }
+        writeFile(a.root, ".lumi-x.md.0123abcd.tmp", "meu\n")
+        a.hub.laterDelay = 0.05
+        var passes = 0
+        a.hub.onPass = { _, _ in passes += 1 }
+        await a.pass()
+        for _ in 0..<200 where passes < 2 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(passes >= 2)
     }
 
     @MainActor
@@ -290,7 +399,12 @@ struct FolderLeaveTests {
         #expect(try await M.pass(root, s, box).held.isEmpty)
         #expect(try temps().count == 5)
         let mirror = FolderMirror(root: root, api: s, cache: box.cache)
-        mirror.files.tempAge = 0
+        // The disk's clock, behind: nothing is touched, and that is told.
+        mirror.files.now = { Int(Date().timeIntervalSince1970) - 700 }
+        let odd = try await mirror.run()
+        #expect(odd.agelessTemps == 4 && odd.held.isEmpty && !odd.hasYoungTemps)
+        #expect(try temps().count == 5)
+        mirror.files.now = { Int(Date().timeIntervalSince1970) + 700 }
         let st = try await mirror.run()
         box.cache = mirror.cache
         #expect(st.held.sorted() == ["c (2).md", "solta.md"])
@@ -304,6 +418,22 @@ struct FolderLeaveTests {
         #expect(try await M.pass(root, s, box).sent == 1)
     }
 
+    @Test("M2: the age of a temporary name is told by the book's own disk, and nothing stays behind for it")
+    func diskAge() throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        var files = BookFiles(root: root)
+        #expect(files.leftovers().isEmpty)
+        writeFile(root, ".lumi-a.md.0123abcd.tmp", "a\n")
+        #expect(files.leftovers().map(\.age) == [.young])
+        #expect(try FileManager.default.contentsOfDirectory(atPath: root.path) == [".lumi-a.md.0123abcd.tmp"])
+        for (now, age) in [(700, .old), (300, .young), (-700, .unknown)] as [(Int, BookFiles.Leftover.Age)] {
+            files.now = { Int(Date().timeIntervalSince1970) + now }
+            #expect(files.leftovers().map(\.age) == [age])
+        }
+        files.now = { nil }
+        #expect(files.leftovers().map(\.age) == [.unknown])
+    }
+
     @Test("a name too long for a temporary one is shortened, and the text comes back under that")
     func longLeftover() async throws {
         let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
@@ -311,7 +441,7 @@ struct FolderLeaveTests {
         #expect(long.utf8.count > 200 && short.utf8.count <= 200 && short.hasSuffix(".md") && BookFiles.short(short) == short && BookFiles.short("a.md") == "a.md")
         writeFile(root, ".lumi-" + short + ".0123abcd.tmp", "meu texto\n")
         let mirror = FolderMirror(root: root, api: FakeMirrorServer(), cache: M.Box().cache)
-        mirror.files.tempAge = 0
+        mirror.files.now = { Int(Date().timeIntervalSince1970) + 700 }
         #expect(try await mirror.run().held == [short])
         #expect(M.read(root, short) == "meu texto\n")
     }

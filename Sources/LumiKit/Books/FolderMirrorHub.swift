@@ -33,8 +33,13 @@ public final class FolderMirrorHub {
     private let watchDebounce: TimeInterval
     private var running: Set<String> = []
     private var again: Set<String> = []
-    /// Notes that left and the person chose to send again.
-    private var agreed: [String: Set<String>] = [:]
+    /// What the person agreed to send, for the very next pass and no other.
+    private var agreed: [String: Set<FolderLeft>] = [:]
+    /// Not all of it was sent, and nothing will be by itself (main actor).
+    public var onNotSent: ((String) -> Void)?
+    /// A pass for temporary names that were too young.
+    private var later: [String: Task<Void, Never>] = [:]
+    var laterDelay = TimeInterval(BookFiles.tempAge + 10)
     /// Books the server asked to be left alone about, until then.
     private var paused: [String: (server: String, task: Task<Void, Never>)] = [:]
     /// The server asked for time (`Retry-After`): until when, or nil once it
@@ -66,11 +71,18 @@ public final class FolderMirrorHub {
         trigger(bookID)
     }
 
-    /// The person agreed to send the files of these notes as new ones
-    /// (`FolderLeft.maySend`).
-    public func sendAgain(_ bookID: String, noteIDs: Set<String>) {
-        agreed[bookID, default: []].formUnion(noteIDs)
+    /// The person agreed to send these files as new notes, as they were
+    /// listed (`FolderLeft.maySend`). It holds for one pass.
+    public func sendAgain(_ bookID: String, files: [FolderLeft]) {
+        agreed[bookID, default: []].formUnion(files)
         trigger(bookID)
+        dropUnused(bookID)
+    }
+
+    /// With no pass coming now, what was agreed is over.
+    private func dropUnused(_ bookID: String) {
+        guard !running.contains(bookID), agreed.removeValue(forKey: bookID) != nil else { return }
+        onNotSent?(bookID)
     }
 
     nonisolated static func owedURL(_ dir: URL, _ bookID: String) -> URL { dir.appendingPathComponent(bookID + ".mirror.relist") }
@@ -99,10 +111,8 @@ public final class FolderMirrorHub {
         let dir = cacheDir, send = agreed.removeValue(forKey: bookID) ?? []
         Task { [weak self] in
             let result = await Self.runPass(dir: dir, bookID: bookID, target: target, agreed: send)
-            // Nothing says yet that they were sent.
-            if case .failure = result, !send.isEmpty { self?.agreed[bookID, default: []].formUnion(send) }
             let pause = await target.api.pause()
-            self?.finished(bookID, result, server: target.serverURL, pause: pause)
+            self?.finished(bookID, result, agreed: send, server: target.serverURL, pause: pause)
         }
     }
 
@@ -116,7 +126,8 @@ public final class FolderMirrorHub {
     public func stopAll() {
         for id in Array(watchers.keys) { unwatch(id) }
         for p in paused.values { p.task.cancel() }
-        paused = [:]
+        for t in later.values { t.cancel() }
+        (paused, later, agreed) = ([:], [:], [:])
     }
 
     /// Wait until no pass is in flight (tests).
@@ -124,10 +135,24 @@ public final class FolderMirrorHub {
         while !running.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
-    private func finished(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>, server: String, pause: TimeInterval) {
+    private func finished(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>, agreed sent: Set<FolderLeft>, server: String, pause: TimeInterval) {
         running.remove(bookID)
         lastResult[bookID] = result
         onPass?(bookID, result)
+        if !sent.isEmpty {
+            let left = (try? result.get()).map { Set($0.left.map(\.path)) }
+            if left.map({ l in sent.contains { l.contains($0.path) } }) ?? true { onNotSent?(bookID) }
+        }
+        if case let .success(st) = result, st.hasYoungTemps, later[bookID] == nil {
+            let delay = laterDelay
+            later[bookID] = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(delay))
+                guard !Task.isCancelled, let self else { return }
+                self.later[bookID] = nil
+                self.trigger(bookID)
+            }
+        }
+        defer { dropUnused(bookID) }
         if pause > 0 {
             let waited = again.remove(bookID) != nil
             let task = Task { [weak self] in
@@ -146,7 +171,7 @@ public final class FolderMirrorHub {
         if again.remove(bookID) != nil { trigger(bookID) }
     }
 
-    nonisolated private static func runPass(dir: URL, bookID: String, target: Target, agreed: Set<String>) async -> Result<FolderMirrorStats, FolderMirrorError> {
+    nonisolated private static func runPass(dir: URL, bookID: String, target: Target, agreed: Set<FolderLeft>) async -> Result<FolderMirrorStats, FolderMirrorError> {
         defer { target.release() }
         let cache = FolderMirrorCache.load(dir: dir, bookID: bookID, vaultID: target.vaultID, serverURL: target.serverURL)
         let owed = try? Data(contentsOf: owedURL(dir, bookID))
@@ -174,5 +199,6 @@ public final class FolderMirrorHub {
 
     private func unwatch(_ bookID: String) {
         watchers.removeValue(forKey: bookID)?.stop()
+        later.removeValue(forKey: bookID)?.cancel()
     }
 }

@@ -23,6 +23,9 @@ actor FakeMirrorServer: FolderMirrorAPI {
     func resync(leavingOut ids: Set<String>) { unlisted = ids; resyncNext = true }
     func answer(_ id: String, _ e: FolderMirrorError?) { answers[id] = e }
     var imports: [LinkImportRequest] = []
+    /// It takes no import now.
+    var isDown = false
+    func setDown(_ d: Bool) { isDown = d }
     var contentCalls = 0
     /// Runs while a note is being served: the person saves meanwhile.
     var meanwhile: (@Sendable (String) -> Void)?
@@ -87,6 +90,7 @@ actor FakeMirrorServer: FolderMirrorAPI {
     }
 
     func importNotes(_ request: LinkImportRequest) async throws(FolderMirrorError) -> LinkImportResponse {
+        if isDown { throw .transient("HTTP 503") }
         imports.append(request)
         var out: [LinkImportResult] = []
         for e in request.notes {

@@ -17,6 +17,7 @@ extension AppState {
         let hub = FolderMirrorHub { [weak self] bookID in self?.folderMirrorTarget(bookID) }
         hub.onPass = { [weak self] bookID, result in self?.folderMirrorPassed(bookID, result) }
         hub.onPause = { [weak self] bookID, until in self?.sync.folderPauses[bookID] = until }
+        hub.onNotSent = { [weak self] bookID in self?.tellNotSent(bookID) }
         folderMirrors = hub
     }
 
@@ -63,18 +64,25 @@ extension AppState {
         let once = files.filter { seen.insert($0.path).inserted }.sorted { $0.path < $1.path }
         sync.folderLeft[bookID] = once.isEmpty ? nil : once
         guard !now.isSubset(of: before) else { return }
-        (AppWindows.shared.front ?? self).showToast(L("sync.mirror.ask", once.count { $0.reason == .deleted }), tone: .warning,
-                                                    action: .init(title: L("sync.mirror.send")) { [weak self] in self?.sendLeft(bookID, .deleted) })
+        // Exactly what this counts, whatever the list says later.
+        let asked = once.filter { $0.reason == .deleted }
+        (AppWindows.shared.front ?? self).showToast(L("sync.mirror.ask", asked.count), tone: .warning,
+                                                    action: .init(title: L("sync.mirror.send")) { [weak self] in self?.sendLeft(bookID, asked) })
     }
 
-    /// The files of the notes that left for this reason, as they are now, as
-    /// new notes. Never a hidden one (`FolderLeft.maySend`).
-    func sendLeft(_ bookID: String, _ reason: FolderMirrorCache.Left.Reason) {
-        let files = sync.folderLeft[bookID] ?? [], going = files.filter { $0.reason == reason && $0.maySend }
+    /// These files, as the person saw them listed, as new notes. Never a
+    /// hidden one (`FolderLeft.maySend`). They stay listed until a pass says
+    /// that they went.
+    func sendLeft(_ bookID: String, _ files: [FolderLeft]) {
+        let going = files.filter(\.maySend)
         guard !going.isEmpty else { return }
-        let rest = files.filter { !going.contains($0) }
-        sync.folderLeft[bookID] = rest.isEmpty ? nil : rest
-        (AppWindows.shared.primary ?? self).folderMirrors?.sendAgain(bookID, noteIDs: Set(going.map(\.noteID)))
+        guard let hub = (AppWindows.shared.primary ?? self).folderMirrors else { return tellNotSent(bookID) }
+        hub.sendAgain(bookID, files: going)
+    }
+
+    private func tellNotSent(_ bookID: String) {
+        sync.logMirrorProblem(bookID, L("sync.mirror.not_sent"))
+        (AppWindows.shared.front ?? self).showToast(L("sync.mirror.not_sent"), tone: .warning)
     }
 
     private func folderMirrorPassed(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>) {
@@ -86,6 +94,7 @@ extension AppState {
             tell("sync.mirror.held", Set(st.held).count)
             tell("sync.mirror.dirty", Set(st.dirty).subtracting(st.asking.keys).count)
             tell("sync.mirror.unsynced", Set(st.unsynced).count)
+            tell("sync.mirror.ageless", st.agelessTemps)
             listLeft(bookID, st.left)
             sync.folderDiffers[bookID] = st.differs.isEmpty ? nil : st.differs
         case .failure(.unauthorized):

@@ -127,7 +127,9 @@ struct DepartureTests {
             }
         }
         let root = try BookSettingsFileTests.appSource("RootView.swift")
-        #expect(root.components(separatedBy: "prompt.pending.withheldMessage").count == 3)
+        #expect(root.components(separatedBy: "+ withheld(prompt)").count == 3)
+        #expect(root.contains("prompt.kind == .remove ? \"account.withheld.only_sign_out\""), "M1: from Remove it is said that the account stays")
+        #expect(root.contains("prompt.kind == .remove ? \"account.withheld.erase_remove\""))
         #expect(try LeavingTests.function("leaveTexts(", in: "Shell/AppState+Offline.swift").contains("case let .withheld(n)"))
     }
 

@@ -155,10 +155,10 @@ struct FolderLeftList: View {
                 if reason == .unknown, asking {
                     Text(L("sync.mirror.confirm", some.count)).foregroundStyle(theme.toneText("warning"))
                         .fixedSize(horizontal: false, vertical: true)
-                    Button(L("sync.mirror.send")) { asking = false; appState.sendLeft(bookID, reason) }
+                    Button(L("sync.mirror.send")) { asking = false; appState.sendLeft(bookID, some) }
                     Button(L("books.common.cancel")) { asking = false }
                 } else {
-                    Button(L("sync.mirror.send")) { if reason == .unknown { asking = true } else { appState.sendLeft(bookID, reason) } }
+                    Button(L("sync.mirror.send")) { if reason == .unknown { asking = true } else { appState.sendLeft(bookID, some) } }
                 }
             }
             .buttonStyle(.bordered)
@@ -183,6 +183,7 @@ struct FolderLeftList: View {
 /// alternates, last 5 errors, actions.
 struct BookDetailsPanel: View {
     let book: Book
+    @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
 
@@ -305,12 +306,14 @@ struct BookDetailsPanel: View {
                 if let alts = appState.sync.alternates[book.id], !alts.isEmpty {
                     Menu(L("books.manage.switch_server")) {
                         ForEach(alts, id: \.self) { alt in
-                            Button(alt.description) { Task { await appState.switchServer(book.id, to: alt) } }
+                            Button(alt.description) { Task { if await !appState.switchServer(book.id, to: alt) { dismiss() } } }
                         }
                     }
                     .fixedSize()
                 }
                 Button(L("sync.details.unlink")) {
+                    // the question shows over the window
+                    if appState.bookWithheld(book) > 0 { dismiss() }
                     appState.unlinkBook(book)
                 }
             }

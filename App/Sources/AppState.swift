@@ -558,6 +558,7 @@ final class AppState {
     var unreadPrompt: UnreadPrompt?
     var withheldPrompt: WithheldPrompt?
     var switchPrompt: SwitchPrompt?
+    var bookLeavePrompt: BookLeavePrompt?
     /// The theme credits in Sobre are open.
     var showThemeCredits = false
     /// "Textos não enviados" over the panes (nil: closed).

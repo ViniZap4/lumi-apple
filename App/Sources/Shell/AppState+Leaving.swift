@@ -184,9 +184,11 @@ extension AppState {
     }
 
     /// "Tirar da lista" (and a book deleted on the server): the row first,
-    /// then its copies, with unsent texts offered.
+    /// then its copies, with unsent texts offered. What is withheld is never
+    /// offered, so without `anyway` the person is asked first (false).
     @discardableResult
-    func removeBook(_ book: Book) -> Bool {
+    func removeBook(_ book: Book, anyway: Bool = false) -> Bool {
+        if !anyway, asksWithheld(book, unlinks: false) { return false }
         guard books.remove(book.id) else { return registryRefused() }
         if let key = book.accountKey, let vault = book.vaultUUID {
             purgeOffline(account: key, vaultID: vault, reason: .accessRevoked, why: L("books.manage.removed_why", book.name))
@@ -203,9 +205,10 @@ extension AppState {
         return true
     }
 
-    /// "Desligar": the book is a local folder again.
+    /// "Desligar": the book is a local folder again. Asks as `removeBook`.
     @discardableResult
-    func unlinkBook(_ book: Book) -> Bool {
+    func unlinkBook(_ book: Book, anyway: Bool = false) -> Bool {
+        if !anyway, asksWithheld(book, unlinks: true) { return false }
         guard books.unlink(book.id) else { return registryRefused() }
         if let key = book.accountKey, let vault = book.vaultUUID {
             purgeOffline(account: key, vaultID: vault, reason: .accessRevoked, why: L("books.manage.unlinked_why", book.name))
@@ -216,6 +219,30 @@ extension AppState {
         // the folder opens again, as the local book it is now
         if let local = books.book(book.id) { for w in showing { Task { await w.selectBook(local, markOpened: false) } } }
         return true
+    }
+
+    /// Unsent edits of the book that wait for the server's answer.
+    func bookWithheld(_ book: Book) -> Int {
+        guard let key = book.accountKey, let vault = book.vaultUUID else { return 0 }
+        return remoteVaultsStore.replicaStore?.withheldCount(account: key, vaultID: vault) ?? 0
+    }
+
+    private func asksWithheld(_ book: Book, unlinks: Bool) -> Bool {
+        let n = bookWithheld(book)
+        guard n > 0 else { return false }
+        let prompt = BookLeavePrompt(book: book, unlinks: unlinks, count: n)
+        // once the sheet or the panel it came from is off the screen
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(400))
+            self?.bookLeavePrompt = prompt
+        }
+        return true
+    }
+
+    /// Of a signed-out account no server can say anything.
+    func withheldHint(_ key: AccountKey?) -> String {
+        guard let key, !accounts.state(key).isSignedIn else { return "" }
+        return " " + L("account.withheld.sign_in")
     }
 
     private func registryRefused() -> Bool {
@@ -256,6 +283,15 @@ extension AppState {
         }
         return true
     }
+}
+
+/// A book leaves the list, or its server, with edits the server has not
+/// answered about: they would be erased.
+struct BookLeavePrompt: Identifiable, Equatable {
+    let id = UUID()
+    let book: Book
+    let unlinks: Bool
+    let count: Int
 }
 
 /// "Trocar servidor" of a book with edits the old server has not answered

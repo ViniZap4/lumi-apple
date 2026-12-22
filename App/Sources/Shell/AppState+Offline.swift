@@ -277,7 +277,7 @@ extension AppState {
         do {
             if !copies.notes.isEmpty { try writeToDocuments(copies.notes) }
             let withheld = (replicas ?? .shared).withheldCount(account: key)
-            if withheld > 0 { showToast(L("account.withheld.message", withheld), tone: .warning) }
+            if withheld > 0 { showToast(L("account.withheld.message", withheld) + withheldHint(key), tone: .warning) }
             if !copies.unread.isEmpty { showToast(L("sync.purge.unread", copies.unread.count), tone: .warning) }
         } catch {
             showToast(L("sync.recovery.export_failed", error.localizedDescription), tone: .error)
