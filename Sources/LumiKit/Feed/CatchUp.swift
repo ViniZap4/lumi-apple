@@ -14,6 +14,18 @@ public struct CatchUpOutcome: Sendable, Equatable {
     /// Notes known here that the full list leaves out and the server gave
     /// no clear answer about: they stay as they are.
     public var unsure: Set<String> = []
+    /// Notes the server said are not there, each asked for by itself: the
+    /// offline replicas with nothing unsent go (a session asks why about the
+    /// others). After a folder rule they are `hidden` in `accessChanges`.
+    public var gone: Set<String> = []
+    /// Out of the list after a folder rule, with no answer about each yet:
+    /// out of sight at once (list, search, recents). What was not sent is
+    /// kept apart, unlisted, until there is one.
+    public var waiting: Set<String> = []
+    /// Of those, the ones whose time is over: open ones close too.
+    public var closing: Set<String> = []
+    /// Listed again: what was kept apart goes back to its place.
+    public var back: Set<String> = []
     public var newCursor: Int64
     /// Tombstones whose reason is not a plain deletion (`hidden`,
     /// `rekeyed`, SPEC-ENTERPRISE §8.8): their offline replicas are
@@ -71,16 +83,26 @@ public enum CatchUp {
         let all = try await everyNote(client: client, vaultID: vaultID, known: known)
         var out = CatchUpOutcome(fullList: all.notes, newCursor: head)
         out.unsure = all.unsure
+        out.gone = all.gone
         return out
     }
 
     /// Every page of a book's list. The pages are separate answers: a note
     /// can fall between two of them (equal dates, a delete meanwhile). So
     /// one in `known` that no page names is asked for by itself: listed when
-    /// it is there, absent on 404, `unsure` on any other answer. A dropped
-    /// connection or an ended session throws, as it does for a page.
+    /// it is there, `gone` when the server says so, `unsure` on any other
+    /// answer or none.
     public static func everyNote(client: LumiAPIClient, vaultID: UUID, pageSize: Int = 200,
-                                 known: Set<String>) async throws(LumiAPIError) -> (notes: [RemoteNote], unsure: Set<String>) {
+                                 known: Set<String>) async throws(LumiAPIError) -> (notes: [RemoteNote], gone: Set<String>, unsure: Set<String>) {
+        let list = try await pages(client: client, vaultID: vaultID, pageSize: pageSize)
+        // One page is one answer.
+        guard !list.single else { return (list.notes, [], []) }
+        let a = await ask(client: client, vaultID: vaultID, known.subtracting(list.notes.map(\.id)))
+        return (list.notes + a.found, a.gone, a.unsure)
+    }
+
+    /// The pages alone; `single`: there was only one.
+    static func pages(client: LumiAPIClient, vaultID: UUID, pageSize: Int = 200) async throws(LumiAPIError) -> (notes: [RemoteNote], single: Bool) {
         var all: [RemoteNote] = [], ids = Set<String>(), offset = 0
         while true {
             let page = try await client.listNotes(vaultID: vaultID, limit: pageSize, offset: offset)
@@ -88,44 +110,78 @@ public enum CatchUp {
             for n in page.notes where ids.insert(n.id).inserted { all.append(n) }
             offset += page.notes.count
             // A full page with nothing new would go on for ever.
-            if page.notes.count < pageSize || all.count == had { break }
+            if page.notes.count < pageSize || all.count == had { return (all, offset < pageSize) }
         }
-        // One page is one answer.
-        guard offset >= pageSize else { return (all, []) }
-        let missing = known.subtracting(ids).sorted()
-        var unsure = Set<String>()
-        for start in stride(from: 0, to: missing.count, by: 6) {
-            let answers = await withTaskGroup(of: (String, Result<RemoteNote, LumiAPIError>).self) { group in
-                for id in missing[start..<min(start + 6, missing.count)] {
-                    group.addTask {
-                        do throws(LumiAPIError) { return (id, .success(try await client.getNote(vaultID: vaultID, noteID: id))) }
-                        catch { return (id, .failure(error)) }
-                    }
+    }
+
+    /// What a round of single questions came to.
+    struct Answers: Sendable {
+        var found: [RemoteNote] = []
+        var gone: Set<String> = []
+        var unsure: Set<String> = []
+    }
+
+    static let asksAtOnce = 6
+    static let asksPerRound = 200
+
+    /// Asks for each note by itself, for `seconds` in all. Every answer that
+    /// came counts, whatever happens to the others; only the server's own
+    /// `not_found` means a note is not there.
+    static func ask(client: LumiAPIClient, vaultID: UUID, _ ids: Set<String>, seconds: Double = 5) async -> Answers {
+        guard !ids.isEmpty else { return Answers() }
+        enum Event: Sendable { case answer(String, Result<RemoteNote, LumiAPIError>), late }
+        return await withTaskGroup(of: Event.self) { group in
+            // In no order, so that those with no answer do not keep the same
+            // others waiting every time.
+            var waiting = ids.shuffled().prefix(asksPerRound), open = 0, failed = 0
+            var out = Answers(unsure: ids)
+            func next(_ group: inout TaskGroup<Event>) {
+                guard let id = waiting.popFirst() else { return }
+                open += 1
+                group.addTask {
+                    do throws(LumiAPIError) { return .answer(id, .success(try await client.getNote(vaultID: vaultID, noteID: id))) }
+                    catch { return .answer(id, .failure(error)) }
                 }
-                return await group.reduce(into: []) { $0.append($1) }
             }
-            for (id, answer) in answers {
+            group.addTask { try? await Task.sleep(for: .seconds(seconds)); return .late }
+            for _ in 0..<asksAtOnce { next(&group) }
+            while open > 0, let e = await group.next() {
+                guard case let .answer(id, answer) = e else { break }
+                open -= 1
                 switch answer {
-                case let .success(n): all.append(n)
-                case .failure(.server(status: 404, _, _)), .failure(.invalidResponse(status: 404)): break
-                case .failure(.network), .failure(.unauthorized): _ = try answer.get()
-                case .failure: unsure.insert(id)
+                case let .success(n):
+                    failed = 0
+                    out.found.append(n)
+                    out.unsure.remove(id)
+                case .failure(.server(status: 404, code: "not_found", _)):
+                    failed = 0
+                    out.gone.insert(id)
+                    out.unsure.remove(id)
+                case .failure(.unauthorized), .failure(.accountLocked):
+                    waiting = []
+                case .failure(.network), .failure(.server(status: 429, _, _)), .failure(.server(status: 500..., _, _)), .failure(.invalidResponse):
+                    failed += 1
+                default: break
                 }
+                // The server is not well, or asked for time: the rest later.
+                if failed >= 3 { waiting = [] } else if !waiting.isEmpty, await client.pause() > 0 { waiting = [] }
+                next(&group)
             }
+            group.cancelAll()
+            return out
         }
-        return (all, unsure)
     }
 
     /// Merge an outcome into a cached list (idempotent).
     public static func apply(_ outcome: CatchUpOutcome, to notes: [RemoteNote]) -> [RemoteNote] {
-        if let full = outcome.fullList { return full + notes.filter { outcome.unsure.contains($0.id) } }
+        if let full = outcome.fullList { return full + notes.filter { outcome.unsure.contains($0.id) && !outcome.waiting.contains($0.id) } }
         var byID = Dictionary(notes.map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
         var order = notes.map(\.id)
         for n in outcome.upserts {
             if byID[n.id] == nil { order.append(n.id) }
             byID[n.id] = n
         }
-        let gone = Set(outcome.deleted)
+        let gone = Set(outcome.deleted).union(outcome.gone).union(outcome.waiting)
         return order.filter { !gone.contains($0) }.compactMap { byID[$0] }
     }
 }

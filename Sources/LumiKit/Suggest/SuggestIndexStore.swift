@@ -98,7 +98,9 @@ public final class SuggestIndexStore {
             }
             // In-memory texts are newer than the files.
             for (path, text) in s.texts { built.facts[SuggestIndex.key(path)] = SuggestScan.scan(text, path: path) }
-            var cache = known
+            // A note that is not listed any more suggests nothing.
+            let listed = Set(s.notes.map { SuggestIndex.key($0.bookPath) })
+            var cache = known.filter { listed.contains($0.key) }
             if s.root == nil {
                 for (k, f) in cache where built.facts[k] == nil { built.facts[k] = f.facts }
             }

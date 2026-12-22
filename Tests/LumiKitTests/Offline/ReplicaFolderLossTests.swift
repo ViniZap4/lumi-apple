@@ -294,6 +294,90 @@ extension YrsSerial {
             #expect(replicas.load(key)?.meta.dirty == true)
         }
 
+        // MARK: Waiting for an answer (B3)
+
+        @Test("a rule leaves a note out: closed and unsent, it is out of every list and export at once; 200 brings it back, 404 drops it", arguments: [true, false])
+        func waitingClosed(returns: Bool) async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            let room = FakeRoom(text: "segredo")
+            try await primePending(replicas, room)
+            let clean = ReplicaKey(account: accountA, vaultID: lossVault, noteID: "limpa")
+            try replicas.save(ReplicaMeta(key: clean), state: room.doc.encodeStateAsUpdate())
+            replicas.saveListing(BookListingCache(notes: ["salarios", "limpa", "fica"].map(note), capabilities: nil), account: accountA, vaultID: lossVault)
+            let store = makeStore(FakeConnector(room: room), replicas)
+
+            var out = CatchUpOutcome(fullList: [note("fica")], newCursor: 30, foldersChanged: true)
+            out.waiting = ["salarios", "limpa"]
+            #expect(store.applyAccessChanges(out, account: accountA, vaultID: lossVault).isEmpty)
+            #expect(replicas.summaries().isEmpty && replicas.pending().isEmpty && replicas.load(key) == nil)
+            #expect(replicas.strangers(account: accountA).isEmpty && replicas.unread(account: accountA).isEmpty && replicas.recovered().isEmpty)
+            #expect(replicas.loadListing(account: accountA, vaultID: lossVault)?.notes.map(\.id) == ["fica"])
+            #expect(replicas.owners() == [accountA], "still somebody's: a sign-out finds it")
+
+            var next = CatchUpOutcome(newCursor: 30)
+            if returns {
+                (next.upserts, next.back) = ([note("salarios")], ["salarios"])
+                store.applyAccessChanges(next, account: accountA, vaultID: lossVault)
+                let back = try #require(replicas.load(key))
+                #expect(back.meta.dirty && LumiCRDT.materializeText(back.updates) == "draft segredo")
+                #expect(!replicas.exists(clean), "a cache is fetched again")
+            } else {
+                (next.gone, next.accessChanges) = (["salarios"], [.init(id: "salarios", seq: 0, reason: "hidden")])
+                #expect(store.applyAccessChanges(next, account: accountA, vaultID: lossVault) == ["salarios"])
+                #expect(!replicas.giveBack(key) && replicas.recovered().isEmpty)
+                #expect(try FileManager.default.subpathsOfDirectory(atPath: replicas.root.path).filter { $0.contains("withheld") }.isEmpty)
+            }
+        }
+
+        @Test("a rule leaves an open note out: it stays while the server is asked, closes after, and its unsent text comes back with it")
+        func waitingOpen() async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            let connector = FakeConnector(room: FakeRoom(text: "segredo"))
+            let store = makeStore(connector, replicas)
+            store.openLiveSession(vaultID: lossVault, noteID: "salarios", user: nil)
+            let open = try #require(store.openSession)
+            #expect(await eventually { open.phase == .live })
+            connector.offline = true
+            open.applyLocal(Replica.ins(0, "meu "))
+            var out = CatchUpOutcome(fullList: [], newCursor: 30, foldersChanged: true)
+            out.waiting = ["salarios"]
+            store.applyAccessChanges(out, account: accountA, vaultID: lossVault)
+            #expect(open.termination == nil && open.text == "meu segredo")
+            var late = CatchUpOutcome(newCursor: 30)
+            late.closing = ["salarios"]
+            store.applyAccessChanges(late, account: accountA, vaultID: lossVault)
+            #expect(open.termination == .accessLost && open.text.isEmpty)
+            #expect(replicas.summaries().isEmpty && store.recoveredNotes.isEmpty)
+            connector.offline = false
+            var back = CatchUpOutcome(upserts: [note("salarios")], newCursor: 30)
+            back.back = ["salarios"]
+            store.applyAccessChanges(back, account: accountA, vaultID: lossVault)
+            let again = try #require(store.openSession)
+            #expect(again !== open && again.text == "meu segredo")
+            store.closeOpenNote()
+        }
+
+        @Test("withheld: a sign-out wipe takes it with no offer; a fresh replica at its place takes its edits or leaves them apart")
+        func withheldEdges() async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            let room = FakeRoom(text: "segredo")
+            try await primePending(replicas, room)
+            replicas.withhold(account: accountA, vaultID: lossVault, noteIDs: ["salarios"])
+            try replicas.save(ReplicaMeta(key: key), state: room.doc.encodeStateAsUpdate())
+            #expect(replicas.giveBack(key))
+            let joined = replicas.load(key)?.meta.dirty == true, apart = !replicas.unread(account: accountA).isEmpty || !replicas.recovered().isEmpty
+            #expect(joined || apart, "the edit is somewhere its author sees")
+
+            try await primePending(replicas, FakeRoom(text: "outro"), edit: "de novo ")
+            replicas.withhold(account: accountA, vaultID: lossVault, noteIDs: ["salarios"])
+            let texts = replicas.purge(account: accountA, reason: .accountRemoved, materialize: ReplicaText.materialize).map(\.text)
+            #expect(!texts.contains { $0.contains("de novo") })
+            #expect(try FileManager.default.subpathsOfDirectory(atPath: replicas.root.path).filter { $0.contains("withheld") }.isEmpty)
+        }
+
         @Test("vault.revoked: access lost drops pending replicas with no export; deleted or no reason offers it",
               arguments: [("removed", false), ("severed_unreadable", false), ("hidden", false),
                           ("deleted", true), ("", true)])

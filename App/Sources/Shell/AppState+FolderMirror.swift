@@ -52,11 +52,31 @@ extension AppState {
                                       sendNew: sync.canEdit[bookID] ?? true, release: release)
     }
 
+    /// Asked once for each note; the book's details keep the question.
+    private func askAboutDeleted(_ bookID: String, _ files: [String: String]) {
+        let before = Set((sync.folderAsks[bookID] ?? [:]).values)
+        sync.folderAsks[bookID] = files.isEmpty ? nil : files
+        guard !Set(files.values).isSubset(of: before) else { return }
+        (AppWindows.shared.front ?? self).showToast(L("sync.mirror.ask", files.count), tone: .warning,
+                                                    action: .init(title: L("sync.mirror.send")) { [weak self] in self?.sendDeletedAgain(bookID) })
+    }
+
+    /// The files as they are now, as new notes.
+    func sendDeletedAgain(_ bookID: String) {
+        guard let files = sync.folderAsks.removeValue(forKey: bookID) else { return }
+        (AppWindows.shared.primary ?? self).folderMirrors?.sendAgain(bookID, noteIDs: Set(files.values))
+    }
+
     private func folderMirrorPassed(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>) {
         switch result {
         case let .success(st):
-            if !st.refused.isEmpty { sync.logMirrorProblem(bookID, "\(st.refused.count) note(s) refused by the server, or not reachable here (a linked folder, a file that cannot be written)") }
-            if !st.held.isEmpty { sync.logMirrorProblem(bookID, "\(st.held.count) new file(s) not sent (conflict or refused)") }
+            // Counts only: a path is the person's.
+            func tell(_ key: String, _ n: Int) { if n > 0 { sync.logMirrorProblem(bookID, L(key, n)) } }
+            tell("sync.mirror.refused", Set(st.refused).count)
+            tell("sync.mirror.held", Set(st.held).count)
+            tell("sync.mirror.dirty", Set(st.dirty).subtracting(st.asking.keys).count)
+            tell("sync.mirror.unsynced", Set(st.unsynced).count)
+            askAboutDeleted(bookID, st.asking)
         case .failure(.unauthorized):
             break // the feed already asks to sign in
         case let .failure(error):

@@ -138,7 +138,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     @ObservationIgnored private let cursorFeed = RemoteCursorBroadcaster()
     @ObservationIgnored private var cursorStates: [PeerCursorState] = []
     @ObservationIgnored private var cursorResolveScheduled = false
-    @ObservationIgnored private let localUser: AwarenessUser?
+    @ObservationIgnored let localUser: AwarenessUser?
     @ObservationIgnored private var wantedPresence: LocalPresence?
     @ObservationIgnored private var sentPresence: LocalPresence?
     @ObservationIgnored private var sentPresenceRevision = -1
@@ -618,9 +618,26 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// copy, offer nothing for export, never reconnect. Idempotent.
     public func loseAccess() {
         guard !destroyed, termination != .accessLost else { return }
+        replica?.discard(andAside: true)
+        forgetDoc()
+    }
+
+    /// Nobody can say yet whether this user may still see the note: it
+    /// closes as in `loseAccess`, but what was not sent is on disk first,
+    /// for `ReplicaStore.withhold`. False: it could not be written, so the
+    /// note stays open.
+    @discardableResult
+    func withdraw() -> Bool {
+        guard !destroyed, termination != .accessLost else { return true }
+        guard saveUnsent() else { return false }
+        if replicaConflict == nil, !savedAsMoved { replica?.close() }
+        forgetDoc()
+        return true
+    }
+
+    private func forgetDoc() {
         // A reconnect scheduled by an earlier drop must not dial again.
         connectTask?.cancel()
-        replica?.discard(andAside: true)
         hasPendingLocalChanges = false
         localSeq = 0
         ackedSeq = 0

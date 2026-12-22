@@ -48,6 +48,53 @@
         }
       }
     },
+    "sync.access.notes_waiting" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note left the list after a folder change. Until the server answers it stays closed, and what you did not send is kept on this device."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes left the list after a folder change. Until the server answers they stay closed, and what you did not send is kept on this device."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota saiu da lista depois de uma mudança nas pastas. Até o servidor responder ela fica fechada, e o que você não enviou está guardado neste aparelho."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas saíram da lista depois de uma mudança nas pastas. Até o servidor responder elas ficam fechadas, e o que você não enviou está guardado neste aparelho."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas saíram da lista depois de uma mudança nas pastas. Até o servidor responder elas ficam fechadas, e o que você não enviou está guardado neste aparelho."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.aside.notice" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1346,6 +1393,258 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "leitura ao vivo encerrada pelo servidor (somente leitura)"
+          }
+        }
+      }
+    },
+    "sync.mirror.ask" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note deleted on the server is still in the folder. Send it as a new note?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes deleted on the server are still in the folder. Send them as new notes?"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota apagada no servidor ainda está na pasta. Enviar como nota nova?"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas apagadas no servidor ainda estão na pasta. Enviar como notas novas?"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas apagadas no servidor ainda estão na pasta. Enviar como notas novas?"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.dirty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file changed only here was not updated"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files changed only here were not updated"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo mudado só aqui não foi atualizado"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos mudados só aqui não foram atualizados"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos mudados só aqui não foram atualizados"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.held" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new file was not sent (conflict or refused)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new files were not sent (conflict or refused)"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo novo não foi enviado (conflito ou recusa)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos novos não foram enviados (conflito ou recusa)"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos novos não foram enviados (conflito ou recusa)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note was refused by the server, or cannot be reached here (a linked folder, a file that cannot be written)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes were refused by the server, or cannot be reached here (a linked folder, a file that cannot be written)"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota foi recusada pelo servidor ou não pode ser alcançada aqui (uma pasta vinculada, um arquivo que não aceita escrita)"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas foram recusadas pelo servidor ou não podem ser alcançadas aqui (uma pasta vinculada, um arquivo que não aceita escrita)"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas foram recusadas pelo servidor ou não podem ser alcançadas aqui (uma pasta vinculada, um arquivo que não aceita escrita)"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.send" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send as new"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar como nova"
+          }
+        }
+      }
+    },
+    "sync.mirror.unsynced" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is no longer synced: its note is hidden from you, or is not on the server. The file stays in the folder"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are no longer synced: their notes are hidden from you, or are not on the server. The files stay in the folder"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo não é mais sincronizado: a nota está oculta para você ou não está no servidor. O arquivo fica na pasta"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos não são mais sincronizados: as notas estão ocultas para você ou não estão no servidor. Os arquivos ficam na pasta"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos não são mais sincronizados: as notas estão ocultas para você ou não estão no servidor. Os arquivos ficam na pasta"
+                }
+              }
+            }
           }
         }
       }

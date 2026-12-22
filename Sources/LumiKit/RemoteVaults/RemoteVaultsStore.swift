@@ -165,6 +165,13 @@ public final class RemoteVaultsStore {
     @ObservationIgnored private var flushingPending = false
     /// A replica took a new id during the flush: one more round.
     @ObservationIgnored private var flushAgain = false
+    #if canImport(YSwift)
+    /// The one that is sending a closed note's edits.
+    @ObservationIgnored private var flushSession: NoteSyncSession?
+    #endif
+    /// Notes of a book that a folder rule left out and the server has not
+    /// answered about: they are not in any list this store shows.
+    @ObservationIgnored public var waitingNotes: ((UUID) -> Set<String>)?
 
     /// The cached row for the currently-selected vault, if any. Derived so
     /// it stays consistent with `vaults` after a transfer-ownership or
@@ -254,7 +261,8 @@ public final class RemoteVaultsStore {
     private func knownRows(_ vaultID: UUID) -> [RemoteNote] {
         let rows = selectedVaultID == vaultID ? notes.filter { $0.vaultID == vaultID } : []
         guard rows.isEmpty, let store = replicaStore, let account = replicaAccount else { return rows }
-        return store.loadListing(account: account, vaultID: vaultID)?.notes ?? []
+        let waiting = waitingNotes?(vaultID) ?? []
+        return (store.loadListing(account: account, vaultID: vaultID)?.notes ?? []).filter { !waiting.contains($0.id) }
     }
 
     /// The whole list, read again: a row that the pages leave out stays
@@ -299,7 +307,7 @@ public final class RemoteVaultsStore {
         let account = account ?? replicaAccount
         var lost = Set<String>(), went: [ReplicaStore.Move] = []
         var visible: Set<String>?
-        if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)).union(outcome.unsure) }
+        if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)).union(outcome.unsure).union(outcome.waiting) }
         // An old id still held by a session goes with its new one: the list
         // no longer names it, and its unsent edits are not lost for that.
         for d in outcome.accessChanges.reversed() {
@@ -324,6 +332,8 @@ public final class RemoteVaultsStore {
         if account == nil || account == replicaAccount {
             var sessions = sessionPool.keys.compactMap { sessionPool.peek($0) }
             if let open = openSession { sessions.append(open) }
+            if let flushing = flushSession { sessions.append(flushing) }
+            for s in sessions where s.vaultID == vaultID && outcome.closing.contains(s.noteID) && !lost.contains(s.noteID) { s.withdraw() }
             for s in sessions where s.vaultID == vaultID {
                 if lost.contains(s.noteID) || (visible.map { !$0.contains(s.noteID) } ?? false) {
                     lost.insert(s.noteID)
@@ -337,14 +347,48 @@ public final class RemoteVaultsStore {
                 for key in store.dropReplicas(account: account, vaultID: vaultID, keeping: visible) { lost.insert(key.noteID) }
             }
             if !lost.isEmpty { store.dropReplicas(account: account, vaultID: vaultID, noteIDs: lost) }
+            // Not there, and no rule about it: only a cache of the server's
+            // goes. Unsent edits ask why on their own (`noteGone`).
+            let clean = store.summaries().filter { $0.key.account == account && $0.key.vaultID == vaultID && !$0.meta.dirty && outcome.gone.contains($0.key.noteID) }
+            for s in clean where pooledSession(vaultID: vaultID, noteID: s.key.noteID) == nil && openSession?.noteID != s.key.noteID { store.delete(s.key) }
+            store.withhold(account: account, vaultID: vaultID, noteIDs: outcome.waiting.union(outcome.closing).subtracting(lost))
+            let returned = outcome.back.filter { store.giveBack(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) }
+            if !(outcome.waiting.isEmpty && outcome.closing.isEmpty && returned.isEmpty) { reloadRecovered() }
             replicasMoved(went, account)
+            if !returned.isEmpty { replicasMoved([.moved], account) }
         }
-        if selectedVaultID == vaultID, !lost.isEmpty {
-            if let open = openNoteSnapshot, lost.contains(open.id) { openNoteSnapshot = nil }
-            notes.removeAll { lost.contains($0.id) }
+        reopen(outcome.back, vaultID)
+        let unseen = lost.union(outcome.waiting).union(outcome.closing)
+        guard !unseen.isEmpty else { return lost }
+        for id in unseen { frontmatters[id] = nil }
+        if selectedVaultID == vaultID {
+            // An open one stays on screen until its time is over.
+            if let open = openNoteSnapshot, lost.contains(open.id) || outcome.closing.contains(open.id) { openNoteSnapshot = nil }
+            notes.removeAll { unseen.contains($0.id) }
             saveListingCache()
+        } else if let store = replicaStore, let account, var listing = store.loadListing(account: account, vaultID: vaultID),
+                  listing.notes.contains(where: { unseen.contains($0.id) }) {
+            listing.notes.removeAll { unseen.contains($0.id) }
+            store.saveListing(listing, account: account, vaultID: vaultID)
         }
         return lost
+    }
+
+    /// Notes that closed and are listed again: their panes join afresh.
+    private func reopen(_ back: Set<String>, _ vaultID: UUID) {
+        #if canImport(YSwift)
+        for id in back {
+            let key = Self.poolKey(vaultID, id)
+            if let s = openSession, s.vaultID == vaultID, s.noteID == id, s.termination == .accessLost {
+                let (user, mode) = (s.localUser, s.mode)
+                destroyOpenSession()
+                sessionPool.clear { $0 == key }
+                openLiveSession(vaultID: vaultID, noteID: id, user: user, mode: mode)
+            } else if sessionPool.refCount(key) > 0, sessionPool.peek(key) == nil {
+                sessionPool.clear { $0 == key }
+            }
+        }
+        #endif
     }
 
     /// Pull the vault list from the server. Replaces the current `vaults`
@@ -500,7 +544,8 @@ public final class RemoteVaultsStore {
     func loadListingCache(vaultID: UUID) -> Bool {
         guard let store = replicaStore, let account = replicaAccount,
               let cache = store.loadListing(account: account, vaultID: vaultID) else { return false }
-        notes = cache.notes
+        let waiting = waitingNotes?(vaultID) ?? []
+        notes = cache.notes.filter { !waiting.contains($0.id) }
         notesHasMore = false
         cachedCapabilities = cache.capabilities
         staleListingDate = cache.fetchedAt
@@ -793,10 +838,13 @@ public final class RemoteVaultsStore {
             for summary in store.pending(account: account, vaultID: vault) {
                 guard selectedVaultID == vault, replicaAccount == account, !isOffline else { return }
                 if let open = openSession, open.noteID == summary.key.noteID, open.vaultID == vault { continue }
+                if waitingNotes?(vault).contains(summary.key.noteID) == true || !store.exists(summary.key) { continue }
                 if sessionPool.peek(Self.poolKey(vault, summary.key.noteID)) != nil { continue }
                 let session = makeSession(vaultID: vault, noteID: summary.key.noteID, user: nil)
                 session.onReplicaConflict = { [weak self] conflict in self?.recordConflict(conflict) }
                 session.start()
+                flushSession = session
+                defer { flushSession = nil }
                 let deadline = Date().addingTimeInterval(timeout)
                 while Date() < deadline {
                     if session.termination != nil { break }

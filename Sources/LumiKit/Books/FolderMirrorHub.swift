@@ -33,6 +33,10 @@ public final class FolderMirrorHub {
     private let watchDebounce: TimeInterval
     private var running: Set<String> = []
     private var again: Set<String> = []
+    /// Notes deleted on the server that the person chose to send again.
+    private var agreed: [String: Set<String>] = [:]
+    /// Books the server asked to be left alone about, until then.
+    private var paused: [String: Task<Void, Never>] = [:]
     private var watchers: [String: BookFolderWatcher] = [:]
     public private(set) var lastResult: [String: Result<FolderMirrorStats, FolderMirrorError>] = [:]
     /// After every pass (main actor).
@@ -48,8 +52,29 @@ public final class FolderMirrorHub {
     public var watchedBooks: Set<String> { Set(watchers.keys) }
     public func isRunning(_ bookID: String) -> Bool { running.contains(bookID) }
 
+    /// The book's folder rules changed: the next pass asks for the whole
+    /// list. Written down until one has.
+    public func foldersChanged(_ bookID: String) {
+        guard let target = resolve(bookID) else { return }
+        target.release()
+        let url = Self.owedURL(cacheDir, bookID)
+        try? FileManager.default.createDirectory(at: cacheDir, withIntermediateDirectories: true, attributes: [.posixPermissions: 0o700])
+        try? Data(UUID().uuidString.utf8).write(to: url, options: .atomic)
+        trigger(bookID)
+    }
+
+    /// The person agreed to send these deleted notes as new ones
+    /// (`FolderMirrorStats.asking`).
+    public func sendAgain(_ bookID: String, noteIDs: Set<String>) {
+        agreed[bookID, default: []].formUnion(noteIDs)
+        trigger(bookID)
+    }
+
+    nonisolated static func owedURL(_ dir: URL, _ bookID: String) -> URL { dir.appendingPathComponent(bookID + ".mirror.relist") }
+
     /// Mirror this book now (or right after the pass in flight).
     public func trigger(_ bookID: String) {
+        if paused[bookID] != nil { return }
         if running.contains(bookID) {
             again.insert(bookID)
             return
@@ -60,10 +85,11 @@ public final class FolderMirrorHub {
         }
         watch(bookID, root: target.root)
         running.insert(bookID)
-        let dir = cacheDir
+        let dir = cacheDir, send = agreed.removeValue(forKey: bookID) ?? []
         Task { [weak self] in
-            let result = await Self.runPass(dir: dir, bookID: bookID, target: target)
-            self?.finished(bookID, result)
+            let result = await Self.runPass(dir: dir, bookID: bookID, target: target, agreed: send)
+            let pause = await target.api.pause()
+            self?.finished(bookID, result, pause: pause)
         }
     }
 
@@ -76,6 +102,8 @@ public final class FolderMirrorHub {
 
     public func stopAll() {
         for id in Array(watchers.keys) { unwatch(id) }
+        for t in paused.values { t.cancel() }
+        paused = [:]
     }
 
     /// Wait until no pass is in flight (tests).
@@ -83,17 +111,35 @@ public final class FolderMirrorHub {
         while !running.isEmpty { try? await Task.sleep(nanoseconds: 5_000_000) }
     }
 
-    private func finished(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>) {
+    private func finished(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>, pause: TimeInterval) {
         running.remove(bookID)
         lastResult[bookID] = result
         onPass?(bookID, result)
+        if pause > 0 {
+            again.remove(bookID)
+            paused[bookID] = Task { [weak self] in
+                try? await Task.sleep(nanoseconds: UInt64((pause + 1) * 1e9))
+                guard !Task.isCancelled else { return }
+                self?.paused[bookID] = nil
+                self?.trigger(bookID)
+            }
+            return
+        }
         if again.remove(bookID) != nil { trigger(bookID) }
     }
 
-    nonisolated private static func runPass(dir: URL, bookID: String, target: Target) async -> Result<FolderMirrorStats, FolderMirrorError> {
+    nonisolated private static func runPass(dir: URL, bookID: String, target: Target, agreed: Set<String>) async -> Result<FolderMirrorStats, FolderMirrorError> {
         defer { target.release() }
         let cache = FolderMirrorCache.load(dir: dir, bookID: bookID, vaultID: target.vaultID, serverURL: target.serverURL)
-        let (out, result) = await FolderMirror.pass(root: target.root, api: target.api, cache: cache, sendNew: target.sendNew)
+        var start = cache
+        // Only what was deleted: a hidden note is never offered.
+        for id in agreed where start.left?[id]?.reason == .deleted { start.left?[id] = nil }
+        let owed = try? Data(contentsOf: owedURL(dir, bookID))
+        let (out, result) = await FolderMirror.pass(root: target.root, api: target.api, cache: start, sendNew: target.sendNew, relist: owed != nil)
+        // Unless the rules changed again meanwhile.
+        if case .success = result, let owed, (try? Data(contentsOf: owedURL(dir, bookID))) == owed {
+            try? FileManager.default.removeItem(at: owedURL(dir, bookID))
+        }
         // The cache as far as the pass got, even when it stopped.
         if out != cache { try? out.save(dir: dir, bookID: bookID) }
         return result

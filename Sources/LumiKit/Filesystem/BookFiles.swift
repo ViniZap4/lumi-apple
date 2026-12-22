@@ -102,14 +102,55 @@ struct BookFiles: Sendable {
         if wrote, old != nil { Self.dress(fd, as: dir.name, in: dir.fd) }
         close(fd)
         guard wrote else { throw .failed }
-        if let old {
-            guard try Self.read(dir.fd, dir.name) == old else { throw .changed }
-            done = renameat(dir.fd, temp, dir.fd, dir.name) == 0
-        } else {
-            done = renameatx_np(dir.fd, temp, dir.fd, dir.name, UInt32(RENAME_EXCL)) == 0
-            if !done, errno == EEXIST { throw Self.kind(dir.fd, dir.name) == S_IFLNK ? .linked : .changed }
+        guard let old else {
+            try Self.rename(dir.fd, temp, dir.fd, dir.name)
+            done = true
+            return
         }
-        guard done else { throw .failed }
+        guard try Self.read(dir.fd, dir.name) == old else { throw .changed }
+        guard renameatx_np(dir.fd, temp, dir.fd, dir.name, UInt32(RENAME_SWAP)) == 0 else {
+            guard Self.isUnsupported(errno) else { throw .failed }
+            // This disk cannot swap two files: the look right above is all.
+            done = renameat(dir.fd, temp, dir.fd, dir.name) == 0
+            guard done else { throw .failed }
+            return
+        }
+        // `temp` holds what was there at that very moment.
+        if (try? Self.read(dir.fd, temp)) == old { return }
+        let back = renameatx_np(dir.fd, temp, dir.fd, dir.name, UInt32(RENAME_SWAP)) == 0
+        if !back || (try? Self.read(dir.fd, temp)) != data {
+            // Somebody's text is in `temp`: never deleted.
+            done = true
+            Self.keep(dir.fd, temp, as: dir.name)
+        }
+        throw Self.kind(dir.fd, dir.name) == S_IFLNK ? .linked : .changed
+    }
+
+    private static func isUnsupported(_ code: Int32) -> Bool { code == ENOTSUP || code == EOPNOTSUPP || code == EINVAL }
+
+    /// Gives an item a name nothing has. exFAT and some network disks cannot
+    /// refuse a taken name by themselves: there it is looked for first.
+    private static func rename(_ a: Int32, _ from: String, _ b: Int32, _ to: String) throws(Problem) {
+        if renameatx_np(a, from, b, to, UInt32(RENAME_EXCL)) == 0 { return }
+        var code = errno
+        if isUnsupported(code) {
+            var s = stat()
+            if fstatat(b, to, &s, AT_SYMLINK_NOFOLLOW) == 0 {
+                code = EEXIST
+            } else if errno != ENOENT {
+                throw .failed
+            } else if renameat(a, from, b, to) == 0 {
+                return
+            }
+        }
+        guard code == EEXIST else { throw .failed }
+        throw kind(b, to) == S_IFLNK ? .linked : .changed
+    }
+
+    /// A text that lost its place gets a free name beside it.
+    private static func keep(_ dir: Int32, _ temp: String, as name: String) {
+        let s = name as NSString, ext = s.pathExtension
+        for n in 2..<100 where (try? rename(dir, temp, dir, "\(s.deletingPathExtension) (\(n))" + (ext.isEmpty ? "" : "." + ext))) != nil { return }
     }
 
     /// The new file gets the old one's permissions and marks (Finder tags).
@@ -129,14 +170,24 @@ struct BookFiles: Sendable {
         let b = try folder(of: to, make: 0o755)
         defer { close(b.fd) }
         guard try Self.read(a.fd, a.name) == data else { throw .changed }
-        guard renameatx_np(a.fd, a.name, b.fd, b.name, UInt32(RENAME_EXCL)) == 0 else { throw .failed }
+        do throws(Problem) { try Self.rename(a.fd, a.name, b.fd, b.name) } catch { throw error == .linked ? .linked : .failed }
+        // Saved between the look and the move: the save moved too. Back.
+        guard (try? Self.read(b.fd, b.name)) == data else {
+            try? Self.rename(b.fd, b.name, a.fd, a.name)
+            throw .changed
+        }
     }
 
-    /// Deletes the file that says `data`.
+    /// Deletes the file that says `data`. It loses its name first: a save
+    /// made at that moment is seen, and gets the name back.
     func remove(_ path: String, saying data: Data) throws(Problem) {
         let dir = try folder(of: path)
         defer { close(dir.fd) }
         guard try Self.read(dir.fd, dir.name) == data else { throw .changed }
-        guard unlinkat(dir.fd, dir.name, 0) == 0 else { throw .failed }
+        let temp = ".lumi-\(UUID().uuidString).tmp"
+        guard renameat(dir.fd, dir.name, dir.fd, temp) == 0 else { throw .failed }
+        func back() { if (try? Self.rename(dir.fd, temp, dir.fd, dir.name)) == nil { Self.keep(dir.fd, temp, as: dir.name) } }
+        guard (try? Self.read(dir.fd, temp)) == data else { back(); throw .changed }
+        guard unlinkat(dir.fd, temp, 0) == 0 else { back(); throw .failed }
     }
 }

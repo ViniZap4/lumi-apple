@@ -137,4 +137,85 @@ struct BooksSyncEngineTests {
         #expect(policies == [book.id])
         #expect(hellos == [key])
     }
+
+    // MARK: Notes a folder rule left out (B3)
+
+    /// A book of several pages, with what single notes answer; nil: no
+    /// list either.
+    private func serve(_ host: String, listed: String? = nil, _ answers: @escaping @Sendable (String) -> Int, list: Bool = true) {
+        let vid = self.vid
+        @Sendable func row(_ id: String) -> String { #"{"id":"\#(id)","vault_id":"\#(vid)","path":"\#(id).md","title":"t"}"# }
+        HostRoutedURLProtocol.route(host: host) { req in
+            let url = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
+            func q(_ n: String) -> Int { Int(url.queryItems?.first { $0.name == n }?.value ?? "") ?? 0 }
+            if url.path.hasSuffix("/changes") { return (200, Data(#"{"notes":[],"deleted":[],"head":9,"more":false}"#.utf8)) }
+            if url.path.hasSuffix("/notes") {
+                guard list else { return (500, Data()) }
+                var rows = (q("offset")..<max(q("offset"), min(250, q("offset") + q("limit")))).map { row("n\($0)") }
+                if let listed, q("offset") > 0 { rows.append(row(listed)) }
+                return (200, Data(#"{"notes":[\#(rows.joined(separator: ","))],"limit":\#(q("limit")),"offset":\#(q("offset"))}"#.utf8))
+            }
+            if let r = url.path.range(of: "/notes/") {
+                let id = String(url.path[r.upperBound...]), status = answers(id)
+                return (status, Data((status == 200 ? row(id) : #"{"error":"\#(status == 404 ? "not_found" : "x")"}"#).utf8))
+            }
+            return (200, Data(#"{"id":"\#(vid)","slug":"w","name":"W","created_by":"\#(UUID().uuidString)","head":9}"#.utf8))
+        }
+    }
+
+    @Test("a folder rule: what the list leaves out waits on disk before the cursor moves; each answer settles its own note")
+    func ruleWaits() async throws {
+        let (engine, key, host) = try setup(feed: [])
+        await engine.syncAccounts()
+        await engine.stopAll()
+        let book = try #require(engine.registry.book(vaultID: vid))
+        engine.retryDelay = { _ in 3600 }
+        engine.knownNotes = { _ in ["n1", "volta", "some", "mudo"] }
+        var outcomes: [CatchUpOutcome] = [], onDisk: [Bool] = [], rules: [String] = []
+        engine.onFoldersChanged = { rules.append($0) }
+        engine.onNotesChanged = { id, o in
+            if let o { outcomes.append(o) }
+            onDisk.append(!engine.waitingNotes(id).isEmpty)
+        }
+        serve(host) { ["volta": 200, "some": 404][$0] ?? 500 }
+        await engine.resyncAfterFolderChange(book.id)
+        #expect(rules == [book.id] && outcomes.count == 2)
+        let first = try #require(outcomes.first), second = try #require(outcomes.last)
+        #expect(first.foldersChanged && first.waiting == ["volta", "some", "mudo"] && first.gone.isEmpty && onDisk.first == true)
+        #expect(second.back == ["volta"] && second.upserts.map(\.id) == ["volta"])
+        #expect(second.gone == ["some"] && second.accessChanges.map(\.id) == ["some"] && second.closing == ["mudo"])
+        #expect(engine.owed[book.id] == .init(list: false, notes: ["mudo": true]))
+        // `hello` asks again; a note already closed is not closed twice.
+        await engine.settle(book.id)
+        #expect(outcomes.count == 2)
+        serve(host) { _ in 200 }
+        await engine.settle(book.id)
+        #expect(outcomes.count == 3 && outcomes.last?.back == ["mudo"] && engine.owed[book.id] == nil)
+        _ = key
+    }
+
+    @Test("the list itself fails: owed, also for the next launch, until it is read; the cursor stays")
+    func ruleOwed() async throws {
+        let (engine, _, host) = try setup(feed: [])
+        await engine.syncAccounts()
+        await engine.stopAll()
+        let book = try #require(engine.registry.book(vaultID: vid))
+        engine.retryDelay = { _ in 3600 }
+        engine.knownNotes = { _ in ["some"] }
+        var outcomes: [CatchUpOutcome] = []
+        engine.onNotesChanged = { _, o in if let o { outcomes.append(o) } }
+        let cursor = engine.cursor(book.id)
+        serve(host, { _ in 404 }, list: false)
+        await engine.resyncAfterFolderChange(book.id)
+        #expect(outcomes.isEmpty && engine.owed[book.id]?.list == true && engine.cursor(book.id) == cursor)
+        serve(host) { _ in 404 }
+        await engine.settle(book.id)
+        #expect(engine.owed[book.id] == nil && outcomes.last?.gone == ["some"] && engine.cursor(book.id) == 9)
+        // The book leaves: nothing of what it owed stays.
+        serve(host) { _ in 500 }
+        await engine.resyncAfterFolderChange(book.id)
+        #expect(engine.waitingNotes(book.id) == ["some"])
+        engine.forgetBook(book.id)
+        #expect(engine.owed.isEmpty)
+    }
 }

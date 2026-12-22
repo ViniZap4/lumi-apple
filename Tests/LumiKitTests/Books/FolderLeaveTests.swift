@@ -1,0 +1,260 @@
+import Foundation
+import Testing
+@testable import LumiKit
+
+/// Notes that left the account's sight (SPEC-ENTERPRISE §8.8, T24): what is
+/// in the folder of a bound book never goes back up by itself.
+@Suite("Bound folder: notes that left", .serialized)
+struct FolderLeaveTests {
+    typealias M = FolderMirrorTests
+
+    enum Way: String, CaseIterable, Sendable { case hidden, deleted, gone }
+
+    static func file(_ id: String, _ body: String) -> String { "---\nid: \(id)\n---\n\n\(body)\n" }
+
+    /// A book with `s.md`, edited here or not, that then leaves.
+    private func leave(_ way: Way, edited: Bool) async throws -> (URL, FakeMirrorServer, M.Box, FolderMirrorStats) {
+        let root = makeTempDir("leave"), s = FakeMirrorServer(), box = M.Box()
+        await s.put("s", "s.md", "segredo\n")
+        await s.put("a", "a.md", "a\n")
+        try await M.pass(root, s, box)
+        if edited { writeFile(root, "s.md", Self.file("s", "segredo e mais")) }
+        switch way {
+        case .hidden: await s.delete("s", reason: "hidden")
+        case .deleted: await s.delete("s", reason: "deleted")
+        case .gone: await s.forget("s")
+        }
+        return (root, s, box, try await M.pass(root, s, box))
+    }
+
+    private func check(_ way: Way, _ st: FolderMirrorStats, _ path: String, _ note: Comment) {
+        #expect(st.sent == 0, note)
+        #expect(st.asking == (way == .deleted ? [path: "s"] : [:]), note)
+        #expect(st.unsynced == (way == .deleted ? [] : [path]), note)
+    }
+
+    @Test("edited here, then hidden, deleted, or not there after a 410: it stays, is told, and is never sent", arguments: Way.allCases)
+    func dirty(way: Way) async throws {
+        let (root, s, box, st) = try await leave(way, edited: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        check(way, st, "s.md", "the same pass")
+        // The next ones, from the disk, and after more edits.
+        for n in 0..<2 {
+            box.cache = try JSONDecoder().decode(FolderMirrorCache.self, from: JSONEncoder().encode(box.cache))
+            check(way, try await M.pass(root, s, box), "s.md", "pass \(n)")
+            writeFile(root, "s.md", Self.file("s", "segredo e mais \(n)"))
+        }
+        #expect(await s.imports.isEmpty)
+        #expect(M.read(root, "s.md") == Self.file("s", "segredo e mais 1"))
+        #expect(String(decoding: try JSONEncoder().encode(box.cache), as: UTF8.self).contains("segredo") == false, "only hashes are kept")
+    }
+
+    @Test("a clean file: deleted goes, hidden and not there stay; restored from a backup it is not sent", arguments: Way.allCases)
+    func restored(way: Way) async throws {
+        let (root, s, box, st) = try await leave(way, edited: false)
+        defer { try? FileManager.default.removeItem(at: root) }
+        #expect((M.read(root, "s.md") == nil) == (way == .deleted) && st.deleted == (way == .deleted ? 1 : 0))
+        try? FileManager.default.removeItem(at: root.appendingPathComponent("s.md"))
+        try await M.pass(root, s, box)
+        // As it was; without its id at its place; its text under any name.
+        for (path, text) in [("s.md", Self.file("s", "segredo")), ("s.md", "outra versão\n"), ("velho/s.md", Self.file("s", "de antes")),
+                             ("copia.md", "segredo\n"), ("copia.md", Self.file("nova", "segredo"))] {
+            writeFile(root, path, text)
+            check(way, try await M.pass(root, s, box), path, "\(path): \(text)")
+            try FileManager.default.removeItem(at: root.appendingPathComponent(path))
+        }
+        #expect(await s.imports.isEmpty)
+        // A note of its own goes, at that place too.
+        writeFile(root, "s.md", Self.file("minha", "nada a ver"))
+        #expect(try await M.pass(root, s, box).sent == 1)
+        #expect(box.cache.left?["s"] != nil, "another note at the path clears nothing")
+    }
+
+    @Test("what was written here after it left is not sent as a copy either")
+    func copiedLater() async throws {
+        let (root, s, box, _) = try await leave(.hidden, edited: true)
+        defer { try? FileManager.default.removeItem(at: root) }
+        writeFile(root, "s.md", Self.file("s", "segredo, terceira versão"))
+        writeFile(root, "b.md", "segredo, terceira versão\n")
+        #expect(try await M.pass(root, s, box).unsynced.sorted() == ["b.md", "s.md"])
+        try FileManager.default.removeItem(at: root.appendingPathComponent("s.md"))
+        #expect(try await M.pass(root, s, box).unsynced == ["b.md"])
+        #expect(await s.imports.isEmpty)
+    }
+
+    @Test("an empty note that left does not hold other empty notes")
+    func empty() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer(), box = M.Box()
+        await s.put("s", "s.md", "")
+        try await M.pass(root, s, box)
+        await s.delete("s", reason: "hidden")
+        writeFile(root, "vazia.md", Self.file("vazia", ""))
+        #expect(try await M.pass(root, s, box).sent == 1)
+    }
+
+    @Test("listed again: a file nobody touched follows the server, an edited one stays; both are synced", arguments: [false, true])
+    func back(edited: Bool) async throws {
+        let (root, s, box, _) = try await leave(.hidden, edited: edited)
+        defer { try? FileManager.default.removeItem(at: root) }
+        await s.put("s", "s.md", "de volta\n")
+        let st = try await M.pass(root, s, box)
+        #expect(box.cache.left == nil && st.unsynced.isEmpty && st.asking.isEmpty)
+        #expect(M.read(root, "s.md") == Self.file("s", edited ? "segredo e mais" : "de volta"))
+        #expect(st.dirty == (edited ? ["s.md"] : []))
+    }
+
+    @MainActor
+    @Test("deleted and edited here: it goes up when the person says so; a hidden one never does")
+    func agreed() async throws {
+        let root = makeTempDir("leave"), dir = makeTempDir("leave-cache")
+        defer { for u in [root, dir] { try? FileManager.default.removeItem(at: u) } }
+        let s = FakeMirrorServer()
+        for id in ["d", "h"] { await s.put(id, id + ".md", id + "\n") }
+        let hub = FolderMirrorHub(cacheDir: dir) { _ in .init(root: root, api: s, vaultID: "v", serverURL: "https://s", sendNew: true) }
+        defer { hub.stopAll() }
+        hub.trigger("b"); await hub.idle()
+        for id in ["d", "h"] { writeFile(root, id + ".md", Self.file(id, "meu " + id)) }
+        await s.delete("d", reason: "deleted")
+        await s.delete("h", reason: "hidden")
+        hub.trigger("b"); await hub.idle()
+        #expect(try hub.lastResult["b"]?.get().asking == ["d.md": "d"])
+        #expect(await s.imports.isEmpty)
+        hub.sendAgain("b", noteIDs: ["d", "h"]); await hub.idle()
+        #expect(await s.realImports.flatMap(\.notes).map(\.path) == ["d.md"])
+        #expect(await s.notes["d"]?.body.contains("meu d") == true)
+    }
+
+    @MainActor
+    @Test("a folder rule with no entry in /changes: the list is read again, owed until it is")
+    func rule() async throws {
+        let root = makeTempDir("leave"), dir = makeTempDir("leave-cache")
+        defer { for u in [root, dir] { try? FileManager.default.removeItem(at: u) } }
+        let s = FakeMirrorServer()
+        for id in ["a", "s"] { await s.put(id, id + ".md", id + "\n") }
+        let hub = FolderMirrorHub(cacheDir: dir) { _ in .init(root: root, api: s, vaultID: "v", serverURL: "https://s", sendNew: true) }
+        defer { hub.stopAll() }
+        hub.trigger("b"); await hub.idle()
+        await s.vanish("s")
+        await s.answer("s", .transient("HTTP 500"))
+        hub.foldersChanged("b"); await hub.idle()
+        func cache() -> FolderMirrorCache { .load(dir: dir, bookID: "b", vaultID: "v", serverURL: "https://s") }
+        #expect(cache().unsure == ["s"])
+        #expect(!FileManager.default.fileExists(atPath: FolderMirrorHub.owedURL(dir, "b").path))
+        await s.answer("s", nil)
+        hub.trigger("b"); await hub.idle()
+        #expect(cache().left?["s"] != nil && M.read(root, "s.md") != nil)
+        #expect(await s.imports.isEmpty)
+    }
+
+    @Test("rekeyed: the record moves, only the id line of the file changes, and the old id never goes up")
+    func rekeyed() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer(), box = M.Box()
+        for id in ["limpa", "minha"] { await s.put(id, id + ".md", "texto \(id)\n") }
+        try await M.pass(root, s, box)
+        writeFile(root, "minha.md", "---\nid: minha # a\ncor: azul\n---\n\neditado\n")
+        await s.rekey("limpa", "n1", "Fechada/limpa.md")
+        await s.rekey("minha", "n2", "Fechada/minha.md")
+        let st = try await M.pass(root, s, box)
+        #expect(M.read(root, "Fechada/limpa.md") == Self.file("n1", "texto limpa") && M.read(root, "limpa.md") == nil)
+        let mine = try #require(M.read(root, "minha.md"))
+        #expect(mine.hasPrefix("---\nid: n2") && mine.hasSuffix("\ncor: azul\n---\n\neditado\n"))
+        #expect(st.dirty == ["minha.md"] && st.unsynced.isEmpty)
+        #expect(Set(box.cache.notes.keys) == ["n1", "n2"])
+        writeFile(root, "limpa.md", Self.file("limpa", "texto limpa"))
+        #expect(try await M.pass(root, s, box).unsynced == ["limpa.md"])
+        #expect(await s.imports.isEmpty)
+    }
+
+    @Test("another note put at a known place: the record lets go, and the server's note does not touch it")
+    func replacedFile() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer(), box = M.Box()
+        await s.put("a", "a.md", "a\n")
+        try await M.pass(root, s, box)
+        writeFile(root, "a.md", Self.file("outra", "outra nota"))
+        await s.delete("a")
+        let st = try await M.pass(root, s, box)
+        #expect(st.deleted == 0 && st.sent == 1 && M.read(root, "a.md") == Self.file("outra", "outra nota"))
+        #expect(box.cache.notes["a"] == nil && box.cache.notes["outra"]?.path == "a.md")
+    }
+
+    // MARK: Headers
+
+    @Test("first contact: the same properties written another way are the same", arguments: [
+        ("id: a\nmapa:\n  b: 2\n  a:\n    - y: [1, 2]\n      x: um\n", true),
+        ("mapa: {a: [{x: um, y: [1, 2]}], b: 2}\n", true),
+        ("mapa:\n  b: 3\n  a:\n    - y: [1, 2]\n      x: um\n", false),
+        ("id: outra\nmapa:\n  b: 2\n  a:\n    - y: [1, 2]\n      x: um\n", false),
+    ])
+    func nested(header: String, same: Bool) {
+        let c = RemoteNoteContent(id: "a", vaultID: UUID(), path: "a.md", body: "x\n", frontmatter: .object([
+            "mapa": .object(["b": .number(2), "a": .array([.object(["x": .string("um"), "y": .array([.number(1), .number(2)])])])]),
+        ]))
+        #expect(FolderMirror.sameHeader("---\n" + header + "---\n\nx\n", c, rel: "a.md") == same)
+    }
+
+    @Test("dates: the same moment in any zone; a day is only itself", arguments: [
+        ("2026-02-16T11:00:00-03:00", "2026-02-16T14:00:00Z", true), ("2026-02-16 14:00:00", "2026-02-16T14:00:00Z", true),
+        ("2026-02-16T11:00:00.5-03:00", "2026-02-16T14:00:00Z", false), ("2026-02-16", "2026-02-16T00:00:00Z", true),
+        ("2026-02-16", "2026-02-16", true), ("2026-02-16", "2026-02-16T03:00:00Z", false), ("\"2026-02-16\"", "2026-02-16T00:00:00Z", false),
+        ("2026-02-15", "2026-02-16T00:00:00Z", false),
+    ])
+    func dates(mine: String, theirs: String, same: Bool) {
+        let c = RemoteNoteContent(id: "a", vaultID: UUID(), path: "a.md", body: "x\n", frontmatter: .object(["id": .string("a"), "data": .string(theirs)]))
+        #expect(FolderMirror.sameHeader("---\nid: a\ndata: \(mine)\n---\n\nx\n", c, rel: "a.md") == same)
+    }
+
+    @Test("first contact with other properties: told, and never overwritten")
+    func firstContactTold() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        writeFile(root, "a.md", "---\nid: a\ncor: azul\n---\n\na\n")
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        #expect(try await M.pass(root, s, M.Box()).dirty == ["a.md"])
+    }
+
+    @Test("records from before headers were kept are settled before the first pass, so the second still protects them")
+    func oldRecordsTwice() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer(), box = M.Box()
+        for id in ["a", "b"] { await s.put(id, id + ".md", "um\n", props: ["status": .string("todo")]) }
+        try await M.pass(root, s, box)
+        for id in ["a", "b"] { box.cache.notes[id]?.head = nil }
+        let mine = "---\nid: b\nstatus: doing\n---\n\num\n"
+        writeFile(root, "b.md", mine)
+        box.cache.lastSyncedAt = Date().addingTimeInterval(-60)
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-90)], ofItemAtPath: root.appendingPathComponent("a.md").path)
+        try await M.pass(root, s, box) // nothing new: only the time of the last pass moves
+        #expect(box.cache.notes["a"]?.head?.isEmpty == false && box.cache.notes["b"]?.head == "")
+        for id in ["a", "b"] { await s.put(id, id + ".md", "dois\n", props: ["status": .string("todo")]) }
+        let st = try await M.pass(root, s, box)
+        #expect(st.written == 1 && st.dirty == ["b.md"] && M.read(root, "b.md") == mine)
+    }
+
+    // MARK: Asking
+
+    @Test("the server asked for time: the notes not asked about yet wait")
+    func pauses() async throws {
+        let root = makeTempDir("leave"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer(), box = M.Box(), ids = (0..<8).map { "n\($0)" }
+        for id in ids { await s.put(id, id + ".md", id + "\n") }
+        try await M.pass(root, s, box)
+        await s.resync(leavingOut: Set(ids))
+        for id in ids { await s.answer(id, .transient("HTTP 429")) }
+        await s.setWait(30)
+        let calls = await s.contentCalls
+        try await M.pass(root, s, box)
+        #expect(await s.contentCalls == calls + 1 && box.cache.unsure == Set(ids))
+    }
+
+    @Test("Retry-After: seconds or a date, an hour at most")
+    func retryAfter() {
+        let now = Date(timeIntervalSince1970: 1_771_250_400) // Mon, 16 Feb 2026 14:00:00 GMT
+        #expect(LumiAPIClient.retryAfter("120", now: now) == 120)
+        #expect(LumiAPIClient.retryAfter("Mon, 16 Feb 2026 14:02:00 GMT", now: now) == 120)
+        #expect(LumiAPIClient.retryAfter("999999", now: now) == 3600)
+        for h in [nil, "", "0", "-5", "logo"] { #expect(LumiAPIClient.retryAfter(h, now: now) == nil) }
+    }
+}

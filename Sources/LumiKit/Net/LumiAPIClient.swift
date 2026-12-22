@@ -16,6 +16,22 @@ public actor LumiAPIClient {
     public private(set) var baseURL: URL?
     public private(set) var token: String?
     let session: URLSession
+    /// Until when the server asked for no more requests (`Retry-After` on a
+    /// 429 or a 503). Requests a person makes still go; what lumi asks by
+    /// itself waits.
+    private var pausedUntil: Date?
+
+    public func pause() -> TimeInterval { max(0, pausedUntil?.timeIntervalSinceNow ?? 0) }
+
+    /// Seconds or a date; an hour at most, whatever was asked.
+    static func retryAfter(_ header: String?, now: Date = Date()) -> TimeInterval? {
+        guard let h = header?.trimmingCharacters(in: .whitespaces), !h.isEmpty else { return nil }
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")
+        f.dateFormat = "EEE, dd MMM yyyy HH:mm:ss zzz"
+        guard let s = TimeInterval(h) ?? f.date(from: h)?.timeIntervalSince(now), s > 0 else { return nil }
+        return min(s, 3600)
+    }
     private let decoder: JSONDecoder
     private let encoder: JSONEncoder
 
@@ -625,6 +641,9 @@ public actor LumiAPIClient {
             }
         }
 
+        if [429, 503].contains(http.statusCode), let s = Self.retryAfter(http.value(forHTTPHeaderField: "Retry-After")) {
+            pausedUntil = Date().addingTimeInterval(s)
+        }
         // 401, 423 account_locked, the `{ "error": code, "detail"? }`
         // envelope, or a bare status.
         throw LumiAPIError.fromResponse(status: http.statusCode, body: data,

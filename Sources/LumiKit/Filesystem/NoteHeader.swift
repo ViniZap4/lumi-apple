@@ -160,7 +160,15 @@ public struct NoteHeader: Sendable, Equatable {
     /// order and however written. In doubt, no.
     func says(_ o: NoteHeader) -> Bool {
         if self == o { return true }
-        func keyed(_ h: NoteHeader) -> [String: Entry] { Dictionary(h.entries.map { ($0.key, $0) }) { $1 } }
+        let a = keyed, b = o.keyed
+        return a.count == b.count && a.allSatisfy { k, x in b[k].map { Self.same(x, $0) } ?? false }
+    }
+
+    /// By key; of two, the last.
+    var keyed: [String: Entry] { Dictionary(entries.map { ($0.key, $0) }) { $1 } }
+
+    /// Whether two values are written the same way, or read the same.
+    static func same(_ x: Entry, _ y: Entry) -> Bool {
         // How far in all of it is means nothing; how far in a line is, does.
         func raw(_ e: Entry) -> [String] {
             let n = e.more.filter { !YAMLLine.isSilent($0) }.map { $0.prefix { $0 == " " }.count }.min() ?? 0
@@ -169,13 +177,9 @@ public struct NoteHeader: Sendable, Equatable {
         // What has more than one level is only compared line by line.
         func isSimple(_ e: Entry) -> Bool { !YAMLLine.isBlock(e.value) && !e.more.contains { $0.contains(": ") || $0.hasSuffix(":") } }
         func value(_ e: Entry) -> JV? { Ops.readFrontmatter(GS("---\n" + (["k: " + e.value] + e.more).joined(separator: "\n") + "\n---\n")) }
-        let a = keyed(self), b = keyed(o)
-        return a.count == b.count && a.allSatisfy { k, x in
-            guard let y = b[k] else { return false }
-            if raw(x) == raw(y) { return true }
-            guard isSimple(x), isSimple(y), let v = value(x), let w = value(y) else { return false }
-            return v.jsonEqual(w)
-        }
+        if raw(x) == raw(y) { return true }
+        guard isSimple(x), isSimple(y), let v = value(x), let w = value(y) else { return false }
+        return v.jsonEqual(w)
     }
 
     // MARK: Edits planned on a file

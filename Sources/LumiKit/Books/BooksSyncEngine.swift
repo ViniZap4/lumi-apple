@@ -9,6 +9,7 @@ import Observation
 @MainActor
 public final class BooksSyncEngine {
     public static let cursorsKey = "lumi.books.cursors.v1"
+    public static let owedKey = "lumi.books.owed.v1"
 
     public private(set) var feedState: [AccountKey: AccountFeedState] = [:]
     public private(set) var catchUp: [String: CatchUpSnapshot] = [:]
@@ -19,6 +20,9 @@ public final class BooksSyncEngine {
     public private(set) var lastSyncedAt: [String: Date] = [:]
     /// Last 5 errors per book (for the details popover).
     public private(set) var recentErrors: [String: [String]] = [:]
+    /// Files in a book's folder whose note was deleted on the server, by path
+    /// → note id: sent as new notes only when the person says so.
+    public var folderAsks: [String: [String: String]] = [:]
     /// Federation notices not yet acknowledged by the user.
     public var pendingNotices: [FederationNotice] = []
     /// "3 books added from lumi.work.com" banner.
@@ -65,6 +69,32 @@ public final class BooksSyncEngine {
     @ObservationIgnored private var changesUnsupported: Set<AccountKey> = []
     @ObservationIgnored private var cursors: [String: Int64]
 
+    /// What a book still has to ask the server, on disk before the cursor
+    /// moves past the reason for it. Ids only.
+    struct Owed: Codable, Equatable {
+        /// The folder rules changed and the list was not read since.
+        var list = false
+        /// Notes that a list left out, with no answer about each; true: after
+        /// a folder rule, so out of sight until there is one.
+        var notes: [String: Bool] = [:]
+        var isEmpty: Bool { !list && notes.isEmpty }
+        var hidden: Set<String> { Set(notes.filter(\.value).keys) }
+    }
+    @ObservationIgnored private(set) var owed: [String: Owed]
+    /// Folder changes heard of per book: a list read during one is stale.
+    @ObservationIgnored private var ruleChanges: [String: Int] = [:]
+    @ObservationIgnored private var settling: Set<String> = []
+    @ObservationIgnored private var settleAgain: Set<String> = []
+    @ObservationIgnored private var retries: [String: (times: Int, task: Task<Void, Never>)] = [:]
+    /// Notes the host was told to close already.
+    @ObservationIgnored private var closed: [String: Set<String>] = [:]
+    /// How long notes are asked about before open ones close.
+    @ObservationIgnored var askSeconds: Double = 5
+    /// Before asking again: 30 s, doubling up to 15 min.
+    @ObservationIgnored var retryDelay: (Int) -> Double = { min(900, 30 * pow(2, Double(min($0, 10)))) }
+    /// The folder rules of a book changed (its folder mirror asks too).
+    @ObservationIgnored public var onFoldersChanged: ((String) -> Void)?
+
     public init(accounts: AccountsStore, registry: BooksRegistry, defaults: UserDefaults = .standard,
                 feedSession: URLSession = .shared, feedConfig: FeedConnection.Config = .init()) {
         self.accounts = accounts
@@ -74,6 +104,7 @@ public final class BooksSyncEngine {
         self.feedConfig = feedConfig
         let raw = defaults.dictionary(forKey: Self.cursorsKey) as? [String: NSNumber] ?? [:]
         self.cursors = raw.mapValues(\.int64Value)
+        self.owed = defaults.data(forKey: Self.owedKey).flatMap { try? JSONDecoder().decode([String: Owed].self, from: $0) } ?? [:]
     }
 
     // MARK: Status
@@ -127,6 +158,7 @@ public final class BooksSyncEngine {
     public func switchServer(_ bookID: String, to key: AccountKey) async {
         guard registry.switchServer(bookID, to: key) else { return }
         setCursor(bookID, 0)
+        oweNothing(bookID)
         catchUp[bookID] = nil
         revoked.remove(bookID)
         remote[bookID] = nil
@@ -138,6 +170,7 @@ public final class BooksSyncEngine {
         revoked.remove(bookID)
         catchUp[bookID] = nil
         remote[bookID] = nil
+        oweNothing(bookID)
         setCursor(bookID, nil)
     }
 
@@ -171,7 +204,10 @@ public final class BooksSyncEngine {
         alternates = result.alternates
         for id in result.revoked { markRevoked(id, reason: "removed") }
         for id in result.remote.keys { revoked.remove(id) }
-        for b in registry.books where b.kind == .bound { await runCatchUpIfBehind(b.id) }
+        for b in registry.books where b.kind == .bound {
+            await runCatchUpIfBehind(b.id)
+            settleSoon(b.id)
+        }
     }
 
     // MARK: Feed handling
@@ -238,7 +274,10 @@ public final class BooksSyncEngine {
             }
             onFeedHello?(key)
             if unknown { await refreshListings() }
-            for b in registry.books where b.accountKey == key { await runCatchUpIfBehind(b.id) }
+            for b in registry.books where b.accountKey == key {
+                await runCatchUpIfBehind(b.id)
+                settleSoon(b.id)
+            }
         case .vaultHead(let vid, let seq):
             guard let b = boundBook(vid, via: key) else { return }
             setHead(b.id, seq)
@@ -259,7 +298,7 @@ public final class BooksSyncEngine {
         case .vaultUpdated(let vid, let fields):
             if fields.contains("ai_policy"), let b = boundBook(vid, via: key) { onAIPolicyChanged?(b) }
             if fields.contains("settings"), let b = boundBook(vid, via: key) { onSettingsChanged?(b) }
-            if fields.contains("folders"), let b = boundBook(vid, via: key) { await resyncAfterFolderChange(b.id) }
+            if fields.contains("folders"), let b = boundBook(vid, via: key) { foldersChanged(b.id); settleSoon(b.id) }
             guard let b = boundBook(vid, via: key), let uuid = b.vaultUUID,
                   let client = accounts.client(for: key) else { return }
             if let detail = try? await client.vaultDetail(id: uuid) {
@@ -289,25 +328,165 @@ public final class BooksSyncEngine {
     // MARK: Catch-up
 
     /// A folder rule (or an ACL row, or a group change that affects one)
-    /// changed (SPEC-ENTERPRISE §8.8): resync the book from `GET …/notes`
-    /// as for `410 resync_required`. The host then drops every replica,
-    /// cached body and index entry absent from the result
-    /// (`CatchUpOutcome.foldersChanged`).
+    /// changed (SPEC-ENTERPRISE §8.8): the book is listed again, and what the
+    /// list leaves out goes from every replica, cached body and index entry
+    /// (`CatchUpOutcome.foldersChanged`). Owed, on disk, until it is done.
     public func resyncAfterFolderChange(_ bookID: String) async {
-        guard let book = registry.book(bookID), let key = book.accountKey, let vault = book.vaultUUID,
-              accounts.state(key).isSignedIn, let client = accounts.client(for: key) else { return }
-        do {
-            var outcome = try await CatchUp.fullResync(client: client, vaultID: vault, known: knownNotes?(bookID) ?? [])
-            outcome.foldersChanged = true
-            setCursor(bookID, outcome.newCursor)
-            var cu = catchUp[bookID] ?? CatchUpSnapshot()
-            if cu.head.map({ $0 < outcome.newCursor }) ?? true { cu.head = outcome.newCursor }
-            catchUp[bookID] = cu
-            onNotesChanged?(bookID, outcome)
-            markSyncedIfCurrent(bookID)
-        } catch {
-            logError(bookID, "folders resync: \(error)")
+        foldersChanged(bookID)
+        await settle(bookID)
+    }
+
+    /// The feed goes on while the questions wait for their answers.
+    private func settleSoon(_ bookID: String) {
+        guard owed[bookID] != nil else { return }
+        Task { await settle(bookID) }
+    }
+
+    private func foldersChanged(_ bookID: String) {
+        guard let book = registry.book(bookID), book.kind == .bound else { return }
+        ruleChanges[bookID, default: 0] += 1
+        owe(bookID) { $0.list = true }
+        onFoldersChanged?(bookID)
+    }
+
+    /// Before any server answers: what was out of sight when the app closed
+    /// is out of sight now, in every place.
+    public func hideWaiting() {
+        for (id, o) in owed where !o.hidden.isEmpty {
+            var out = CatchUpOutcome(newCursor: cursor(id))
+            out.waiting = o.hidden
+            closed[id] = o.hidden
+            onNotesChanged?(id, out)
         }
+    }
+
+    /// Notes of a book that are out of sight until the server answers.
+    public func waitingNotes(_ bookID: String) -> Set<String> { owed[bookID]?.hidden ?? [] }
+
+    /// Asks the server what a book owes, one round at a time.
+    func settle(_ bookID: String) async {
+        guard owed[bookID] != nil else { return }
+        guard settling.insert(bookID).inserted else { settleAgain.insert(bookID); return }
+        retries[bookID]?.task.cancel()
+        var over = false
+        repeat {
+            settleAgain.remove(bookID)
+            over = await settleOnce(bookID)
+        } while settleAgain.contains(bookID)
+        settling.remove(bookID)
+        if over { retries[bookID] = nil } else { askLater(bookID) }
+    }
+
+    /// True: nothing is owed, or nobody can be asked (then `hello` asks).
+    private func settleOnce(_ bookID: String) async -> Bool {
+        guard owed[bookID] != nil, let book = registry.book(bookID), let key = book.accountKey, let vault = book.vaultUUID,
+              accounts.state(key).isSignedIn, let client = accounts.client(for: key) else { return true }
+        // Whether the answers are still about this book, bound the same way.
+        func isSame() -> Bool { owed[bookID] != nil && registry.book(bookID).map { $0.accountKey == key && $0.vaultUUID == vault } == true }
+        guard await client.pause() == 0 else { return false }
+        if owed[bookID]?.list == true {
+            let change = ruleChanges[bookID]
+            // Before the list: a note made meanwhile is not missing from it.
+            let known = (knownNotes?(bookID) ?? []).union((owed[bookID]?.notes ?? [:]).keys)
+            let head: Int64, list: (notes: [RemoteNote], single: Bool)
+            do throws(LumiAPIError) {
+                head = try await client.vaultDetail(id: vault).head ?? 0
+                list = try await CatchUp.pages(client: client, vaultID: vault)
+            } catch {
+                logError(bookID, "folders resync: \(error)")
+                return false
+            }
+            guard isSame() else { return true }
+            let missing = known.subtracting(list.notes.map(\.id))
+            var out = CatchUpOutcome(fullList: list.notes, newCursor: head, foldersChanged: true)
+            let before = Set((owed[bookID]?.notes ?? [:]).keys)
+            out.back = before.subtracting(missing)
+            // Made since the list was asked for: it says nothing about them.
+            out.unsure = (knownNotes?(bookID) ?? []).subtracting(known).subtracting(list.notes.map(\.id))
+            // One page is one answer; between two, a live note can fall.
+            if list.single { out.accessChanges = Self.hidden(before.intersection(missing)) } else { out.waiting = missing }
+            owe(bookID) {
+                $0.notes = list.single ? [:] : Dictionary(uniqueKeysWithValues: missing.map { ($0, true) })
+                if change == self.ruleChanges[bookID] { $0.list = false }
+            }
+            closed[bookID]?.formIntersection(out.waiting)
+            setCursor(bookID, head)
+            var cu = catchUp[bookID] ?? CatchUpSnapshot()
+            if cu.head.map({ $0 < head }) ?? true { cu.head = head }
+            catchUp[bookID] = cu
+            onNotesChanged?(bookID, out)
+            await runCatchUpIfBehind(bookID)
+        }
+        guard let ids = owed[bookID]?.notes.keys, !ids.isEmpty else { return owed[bookID] == nil }
+        let a = await CatchUp.ask(client: client, vaultID: vault, Set(ids), seconds: askSeconds)
+        guard isSame(), let left = owed[bookID]?.notes else { return true }
+        var out = CatchUpOutcome(newCursor: cursor(bookID))
+        // The feed may have said more about some of them meanwhile.
+        out.upserts = a.found.filter { left[$0.id] != nil }
+        out.back = Set(out.upserts.map(\.id))
+        let gone = a.gone.intersection(left.keys)
+        (out.gone, out.accessChanges) = (gone, Self.hidden(gone.filter { left[$0] == true }))
+        let still = left.filter { !out.back.contains($0.key) && !gone.contains($0.key) }
+        out.closing = Set(still.filter(\.value).keys).subtracting(closed[bookID] ?? [])
+        closed[bookID, default: []].formUnion(out.closing)
+        closed[bookID]?.formIntersection(still.keys)
+        owe(bookID) { $0.notes = still }
+        if !(out.back.isEmpty && out.gone.isEmpty && out.closing.isEmpty) { onNotesChanged?(bookID, out) }
+        return owed[bookID] == nil
+    }
+
+    private func askLater(_ bookID: String) {
+        guard owed[bookID] != nil else { retries[bookID] = nil; return }
+        let times = retries[bookID]?.times ?? 0, client = registry.book(bookID)?.accountKey.flatMap { accounts.client(for: $0) }
+        let delay = retryDelay(times)
+        retries[bookID] = (times + 1, Task { [weak self] in
+            let pause = await client?.pause() ?? 0
+            try? await Task.sleep(for: .seconds(max(delay, pause)))
+            guard !Task.isCancelled, let self else { return }
+            // On its own: `settle` cancels the wait it replaces.
+            self.settleSoon(bookID)
+        })
+    }
+
+    /// What a catch-up says about the notes that are waited for, and the new
+    /// ones to wait for; written down before the cursor moves.
+    private func weigh(_ outcome: inout CatchUpOutcome, _ bookID: String) {
+        var notes = owed[bookID]?.notes ?? [:]
+        // The same note under another id: what is kept for it goes along.
+        for d in outcome.accessChanges {
+            if case let .rekeyed(new) = d.goneReason, let was = notes.removeValue(forKey: d.id) { notes[new] = was }
+        }
+        let listed = Set((outcome.fullList ?? outcome.upserts).map(\.id))
+        outcome.back = Set(notes.keys).intersection(listed)
+        var gone = outcome.gone.union(outcome.deleted)
+        // The whole list in one page names every note there is.
+        if outcome.fullList != nil { gone.formUnion(Set(notes.keys).subtracting(outcome.unsure)) }
+        gone.subtract(listed)
+        outcome.accessChanges += Self.hidden(gone.filter { notes[$0] == true })
+        for id in listed.union(gone) { notes[id] = nil }
+        for id in outcome.unsure where notes[id] == nil { notes[id] = false }
+        guard notes != owed[bookID]?.notes ?? [:] else { return }
+        owe(bookID) { $0.notes = notes }
+        if retries[bookID] == nil, !settling.contains(bookID) { askLater(bookID) }
+    }
+
+    /// Notes that a folder rule took away, as the server would say it.
+    private static func hidden(_ ids: Set<String>) -> [VaultChangesResponse.Deleted] {
+        ids.sorted().map { .init(id: $0, seq: 0, reason: "hidden") }
+    }
+
+    private func owe(_ bookID: String, _ change: (inout Owed) -> Void) {
+        var o = owed[bookID] ?? Owed()
+        change(&o)
+        owed[bookID] = o.isEmpty ? nil : o
+        if o.isEmpty { closed[bookID] = nil }
+        defaults.set(try? JSONEncoder().encode(owed), forKey: Self.owedKey)
+    }
+
+    private func oweNothing(_ bookID: String) {
+        retries.removeValue(forKey: bookID)?.task.cancel()
+        guard owed[bookID] != nil else { return }
+        owe(bookID) { $0 = Owed() }
     }
 
     private func runCatchUpIfBehind(_ bookID: String) async {
@@ -336,7 +515,10 @@ public final class BooksSyncEngine {
         cu.phase = .running
         catchUp[bookID] = cu
         do {
-            let outcome = try await CatchUp.run(client: client, vaultID: vault, cursor: cursor(bookID)) { self.knownNotes?(bookID) ?? [] }
+            var outcome = try await CatchUp.run(client: client, vaultID: vault, cursor: cursor(bookID)) {
+                (self.knownNotes?(bookID) ?? []).union((self.owed[bookID]?.notes ?? [:]).keys)
+            }
+            weigh(&outcome, bookID)
             setCursor(bookID, outcome.newCursor)
             var done = catchUp[bookID] ?? cu
             done.phase = .idle
@@ -380,6 +562,7 @@ public final class BooksSyncEngine {
 
     private func markRevoked(_ bookID: String, reason: String) {
         if !revoked.contains(bookID) { logError(bookID, "access revoked (\(reason))") }
+        oweNothing(bookID)
         revoked.insert(bookID)
     }
 
@@ -390,6 +573,8 @@ public final class BooksSyncEngine {
 
     /// A folder mirror problem (LUMI-254), shown with the book's errors.
     public func logMirrorProblem(_ bookID: String, _ message: String) {
+        // Said again on every pass: once in the list is enough.
+        recentErrors[bookID]?.removeAll { $0.hasSuffix(" mirror: " + message) }
         logError(bookID, "mirror: " + message)
     }
 

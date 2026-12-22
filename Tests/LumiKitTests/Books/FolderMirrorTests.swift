@@ -9,7 +9,10 @@ actor FakeMirrorServer: FolderMirrorAPI {
     struct Note { var id: String; var path: String; var body: String; var fm: AuditJSONValue?; var seq: Int64 }
 
     var notes: [String: Note] = [:]
-    var tombstones: [(id: String, seq: Int64)] = []
+    var tombstones: [(id: String, seq: Int64, reason: String?, newID: String?)] = []
+    var wait: TimeInterval = 0
+    func setWait(_ s: TimeInterval) { wait = s }
+    func pause() async -> TimeInterval { wait }
     var seq: Int64 = 0
     var refuse: Set<String> = []
     var resyncNext = false
@@ -36,10 +39,20 @@ actor FakeMirrorServer: FolderMirrorAPI {
         notes[id] = Note(id: id, path: path, body: body, fm: fm ? .object(["id": .string(id)]) : nil, seq: seq)
     }
 
-    func delete(_ id: String) {
+    func delete(_ id: String, reason: String? = nil, newID: String? = nil) {
         seq += 1
         notes[id] = nil
-        tombstones.append((id, seq))
+        tombstones.append((id, seq, reason, newID))
+    }
+
+    /// Out of sight with no entry about it in `/changes`: a folder rule.
+    func vanish(_ id: String) { notes[id] = nil }
+
+    /// The same note under another id.
+    func rekey(_ old: String, _ new: String, _ path: String) {
+        let n = notes[old]!
+        delete(old, reason: "rekeyed", newID: new)
+        put(new, path, n.body)
     }
 
     /// Prune the change log: the next `/changes` answers 410.
@@ -58,7 +71,7 @@ actor FakeMirrorServer: FolderMirrorAPI {
         let ns = notes.values.filter { $0.seq > after }.sorted { $0.seq < $1.seq }
         let ds = tombstones.filter { $0.seq > after }
         let maxSeq = (ns.map(\.seq) + ds.map(\.seq)).max()
-        return VaultChangesResponse(notes: ns.map(remote), deleted: ds.map { .init(id: $0.id, seq: $0.seq) },
+        return VaultChangesResponse(notes: ns.map(remote), deleted: ds.map { .init(id: $0.id, seq: $0.seq, reason: $0.reason, newID: $0.newID) },
                                     head: seq, more: false, maxSeq: maxSeq)
     }
 
@@ -197,10 +210,10 @@ struct FolderMirrorTests {
         #expect(Self.read(root, "b.md") != nil)
         #expect(Self.read(root, "sub/c.md") == "---\nid: c\n---\n\nc\n" && Self.read(root, "c.md") == nil)
         #expect(st.deleted == 1 && st.moved == 1 && st.dirty == ["b.md"])
-        // Deleted on the server while edited here: the local text is now a
-        // new note and goes back up (no edit is ever lost).
-        #expect(await s.notes["b"]?.body.contains("edited") == true)
-        #expect(box.cache.notes["b"]?.path == "b.md")
+        // Deleted on the server while edited here: the text stays, and goes
+        // up only when the person says so.
+        #expect(await s.imports.isEmpty)
+        #expect(st.asking == ["b.md": "b"] && box.cache.notes["b"] == nil)
     }
 
     @Test("a note the server refuses goes to stuck, the rest still mirror, and it is retried")
@@ -222,7 +235,7 @@ struct FolderMirrorTests {
         #expect(Self.read(root, "bad.md") == "---\nid: bad\n---\n\nx\n")
     }
 
-    @Test("410: relist, and clean notes the server no longer has are removed")
+    @Test("410: relist, and a note the server no longer has stops being synced; its file stays")
     func resync() async throws {
         let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
         let s = FakeMirrorServer()
@@ -232,7 +245,9 @@ struct FolderMirrorTests {
         try await Self.pass(root, s, box)
         await s.forget("b")
         let st = try await Self.pass(root, s, box)
-        #expect(st.deleted == 1 && Self.read(root, "b.md") == nil && Self.read(root, "a.md") != nil)
+        #expect(st.deleted == 0 && st.unsynced == ["b.md"] && Self.read(root, "b.md") != nil && Self.read(root, "a.md") != nil)
+        #expect(box.cache.left?["b"]?.reason == .unknown && box.cache.notes["b"] == nil)
+        #expect(await s.imports.isEmpty)
         #expect(box.cache.cursor == (await s.head))
     }
 
@@ -275,10 +290,17 @@ struct FolderMirrorTests {
             #expect(box.cache.notes["b"] != nil)
         }
         #expect(box.cache.cursor == (await s.head), "one note does not hold the others back")
-        // Gone after all: the clean file goes on a later pass.
+        // A third refusal in a row is told; no answer is not one.
+        let st = try await Self.pass(root, s, box)
+        #expect(st.refused == (answer == .transient("HTTP 500") ? [] : ["b.md"]))
+        // A 404 that is not the server's own says nothing.
+        await s.answer("b", .refused(status: 404, code: nil))
+        try await Self.pass(root, s, box)
+        #expect(box.cache.notes["b"] != nil)
+        // Not there after all: no longer synced, and the file stays.
         await s.answer("b", .refused(status: 404, code: "not_found"))
-        #expect(try await Self.pass(root, s, box).deleted == 1)
-        #expect(Self.read(root, "b.md") == nil)
+        #expect(try await Self.pass(root, s, box).unsynced == ["b.md"])
+        #expect(Self.read(root, "b.md") != nil && box.cache.unsure == nil && box.cache.refusals == nil)
     }
 
     @Test("410: a refused note the full list leaves out is not forgotten; one that is gone is")
@@ -303,7 +325,7 @@ struct FolderMirrorTests {
         await s.answer("b", nil)
         await s.forget("b")
         try await Self.pass(root, s, box)
-        #expect(box.cache.stuck == nil && Self.read(root, "b.md") == nil)
+        #expect(box.cache.stuck == nil && box.cache.left?["b"] != nil && Self.read(root, "b.md") != nil)
     }
 
     @Test("a server note without frontmatter keeps the local head")

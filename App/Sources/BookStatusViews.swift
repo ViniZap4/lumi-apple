@@ -148,6 +148,16 @@ struct BookDetailsPanel: View {
                 }
             }
 
+            if let files = appState.sync.folderAsks[book.id], !files.isEmpty {
+                Divider()
+                Text(L("sync.mirror.ask", files.count)).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.text)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(L("sync.mirror.send")) { appState.sendDeletedAgain(book.id) }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                    .font(.system(.caption, design: .monospaced))
+            }
+
             Divider()
             actions(status)
         }

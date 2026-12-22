@@ -611,6 +611,10 @@ final class AppState {
         #endif
         if parent == nil { startSettingsWatcher() }
         tellTextsSetAside(by: remoteVaultsStore)
+        remoteVaultsStore.waitingNotes = { [weak self] vault in
+            guard let self, let book = self.books.book(vaultID: vault.uuidString.lowercased()) else { return [] }
+            return self.sync.waitingNotes(book.id)
+        }
         explorer.onRecovery = { [weak self] back, stuck in
             let text = (back.isEmpty ? [] : [L("links.move.recovered", back.joined(separator: ", "))])
                 + (stuck.isEmpty ? [] : [L("links.move.not_recovered", stuck.joined(separator: ", "))])
@@ -654,7 +658,9 @@ final class AppState {
             for window in AppWindows.shared.all { window.notesChanged(bookID, outcome) }
             self?.folderMirrors?.trigger(bookID)
         }
+        sync.onFoldersChanged = { [weak self] bookID in self?.folderMirrors?.foldersChanged(bookID) }
         startFolderMirrors()
+        sync.hideWaiting()
         reminders.start()
         await finishLaunch()
     }
@@ -675,7 +681,7 @@ final class AppState {
             transclusionsMayHaveChanged()
         }
         // Notes hidden by a folder rule leave first (SPEC-ENTERPRISE §8.8).
-        let accessPass = outcome.map { $0.foldersChanged || !$0.accessChanges.isEmpty } ?? false
+        let accessPass = outcome.map { $0.foldersChanged || !$0.accessChanges.isEmpty || !$0.waiting.isEmpty || !$0.closing.isEmpty } ?? false
         let pathsByID = accessPass && remoteVaultsStore.selectedVaultID == vault
             ? Dictionary(remoteVaultsStore.notes.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a }) : [:]
         let lost = remoteVaultsStore.applyAccessChanges(outcome, account: book.accountKey, vaultID: vault)
@@ -683,12 +689,17 @@ final class AppState {
             refreshPendingReplicas()
             showToast(L("sync.access.notes_hidden", lost.count), tone: .warning)
         }
+        // ...one nobody can say anything about yet goes too, and what was
+        // written in it is kept.
+        let unseen = outcome.map { $0.waiting.union($0.closing) } ?? []
+        if !unseen.isEmpty { refreshPendingReplicas() }
+        if let n = outcome?.closing.count, n > 0 { showToast(L("sync.access.notes_waiting", n), tone: .warning) }
         // ...and are simply absent from Início's recents too
         if accessPass {
             let keeping = outcome?.foldersChanged == true ? outcome.flatMap { o in
                 o.fullList.map { Set($0.map(\.path)).union(o.unsure.compactMap { pathsByID[$0] }) }
             } : nil
-            inicioRecents.forgetHidden(book: bookID, paths: Set(lost.compactMap { pathsByID[$0] }), keeping: keeping)
+            inicioRecents.forgetHidden(book: bookID, paths: Set(lost.union(unseen).compactMap { pathsByID[$0] }), keeping: keeping)
             if inicioVisible { reloadInicio() }
         }
         // a rule changed: the locks follow (`vault.updated{fields:["folders"]}`)

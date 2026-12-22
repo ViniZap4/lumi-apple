@@ -223,9 +223,10 @@ public enum LinkRunner {
     /// dropped, an edited one is sent as it is on disk now.
     static func readItems(_ idx: [Int], job j: inout LinkJob, root: URL) -> [LinkItem] {
         var items: [LinkItem] = []
+        let book = BookFiles(root: root)
         for i in idx {
-            let url = root.appendingPathComponent(j.files[i].path)
-            guard let data = try? Data(contentsOf: url) else {
+            // Through no link: what it leads to now is not the book's.
+            guard let data = try? book.read(j.files[i].path) else {
                 j.files[i].state = .failed
                 j.files[i].err = LinkReason.vanished
                 continue
@@ -409,10 +410,10 @@ public enum LinkRunner {
                 continue
             }
             let path = j.files[i].path
-            let url = h.root.appendingPathComponent(path)
+            let book = BookFiles(root: h.root)
             do {
                 try await withRetry(h.sleep) {
-                    guard let data = try? Data(contentsOf: url) else {
+                    guard let data = try? book.read(path) else {
                         throw LinkAPIError.network(LinkReason.vanished)
                     }
                     try await api.uploadFile(vaultID: vault, path: path, data: data, createOnly: true)

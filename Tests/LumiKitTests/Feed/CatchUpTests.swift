@@ -112,7 +112,7 @@ struct CatchUpTests {
                 let id = String(url.path[r.upperBound...])
                 order.append(id)
                 let status = notes[id] ?? 404
-                return (status, Data((status == 200 ? noteJSON(id) : #"{"error":"x"}"#).utf8))
+                return (status, Data((status == 200 ? noteJSON(id) : status == 404 ? #"{"error":"not_found"}"# : #"{"error":"x"}"#).utf8))
             }
             return (200, Data(#"{"id":"\#(vault.uuidString.lowercased())","slug":"w","name":"W","created_by":"\#(UUID().uuidString)","head":99}"#.utf8))
         }
@@ -134,6 +134,20 @@ struct CatchUpTests {
         let now = CatchUp.apply(out, to: ["n1", "live", "gone", "shut", "broken"].map(Self.row))
         #expect(Set(now.map(\.id)).isSuperset(of: ["n1", "live", "shut", "broken"]))
         #expect(!now.contains { $0.id == "gone" } && now.count == 253)
+    }
+
+    @Test("one question with no answer does not take back what the others said")
+    func partialAnswers() async throws {
+        let client = Self.book(250, notes: ["live": 200, "gone": 404, "ended": 401], order: OrderLog())
+        let a = await CatchUp.ask(client: client, vaultID: vault, ["live", "gone", "ended"])
+        #expect(a.found.map(\.id) == ["live"] && a.gone == ["gone"] && a.unsure == ["ended"])
+    }
+
+    @Test("the round ends on time, with the answers it has")
+    func roundIsBounded() async throws {
+        let start = Date()
+        let a = await CatchUp.ask(client: Self.book(250, notes: ["slow": 200], order: OrderLog()), vaultID: vault, ["slow"], seconds: 0)
+        #expect(Date().timeIntervalSince(start) < 4 && a.found.count + a.unsure.count == 1)
     }
 
     @Test("a book of one page is one answer: nothing is asked for")
