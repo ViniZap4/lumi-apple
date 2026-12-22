@@ -174,7 +174,9 @@ extension AppState {
             for s in [w.remoteVaultsStore] + Array(w.foreignStores.values) { notes.formUnion(s.unsentSessions(account: key, vaultID: vaultID)) }
         }
         let store = remoteVaultsStore.replicaStore
-        return UnsentCount(notes: notes.count, ops: unsent.items(key, vault: vaultID), copies: store?.recovered(account: key, vaultID: vaultID) ?? [],
+        // Out of sight, and unsent all the same.
+        let withheld = store?.withheldCount(account: key, vaultID: vaultID) ?? 0
+        return UnsentCount(notes: notes.count + withheld, ops: unsent.items(key, vault: vaultID), copies: store?.recovered(account: key, vaultID: vaultID) ?? [],
                            others: NoteStateStore.shared.drafts(account: key, vault: vaultID).count + (store?.strangers(account: key, vaultID: vaultID).count ?? 0)
                                + heldViews(key, vaultID: vaultID).reduce(0) { $0 + $1.held.count })
     }
@@ -222,9 +224,17 @@ extension AppState {
     /// "Trocar servidor": texts of the current account would stay behind,
     /// so they go (or are discarded) first.
     func switchServer(_ bookID: String, to key: AccountKey) async {
-        if let book = books.book(bookID), let from = book.accountKey, let vault = book.vaultUUID, unsentTexts(from, vaultID: vault) > 0 {
-            showToast(L("sync.switch.unsent"), tone: .warning)
-            return
+        if let book = books.book(bookID), let from = book.accountKey, let vault = book.vaultUUID {
+            let withheld = remoteVaultsStore.replicaStore?.withheldCount(account: from, vaultID: vault) ?? 0
+            if unsentTexts(from, vaultID: vault) > withheld {
+                showToast(L("sync.switch.unsent"), tone: .warning)
+                return
+            }
+            // Nobody can send or discard these: the server has to answer.
+            if withheld > 0 {
+                showToast(L("sync.switch.withheld", withheld), tone: .warning)
+                return
+            }
         }
         await sync.switchServer(bookID, to: key)
         for w in AppWindows.shared.all {

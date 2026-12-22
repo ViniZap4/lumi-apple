@@ -209,6 +209,16 @@ struct LeavingTests {
         #expect(try Self.function("requestSignOutEverywhere(", in: "Shell/AppState+SharedLogin.swift").contains("unsentCounts(key)"))
     }
 
+    @Test("what is withheld is counted before a book or an account leaves; notes that changed reach the panes beside another book too")
+    func withheldCounted() throws {
+        #expect(try Self.function("unsentCounts(", in: "Shell/AppState+Leaving.swift").contains("withheldCount(account: key, vaultID: vaultID)"))
+        #expect(try Self.function("switchServer(", in: "Shell/AppState+Leaving.swift").contains("withheldCount(account: from, vaultID: vault)"))
+        #expect(try Self.function("notesChanged(", in: "AppState.swift").contains("for store in stores(of: bookID)"))
+        #expect(try Self.function("knownNotes(", in: "AppState.swift").contains("stores(of: bookID)"))
+        #expect(try Self.function("stores(of", in: "AppState.swift").contains("foreignStores[bookID]"))
+        #expect(try Self.function("foreignStore(", in: "Shell/AppState+CrossBook.swift").contains("hidesWaiting(in: s)"))
+    }
+
     @Test("signed out or removed in the Terminal: the app is told, so it can clean up")
     func left() async throws {
         let (store, _, _) = try signedIn()

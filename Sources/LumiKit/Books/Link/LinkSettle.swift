@@ -69,10 +69,12 @@ public enum LinkServerText {
         }
     }
 
+    static func number(_ d: Double) -> String { d == d.rounded() && abs(d) < 1e15 ? String(Int64(d)) : String(d) }
+
     private static func inline(_ v: AuditJSONValue) -> String {
         switch v {
         case .string(let s): return scalar(s, dates: true)
-        case .number(let d): return d == d.rounded() && abs(d) < 1e15 ? String(Int64(d)) : String(d)
+        case .number(let d): return number(d)
         case .bool(let b): return b ? "true" : "false"
         case .null: return "null"
         case .array: return "[]"

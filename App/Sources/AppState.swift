@@ -611,10 +611,7 @@ final class AppState {
         #endif
         if parent == nil { startSettingsWatcher() }
         tellTextsSetAside(by: remoteVaultsStore)
-        remoteVaultsStore.waitingNotes = { [weak self] vault in
-            guard let self, let book = self.books.book(vaultID: vault.uuidString.lowercased()) else { return [] }
-            return self.sync.waitingNotes(book.id)
-        }
+        hidesWaiting(in: remoteVaultsStore)
         explorer.onRecovery = { [weak self] back, stuck in
             let text = (back.isEmpty ? [] : [L("links.move.recovered", back.joined(separator: ", "))])
                 + (stuck.isEmpty ? [] : [L("links.move.not_recovered", stuck.joined(separator: ", "))])
@@ -660,7 +657,7 @@ final class AppState {
         }
         sync.onFoldersChanged = { [weak self] bookID in self?.folderMirrors?.foldersChanged(bookID) }
         startFolderMirrors()
-        sync.hideWaiting()
+        sync.hideWaiting(withheld: (remoteVaultsStore.replicaStore ?? .shared).withheldKeys())
         reminders.start()
         await finishLaunch()
     }
@@ -668,7 +665,21 @@ final class AppState {
     /// The notes of a book that this window lists, holds open or keeps offline.
     func knownNotes(_ bookID: String) -> Set<String> {
         guard let book = books.book(bookID), let vault = book.vaultUUID else { return [] }
-        return remoteVaultsStore.knownNotes(account: book.accountKey, vaultID: vault)
+        return stores(of: bookID).reduce(into: []) { $0.formUnion($1.knownNotes(account: book.accountKey, vaultID: vault)) }
+    }
+
+    /// The stores of this window that may hold notes of a book: the open
+    /// book's, and the one of its panes beside another book.
+    private func stores(of bookID: String) -> [RemoteVaultsStore] {
+        [remoteVaultsStore] + (foreignStores[bookID].map { [$0] } ?? [])
+    }
+
+    /// What waits for the server's answer is in no list of the store.
+    func hidesWaiting(in store: RemoteVaultsStore) {
+        store.waitingNotes = { [weak self] vault in
+            guard let self, let book = self.books.book(vaultID: vault.uuidString.lowercased()) else { return [] }
+            return self.sync.waitingNotes(book.id)
+        }
     }
 
     /// One book's notes changed on the feed: this window's stores follow.
@@ -684,7 +695,14 @@ final class AppState {
         let accessPass = outcome.map { $0.foldersChanged || !$0.accessChanges.isEmpty || !$0.waiting.isEmpty || !$0.closing.isEmpty } ?? false
         let pathsByID = accessPass && remoteVaultsStore.selectedVaultID == vault
             ? Dictionary(remoteVaultsStore.notes.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a }) : [:]
-        let lost = remoteVaultsStore.applyAccessChanges(outcome, account: book.accountKey, vaultID: vault)
+        var lost = Set<String>(), stillOpen = Set<String>(), stillWithheld = Set<String>()
+        for store in stores(of: bookID) {
+            lost.formUnion(store.applyAccessChanges(outcome, account: book.accountKey, vaultID: vault))
+            stillOpen.formUnion(store.stillOpen)
+            // A later one may have moved what an earlier one could not.
+            stillWithheld = store.stillWithheld
+        }
+        if !(stillOpen.isEmpty && stillWithheld.isEmpty) { sync.notDone(bookID, open: stillOpen, withheld: stillWithheld) }
         if !lost.isEmpty {
             refreshPendingReplicas()
             showToast(L("sync.access.notes_hidden", lost.count), tone: .warning)
@@ -693,7 +711,7 @@ final class AppState {
         // written in it is kept.
         let unseen = outcome.map { $0.waiting.union($0.closing) } ?? []
         if !unseen.isEmpty { refreshPendingReplicas() }
-        if let n = outcome?.closing.count, n > 0 { showToast(L("sync.access.notes_waiting", n), tone: .warning) }
+        if let n = outcome?.closing.subtracting(stillOpen).count, n > 0 { showToast(L("sync.access.notes_waiting", n), tone: .warning) }
         // ...and are simply absent from Início's recents too
         if accessPass {
             let keeping = outcome?.foldersChanged == true ? outcome.flatMap { o in

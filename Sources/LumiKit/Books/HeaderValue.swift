@@ -6,7 +6,9 @@ import Foundation
 indirect enum HeaderValue {
     case null
     case bool(Bool)
-    case number(Double)
+    /// As it is written: read as a number, `1.10` and `1.1` are one, and
+    /// more than 15 digits are not all there.
+    case number(String)
     /// `plain`: without quotes, so it may be a date.
     case text(String, plain: Bool)
     case list([HeaderValue])
@@ -21,7 +23,10 @@ indirect enum HeaderValue {
 
     private static func value(_ raw: String, _ more: [String]) -> HeaderValue? {
         let v = YAMLLine.plain(raw), under = more.filter { !YAMLLine.isRemark($0) }
-        if v.isEmpty { return under.isEmpty ? .null : block(under) }
+        if v.isEmpty {
+            if under.isEmpty { return HeaderValue.null }
+            return block(under)
+        }
         if YAMLLine.isBlock(raw) { return nil }
         if under.isEmpty { return flow(v) }
         // A bracket over more than one line; any other long text is in doubt.
@@ -51,7 +56,7 @@ indirect enum HeaderValue {
             let rest = String(lines[i].dropFirst(at + 1)), text = YAMLLine.trim(rest)
             let item: HeaderValue?
             if text.isEmpty {
-                item = more.isEmpty ? .null : block(more)
+                if more.isEmpty { item = HeaderValue.null } else { item = block(more) }
             } else if YAMLLine.key(text) != nil || isItem(text) {
                 // `- key: value`: a map that starts beside the dash.
                 item = block([String(repeating: " ", count: at + 1) + rest] + more)
@@ -80,27 +85,34 @@ indirect enum HeaderValue {
 
     /// What fits on one line.
     private static func flow(_ s: String) -> HeaderValue? {
-        guard let c = s.first else { return .null }
+        guard let c = s.first else { return HeaderValue.null }
         if c == "[" || c == "{" {
-            guard s.count > 1, s.last == (c == "[" ? "]" : "}") else { return nil }
+            let shut: Character = c == "[" ? "]" : "}"
+            guard s.count > 1, s.last == shut else { return nil }
             let inner = String(s.dropFirst().dropLast())
-            var parts = YAMLLine.trim(inner).isEmpty ? [] : Ops.splitFlowItems(GS(inner)).map { YAMLLine.trim($0.str) }
+            var parts: [String] = []
+            if !YAMLLine.trim(inner).isEmpty { parts = Ops.splitFlowItems(GS(inner)).map { YAMLLine.trim($0.str) } }
             if parts.last == "" { parts.removeLast() } // a comma at the end
             if c == "[" {
-                let all = parts.compactMap(flow)
-                return all.count == parts.count ? .list(all) : nil
+                var all: [HeaderValue] = []
+                for p in parts {
+                    guard let x = flow(p) else { return nil }
+                    all.append(x)
+                }
+                return HeaderValue.list(all)
             }
             var out: [String: HeaderValue] = [:]
             for p in parts {
-                guard let (k, v) = Ops.splitFlowPair(GS(p)), let x = flow(YAMLLine.trim(v.str)), out[k.str] == nil else { return nil }
-                out[k.str] = x
+                guard let pair = Ops.splitFlowPair(GS(p)), let x = flow(YAMLLine.trim(pair.1.str)), out[pair.0.str] == nil else { return nil }
+                out[pair.0.str] = x
             }
             return .map(out)
         }
         if c == "&" || c == "*" || c == "!" || c == "|" || c == ">" { return nil }
         if c == "\"" || c == "'" {
             let u = FrontmatterParser.unquote(s)
-            return u == s ? nil : .text(u, plain: false)
+            if u == s { return nil }
+            return HeaderValue.text(u, plain: false)
         }
         switch s {
         case "~", "null", "Null", "NULL": return .null
@@ -109,7 +121,7 @@ indirect enum HeaderValue {
         default: break
         }
         guard let v = Ops.readFrontmatter(GS("---\nk: " + s + "\n---\n"))?.get("k") else { return nil }
-        return v.isNum ? .number(v.n) : .text(s, plain: true)
+        return v.isNum ? HeaderValue.number(s) : HeaderValue.text(s, plain: true)
     }
 
     // MARK: Comparing
@@ -119,7 +131,8 @@ indirect enum HeaderValue {
         switch (self, v) {
         case (.null, .null): return true
         case let (.bool(a), .bool(b)): return a == b
-        case let (.number(a), .number(b)): return a == b
+        // What lumi would write for the server's: nothing is lost by it.
+        case let (.number(a), .number(b)): return a == LinkServerText.number(b)
         case let (.text(a, plain), .string(b)): return a == b || plain && Self.sameDate(a, b)
         case let (.list(a), .array(b)): return a.count == b.count && zip(a, b).allSatisfy { $0.same(as: $1) }
         case let (.map(a), .object(b)): return a.count == b.count && a.allSatisfy { k, x in b[k].map { x.same(as: $0) } ?? false }
@@ -147,7 +160,7 @@ indirect enum HeaderValue {
         var fraction = 0.0
         if rest.first == "." {
             let digits = rest.dropFirst().prefix { $0.isNumber }
-            fraction = Double("0." + digits) ?? 0
+            fraction = Double("0." + String(digits)) ?? 0
             rest = rest.dropFirst(1 + digits.count)
         }
         let zone = YAMLLine.trim(rest)

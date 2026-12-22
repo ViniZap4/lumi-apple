@@ -95,6 +95,53 @@
         }
       }
     },
+    "sync.access.unsent_removed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unsent edits of %lld note you can no longer open were removed from this device."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Unsent edits of %lld notes you can no longer open were removed from this device."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Edições não enviadas de %lld nota que você não pode mais abrir foram removidas deste aparelho."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Edições não enviadas de %lld notas que você não pode mais abrir foram removidas deste aparelho."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Edições não enviadas de %lld notas que você não pode mais abrir foram removidas deste aparelho."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.aside.notice" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1500,13 +1547,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld new file was not sent (conflict or refused)"
+                  "value" : "%lld file was not sent (a conflict, a refusal, or a text kept apart so as not to lose it)"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld new files were not sent (conflict or refused)"
+                  "value" : "%lld files were not sent (a conflict, a refusal, or a text kept apart so as not to lose it)"
                 }
               }
             }
@@ -1518,22 +1565,86 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arquivo novo não foi enviado (conflito ou recusa)"
+                  "value" : "%lld arquivo não foi enviado (conflito, recusa ou um texto guardado à parte para não se perder)"
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arquivos novos não foram enviados (conflito ou recusa)"
+                  "value" : "%lld arquivos não foram enviados (conflito, recusa ou um texto guardado à parte para não se perder)"
                 }
               },
               "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld arquivos novos não foram enviados (conflito ou recusa)"
+                  "value" : "%lld arquivos não foram enviados (conflito, recusa ou um texto guardado à parte para não se perder)"
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "sync.mirror.hidden" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is of a note this account can no longer see. It stays in the folder and is not sent. A text of your own can go in a new file with another name."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are of notes this account can no longer see. They stay in the folder and are not sent. A text of your own can go in a new file with another name."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo é de uma nota que esta conta não pode mais ver. Ele fica na pasta e não é enviado. Um texto só seu pode ir num arquivo novo, com outro nome."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos são de notas que esta conta não pode mais ver. Eles ficam na pasta e não são enviados. Um texto só seu pode ir num arquivo novo, com outro nome."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos são de notas que esta conta não pode mais ver. Eles ficam na pasta e não são enviados. Um texto só seu pode ir num arquivo novo, com outro nome."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.mirror.paused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server asked for time. The folder syncs again at %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor pediu um tempo. A pasta volta a sincronizar às %@."
           }
         }
       }
@@ -1585,6 +1696,53 @@
         }
       }
     },
+    "sync.mirror.rekeyed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is an old copy: its note has another id on the server now. It stays in the folder and is not sent."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are old copies: their notes have other ids on the server now. They stay in the folder and are not sent."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo é uma cópia antiga: a nota tem outro id no servidor agora. Ele fica na pasta e não é enviado."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos são cópias antigas: as notas têm outros ids no servidor agora. Eles ficam na pasta e não são enviados."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos são cópias antigas: as notas têm outros ids no servidor agora. Eles ficam na pasta e não são enviados."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.mirror.send" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1598,6 +1756,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Enviar como nova"
+          }
+        }
+      }
+    },
+    "sync.mirror.unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note is no longer on the server, and lumi cannot tell why: it may have been deleted, or you may have lost access to it. The file stays in the folder. If you send it, everyone who sees that folder of the book can read it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes are no longer on the server, and lumi cannot tell why: they may have been deleted, or you may have lost access to them. The files stay in the folder. If you send them, everyone who sees those folders of the book can read them."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota não está mais no servidor, e o lumi não sabe o motivo: ela pode ter sido apagada, ou você pode ter perdido o acesso. O arquivo fica na pasta. Se você enviar, todos que veem essa pasta do livro podem ler."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas não estão mais no servidor, e o lumi não sabe o motivo: elas podem ter sido apagadas, ou você pode ter perdido o acesso. Os arquivos ficam na pasta. Se você enviar, todos que veem essas pastas do livro podem ler."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas não estão mais no servidor, e o lumi não sabe o motivo: elas podem ter sido apagadas, ou você pode ter perdido o acesso. Os arquivos ficam na pasta. Se você enviar, todos que veem essas pastas do livro podem ler."
+                }
+              }
+            }
           }
         }
       }
@@ -3014,6 +3219,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Há textos deste livro que o servidor atual ainda não recebeu. Envie ou descarte antes de trocar."
+          }
+        }
+      }
+    },
+    "sync.switch.withheld" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld note of this book has unsent edits, and the server has not said yet whether you can still open it. Switch after it answers."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notes of this book have unsent edits, and the server has not said yet whether you can still open them. Switch after it answers."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota deste livro tem edições não enviadas, e o servidor ainda não disse se você pode abrir. Troque depois que ele responder."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor ainda não disse se você pode abrir. Troque depois que ele responder."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas deste livro têm edições não enviadas, e o servidor ainda não disse se você pode abrir. Troque depois que ele responder."
+                }
+              }
+            }
           }
         }
       }

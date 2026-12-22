@@ -85,6 +85,7 @@ extension AppState {
         s.replicaStore = remoteVaultsStore.replicaStore
         s.makeConnector = remoteVaultsStore.makeConnector
         s.setClient(client, account: key)
+        hidesWaiting(in: s)
         tellTextsSetAside(by: s)
         foreignStores[book.id] = s
         return s

@@ -114,6 +114,19 @@ public enum CatchUp {
         }
     }
 
+    /// A book's list with the head it is at least as new as.
+    struct Listed: Sendable {
+        var head: Int64
+        var notes: [RemoteNote]
+        var single: Bool
+    }
+
+    static func listed(client: LumiAPIClient, vaultID: UUID) async throws(LumiAPIError) -> Listed {
+        let head = try await client.vaultDetail(id: vaultID).head ?? 0
+        let list = try await pages(client: client, vaultID: vaultID)
+        return Listed(head: head, notes: list.notes, single: list.single)
+    }
+
     /// What a round of single questions came to.
     struct Answers: Sendable {
         var found: [RemoteNote] = []
@@ -129,46 +142,66 @@ public enum CatchUp {
     /// `not_found` means a note is not there.
     static func ask(client: LumiAPIClient, vaultID: UUID, _ ids: Set<String>, seconds: Double = 5) async -> Answers {
         guard !ids.isEmpty else { return Answers() }
-        enum Event: Sendable { case answer(String, Result<RemoteNote, LumiAPIError>), late }
         return await withTaskGroup(of: Event.self) { group in
             // In no order, so that those with no answer do not keep the same
             // others waiting every time.
-            var waiting = ids.shuffled().prefix(asksPerRound), open = 0, failed = 0
-            var out = Answers(unsure: ids)
-            func next(_ group: inout TaskGroup<Event>) {
-                guard let id = waiting.popFirst() else { return }
-                open += 1
-                group.addTask {
-                    do throws(LumiAPIError) { return .answer(id, .success(try await client.getNote(vaultID: vaultID, noteID: id))) }
-                    catch { return .answer(id, .failure(error)) }
-                }
+            var waiting: [String] = Array(ids.shuffled().prefix(asksPerRound))
+            var open = 0, failed = 0
+            var out = Answers()
+            out.unsure = ids
+            group.addTask {
+                try? await Task.sleep(for: .seconds(seconds))
+                return Event.late
             }
-            group.addTask { try? await Task.sleep(for: .seconds(seconds)); return .late }
-            for _ in 0..<asksAtOnce { next(&group) }
-            while open > 0, let e = await group.next() {
-                guard case let .answer(id, answer) = e else { break }
+            while true {
+                while open < asksAtOnce, let id = waiting.popLast() {
+                    open += 1
+                    group.addTask { await CatchUp.askOne(client: client, vaultID: vaultID, id) }
+                }
+                guard open > 0, let event = await group.next() else { break }
+                guard case let .answer(id, answer) = event else { break }
                 open -= 1
                 switch answer {
-                case let .success(n):
+                case let .there(note):
                     failed = 0
-                    out.found.append(n)
+                    out.found.append(note)
                     out.unsure.remove(id)
-                case .failure(.server(status: 404, code: "not_found", _)):
+                case .gone:
                     failed = 0
                     out.gone.insert(id)
                     out.unsure.remove(id)
-                case .failure(.unauthorized), .failure(.accountLocked):
-                    waiting = []
-                case .failure(.network), .failure(.server(status: 429, _, _)), .failure(.server(status: 500..., _, _)), .failure(.invalidResponse):
-                    failed += 1
-                default: break
+                case .noSession: waiting = []
+                case .unwell: failed += 1
+                case .other: break
                 }
                 // The server is not well, or asked for time: the rest later.
-                if failed >= 3 { waiting = [] } else if !waiting.isEmpty, await client.pause() > 0 { waiting = [] }
-                next(&group)
+                if failed >= 3 { waiting = [] }
+                if !waiting.isEmpty, await client.pause() > 0 { waiting = [] }
             }
             group.cancelAll()
             return out
+        }
+    }
+
+    private enum Answer: Sendable { case there(RemoteNote), gone, noSession, unwell, other }
+    private enum Event: Sendable { case answer(String, Answer), late }
+
+    private static func askOne(client: LumiAPIClient, vaultID: UUID, _ id: String) async -> Event {
+        do {
+            return .answer(id, .there(try await client.getNote(vaultID: vaultID, noteID: id)))
+        } catch {
+            return .answer(id, meaning(error))
+        }
+    }
+
+    private static func meaning(_ error: LumiAPIError) -> Answer {
+        switch error {
+        case .unauthorized, .accountLocked: return .noSession
+        case .network, .invalidResponse: return .unwell
+        case let .server(status, code, _):
+            if status == 404, code == "not_found" { return .gone }
+            return status == 429 || status >= 500 ? .unwell : .other
+        default: return .other
         }
     }
 

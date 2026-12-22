@@ -1,4 +1,5 @@
 import Foundation
+import Synchronization
 
 /// The files of a book by their paths in it, reached one folder at a time
 /// and through no link: what a server, or a file that came with the book,
@@ -7,6 +8,11 @@ import Foundation
 struct BookFiles: Sendable {
     /// May itself be a link: the person chose it.
     let root: URL
+    /// Tests: what another program does to a file that `write` is changing,
+    /// after each look at it.
+    var meanwhile: (@Sendable (Moment) -> Void)?
+
+    enum Moment { case swap, back }
 
     enum Problem: Error, Equatable {
         case missing
@@ -69,8 +75,8 @@ struct BookFiles: Sendable {
         return true
     }
 
-    func read(_ path: String) throws(Problem) -> Data {
-        let dir = try folder(of: path)
+    func read(_ path: String, hidden: Bool = false) throws(Problem) -> Data {
+        let dir = try folder(of: path, hidden: hidden)
         defer { close(dir.fd) }
         return try Self.read(dir.fd, dir.name)
     }
@@ -88,11 +94,14 @@ struct BookFiles: Sendable {
     }
 
     /// Puts `data` in the file that says `old`; nil: in a new one. All or
-    /// nothing, and what it says is looked at again right before.
-    func write(_ data: Data, to path: String, over old: Data?, mode: mode_t = 0o644, folders: mode_t = 0o755, hidden: Bool = false) throws(Problem) {
+    /// nothing, and what it says is looked at again right before. `kept`:
+    /// the path that a text got when its place was taken meanwhile.
+    func write(_ data: Data, to path: String, over old: Data?, mode: mode_t = 0o644, folders: mode_t = 0o755, hidden: Bool = false,
+               kept: (String) -> Void = { _ in }) throws(Problem) {
         let dir = try folder(of: path, make: old == nil ? folders : nil, hidden: hidden)
         defer { close(dir.fd) }
-        let temp = ".lumi-\(UUID().uuidString).tmp"
+        let temp = Self.takeTemp(dir.name)
+        defer { Self.dropTemp(temp) }
         let fd = openat(dir.fd, temp, O_WRONLY | O_CREAT | O_EXCL | O_NOFOLLOW | O_CLOEXEC, mode)
         guard fd >= 0 else { throw .failed }
         var done = false
@@ -108,6 +117,7 @@ struct BookFiles: Sendable {
             return
         }
         guard try Self.read(dir.fd, dir.name) == old else { throw .changed }
+        meanwhile?(.swap)
         guard renameatx_np(dir.fd, temp, dir.fd, dir.name, UInt32(RENAME_SWAP)) == 0 else {
             guard Self.isUnsupported(errno) else { throw .failed }
             // This disk cannot swap two files: the look right above is all.
@@ -117,11 +127,12 @@ struct BookFiles: Sendable {
         }
         // `temp` holds what was there at that very moment.
         if (try? Self.read(dir.fd, temp)) == old { return }
+        meanwhile?(.back)
         let back = renameatx_np(dir.fd, temp, dir.fd, dir.name, UInt32(RENAME_SWAP)) == 0
         if !back || (try? Self.read(dir.fd, temp)) != data {
             // Somebody's text is in `temp`: never deleted.
             done = true
-            Self.keep(dir.fd, temp, as: dir.name)
+            if let name = Self.keep(dir.fd, temp, as: dir.name) { kept(Self.sibling(path, name)) }
         }
         throw Self.kind(dir.fd, dir.name) == S_IFLNK ? .linked : .changed
     }
@@ -147,10 +158,83 @@ struct BookFiles: Sendable {
         throw kind(b, to) == S_IFLNK ? .linked : .changed
     }
 
-    /// A text that lost its place gets a free name beside it.
-    private static func keep(_ dir: Int32, _ temp: String, as name: String) {
+    /// A text that lost its place gets a free name beside it, and this is it;
+    /// nil: it is where it was.
+    private static func keep(_ dir: Int32, _ temp: String, as name: String) -> String? {
         let s = name as NSString, ext = s.pathExtension
-        for n in 2..<100 where (try? rename(dir, temp, dir, "\(s.deletingPathExtension) (\(n))" + (ext.isEmpty ? "" : "." + ext))) != nil { return }
+        for n in 2..<100 {
+            let free = "\(s.deletingPathExtension) (\(n))" + (ext.isEmpty ? "" : "." + ext)
+            if (try? rename(dir, temp, dir, free)) != nil { return free }
+        }
+        return nil
+    }
+
+    private static func sibling(_ path: String, _ name: String) -> String {
+        path.lastIndex(of: "/").map { String(path[...$0]) + name } ?? name
+    }
+
+    // MARK: Temporary names
+
+    /// Those in use now: any other is from an app that stopped halfway.
+    private static let temps = Mutex<Set<String>>([])
+
+    /// `.lumi-<name>.<8 hex>.tmp`, so that what is left behind says whose it
+    /// is. A name that does not fit is left out.
+    private static func takeTemp(_ name: String) -> String {
+        let mark = String(UUID().uuidString.prefix(8)).lowercased()
+        let temp = ".lumi-" + (name.utf8.count > 200 ? "" : name + ".") + mark + ".tmp"
+        temps.withLock { _ = $0.insert(temp) }
+        return temp
+    }
+
+    private static func dropTemp(_ temp: String) { temps.withLock { _ = $0.remove(temp) } }
+
+    /// The name a temporary one was made for; nil: it is none, or in use.
+    static func place(ofTemp temp: String) -> String? {
+        guard temp.hasPrefix(".lumi-"), temp.hasSuffix(".tmp"), !temps.withLock({ $0.contains(temp) }) else { return nil }
+        let inner = temp.dropFirst(6).dropLast(4)
+        guard inner.count > 9, inner.dropLast(8).last == ".", inner.suffix(8).allSatisfy(\.isHexDigit) else { return nil }
+        let name = String(inner.dropLast(9))
+        return name.hasPrefix(".") ? nil : name
+    }
+
+    /// A text that a write or a delete left under its temporary name, and
+    /// the place it was for.
+    struct Leftover: Equatable { var temp: String, place: String }
+
+    func leftovers() -> [Leftover] {
+        var out: [Leftover] = []
+        func go(_ dir: URL, _ prefix: String) {
+            guard let items = try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey]) else { return }
+            for u in items {
+                let name = u.lastPathComponent
+                let v = try? u.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey])
+                if v?.isSymbolicLink == true { continue }
+                if v?.isDirectory == true {
+                    if !name.hasPrefix(".") { go(u, prefix + name + "/") }
+                } else if let place = Self.place(ofTemp: name) {
+                    out.append(Leftover(temp: prefix + name, place: prefix + place))
+                }
+            }
+        }
+        go(root, "")
+        return out.sorted { $0.temp < $1.temp }
+    }
+
+    /// Only for one whose text is somewhere else too.
+    func discard(_ l: Leftover) {
+        guard let dir = try? folder(of: l.temp, hidden: true) else { return }
+        defer { close(dir.fd) }
+        unlinkat(dir.fd, dir.name, 0)
+    }
+
+    /// Back in its place, or beside it when that is taken: the path it got.
+    func restore(_ l: Leftover) -> String? {
+        guard let dir = try? folder(of: l.temp, hidden: true) else { return nil }
+        defer { close(dir.fd) }
+        let name = (l.place as NSString).lastPathComponent
+        if (try? Self.rename(dir.fd, dir.name, dir.fd, name)) != nil { return l.place }
+        return Self.keep(dir.fd, dir.name, as: name).map { Self.sibling(l.place, $0) }
     }
 
     /// The new file gets the old one's permissions and marks (Finder tags).
@@ -179,14 +263,19 @@ struct BookFiles: Sendable {
     }
 
     /// Deletes the file that says `data`. It loses its name first: a save
-    /// made at that moment is seen, and gets the name back.
-    func remove(_ path: String, saying data: Data) throws(Problem) {
+    /// made at that moment is seen, and gets the name back, or the one that
+    /// `kept` is told.
+    func remove(_ path: String, saying data: Data, kept: (String) -> Void = { _ in }) throws(Problem) {
         let dir = try folder(of: path)
         defer { close(dir.fd) }
         guard try Self.read(dir.fd, dir.name) == data else { throw .changed }
-        let temp = ".lumi-\(UUID().uuidString).tmp"
+        let temp = Self.takeTemp(dir.name)
+        defer { Self.dropTemp(temp) }
         guard renameat(dir.fd, dir.name, dir.fd, temp) == 0 else { throw .failed }
-        func back() { if (try? Self.rename(dir.fd, temp, dir.fd, dir.name)) == nil { Self.keep(dir.fd, temp, as: dir.name) } }
+        func back() {
+            if (try? Self.rename(dir.fd, temp, dir.fd, dir.name)) != nil { return }
+            if let name = Self.keep(dir.fd, temp, as: dir.name) { kept(Self.sibling(path, name)) }
+        }
         guard (try? Self.read(dir.fd, temp)) == data else { back(); throw .changed }
         guard unlinkat(dir.fd, temp, 0) == 0 else { back(); throw .failed }
     }

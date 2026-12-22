@@ -54,6 +54,7 @@ extension AppState {
     /// Recompute `sync.pendingReplicas` from disk plus the open session.
     func refreshPendingReplicas() {
         guard let replicas else { return }
+        tellUnsentRemoved(replicas.takeUnsentRemoved())
         var byBook: [String: Set<String>] = [:]
         for s in replicas.pending() {
             guard let book = books.book(vaultID: s.key.vaultID.uuidString.lowercased()),
@@ -69,6 +70,11 @@ extension AppState {
         }
         let counts = byBook.mapValues(\.count).filter { $0.value > 0 }
         if counts != sync.pendingReplicas { sync.pendingReplicas = counts }
+    }
+
+    /// Said once, with no title: the person may not see the note any more.
+    private func tellUnsentRemoved(_ n: Int) {
+        if n > 0 { (AppWindows.shared.front ?? self).showToast(L("sync.access.unsent_removed", n), tone: .warning) }
     }
 
     /// Pending notes of the open book (status line).
@@ -132,6 +138,9 @@ extension AppState {
         let left = unsent.leave(account: account, vault: vaultID, reason: reason, offerExport: offerExport, drafts: .shared, into: store)
         dropped += left.dropped
         remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason, offerExport: offerExport)
+        // Out of sight, so never offered (§8.8).
+        let unseen = store.takeUnsentRemoved()
+        if offerExport { tellUnsentRemoved(unseen) } else { dropped += unseen }
         let unread = offerExport ? store.unread(account: account, vaultID: vaultID) : []
         let kept = held.kept + left.kept + (offerExport ? store.pending(account: account, vaultID: vaultID).count - unread.count { $0.isPending } : 0)
         // LGPD: cached attachment bytes and temp media copies go too.

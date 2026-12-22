@@ -618,6 +618,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// copy, offer nothing for export, never reconnect. Idempotent.
     public func loseAccess() {
         guard !destroyed, termination != .accessLost else { return }
+        // Edits typed a moment ago may be in memory only.
+        if hasPendingLocalChanges, let replica { replica.store.noteUnsentRemoved(replica.key) }
         replica?.discard(andAside: true)
         forgetDoc()
     }

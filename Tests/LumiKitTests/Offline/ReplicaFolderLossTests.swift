@@ -129,6 +129,7 @@ extension YrsSerial {
             #expect(s.phase == .closed)
             #expect(reported == nil)
             #expect(!store.exists(key))
+            #expect(store.takeUnsentRemoved() == 1)
             #expect(store.recovered().isEmpty)
             #expect(changes.last == .resync(""))
             connector.offline = false
@@ -326,6 +327,7 @@ extension YrsSerial {
                 (next.gone, next.accessChanges) = (["salarios"], [.init(id: "salarios", seq: 0, reason: "hidden")])
                 #expect(store.applyAccessChanges(next, account: accountA, vaultID: lossVault) == ["salarios"])
                 #expect(!replicas.giveBack(key) && replicas.recovered().isEmpty)
+                #expect(replicas.takeUnsentRemoved() == 1 && replicas.takeUnsentRemoved() == 0, "told once; the clean one had nothing unsent")
                 #expect(try FileManager.default.subpathsOfDirectory(atPath: replicas.root.path).filter { $0.contains("withheld") }.isEmpty)
             }
         }
@@ -375,7 +377,58 @@ extension YrsSerial {
             replicas.withhold(account: accountA, vaultID: lossVault, noteIDs: ["salarios"])
             let texts = replicas.purge(account: accountA, reason: .accountRemoved, materialize: ReplicaText.materialize).map(\.text)
             #expect(!texts.contains { $0.contains("de novo") })
+            #expect(replicas.takeUnsentRemoved() == 1)
             #expect(try FileManager.default.subpathsOfDirectory(atPath: replicas.root.path).filter { $0.contains("withheld") }.isEmpty)
+        }
+
+        @Test("M1: withheld and nobody remembers it is owed: counted, and back when the server lists the note, with no word from the engine")
+        func withheldFromDisk() async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            let room = FakeRoom(text: "segredo")
+            try await primePending(replicas, room)
+            replicas.withhold(account: accountA, vaultID: lossVault, noteIDs: ["salarios"])
+            #expect(replicas.pending().isEmpty && replicas.withheldKeys() == [key])
+            #expect(replicas.withheldCount(account: accountA, vaultID: lossVault) == 1 && replicas.withheldCount(account: accountA) == 1)
+            #expect(replicas.withheldCount(account: accountB) == 0 && replicas.withheldCount(account: accountA, vaultID: UUID()) == 0)
+            let store = makeStore(FakeConnector(room: room), replicas)
+            store.applyAccessChanges(CatchUpOutcome(upserts: [note("outra")], newCursor: 31), account: accountA, vaultID: lossVault)
+            #expect(replicas.load(key) == nil)
+            store.applyAccessChanges(CatchUpOutcome(upserts: [note("salarios")], newCursor: 32), account: accountA, vaultID: lossVault)
+            #expect(replicas.load(key)?.meta.dirty == true && store.stillWithheld.isEmpty)
+            #expect(replicas.withheldKeys().isEmpty && replicas.withheldCount(account: accountA) == 0)
+        }
+
+        @Test("L3, M1: the disk refuses: the note stays open, or withheld, and the store says so; it is done when asked again")
+        func diskRefuses() async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            let connector = FakeConnector(room: FakeRoom(text: "segredo"))
+            let store = makeStore(connector, replicas)
+            store.openLiveSession(vaultID: lossVault, noteID: "salarios", user: nil)
+            let open = try #require(store.openSession)
+            #expect(await eventually { open.phase == .live })
+            connector.offline = true
+            open.applyLocal(Replica.ins(0, "meu "))
+            let dir = replicas.vaultDir(accountA, lossVault).path
+            func lock(_ on: Bool) throws { try FileManager.default.setAttributes([.posixPermissions: on ? 0o500 : 0o700], ofItemAtPath: dir) }
+            defer { try? lock(false) }
+            var closing = CatchUpOutcome(newCursor: 30)
+            closing.closing = ["salarios"]
+            try lock(true)
+            store.applyAccessChanges(closing, account: accountA, vaultID: lossVault)
+            // Written or not, an unsent text is never gone from both places.
+            #expect(store.stillOpen == ["salarios"] && (open.text == "meu segredo" || open.termination == .accessLost))
+            try lock(false)
+            store.applyAccessChanges(closing, account: accountA, vaultID: lossVault)
+            #expect(store.stillOpen.isEmpty && open.termination == .accessLost && replicas.withheldKeys() == [key])
+            try lock(true)
+            store.applyAccessChanges(CatchUpOutcome(upserts: [note("salarios")], newCursor: 31), account: accountA, vaultID: lossVault)
+            #expect(store.stillWithheld == ["salarios"])
+            try lock(false)
+            store.applyAccessChanges(CatchUpOutcome(upserts: [note("salarios")], newCursor: 32), account: accountA, vaultID: lossVault)
+            #expect(store.stillWithheld.isEmpty && replicas.withheldKeys().isEmpty)
+            store.closeOpenNote()
         }
 
         @Test("vault.revoked: access lost drops pending replicas with no export; deleted or no reason offers it",

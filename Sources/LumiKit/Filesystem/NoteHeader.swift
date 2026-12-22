@@ -167,6 +167,15 @@ public struct NoteHeader: Sendable, Equatable {
     /// By key; of two, the last.
     var keyed: [String: Entry] { Dictionary(entries.map { ($0.key, $0) }) { $1 } }
 
+    /// Whether the person wrote a comment in it: no server has those.
+    var isCommented: Bool {
+        guard isClosed else { return false }
+        let l = lines, all = entries(l), ours = l.dropFirst().dropLast()
+        // A text over many lines may have any of these in it.
+        let texts = all.filter { YAMLLine.isBlock($0.value) }.map(\.range)
+        return ours.indices.contains { i in !texts.contains { $0.contains(i) } && YAMLLine.hasComment(l[i].text) }
+    }
+
     /// Whether two values are written the same way, or read the same.
     static func same(_ x: Entry, _ y: Entry) -> Bool {
         // How far in all of it is means nothing; how far in a line is, does.
@@ -260,6 +269,15 @@ enum YAMLLine {
         }
         guard i < b.count, i > 0 else { return nil }
         return (str(b[..<i]), str(b[(i + 1)...]))
+    }
+
+    /// A line that is a comment, or has one after its value.
+    static func hasComment(_ s: String) -> Bool {
+        let t = trim(s)
+        if t.hasPrefix("#") { return true }
+        if t.hasPrefix("- ") { return hasComment(String(t.dropFirst(2))) }
+        let v = key(t)?.value ?? t
+        return plain(v) != v
     }
 
     /// The comment beside a value, with the blanks before it.

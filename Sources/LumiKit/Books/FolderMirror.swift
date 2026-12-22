@@ -229,6 +229,24 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
 
 // MARK: - Mirror
 
+/// A file in a book's folder whose note left, and why it is not synced. For
+/// this device's screen: never logged, never sent.
+public struct FolderLeft: Sendable, Hashable, Identifiable {
+    public var path: String
+    public var noteID: String
+    public var reason: FolderMirrorCache.Left.Reason
+
+    public init(path: String, noteID: String, reason: FolderMirrorCache.Left.Reason) {
+        (self.path, self.noteID, self.reason) = (path, noteID, reason)
+    }
+
+    public var id: String { path }
+
+    /// Whether the person may send it as a new note. One that was hidden, or
+    /// that has another id now, never.
+    public var maySend: Bool { reason == .deleted || reason == .unknown }
+}
+
 /// One pass summary.
 public struct FolderMirrorStats: Sendable, Equatable {
     public var written = 0
@@ -245,14 +263,19 @@ public struct FolderMirrorStats: Sendable, Equatable {
     public var refused: [String] = []
     /// New local files the server would not take (kept in `held`).
     public var held: [String] = []
-    /// Files of notes this account can no longer see, or that nobody can say
-    /// anything about: they stay, and are not synced.
-    public var unsynced: [String] = []
-    /// Files of notes deleted on the server that are here still, or again, by
-    /// path → the note's id: sent only when the person says so.
-    public var asking: [String: String] = [:]
+    /// Files here of notes that left.
+    public var left: [FolderLeft] = []
 
     public init() {}
+
+    /// Of notes this account can no longer see, or that nobody can say
+    /// anything about: they stay, and are not synced.
+    public var unsynced: [String] { left.filter { $0.reason != .deleted }.map(\.path) }
+    /// Of notes deleted on the server, by path → the note's id: sent only
+    /// when the person says so.
+    public var asking: [String: String] {
+        Dictionary(left.filter { $0.reason == .deleted }.map { ($0.path, $0.noteID) }, uniquingKeysWith: { a, _ in a })
+    }
 
     public var changedFolder: Bool { written + deleted + moved > 0 }
 }
@@ -279,7 +302,7 @@ public final class FolderMirror {
     public static let pageSize = 500
 
     public let root: URL
-    private let files: BookFiles
+    var files: BookFiles
     public let api: any FolderMirrorAPI
     public private(set) var cache: FolderMirrorCache
     /// Send new local files (false for read-only access).
@@ -291,6 +314,14 @@ public final class FolderMirror {
 
     /// note id → book-relative path.
     private var index: [String: String]?
+    /// Records that `buildIndex` let go in this pass, because the file at the
+    /// place says another id now: when the note leaves, its text is still
+    /// known by them.
+    private var replaced: [String: FolderMirrorCache.Entry] = [:]
+    /// What an earlier pass left under temporary names, and what lost its
+    /// place in this one.
+    private var leftovers: [BookFiles.Leftover] = []
+    private var kept: [String] = []
 
     public init(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache, sendNew: Bool = true, relist: Bool = false) {
         self.root = root.standardizedFileURL
@@ -316,11 +347,55 @@ public final class FolderMirror {
 
     public func run() async throws(FolderMirrorError) -> FolderMirrorStats {
         var st = FolderMirrorStats()
+        var done = false
+        // The next pass builds its index again: it needs them too.
+        defer { if !done { for (id, e) in replaced where cache.notes[id] == nil && cache.left?[id] == nil { cache.notes[id] = e } } }
         settleOldRecords()
+        dropLeftovers()
         try await catchUp(&st)
+        placeLeftovers()
+        st.held += kept
         if sendNew { try await sendNewFiles(&st) } else { reportLeft(&st) }
         cache.lastSyncedAt = Date()
+        done = true
         return st
+    }
+
+    // MARK: Texts under a temporary name
+
+    /// Before anything changes the records: what the server has goes.
+    private func dropLeftovers() {
+        leftovers = files.leftovers().filter { l in
+            guard let data = try? files.read(l.temp, hidden: true) else { return false }
+            guard let text = String(data: data, encoding: .utf8) else { return true }
+            let hash = Self.bodyHash(Self.body(of: text, rel: l.place)), head = Self.headHash(text, rel: l.place)
+            guard cache.notes.values.contains(where: { $0.path == l.place && $0.hash == hash && $0.head == head }) else { return true }
+            files.discard(l)
+            return false
+        }
+    }
+
+    /// The rest, with the folder as the server has it: the start of what is
+    /// in the file goes, any other text may be the person's.
+    private func placeLeftovers() {
+        for l in leftovers {
+            guard let data = try? files.read(l.temp, hidden: true) else { continue }
+            if let now = try? files.read(l.place), now.starts(with: data) {
+                files.discard(l)
+            } else if let path = files.restore(l) {
+                keep(path)
+            }
+        }
+        leftovers = []
+    }
+
+    /// A text that got another name: told, and not sent as it is.
+    private func keep(_ path: String) {
+        kept.append(path)
+        guard let data = read(path) else { return }
+        var held = cache.held ?? [:]
+        held[path] = Self.sha256Hex(data)
+        cache.held = held
     }
 
     /// Records from before headers were kept, once and before anything else:
@@ -512,7 +587,7 @@ public final class FolderMirror {
         do throws(BookFiles.Problem) {
             let data = try files.read(rel)
             guard let text = String(data: data, encoding: .utf8), isClean(id, text: text, rel: rel) else { throw .changed }
-            try files.remove(rel, saying: data)
+            try files.remove(rel, saying: data, kept: { keep($0) })
             st.deleted += 1
             index?[id] = nil
             forget()
@@ -536,15 +611,20 @@ public final class FolderMirror {
 
     /// Keeps what is needed not to send the note back.
     private func mark(_ id: String, _ reason: FolderMirrorCache.Left.Reason) {
-        let e = cache.notes[id], path = index?[id] ?? e?.path
+        // Its file has another id now, and maybe another text: only the text
+        // that was the note's is known to be.
+        let isHere = index?[id] != nil || cache.notes[id] != nil
+        let e = cache.notes[id] ?? replaced[id], path = index?[id] ?? e?.path
         var l = cache.left?[id] ?? .init(path: "", reason: reason, since: Date())
         // "Deleted" is what may be sent when asked: it never replaces more.
         if reason != .deleted || l.reason == .unknown { l.reason = reason }
         if let path { l.path = path }
         if let e { (l.hash, l.head) = (e.hash, e.head) }
         l.add(e?.hash)
-        if let path, let text = read(path).flatMap({ String(data: $0, encoding: .utf8) }) { l.add(Self.bodyHash(Self.body(of: text, rel: path))) }
-        cache.left = (cache.left ?? [:]).merging([id: l]) { $1 }
+        if isHere, let path, let text = read(path).flatMap({ String(data: $0, encoding: .utf8) }) { l.add(Self.bodyHash(Self.body(of: text, rel: path))) }
+        var all = cache.left ?? [:]
+        all[id] = l
+        cache.left = all
         cache.stuck?[id] = nil
         cache.unsure?.remove(id)
         cache.refusals?[id] = nil
@@ -604,9 +684,14 @@ public final class FolderMirror {
 
         init(_ left: [String: FolderMirrorCache.Left]) {
             self.left = left
-            func first(_ a: String, _ b: String) -> String { left[b]?.reason == .deleted ? a : b }
-            byPath = Dictionary(left.compactMap { $1.path.isEmpty ? nil : (Self.fold($1.path), $0) }, uniquingKeysWith: first)
-            byText = Dictionary(left.flatMap { id, l in l.texts.map { ($0, id) } }, uniquingKeysWith: first)
+            var paths: [String: String] = [:], texts: [String: String] = [:]
+            // Of two, the one that is not just deleted: it may never be sent.
+            for (id, l) in left {
+                let place = Leavers.fold(l.path), yields = l.reason == .deleted
+                if !l.path.isEmpty, paths[place] == nil || !yields { paths[place] = id }
+                for t in l.texts where texts[t] == nil || !yields { texts[t] = id }
+            }
+            (byPath, byText) = (paths, texts)
         }
 
         /// The note that left whose file this is, by its id, or by its place
@@ -621,13 +706,14 @@ public final class FolderMirror {
     }
 
     private func report(_ path: String, _ id: String, _ st: inout FolderMirrorStats) {
-        if cache.left?[id]?.reason == .deleted { st.asking[path] = id } else { st.unsynced.append(path) }
+        guard let reason = cache.left?[id]?.reason else { return }
+        st.left.append(FolderLeft(path: path, noteID: id, reason: reason))
     }
 
     /// With nothing to send, only the files that are where they were.
     private func reportLeft(_ st: inout FolderMirrorStats) {
         let known = Set(cache.notes.values.map(\.path))
-        for (id, l) in cache.left ?? [:] where !l.path.isEmpty && !known.contains(l.path) && (try? files.exists(l.path)) == true { report(l.path, id, &st) }
+        for (id, l) in cache.left ?? [:] where !l.path.isEmpty && !known.contains(l.path) && (try? files.exists(l.path)) == true && !isAnother(l.path, than: id, head: nil) { report(l.path, id, &st) }
     }
 
     // MARK: New local files (§3.3)
@@ -775,7 +861,8 @@ public final class FolderMirror {
         (mine["updated_at"], theirs["updated_at"]) = (nil, nil)
         if let e = mine["id"], FrontmatterParser.unquote(YAMLLine.plain(e.value)) == c.id { mine["id"] = nil }
         if case .string(c.id)? = theirs["id"] { theirs["id"] = nil }
-        guard mine.count == theirs.count, header.isValid || !header.isClosed else { return false }
+        // A comment is the person's, and no server has it.
+        guard mine.count == theirs.count, header.isValid || !header.isClosed, !header.isCommented else { return false }
         return mine.allSatisfy { k, e in
             guard let v = theirs[k] else { return false }
             if let read = HeaderValue(e) { return read.same(as: v) }
@@ -845,10 +932,10 @@ public final class FolderMirror {
     private func buildIndex() {
         guard index == nil else { return }
         var idx: [String: String] = [:]
-        var claimed = Set<String>(), replaced = Set<String>()
+        var claimed = Set<String>(), gone = Set<String>()
         // Behind a link: still the note's place, where nothing is done.
         for (id, e) in cache.notes where (try? files.exists(e.path)) != false {
-            if isAnother(e.path, than: id, head: e.head) { replaced.insert(id); continue }
+            if isAnother(e.path, than: id, head: e.head) { gone.insert(id); continue }
             idx[id] = e.path
             claimed.insert(e.path)
         }
@@ -863,7 +950,9 @@ public final class FolderMirror {
             if idx[id] == nil { idx[id] = rel }
         }
         // Its own file is elsewhere now, or nowhere.
-        for id in replaced { if let rel = idx[id] { cache.notes[id]?.path = rel } else { cache.notes[id] = nil } }
+        for id in gone {
+            if let rel = idx[id] { cache.notes[id]?.path = rel } else { replaced[id] = cache.notes.removeValue(forKey: id) }
+        }
         index = idx
     }
 
@@ -913,7 +1002,7 @@ public final class FolderMirror {
     /// False: somebody else wrote there meanwhile, and their text stays.
     private func write(_ text: String, to rel: String, over old: Data?) throws(FolderMirrorError) -> Bool {
         do {
-            try files.write(Data(text.utf8), to: rel, over: old)
+            try files.write(Data(text.utf8), to: rel, over: old, kept: { keep($0) })
             return true
         } catch .changed {
             return false

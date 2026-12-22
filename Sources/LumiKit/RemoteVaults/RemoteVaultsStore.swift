@@ -270,7 +270,21 @@ public final class RemoteVaultsStore {
     private func everyNote(_ vaultID: UUID) async throws(LumiAPIError) -> [RemoteNote] {
         let rows = knownRows(vaultID)
         let r = try await CatchUp.everyNote(client: client, vaultID: vaultID, pageSize: notesPageSize, known: Set(rows.map(\.id)))
+        giveBackListed(r.notes, vaultID)
         return r.notes + rows.filter { r.unsure.contains($0.id) }
+    }
+
+    /// The server lists these: what was withheld for any of them is theirs
+    /// again, whether or not somebody was still waiting for the answer.
+    private func giveBackListed(_ listed: [RemoteNote], _ vaultID: UUID) {
+        guard let store = replicaStore, let account = replicaAccount else { return }
+        let waiting = waitingNotes?(vaultID) ?? []
+        let ids = store.withheld(account: account, vaultID: vaultID, among: listed.map(\.id)).subtracting(waiting)
+        let returned = ids.filter { store.giveBack(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) }
+        guard !returned.isEmpty else { return }
+        reloadRecovered()
+        replicasMoved([.moved], account)
+        reopen(returned, vaultID)
     }
 
     /// Merge a feed catch-up into the visible note list (only when that
@@ -294,6 +308,13 @@ public final class RemoteVaultsStore {
         saveListingCache()
     }
 
+    /// Of the last `applyAccessChanges`: notes that had to close and are open
+    /// still, or were not moved out of sight: the disk refused.
+    @ObservationIgnored public private(set) var stillOpen: Set<String> = []
+    /// ...and notes that are back, with something withheld that could not be
+    /// moved to its place.
+    @ObservationIgnored public private(set) var stillWithheld: Set<String> = []
+
     /// Access-loss half of a catch-up (SPEC-ENTERPRISE §8.8, T24), for the
     /// account that owns the book. A `hidden` tombstone, or a note absent
     /// from the full list after a folder change, loses its live sessions
@@ -303,8 +324,17 @@ public final class RemoteVaultsStore {
     /// new id. Call before `applyCatchUp`. Returns the note ids dropped.
     @discardableResult
     public func applyAccessChanges(_ outcome: CatchUpOutcome?, account: AccountKey?, vaultID: UUID) -> Set<String> {
+        (stillOpen, stillWithheld) = ([], [])
         guard let outcome else { return [] }
         let account = account ?? replicaAccount
+        let unseen = outcome.waiting.union(outcome.closing)
+        // What the disk has counts, not only what somebody remembers to be
+        // owed: a note the server lists gets back what is withheld for it.
+        var back = outcome.back
+        if let store = replicaStore, let account {
+            back.formUnion(store.withheld(account: account, vaultID: vaultID, among: (outcome.fullList ?? outcome.upserts).map(\.id)))
+            back.subtract(unseen)
+        }
         var lost = Set<String>(), went: [ReplicaStore.Move] = []
         var visible: Set<String>?
         if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)).union(outcome.unsure).union(outcome.waiting) }
@@ -333,7 +363,9 @@ public final class RemoteVaultsStore {
             var sessions = sessionPool.keys.compactMap { sessionPool.peek($0) }
             if let open = openSession { sessions.append(open) }
             if let flushing = flushSession { sessions.append(flushing) }
-            for s in sessions where s.vaultID == vaultID && outcome.closing.contains(s.noteID) && !lost.contains(s.noteID) { s.withdraw() }
+            for s in sessions where s.vaultID == vaultID && outcome.closing.contains(s.noteID) && !lost.contains(s.noteID) {
+                if !s.withdraw() { stillOpen.insert(s.noteID) }
+            }
             for s in sessions where s.vaultID == vaultID {
                 if lost.contains(s.noteID) || (visible.map { !$0.contains(s.noteID) } ?? false) {
                     lost.insert(s.noteID)
@@ -350,25 +382,28 @@ public final class RemoteVaultsStore {
             // Not there, and no rule about it: only a cache of the server's
             // goes. Unsent edits ask why on their own (`noteGone`).
             let clean = store.summaries().filter { $0.key.account == account && $0.key.vaultID == vaultID && !$0.meta.dirty && outcome.gone.contains($0.key.noteID) }
-            for s in clean where pooledSession(vaultID: vaultID, noteID: s.key.noteID) == nil && openSession?.noteID != s.key.noteID { store.delete(s.key) }
-            store.withhold(account: account, vaultID: vaultID, noteIDs: outcome.waiting.union(outcome.closing).subtracting(lost))
-            let returned = outcome.back.filter { store.giveBack(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) }
+            for s in clean where !store.isHeld(s.key) && pooledSession(vaultID: vaultID, noteID: s.key.noteID) == nil && openSession?.noteID != s.key.noteID { store.delete(s.key) }
+            store.withhold(account: account, vaultID: vaultID, noteIDs: unseen.subtracting(lost))
+            // Closed, but its files are where every list finds them.
+            stillOpen.formUnion(outcome.closing.subtracting(lost).filter { store.exists(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) })
+            let returned = back.subtracting(lost).filter { store.giveBack(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) }
+            stillWithheld = store.withheld(account: account, vaultID: vaultID, among: back.subtracting(lost))
             if !(outcome.waiting.isEmpty && outcome.closing.isEmpty && returned.isEmpty) { reloadRecovered() }
             replicasMoved(went, account)
             if !returned.isEmpty { replicasMoved([.moved], account) }
         }
-        reopen(outcome.back, vaultID)
-        let unseen = lost.union(outcome.waiting).union(outcome.closing)
-        guard !unseen.isEmpty else { return lost }
-        for id in unseen { frontmatters[id] = nil }
+        reopen(back.subtracting(stillWithheld), vaultID)
+        let left = lost.union(unseen)
+        guard !left.isEmpty else { return lost }
+        for id in left { frontmatters[id] = nil }
         if selectedVaultID == vaultID {
             // An open one stays on screen until its time is over.
             if let open = openNoteSnapshot, lost.contains(open.id) || outcome.closing.contains(open.id) { openNoteSnapshot = nil }
-            notes.removeAll { unseen.contains($0.id) }
+            notes.removeAll { left.contains($0.id) }
             saveListingCache()
         } else if let store = replicaStore, let account, var listing = store.loadListing(account: account, vaultID: vaultID),
-                  listing.notes.contains(where: { unseen.contains($0.id) }) {
-            listing.notes.removeAll { unseen.contains($0.id) }
+                  listing.notes.contains(where: { left.contains($0.id) }) {
+            listing.notes.removeAll { left.contains($0.id) }
             store.saveListing(listing, account: account, vaultID: vaultID)
         }
         return lost

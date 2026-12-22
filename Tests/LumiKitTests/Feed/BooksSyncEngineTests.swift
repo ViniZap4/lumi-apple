@@ -218,4 +218,85 @@ struct BooksSyncEngineTests {
         engine.forgetBook(book.id)
         #expect(engine.owed.isEmpty)
     }
+
+    private func counted() async throws -> (BooksSyncEngine, AccountKey, String, Book) {
+        let (engine, key, host) = try setup(feed: [])
+        await engine.syncAccounts()
+        await engine.stopAll()
+        engine.retryDelay = { _ in 3600 }
+        return (engine, key, host, try #require(engine.registry.book(vaultID: vid)))
+    }
+
+    @Test("M1: texts on disk that nobody remembers to ask about are asked about, for their own account only")
+    func withheldOnDisk() async throws {
+        let (engine, key, host, book) = try await counted()
+        let vault = try #require(UUID(uuidString: vid))
+        var outcomes: [CatchUpOutcome] = []
+        engine.onNotesChanged = { _, o in if let o { outcomes.append(o) } }
+        engine.hideWaiting(withheld: [ReplicaKey(account: AccountKey(serverURL: key.serverURL, username: "bia"), vaultID: vault, noteID: "dela")])
+        #expect(engine.owed.isEmpty && outcomes.isEmpty)
+        engine.hideWaiting(withheld: [ReplicaKey(account: key, vaultID: vault, noteID: "minha")])
+        #expect(engine.waitingNotes(book.id) == ["minha"] && outcomes.last?.waiting == ["minha"])
+        serve(host) { _ in 200 }
+        await engine.settle(book.id)
+        #expect(outcomes.last?.back == ["minha"] && engine.owed.isEmpty)
+        // Its file did not move: asked about again, and in sight meanwhile.
+        engine.notDone(book.id, open: [], withheld: ["minha"])
+        #expect(engine.owed[book.id]?.notes == ["minha": false] && engine.waitingNotes(book.id).isEmpty)
+        await engine.settle(book.id)
+        #expect(outcomes.last?.back == ["minha"] && engine.owed.isEmpty)
+    }
+
+    @Test("L3: a note that could not be closed is closed on the next round")
+    func closedAgain() async throws {
+        let (engine, _, host, book) = try await counted()
+        engine.knownNotes = { _ in ["mudo"] }
+        var closing: [Set<String>] = []
+        engine.onNotesChanged = { id, o in
+            guard let o, !o.closing.isEmpty else { return }
+            closing.append(o.closing)
+            if closing.count == 1 { engine.notDone(id, open: o.closing, withheld: []) }
+        }
+        serve(host) { _ in 500 }
+        await engine.resyncAfterFolderChange(book.id)
+        await engine.settle(book.id)
+        await engine.settle(book.id)
+        #expect(closing == [["mudo"], ["mudo"]])
+    }
+
+    @Test("M1: a list that leaves the book out does not forget what it owes; nothing is asked until it is back")
+    func revokedOwes() async throws {
+        let (engine, _, host, book) = try await counted()
+        engine.knownNotes = { _ in ["mudo"] }
+        serve(host) { _ in 500 }
+        await engine.resyncAfterFolderChange(book.id)
+        HostRoutedURLProtocol.route(host: host) { _ in (200, Data(#"{"vaults":[]}"#.utf8)) }
+        await engine.refreshListings()
+        #expect(engine.revoked == [book.id] && engine.owed[book.id]?.notes == ["mudo": true])
+        serve(host) { _ in 404 }
+        await engine.settle(book.id)
+        #expect(engine.owed[book.id]?.notes == ["mudo": true], "a 404 of a book that is out of reach says nothing about the note")
+    }
+
+    @Test("M6: the account leaves while the server answers: the answer changes nothing", arguments: ["/notes", "/changes"])
+    func leftMeanwhile(route: String) async throws {
+        let (engine, key, host, book) = try await counted()
+        var outcomes = 0
+        engine.onNotesChanged = { _, _ in outcomes += 1 }
+        let cursor = engine.cursor(book.id), vid = self.vid
+        HostRoutedURLProtocol.route(host: host) { req in
+            let path = req.url?.path ?? ""
+            guard path.hasSuffix(route) else { return (200, Data(#"{"id":"\#(vid)","slug":"w","name":"W","created_by":"\#(vid)","head":9}"#.utf8)) }
+            let done = DispatchSemaphore(value: 0)
+            Task { @MainActor in
+                engine.accounts.markNeedsSignIn(key, reason: "x")
+                done.signal()
+            }
+            done.wait()
+            return (200, Data(#"{"notes":[],"deleted":[],"head":9,"more":false,"limit":200,"offset":0}"#.utf8))
+        }
+        if route == "/notes" { await engine.resyncAfterFolderChange(book.id) } else { await engine.runCatchUp(book.id) }
+        #expect(outcomes == 0 && engine.cursor(book.id) == cursor)
+        #expect(engine.catchUp[book.id]?.phase != .running)
+    }
 }

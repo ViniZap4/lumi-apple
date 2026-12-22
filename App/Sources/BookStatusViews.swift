@@ -101,6 +101,60 @@ struct SyncStatusIndicator: View {
     }
 }
 
+/// Files in the book's folder whose note left, by reason, with their paths:
+/// on this screen only. What may go up again has its button.
+struct FolderLeftList: View {
+    let bookID: String
+    let files: [FolderLeft]
+    @Environment(AppState.self) private var appState
+    @Environment(\.theme) private var theme
+
+    private static let order: [FolderMirrorCache.Left.Reason] = [.deleted, .unknown, .hidden, .rekeyed]
+
+    var body: some View {
+        ForEach(Self.order, id: \.self) { reason in
+            let some = files.filter { $0.reason == reason }
+            if !some.isEmpty { section(reason, some) }
+        }
+    }
+
+    @ViewBuilder
+    private func section(_ reason: FolderMirrorCache.Left.Reason, _ some: [FolderLeft]) -> some View {
+        Divider()
+        Text(Self.text(reason, some.count))
+            .font(.system(.caption, design: .monospaced)).foregroundStyle(theme.text)
+            .fixedSize(horizontal: false, vertical: true)
+        ScrollView {
+            LazyVStack(alignment: .leading, spacing: 2) {
+                ForEach(some) { file in
+                    Text(file.path)
+                        .font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.textDim)
+                        .lineLimit(1).truncationMode(.middle)
+                        .help(file.path)
+                        .accessibilityLabel(Text(file.path))
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .frame(height: min(120, CGFloat(some.count) * 16))
+        if some.contains(where: \.maySend) {
+            Button(L("sync.mirror.send")) { appState.sendLeft(bookID, reason) }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .font(.system(.caption, design: .monospaced))
+        }
+    }
+
+    private static func text(_ reason: FolderMirrorCache.Left.Reason, _ n: Int) -> String {
+        switch reason {
+        case .deleted: L("sync.mirror.ask", n)
+        case .unknown: L("sync.mirror.unknown", n)
+        case .hidden: L("sync.mirror.hidden", n)
+        case .rekeyed: L("sync.mirror.rekeyed", n)
+        }
+    }
+}
+
 /// Details popover: server, account, role, state, last sync, cursor/head,
 /// alternates, last 5 errors, actions.
 struct BookDetailsPanel: View {
@@ -148,14 +202,15 @@ struct BookDetailsPanel: View {
                 }
             }
 
-            if let files = appState.sync.folderAsks[book.id], !files.isEmpty {
+            if let until = appState.sync.folderPauses[book.id] {
                 Divider()
-                Text(L("sync.mirror.ask", files.count)).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.text)
+                Text(L("sync.mirror.paused", until.formatted(date: .omitted, time: .shortened)))
+                    .font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
-                Button(L("sync.mirror.send")) { appState.sendDeletedAgain(book.id) }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .font(.system(.caption, design: .monospaced))
+            }
+
+            if let files = appState.sync.folderLeft[book.id], !files.isEmpty {
+                FolderLeftList(bookID: book.id, files: files)
             }
 
             Divider()
