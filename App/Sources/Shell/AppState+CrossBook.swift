@@ -216,7 +216,7 @@ extension AppState {
         guard !noteLayout.foreignBooks.isEmpty else { return }
         let gone = noteLayout.pruneForeign { [self] b, path in
             guard let book = books.book(b) else { return false }
-            if let key = book.accountKey, !accounts.state(key).isSignedIn { return false }
+            if let key = book.accountKey, !accounts.state(key).isSignedIn || sync.revoked.contains(b) { return false }
             return foreignNotes.contains(path, in: b)
         }
         guard !gone.isEmpty else { return }

@@ -4919,6 +4919,40 @@
           }
         }
       }
+    },
+    "projects2.unsent.waiting": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The server did not answer. The issue goes when it is back."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O servidor não respondeu. A issue vai quando ele voltar."
+          }
+        }
+      }
+    },
+    "projects2.unsent.refused": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Issue not created: %@"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Issue não criada: %@"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

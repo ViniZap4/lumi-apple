@@ -122,6 +122,10 @@ public final class InicioRecentsStore: @unchecked Sendable {
         mutate { $0.removeAll { $0.bookID == id } }
     }
 
+    public func forget(books gone: (String) -> Bool) {
+        mutate { $0.removeAll { gone($0.bookID) } }
+    }
+
     /// Sign-out / account removal: everything of that account.
     public func clear(account: String) {
         mutate { $0.removeAll { $0.account == account } }

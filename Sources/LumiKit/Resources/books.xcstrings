@@ -3283,6 +3283,23 @@
         }
       }
     },
+    "books.manage.removed_why" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ left the list."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ saiu da lista."
+          }
+        }
+      }
+    },
     "books.manage.rename_failed" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4452,6 +4469,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "books.yaml usa a versão de formato %lld; atualize o lumi para editar os livros"
+          }
+        }
+      }
+    },
+    "books.registry.not_saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not save the list of books."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível gravar a lista de livros."
           }
         }
       }

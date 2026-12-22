@@ -156,9 +156,7 @@ struct RemoteVaultDetailView: View {
         do {
             try await appState.remoteVaultsStore.deleteVault(vaultID: vault.id)
             if let book = appState.books.book(vaultID: vault.id.uuidString.lowercased()) {
-                appState.wipeNoteState(book: book)
-                appState.books.remove(book.id)
-                appState.sync.forgetBook(book.id)
+                appState.removeBook(book)
             }
             // The store clears selectedVaultID; mirror to AppState so the
             // detail panel switches back to EmptyVaultPanel.

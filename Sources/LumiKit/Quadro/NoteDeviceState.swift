@@ -35,11 +35,15 @@ public struct NoteDeviceState: Codable, Equatable, Sendable {
     public var replyTo: String?
     /// The read marker, "YYYY-MM-DD HH:MM" (nil: never opened here).
     public var seen: String?
+    /// The note, only while there is a draft (file names are hashes): an
+    /// export says where the text was meant for.
+    public var path: String?
 
-    public init(draft: String = "", replyTo: String? = nil, seen: String? = nil) {
+    public init(draft: String = "", replyTo: String? = nil, seen: String? = nil, path: String? = nil) {
         self.draft = draft
         self.replyTo = replyTo
         self.seen = seen
+        self.path = path
     }
 }
 
@@ -71,6 +75,70 @@ public struct NoteStateStore: Sendable {
         try? FileManager.default.removeItem(at: localDir(localBook))
     }
 
+    /// A draft nobody sent, with where it lives.
+    public struct Draft: Sendable, Equatable {
+        public var vaultID: UUID
+        public var state: NoteDeviceState
+        let url: URL
+    }
+
+    private func states(account: AccountKey, vault: UUID?) -> [Draft] {
+        let fm = FileManager.default
+        let dir = accountDir(account)
+        let vaults = vault.map { [$0.uuidString.lowercased()] } ?? ((try? fm.contentsOfDirectory(atPath: dir.path)) ?? [])
+        return vaults.sorted().flatMap { name -> [Draft] in
+            guard let id = UUID(uuidString: name) else { return [] }
+            let files = (try? fm.contentsOfDirectory(at: dir.appendingPathComponent(name, isDirectory: true), includingPropertiesForKeys: nil)) ?? []
+            return files.sorted { $0.path < $1.path }.compactMap { u in
+                guard let data = try? Data(contentsOf: u), let s = try? JSONDecoder().decode(NoteDeviceState.self, from: data) else { return nil }
+                return Draft(vaultID: id, state: s, url: u)
+            }
+        }
+    }
+
+    /// The comment drafts of an account (or one of its books).
+    public func drafts(account: AccountKey, vault: UUID? = nil) -> [Draft] {
+        states(account: account, vault: vault).filter { !$0.state.draft.isEmpty }
+    }
+
+    func remove(_ d: Draft) { try? FileManager.default.removeItem(at: d.url) }
+
+    /// Sign-out: read markers go; drafts wait for the same account, as its
+    /// unsent notes do.
+    public func keepDrafts(account: AccountKey, vault: UUID? = nil) {
+        for s in states(account: account, vault: vault) {
+            guard !s.state.draft.isEmpty else { remove(s); continue }
+            var kept = s.state
+            kept.seen = nil
+            if let data = try? JSONEncoder().encode(kept) { try? data.write(to: s.url, options: Self.options) }
+        }
+    }
+
+    /// A local book left this device: its folder keeps the drafts.
+    public func keepDrafts(localBook: String) {
+        for u in (try? FileManager.default.contentsOfDirectory(at: localDir(localBook), includingPropertiesForKeys: nil)) ?? [] {
+            guard let data = try? Data(contentsOf: u), var s = try? JSONDecoder().decode(NoteDeviceState.self, from: data), !s.draft.isEmpty else {
+                try? FileManager.default.removeItem(at: u)
+                continue
+            }
+            s.seen = nil
+            if let data = try? JSONEncoder().encode(s) { try? data.write(to: u, options: Self.options) }
+        }
+    }
+
+    /// A draft that was sent or changed after its pane moved on: the stored
+    /// one goes only when it is still that text.
+    public func clearDraft(_ k: NoteStateKey, ifIs body: String) {
+        var s = load(k)
+        guard !s.draft.isEmpty, s.draft.trimmingCharacters(in: .whitespacesAndNewlines) == body else { return }
+        s.draft = ""
+        s.replyTo = nil
+        s.path = nil
+        save(k, s)
+    }
+
+    static let options: Data.WritingOptions = [.atomic, .completeFileProtectionUntilFirstUserAuthentication]
+
     func url(_ k: NoteStateKey) -> URL {
         let dir: URL
         if let a = k.account, let vault = UUID(uuidString: k.book) {
@@ -96,7 +164,7 @@ public struct NoteStateStore: Sendable {
         }
         try? FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
         guard let data = try? JSONEncoder().encode(s) else { return }
-        try? data.write(to: u, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
+        try? data.write(to: u, options: Self.options)
     }
 
     /// The minute now, as comments write it (book-floating, device zone).

@@ -430,7 +430,7 @@ struct ShellToastOverlay: View {
                     ForEach(notice.alsoOn, id: \.self) { alt in
                         Button(alt.description) {
                             appState.sync.pendingNotices.removeFirst()
-                            Task { await appState.sync.switchServer(notice.bookID, to: alt) }
+                            Task { await appState.switchServer(notice.bookID, to: alt) }
                         }
                     }
                 }

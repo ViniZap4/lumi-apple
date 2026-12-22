@@ -6,10 +6,13 @@ public struct AccountsDocument: Sendable, Equatable {
     /// always emits `AccountsFile.currentVersion`.
     public var sourceVersion: Int
     public var accounts: [Account]
+    /// Rows without a server or a username: we cannot tell whose they are.
+    public var unreadRows: Int
 
-    public init(sourceVersion: Int = AccountsFile.currentVersion, accounts: [Account] = []) {
+    public init(sourceVersion: Int = AccountsFile.currentVersion, accounts: [Account] = [], unreadRows: Int = 0) {
         self.sourceVersion = sourceVersion
         self.accounts = accounts
+        self.unreadRows = unreadRows
     }
 }
 
@@ -135,10 +138,11 @@ public enum AccountsFile {
         if source > currentVersion { throw .unsupportedVersion(source) }
 
         var out: [Account] = []
+        var unread = 0
         var index: [AccountKey: Int] = [:]
         for row in rows {
             let server = (row["server"] ?? nil) ?? (row["server_url"] ?? nil)
-            guard let server, !server.isEmpty, let user = row["username"] ?? nil, !user.isEmpty else { continue }
+            guard let server, !server.isEmpty, let user = row["username"] ?? nil, !user.isEmpty else { unread += 1; continue }
             let acc = Account(
                 serverURL: server,
                 username: user,
@@ -160,7 +164,7 @@ public enum AccountsFile {
                 out.append(acc)
             }
         }
-        return AccountsDocument(sourceVersion: source, accounts: canonicalOrder(out))
+        return AccountsDocument(sourceVersion: source, accounts: canonicalOrder(out), unreadRows: unread)
     }
 
     /// Timestamps truncated to whole seconds, so a decoded document

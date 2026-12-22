@@ -99,6 +99,23 @@
         }
       }
     },
+    "sync.conflict.refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the server did not accept “%@”: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "o servidor não aceitou “%@”: %@"
+          }
+        }
+      }
+    },
     "sync.conflict.saved_as" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1122,6 +1139,100 @@
         }
       }
     },
+    "sync.purge.dropped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld text not sent yet was erased with the access."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texts not sent yet were erased with the access."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texto ainda não enviado foi apagado com o acesso."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos ainda não enviados foram apagados com o acesso."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos ainda não enviados foram apagados com o acesso."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.purge.kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld text could not be kept for export and is still on this device."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texts could not be kept for export and are still on this device."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texto não pôde ser guardado para exportar e continua neste aparelho."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos não puderam ser guardados para exportar e continuam neste aparelho."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos não puderam ser guardados para exportar e continuam neste aparelho."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.purge.session_ended" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1148,13 +1259,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld note had offline edits that were never sent."
+                  "value" : "%lld text was never sent to the server."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld notes had offline edits that were never sent."
+                  "value" : "%lld texts were never sent to the server."
                 }
               }
             }
@@ -1166,19 +1277,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld nota tinha edições offline que nunca foram enviadas."
+                  "value" : "%lld texto nunca foi enviado ao servidor."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld notas tinham edições offline que nunca foram enviadas."
+                  "value" : "%lld textos nunca foram enviados ao servidor."
                 }
               },
               "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld notas tinham edições offline que nunca foram enviadas."
+                  "value" : "%lld textos nunca foram enviados ao servidor."
                 }
               }
             }
@@ -1424,6 +1535,40 @@
         }
       }
     },
+    "sync.recovery.comment" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comentário"
+          }
+        }
+      }
+    },
+    "sync.recovery.comment_in" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comment on %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Comentário em %@"
+          }
+        }
+      }
+    },
     "sync.recovery.count" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1565,6 +1710,23 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "sync.recovery.issue" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue %@"
           }
         }
       }
@@ -1773,6 +1935,23 @@
         }
       }
     },
+    "sync.switch.unsent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This book has texts the current server does not have yet. Send or discard them before you switch."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Há textos deste livro que o servidor atual ainda não recebeu. Envie ou descarte antes de trocar."
+          }
+        }
+      }
+    },
     "sync.unavailable.folder" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1888,6 +2067,121 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "o servidor"
+          }
+        }
+      }
+    },
+    "sync.unsent.moved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not sent: this book is another account's now. The text is still here."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não enviado: este livro passou para outra conta. O texto continua aqui."
+          }
+        }
+      }
+    },
+    "sync.unsent.not_kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Could not keep the text on this device. It is still here."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível guardar o texto neste aparelho. Ele continua aqui."
+          }
+        }
+      }
+    },
+    "sync.unsent.settled_refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld text written offline was not accepted. It is where it was written."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texts written offline were not accepted. They are where they were written."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texto escrito offline não foi aceito. Ele está onde foi escrito."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos escritos offline não foram aceitos. Eles estão onde foram escritos."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos escritos offline não foram aceitos. Eles estão onde foram escritos."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.unsent.too_large" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server does not accept a text this large."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não aceita um texto deste tamanho."
+          }
+        }
+      }
+    },
+    "sync.unsent.unsure" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server's answer was lost. Check that it does not exist yet before you try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A resposta do servidor se perdeu. Confira se já existe antes de tentar de novo."
           }
         }
       }

@@ -44,11 +44,11 @@ extension AppState {
     /// "Sair de @user neste Mac": this session and every session linked to it end;
     /// the TUI drops its own token too.
     func requestSignOutEverywhere(_ key: AccountKey) {
-        Task {
-            if remoteVaultsStore.replicaAccount == key { remoteVaultsStore.destroyOpenSession() }
-            await accounts.signOutEverywhereOnThisMac(key)
-            await accountsChanged()
-            showToast(L("account.signed_out_mac", accountDisplay(key)), tone: .info)
+        let n = unsentTexts(key)
+        if n > 0 {
+            (AppWindows.shared.front ?? self).accountActionPrompt = AccountActionPrompt(kind: .signOutEverywhere, key: key, pending: n)
+        } else {
+            Task { await performSignOut(key, everywhere: true) }
         }
     }
 

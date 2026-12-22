@@ -663,21 +663,34 @@ public final class RemoteVaultsStore {
         recoveredNotes = store.recovered(account: account)
     }
 
+    /// Records being uploaded by any window's store: one upload each.
+    private static var uploading: Set<UUID> = []
+
     /// Upload uploadable conflict copies of the selected vault as new
-    /// notes ("<title> (conflito offline)"). Failures keep the record
-    /// (retried on the next online listing; exportable meanwhile).
+    /// notes ("<title> (conflito offline)"). The account, its client and
+    /// the book are read once: a book switch midway never sends a text
+    /// through another account. An outage stops the run (the rest goes on
+    /// the next listing); a copy the server refuses keeps its reason and
+    /// is not sent again on its own.
     public func uploadRecoveredNotes() async {
         guard let store = replicaStore, let account = replicaAccount, let vault = selectedVaultID, !isOffline else { return }
-        for rec in store.recovered(account: account, vaultID: vault) where rec.uploadable {
+        let client = client
+        for var rec in store.recovered(account: account, vaultID: vault) where rec.uploadable && rec.refused == nil {
+            guard !Self.uploading.contains(rec.id), store.hasRecovered(rec.id) else { continue }
+            Self.uploading.insert(rec.id)
+            defer { Self.uploading.remove(rec.id) }
             do {
                 let created = try await client.createNote(vaultID: vault, title: rec.conflictTitle, body: rec.text, tags: [])
                 store.deleteRecovered(rec.id)
-                if selectedVaultID == vault, !notes.contains(where: { $0.id == created.id }) {
+                if selectedVaultID == vault, replicaAccount == account, !notes.contains(where: { $0.id == created.id }) {
                     notes.insert(created, at: 0)
                 }
                 offlineNotice = L("sync.conflict.saved_as", rec.conflictTitle)
             } catch {
-                if case .network = error { break }
+                guard case let .refused(why) = WriteAnswer.of(error) else { return reloadRecovered() }
+                rec.refused = why
+                if store.hasRecovered(rec.id) { try? store.saveRecovered(rec) }
+                offlineNotice = L("sync.conflict.refused", rec.conflictTitle, why)
             }
         }
         reloadRecovered()
@@ -730,21 +743,24 @@ public final class RemoteVaultsStore {
     public func purgeReplicas(account: AccountKey, vaultID: UUID? = nil, reason: RecoveredNote.Reason,
                               offerExport: Bool = true) -> [RecoveredNote] {
         guard let store = replicaStore else { return [] }
-        if replicaAccount == account {
-            if vaultID == nil {
-                destroyAllSessions()
-            } else {
-                if openSession?.vaultID == vaultID { destroyOpenSession() }
-                #if canImport(YSwift)
-                let prefix = vaultID!.uuidString.lowercased() + "\u{0}"
-                sessionPool.clear { $0.hasPrefix(prefix) }
-                #endif
-            }
-        }
+        letGo(account: account, vaultID: vaultID)
         let recovered = store.purge(account: account, vaultID: vaultID, reason: reason,
                                     materialize: offerExport ? ReplicaText.materialize : { _ in nil })
         reloadRecovered()
         return recovered
+    }
+
+    /// Destroy the live sessions of an account (or one of its books), so
+    /// none of them writes a replica back after a wipe. Every window's
+    /// store does it before the files go.
+    public func letGo(account: AccountKey, vaultID: UUID?) {
+        guard replicaAccount == account else { return }
+        guard let vaultID else { return destroyAllSessions() }
+        if openSession?.vaultID == vaultID { destroyOpenSession() }
+        #if canImport(YSwift)
+        let prefix = vaultID.uuidString.lowercased() + "\u{0}"
+        sessionPool.clear { $0.hasPrefix(prefix) }
+        #endif
     }
 
     /// Let go of the open note's session: destroyed unless a split pane

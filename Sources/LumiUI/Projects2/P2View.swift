@@ -39,6 +39,7 @@ public struct P2ProjectView: View {
             // a key the body refuses: one damped shake (§3.1; none under Reduce Motion)
             .lumiShake(trigger: model.refusal.body)
             .animation(motion.animation(.snappy), value: model.view)
+            unsentIssues
             captureLine
             legend
         }
@@ -226,6 +227,25 @@ public struct P2ProjectView: View {
     }
 
     // MARK: capture + legend
+
+    /// Captured issues the server does not have yet.
+    @ViewBuilder
+    private var unsentIssues: some View {
+        let list = model.unsentIssues
+        if !list.isEmpty {
+            let rows = VStack(alignment: .leading, spacing: 0) {
+                ForEach(list) { q in
+                    UnsentRowView(op: q, canSend: model.canWrite, hintPrefix: "p2",
+                                  retry: { [model] in Task { await model.unsent?.retry(q.id) } },
+                                  discard: { [model] in model.unsent?.discard(q.id) })
+                }
+            }
+            .padding(.horizontal, LumiSpace.sp3).padding(.vertical, LumiSpace.sp1)
+            Group { if list.count > 3 { ScrollView { rows }.frame(height: 180) } else { rows } }
+            .background(theme.ramp.surface1)
+            .overlay(alignment: .top) { Rectangle().fill(theme.ramp.hairlineSoft).frame(height: 1) }
+        }
+    }
 
     @ViewBuilder
     private var captureLine: some View {

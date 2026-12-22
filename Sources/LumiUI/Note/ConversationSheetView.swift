@@ -135,13 +135,16 @@ public struct ConversationSheetView: View {
     private var list: some View {
         let rows = conversation.rows
         VStack(alignment: .leading, spacing: 0) {
-            if rows.isEmpty {
+            let alone = conversation.queuedAlone, elsewhere = conversation.refusedElsewhere
+            if rows.isEmpty, alone.isEmpty, elsewhere.isEmpty {
                 Text(L("note.sheet.empty")).font(.system(size: LumiType.sm)).foregroundStyle(theme.ramp.ink3)
                     .padding(.horizontal, 6).padding(.vertical, 8)
             }
             ForEach(Array(rows.enumerated()), id: \.element) { i, row in
                 listRow(i, row).id("row-\(i)")
             }
+            ForEach(alone) { unsent($0) }
+            ForEach(elsewhere) { unsent($0, elsewhere: true) }
         }
     }
 
@@ -184,6 +187,11 @@ public struct ConversationSheetView: View {
         if let hintPrefix { b.lumiHintTarget("\(hintPrefix).sheet.row.\(i)", action: { conversation.tap(i) }) } else { b }
     }
 
+    private func unsent(_ q: UnsentOp, elsewhere: Bool = false) -> some View {
+        UnsentRowView(op: q, elsewhere: elsewhere, canSend: conversation.canComment, hintPrefix: hintPrefix.map { $0 + ".sheet" },
+                      retry: { conversation.retry(q) }, discard: { conversation.discard(q) })
+    }
+
     /// The first line with text, without its block markers (`##`, `>`, `-`).
     static func excerpt(_ body: String) -> String {
         let line = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.first { !$0.isEmpty } ?? ""
@@ -200,6 +208,7 @@ public struct ConversationSheetView: View {
             ForEach(conversation.messages(t), id: \.id) { c in
                 ConversationMessage(comment: c, fresh: conversation.fresh == c.id, unverified: conversation.unverified.contains(c.id), done: { conversation.clearFresh() })
             }
+            ForEach(conversation.queued(in: t)) { unsent($0) }
             HStack(spacing: 16) {
                 Spacer(minLength: 0)
                 action("r", L("projects2.comment.reply"), id: "reply") { conversation.beginCompose(reply: t.root) }

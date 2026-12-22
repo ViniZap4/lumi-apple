@@ -125,11 +125,12 @@ public struct OpsExecutorClient: Sendable {
     /// when it is `wiki`, so older servers keep working.
     public func run(vaultID: UUID, ops: [OpCall], idempotencyKey: String = ULID.make(),
                     dryRun: Bool = false, includeEdits: Bool = false,
-                    linkStyle: LinkFormat = .markdown) async throws(LumiAPIError) -> OpsResponse {
+                    linkStyle: LinkFormat = .markdown,
+                    delivery: RequestDelivery? = nil) async throws(LumiAPIError) -> OpsResponse {
         let body = Self.requestBody(ops: ops, idempotencyKey: idempotencyKey, dryRun: dryRun, includeEdits: includeEdits,
                                     linkStyle: linkStyle)
         let path = "/api/vaults/\(vaultID.uuidString.lowercased())/ops"
-        return try await send(path: path, body: body)
+        return try await send(path: path, body: body, delivery: delivery)
     }
 
     /// Undo a changeset (§12). The revert is itself a changeset.
@@ -150,12 +151,12 @@ public struct OpsExecutorClient: Sendable {
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
-    private func send(path: String, body: Data) async throws(LumiAPIError) -> OpsResponse {
+    private func send(path: String, body: Data, delivery: RequestDelivery? = nil) async throws(LumiAPIError) -> OpsResponse {
         var attempt = 0
         while true {
             attempt += 1
             do {
-                let raw = try await client.rawJSON(method: "POST", path: path, body: body)
+                let raw = try await client.rawJSON(method: "POST", path: path, body: body, delivery: delivery)
                 if [502, 503, 504].contains(raw.status), attempt < maxAttempts {
                     try? await Task.sleep(for: retryDelay * attempt)
                     continue

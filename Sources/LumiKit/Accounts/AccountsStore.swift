@@ -32,10 +32,15 @@ public final class AccountsStore {
     /// Non-nil when accounts.yaml can't be rewritten (newer format or
     /// unparseable). Sign-in still works in memory.
     public private(set) var readOnlyReason: String?
+    /// The list came from a file read whole (see `BooksRegistry.isWhole`).
+    public private(set) var isWhole = false
     /// Bumped whenever a reload changed the account list (the device-link
     /// broker re-scans on it).
     public private(set) var revision = 0
 
+    /// An account left this app because another program changed the shared
+    /// file: signed out there, or its row removed (`true`).
+    @ObservationIgnored public var onLeft: ((AccountKey, Bool) -> Void)?
     @ObservationIgnored public let registry: AccountsRegistryFile
     @ObservationIgnored private var clients: [AccountKey: LumiAPIClient] = [:]
     @ObservationIgnored private let defaults: UserDefaults
@@ -120,6 +125,7 @@ public final class AccountsStore {
         if !force, snap.fingerprint == lastFingerprint, snap.fingerprint != nil { return }
         lastFingerprint = snap.fingerprint
         readOnlyReason = snap.readOnlyReason
+        isWhole = snap.document?.unreadRows == 0
         guard let doc = snap.document else {
             // Missing or unreadable file: never mass-drop sessions on a
             // parse error. Keep what we have in memory.
@@ -127,12 +133,15 @@ public final class AccountsStore {
             return
         }
         let fresh = doc.accounts
+        var left: [(AccountKey, Bool)] = []
         let freshKeys = Set(fresh.map(\.key))
         var signedIn = signedInMap
         // 1. Rows removed elsewhere: this app's session for them ends too.
-        for keychainAccount in signedIn.keys.sorted() {
+        // A row that could not be read may be any of them: nobody is signed out.
+        for keychainAccount in signedIn.keys.sorted() where doc.unreadRows == 0 {
             guard let key = Self.key(fromKeychainAccount: keychainAccount), !freshKeys.contains(key) else { continue }
             dropLocalSession(key, reason: L("sync.reason.removed_mac"))
+            left.append((key, true))
             signedIn[keychainAccount] = nil
         }
         // 2. "Sair neste Mac" elsewhere: sessions older than signed_out_at end.
@@ -141,6 +150,7 @@ public final class AccountsStore {
             let since = signedIn[acc.key.keychainAccount].map { floor($0.timeIntervalSince1970) } ?? -.infinity
             if floor(out.timeIntervalSince1970) >= since {
                 dropLocalSession(acc.key, reason: L("sync.reason.signed_out_mac"))
+                left.append((acc.key, false))
                 signedIn[acc.key.keychainAccount] = nil
             }
         }
@@ -153,6 +163,7 @@ public final class AccountsStore {
             clients[key] = nil
         }
         refreshStates()
+        for (key, removed) in left { onLeft?(key, removed) }
     }
 
     private func refreshStates() {
@@ -544,7 +555,7 @@ public final class AccountsStore {
 
     private func persist(_ body: (inout [Account]) -> Void) {
         do {
-            try registry.mutate(body)
+            try registry.mutate(seed: accounts, body)
             lastFingerprint = registry.read().fingerprint
         } catch {
             readOnlyReason = "accounts.yaml not saved: \(error)"

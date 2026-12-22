@@ -314,6 +314,23 @@ public final class P2ViewModel {
     public let conversation = NoteConversation()
     /// Where a note's draft and read marker live on this device (nil: not kept).
     @ObservationIgnored public var noteStateKey: ((String) -> NoteStateKey?)?
+    /// The device's queue (bound books): a captured issue is on disk before
+    /// it is sent and leaves only when the server took it (§6.1).
+    public var unsent: UnsentCenter? { didSet { conversation.unsent = unsent } }
+    /// Whose queue this book's captures are in.
+    @ObservationIgnored public var unsentScope: (account: AccountKey, vault: UUID)?
+    /// A captured line as the text to queue (nil: a local book).
+    @ObservationIgnored public var queueIssue: ((String, ProjectVerbCall) throws -> UnsentOp?)?
+    /// Captured issues of this book the server does not have yet.
+    public var unsentIssues: [UnsentOp] {
+        guard let s = unsentScope else { return [] }
+        return unsent?.items(s.account, vault: s.vault, kind: .issue) ?? []
+    }
+    /// A line that failed while something else had the keyboard: the next
+    /// capture starts with it.
+    @ObservationIgnored var heldCapture = ""
+    /// A body edit that failed after the panel moved on, by note.
+    @ObservationIgnored var heldBody: [String: String] = [:]
     /// Tests: the panel row kind the keymap sees (`state.row`).
     @ObservationIgnored var keyRowOverride: String?
     /// The local comment author (local books; bound books use the session).
@@ -352,6 +369,14 @@ public final class P2ViewModel {
         c.run = { [weak self] path, op, args in
             guard let self else { return nil }
             return try await self.runCommentOp(path, op, args)
+        }
+        c.onSent = { [weak self] path in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                await self.reload()
+                if self.panelPath == path { await self.loadPanelText(path) }
+                self.onWrote?()
+            }
         }
         // "não verificado" (§10.5): the ledger's word, on bound books
         c.onOpen = { [weak self, weak c] in
@@ -1189,7 +1214,8 @@ public final class P2ViewModel {
 
     public func beginCapture(child: Bool) {
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
-        capture = ""
+        capture = heldCapture
+        heldCapture = ""
         mode = .capture(child: child)
     }
 
@@ -1223,13 +1249,51 @@ public final class P2ViewModel {
         if !c.parent.isEmpty { args["parent"] = .str(c.parent) } else if child, let r = selectedRow { args["parent"] = .str(r.key.isEmpty ? r.path : r.key) }
         if let r = selectedRow, c.parent.isEmpty, !child { args["after"] = .str(r.path) }
         let call = ProjectVerbCall(op: "issue.create", args: .obj(pairs: args.sorted { $0.key < $1.key }.map { (GS($0.key), $0.value) }))
-        Task { await write([call], L("projects2.toast.created", c.title), select: nil, created: true) }
+        let done = L("projects2.toast.created", c.title)
+        if let queueIssue, let unsent {
+            do {
+                if let q = try queueIssue(line, call) {
+                    try unsent.add(q)
+                    lastWrite = Task { await captured(q, await unsent.submit(q), done) }
+                    return
+                }
+            } catch {
+                onFlash?(ProjectError.message(error, fallback: L("sync.unsent.not_kept")), true, nil)
+                giveBack(line, child: child)
+                return
+            }
+        }
+        lastWrite = Task { if await !write([call], done, select: nil, created: true) { giveBack(line, child: child) } }
+    }
+
+    /// The write failed: the line is back in the field it was typed in, or
+    /// in the next one when something else has the keyboard.
+    private func giveBack(_ line: String, child: Bool) {
+        guard mode == .normal else { heldCapture = line; return }
+        capture = line
+        mode = .capture(child: child)
+    }
+
+    private func captured(_ q: UnsentOp, _ how: UnsentCenter.Outcome, _ done: String) async {
+        switch how {
+        case let .sent(result, changeset):
+            if let changeset { undoStack.append((changeset, [q.verbCall])); redoStack = [] }
+            if let p = result?["path"]?.s.str { cursorPath = p; flashPath = p }
+            await reload()
+            onWrote?()
+            onFlash?(done, false, changeset)
+        case .waiting: onFlash?(L("projects2.unsent.waiting"), true, nil)
+        case let .refused(why): onFlash?(L("projects2.unsent.refused", why), true, nil)
+        case .gone: break
+        }
     }
 
     // MARK: writes
 
-    func write(_ calls: [ProjectVerbCall], _ text: String, select: String? = nil, created: Bool = false, record: Bool = true) async {
-        guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
+    /// False: refused or failed (the message was shown).
+    @discardableResult
+    func write(_ calls: [ProjectVerbCall], _ text: String, select: String? = nil, created: Bool = false, record: Bool = true) async -> Bool {
+        guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return false }
         do {
             let results = try await backend.batch(calls)
             let token = backend.undoToken()
@@ -1242,9 +1306,11 @@ public final class P2ViewModel {
             await reload()
             onWrote?()
             onFlash?(text, false, token)
+            return true
         } catch {
             onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
             await reload()
+            return false
         }
     }
 

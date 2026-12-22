@@ -25,6 +25,7 @@ struct KanbanProjectHooksTests {
     func hooks() {
         let lt = MemoryLiveText(Self.board)
         let m = KanbanBoardModel(doc: lt)
+        var giveBack: (() -> Void)?
         var moves: [(String, String, Int)] = [], opened: [String] = [], added: [(String, String, Int)] = []
         m.project = KanbanProjectHooks(
             move: { text, lane, i in
@@ -35,7 +36,7 @@ struct KanbanProjectHooksTests {
                 guard text.contains("APP-") else { return false }
                 opened.append(text); return true
             },
-            add: { t, lane, i in added.append((t, lane, i)); return true })
+            add: { t, lane, i, failed in added.append((t, lane, i)); giveBack = failed; return true })
         let issue = m.lanes[0].cards[0]
         m.moveCard(key: issue.id, toLane: 1, toIndex: 0)
         #expect(moves.count == 1 && moves[0].1 == "Fazendo")
@@ -49,6 +50,10 @@ struct KanbanProjectHooksTests {
         m.commitEdit()
         #expect(added.count == 1 && added[0].0 == "Nova tela" && added[0].1 == "A fazer" && added[0].2 == 1)
         #expect(!lt.read().contains("Nova tela"))
+        // it could not be kept anywhere: the title is back in its field
+        giveBack?()
+        #expect(m.draft == "Nova tela")
+        m.cancelEdit()
         m.setCursor(KanbanCursor(lane: 0, card: 0))
         _ = m.handleKey(StructuredKey("Enter"))
         #expect(opened.count == 1)

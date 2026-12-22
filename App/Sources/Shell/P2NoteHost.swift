@@ -138,6 +138,17 @@ struct P2ProjectPane: View {
         m.noteStateKey = { [weak appState] p in appState?.noteStateKey(book, path: p) }
         m.panelPropsOpen = appState.preferences.propsOpenPanel
         m.onPropsOpen = { [weak appState] open in appState?.preferences.propsOpenPanel = open }
+        // comments and captures of a bound book go through the device's queue
+        if case let .remote(vault) = book.source, let account = book.store.replicaAccount { m.unsentScope = (account, vault) }
+        m.unsent = appState.unsent
+        m.conversation.queue = { [weak appState] path, op, args in
+            guard let appState else { throw ProjectError(L("projects.error.book_closed")) }
+            return try appState.unsentComment(path, op: op, args: args, in: book)
+        }
+        m.queueIssue = { [weak appState] line, call in
+            guard let appState else { throw ProjectError(L("projects.error.book_closed")) }
+            return try appState.unsentIssue(line, args: call.args, in: book)
+        }
         // the panel's editor lets go of the keyboard while the sheet is open
         // and takes it back, caret kept, when it closes (§10.5)
         let opened = m.conversation.onOpen, closed = m.conversation.onClose

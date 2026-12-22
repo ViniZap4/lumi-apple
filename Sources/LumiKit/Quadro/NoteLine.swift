@@ -229,6 +229,8 @@ public enum NoteLine {
         public var lastSeen: String?
         public var draft = false
         public var pending = 0
+        /// Comments the server refused (they stay here, with the reason).
+        public var refused = 0
         public var canComment = false
         public var threads: [Thread]
         public init(me: String, lastSeen: String?, draft: Bool = false, pending: Int = 0, canComment: Bool = false, threads: [Thread]) {
@@ -251,6 +253,7 @@ public enum NoteLine {
         public var unread = false
         public var draft = false
         public var pending = 0
+        public var refused = 0
         /// No line: the `comentar · C` hint may appear.
         public var hint = false
     }
@@ -259,7 +262,7 @@ public enum NoteLine {
     /// agent's do, even under your name); a note never opened here has
     /// no dot. Times compare as strings, at minute resolution.
     public static func summarise(_ input: ConvInput) -> Conv {
-        var out = Conv(draft: input.draft, pending: input.pending)
+        var out = Conv(draft: input.draft, pending: input.pending, refused: input.refused)
         var news: [Comment] = []
         for t in input.threads {
             if t.resolved { out.resolved += 1 } else { out.open += 1; news += t.comments }
@@ -270,7 +273,7 @@ public enum NoteLine {
         if let seen = input.lastSeen {
             out.unread = news.contains { !($0.author == input.me && !$0.agent) && $0.at > seen }
         }
-        out.show = !input.threads.isEmpty || input.draft || input.pending > 0
+        out.show = !input.threads.isEmpty || input.draft || input.pending > 0 || input.refused > 0
         out.hint = !out.show && input.canComment
         return out
     }
@@ -449,6 +452,7 @@ extension NoteLine {
         }
         if c.resolved > 0 { out.append((L("note.conv.resolved", c.resolved), c.open > 0 ? 1 : nil)) }
         if c.pending > 0 { out.append((L("note.conv.pending", c.pending), nil)) }
+        if c.refused > 0 { out.append((L("note.conv.refused", c.refused), nil)) }
         if c.draft { out.append((L("note.conv.draft"), nil)) }
         return out
     }

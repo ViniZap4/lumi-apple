@@ -54,6 +54,15 @@ final class AppWindows {
 
     var all: [AppState] { states.compactMap(\.state) }
 
+    /// The window the person is looking at (a prompt goes there).
+    var front: AppState? {
+        #if canImport(AppKit)
+        return all.first { $0.hostWindow?.isKeyWindow == true } ?? all.first { $0.hostWindow?.isVisible == true } ?? primary
+        #else
+        return primary
+        #endif
+    }
+
     /// The app's first state, created when the app starts (the menu bar
     /// needs one before any window exists).
     @discardableResult
@@ -97,12 +106,6 @@ final class AppWindows {
     func openWindow(_ seed: WindowSeed) {
         pendingSeed = seed
         opener?()
-    }
-
-    /// Sign-out / `session.ended` / `vault.revoked`: histories of that
-    /// book drop in every window.
-    func dropHistory(book: String) {
-        for s in all { s.dropNavHistory(book: book) }
     }
 }
 

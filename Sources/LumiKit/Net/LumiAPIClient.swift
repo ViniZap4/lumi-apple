@@ -525,7 +525,7 @@ public actor LumiAPIClient {
     /// body the caller must read (the ops executor's `207` and flat error
     /// envelope, SPEC-OPS §10.3). Only transport failures throw
     /// (`.network`), plus `.unauthorized` for a 401 or a missing token.
-    public func rawJSON(method: String, path: String, body: Data?) async throws(LumiAPIError) -> RawJSONResponse {
+    public func rawJSON(method: String, path: String, body: Data?, delivery: RequestDelivery? = nil) async throws(LumiAPIError) -> RawJSONResponse {
         guard let baseURL else { throw .network(message: "no server configured") }
         guard let url = Self.endpoint(baseURL, path) else { throw .network(message: "invalid path \(path)") }
         guard let token else { throw .unauthorized }
@@ -542,10 +542,12 @@ public actor LumiAPIClient {
         do {
             (data, response) = try await session.data(for: req)
         } catch {
+            delivery?.failed(error)
             outcomeObserver?(.failure(.network(message: error.localizedDescription)))
             throw .network(message: error.localizedDescription)
         }
         guard let http = response as? HTTPURLResponse else { throw .invalidResponse(status: -1) }
+        delivery?.answered(http.statusCode)
         if http.statusCode == 401 {
             outcomeObserver?(.failure(.unauthorized))
             throw .unauthorized

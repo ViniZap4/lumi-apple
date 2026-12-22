@@ -375,7 +375,7 @@ extension P2ViewModel {
             panelEditorFocus += 1
             return
         }
-        bodyDraft = panelEditableBody
+        bodyDraft = panelPath.flatMap { heldBody.removeValue(forKey: $0) } ?? panelEditableBody
         panelFocused = true
         mode = .bodyEdit
     }
@@ -498,7 +498,15 @@ extension P2ViewModel {
                 self.onWrote?()
                 self.onFlash?(L("projects2.panel.saved"), false, token)
             } catch {
-                self?.onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
+                guard let self else { return }
+                self.onFlash?(ProjectError.message(error, fallback: L("projects2.error.write")), true, nil)
+                // the text comes back: into the editor, or the next one on this note
+                if self.panelPath == path, self.mode == .normal, self.bodyDraft == nil {
+                    self.bodyDraft = draft
+                    self.mode = .bodyEdit
+                } else {
+                    self.heldBody[path] = draft
+                }
             }
         }
     }

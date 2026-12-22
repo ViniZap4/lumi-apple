@@ -440,18 +440,40 @@ extension AppState {
                 self.openNoteIn(issue, where: .current, from: leaf, sameBook: true)
                 return true
             },
-            add: { [weak self] title, lane, index in
+            add: { [weak self] title, lane, index, failed in
                 guard let self else { return false }
                 let backend = AppProjectBackend(app: self, book: book)
                 let args = JV.obj(["project": .str(GS(ProjectPaths.dir(of: project))), "title": .str(GS(title)),
                                    "board": .str(GS(boardPath)), "lane": .str(GS(lane)), "index": .int(index)])
+                let queued: UnsentOp?
+                do {
+                    queued = try self.unsentIssue(title, args: args, in: book)
+                    if let queued { try self.unsent.add(queued) }
+                } catch {
+                    self.showToast(ProjectError.message(error, fallback: L("sync.unsent.not_kept")), tone: .warning)
+                    Task { @MainActor in failed() }
+                    return true
+                }
                 Task { @MainActor [weak self] in
+                    if let queued, let center = self?.unsent {
+                        switch await center.submit(queued) {
+                        case let .sent(result, changeset):
+                            await self?.refreshListing(of: book, vaultID: queued.vaultID)
+                            self?.offerProjectUndo(L("projects.toast.issue_created", result?.pmString("key") ?? title), token: changeset, book: book)
+                            self?.loadProjectIssues(key, soon: true)
+                        case .waiting: self?.showToast(L("projects2.unsent.waiting"), tone: .warning)
+                        case let .refused(why): self?.showToast(L("projects2.unsent.refused", why), tone: .warning)
+                        case .gone: break
+                        }
+                        return
+                    }
                     do {
                         let r = try await backend.runMulti("issue.create", args: args)
-                        if case .local = book.source { self?.localNotesAdded(in: book) }
+                        self?.localNotesAdded(in: book)
                         self?.offerProjectUndo(L("projects.toast.issue_created", r?.pmString("key") ?? title), token: backend.undoToken(), book: book)
                         self?.loadProjectIssues(key, soon: true)
                     } catch {
+                        failed()
                         self?.showToast(ProjectError.message(error, fallback: L("projects.error.create_issue")), tone: .warning)
                     }
                 }

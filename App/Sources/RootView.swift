@@ -477,6 +477,10 @@ private struct OfflinePrompts: ViewModifier {
                 switch prompt.kind {
                 case .signOut:
                     Button(L("account.sign_out.confirm", appState.accountDisplay(prompt.key))) { Task { await appState.performSignOut(prompt.key) } }
+                case .signOutEverywhere:
+                    Button(L("account.sign_out.confirm", appState.accountDisplay(prompt.key))) {
+                        Task { await appState.performSignOut(prompt.key, everywhere: true) }
+                    }
                 case .remove:
                     Button(L("account.remove.export")) {
                         Task { await appState.performRemoveAccount(prompt.key, export: true) }
@@ -488,7 +492,7 @@ private struct OfflinePrompts: ViewModifier {
                 Button(L("books.common.cancel"), role: .cancel) {}
             } message: { prompt in
                 switch prompt.kind {
-                case .signOut:
+                case .signOut, .signOutEverywhere:
                     Text(L("account.sign_out.pending", prompt.pending, appState.accountDisplay(prompt.key)))
                 case .remove:
                     Text(L("account.remove.pending", prompt.pending))

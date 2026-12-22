@@ -21,6 +21,9 @@ public final class BooksRegistry {
     /// Non-nil when the file can't be safely rewritten (newer `version`, or
     /// unparseable). Mutations are refused while set.
     public private(set) var readOnlyReason: String?
+    /// The list came from a file read whole: a book that is not in it is
+    /// gone. After a failed read it only means "unknown".
+    public private(set) var isWhole = false
     public private(set) var activeBookID: String?
 
     @ObservationIgnored public let fileURL: URL
@@ -51,12 +54,16 @@ public final class BooksRegistry {
 
     /// Re-read `books.yaml`. Cheap; call on app activation.
     public func reload() {
+        isWhole = false
         guard let data = try? Data(contentsOf: fileURL), let text = String(data: data, encoding: .utf8) else {
-            if !fileExists { books = []; readOnlyReason = nil }
+            if !fileExists { books = []; readOnlyReason = nil } else { readOnlyReason = L("books.registry.unreadable", "UTF-8") }
             return
         }
+        // A blank file is a write that never finished, not "no books".
+        if text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) { readOnlyReason = nil; return }
         do {
             let doc = try BooksFile.decode(text)
+            isWhole = true
             books = doc.books
             tuiActive = doc.active
             readOnlyReason = nil

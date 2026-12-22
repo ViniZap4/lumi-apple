@@ -203,7 +203,7 @@ struct ManageBooksSheet: View {
             editing = book.id
             renameFocused = true
         case .switchServer(let alt):
-            Task { await appState.sync.switchServer(book.id, to: alt); rebuild() }
+            Task { await appState.switchServer(book.id, to: alt); rebuild() }
         case .relink(let key, let vaultID):
             if let vid = UUID(uuidString: vaultID) {
                 _ = appState.books.relink(book.id, to: key, vaultID: vid)
@@ -215,18 +215,10 @@ struct ManageBooksSheet: View {
             dismiss()
             appState.showAddServer = true
         case .unlink:
-            if let key = book.accountKey, let vault = book.vaultUUID {
-                // The book no longer syncs here: its offline replicas go too
-                // (pending text offered for export).
-                appState.purgeOffline(account: key, vaultID: vault, reason: .accessRevoked,
-                                      why: L("books.manage.unlinked_why", book.name))
-            }
-            appState.books.unlink(book.id)
-            appState.sync.forgetBook(book.id)
+            appState.unlinkBook(book)
             refresh()
         case .remove:
-            appState.wipeNoteState(book: book)
-            appState.books.remove(book.id)
+            appState.removeBook(book)
             refresh()
         }
     }

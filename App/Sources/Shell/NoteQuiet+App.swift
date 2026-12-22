@@ -42,30 +42,21 @@ extension AppState {
         Array(noteConversations.values) + p2Models.values.map(\.conversation)
     }
 
-    /// The LGPD wipe of conversation state (D4): what memory holds goes
-    /// first, so no later flush can write it back, then the files.
-    func wipeNoteState(account: AccountKey, vaultID: UUID?) {
-        let vault = vaultID?.uuidString.lowercased()
-        for c in allConversations where c.key?.account == account && (vault == nil || c.key?.book == vault) { c.forget() }
-        NoteStateStore.shared.wipe(account: account, vault: vaultID)
-    }
-
-    /// A book leaves this device (removed, unlinked).
-    func wipeNoteState(book: Book) {
-        if let key = book.accountKey, let vault = book.vaultUUID {
-            wipeNoteState(account: key, vaultID: vault)
-        } else if let path = book.path {
-            let folder = URL(fileURLWithPath: path).standardizedFileURL.path
-            for c in allConversations where c.key?.account == nil && c.key?.book == folder { c.forget() }
-            NoteStateStore.shared.wipe(localBook: folder)
-        }
-    }
-
     /// The conversation of a pane's note (created on first use).
     func noteConversation(_ leaf: PaneLeafID) -> NoteConversation {
         if let c = noteConversations[leaf] { return c }
         let c = NoteConversation()
         noteConversations[leaf] = c
+        c.unsent = unsent
+        c.queue = { [weak self, weak c] path, op, args in
+            guard let self, let book = self.projectBook(for: leaf) else { throw ProjectError(L("projects.error.book_closed")) }
+            guard self.noteStateKey(book, path: path) == c?.key else { throw ProjectError(L("sync.unsent.moved")) }
+            return try self.unsentComment(path, op: op, args: args, in: book)
+        }
+        c.onSent = { [weak self, weak c] path in
+            guard let self, let c, c.path == path else { return }
+            c.update(text: self.paneText(leaf))
+        }
         c.run = { [weak self, weak c] path, op, args in
             guard let self, let book = self.projectBook(for: leaf) else { return nil }
             let backend = AppProjectBackend(app: self, book: book)

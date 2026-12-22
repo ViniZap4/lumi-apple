@@ -66,5 +66,59 @@ struct QuietNoteRenderTests {
             try StructuredRenderTests.png(n, "quiet-note-narrow-sheet-\(tag)")
         }
     }
+
+    static func unsent(_ root: URL, _ me: AccountKey, _ vault: UUID, _ rows: [(UnsentOp.Kind, String, String, String?)]) throws -> UnsentCenter {
+        let center = UnsentCenter(store: UnsentStore(root: root))
+        for (kind, text, note, refused) in rows {
+            var op = UnsentOp(kind: kind, account: me, vaultID: vault, note: note, path: note, op: "x", args: .obj([:]), text: text)
+            op.refused = refused
+            try center.add(op)
+        }
+        return center
+    }
+
+    @Test("texts not sent yet: waiting, refused with its reason, refused on another note; captured issues", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func unsentTexts(theme: LumiTheme) async throws {
+        try await L10n.$override.withValue(.ptBR) { @MainActor in
+            let root = FileManager.default.temporaryDirectory.appendingPathComponent("lumi-unsent-render-\(UUID().uuidString)", isDirectory: true)
+            defer { try? FileManager.default.removeItem(at: root) }
+            let me = AccountKey(serverURL: "https://notes.example", username: "vinizap"), vault = UUID(), path = "Issues/LUMI-222.md"
+            let tag = theme.tokens.isDark ? "dark" : "light"
+            let center = try Self.unsent(root, me, vault, [
+                (.comment, "Escrito sem conexão, vai quando o servidor voltar.", path, nil),
+                (.comment, "Um comentário que o servidor não aceitou.", path, "Você não tem permissão para comentar nesta nota."),
+                (.comment, "Outro, da nota vizinha.", "Issues/LUMI-9 Exportar.md", "Esta nota não existe mais."),
+                (.issue, "Exportar o relatório em CSV !alta", "", nil),
+                (.issue, "Nova tela >LUMI-0", "", "A issue LUMI-0 não existe."),
+            ])
+            let c = NoteConversation(store: nil)
+            c.unsent = center
+            c.bind(path: path, key: NoteStateKey(account: me, vault: vault, note: path))
+            c.update(text: Self.text)
+            c.canComment = true
+            c.me = "vinizap"
+            #expect(c.conv.pending == 1 && c.conv.refused == 1)
+            for (name, width) in [("wide", 1100.0), ("narrow", 340.0)] {
+                for open in [false, true] {
+                    if open { c.open() } else { c.close() }
+                    let h = StructuredRenderTests.host(Self.note(c).background(theme.tokens.background), theme: theme, size: NSSize(width: width, height: 760))
+                    let win = NSWindow(contentRect: NSRect(origin: .zero, size: h.frame.size), styleMask: [.borderless], backing: .buffered, defer: false)
+                    win.isReleasedWhenClosed = false
+                    win.contentView = h
+                    defer { win.contentView = nil }
+                    try await Task.sleep(for: .milliseconds(300))
+                    StructuredRenderTests.settle(h)
+                    StructuredRenderTests.settle(h)
+                    try StructuredRenderTests.png(h, "unsent-\(name)-\(open ? "sheet" : "line")-\(tag)")
+                }
+            }
+            let vm = try await P2ProjectRenderTests.model(scope: "Projetos/Visão geral.md")
+            vm.unsent = center
+            vm.unsentScope = (me, vault)
+            let p = P2ProjectRenderTests.host(vm, theme: theme)
+            P2ProjectRenderTests.settle(p)
+            try P2ProjectRenderTests.png(p, "unsent-project-\(tag)")
+        }
+    }
 }
 #endif

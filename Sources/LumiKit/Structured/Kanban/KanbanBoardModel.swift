@@ -670,7 +670,13 @@ public final class KanbanBoardModel {
             // A project board: the card is a new issue note (issue.create
             // with board + index, one changeset).
             if let project, let add = project.add, let l = laneByAnchor(Kanban.parse(doc.read()), laneIdx),
-               add(text.trimmingCharacters(in: .whitespacesAndNewlines), l.title, index) {
+               add(text.trimmingCharacters(in: .whitespacesAndNewlines), l.title, index, { [weak self] in
+                   // the title goes back to its field unless another one is being typed
+                   guard let self, self.editing == nil || self.draft.isEmpty else { return }
+                   self.editing = .new(lane: l.index, laneStart: l.start, index: index)
+                   self.editAnchor = self.doc.anchor(l.start)
+                   self.draft = text
+               }) {
                 if keepAdding {
                     editing = .new(lane: l.index, laneStart: l.start, index: index + 1)
                     editAnchor = doc.anchor(l.start)
@@ -1288,8 +1294,9 @@ public struct KanbanProjectHooks {
     public var move: @MainActor (_ cardText: String, _ toLane: String, _ toIndex: Int) -> Bool
     /// Open the issue note a card links; false when it links none.
     public var openIssue: @MainActor (_ cardText: String) -> Bool
-    /// A card typed into a lane at an index becomes an issue (title).
-    public var add: (@MainActor (_ title: String, _ lane: String, _ index: Int) -> Bool)?
+    /// A card typed into a lane at an index becomes an issue (title);
+    /// `failed` gives the title back when it could not be kept anywhere.
+    public var add: (@MainActor (_ title: String, _ lane: String, _ index: Int, _ failed: @escaping @MainActor () -> Void) -> Bool)?
     /// The board's book path (card links resolve from it).
     public var boardPath: String
     /// The project's issues by path (the cards' chips, the issue panel).
@@ -1300,7 +1307,7 @@ public struct KanbanProjectHooks {
     public var promote: (@MainActor (_ calls: [JV]) -> Void)?
 
     public init(move: @escaping @MainActor (String, String, Int) -> Bool, openIssue: @escaping @MainActor (String) -> Bool,
-                add: (@MainActor (String, String, Int) -> Bool)? = nil, boardPath: String = "",
+                add: (@MainActor (String, String, Int, @escaping @MainActor () -> Void) -> Bool)? = nil, boardPath: String = "",
                 issues: (@MainActor () -> [String: PMIssue])? = nil, openIssueSplit: (@MainActor (String) -> Bool)? = nil,
                 promote: (@MainActor ([JV]) -> Void)? = nil) {
         self.move = move

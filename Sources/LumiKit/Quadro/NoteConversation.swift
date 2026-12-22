@@ -106,8 +106,8 @@ public final class NoteConversation {
     /// Comments whose header the ledger does not vouch for (`comment.list`
     /// `verified: false`, bound books): "não verificado".
     public var unverified: Set<String> = []
-    /// Comments queued offline (none on Apple yet: ops run at once).
-    public var pending = 0
+    /// The device's queue: a bound book's comments go through it (§10.2).
+    public var unsent: UnsentCenter?
 
     @ObservationIgnored var keys = ConvKeys()
     @ObservationIgnored let store: NoteStateStore?
@@ -117,6 +117,12 @@ public final class NoteConversation {
 
     /// Runs one `comment.*` op on a note (path, op, args); returns its undo token.
     @ObservationIgnored public var run: ((String, String, [(String, JV)]) async throws -> String?)?
+    /// A new comment or reply on a bound book, as the text to queue: its
+    /// account, book and note are read here, before any request (nil: a
+    /// local book, `run` writes it at once).
+    @ObservationIgnored public var queue: ((String, String, [(String, JV)]) throws -> UnsentOp?)?
+    /// A queued comment of this note was accepted.
+    @ObservationIgnored public var onSent: ((String) -> Void)?
     @ObservationIgnored public var undo: ((String) async -> Void)?
     /// A toast: text, warning.
     @ObservationIgnored public var onFlash: ((String, Bool) -> Void)?
@@ -147,6 +153,7 @@ public final class NoteConversation {
         replyTo = s.replyTo
         seen = s.seen
         unverified = []
+        lastUndo = nil
         // the first visit here sets the baseline: later comments get the dot
         if seen == nil, key != nil {
             seen = NoteStateStore.minute()
@@ -183,6 +190,7 @@ public final class NoteConversation {
         saveTask?.cancel()
         saveTask = nil
         key = nil
+        lastUndo = nil
         draft = ""
         replyTo = nil
         seen = nil
@@ -195,9 +203,37 @@ public final class NoteConversation {
     // MARK: derived
 
     public var conv: NoteLine.Conv {
-        NoteLine.summarise(NoteLine.ConvInput(me: me, lastSeen: seen, draft: !composing && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
-                                              pending: pending, canComment: canComment, threads: NoteLine.threads(comments, threads)))
+        var i = NoteLine.ConvInput(me: me, lastSeen: seen, draft: !composing && !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty,
+                                   canComment: canComment, threads: NoteLine.threads(comments, threads))
+        let mine = queued
+        i.refused = mine.count { $0.refused != nil }
+        i.pending = mine.count - i.refused
+        return NoteLine.summarise(i)
     }
+
+    /// Comments of this note the server does not have yet, oldest first.
+    public var queued: [UnsentOp] { bookQueue.filter { $0.path == path } }
+
+    /// Refused comments of the book's other notes: their note may be gone,
+    /// so every sheet of the book shows them.
+    public var refusedElsewhere: [UnsentOp] { bookQueue.filter { $0.path != path && $0.refused != nil } }
+
+    private var bookQueue: [UnsentOp] {
+        guard let unsent, let key, let vault = UUID(uuidString: key.book) else { return [] }
+        return unsent.items(key.account, vault: vault, kind: .comment)
+    }
+
+    /// Queued comments the list shows: new threads, and replies whose
+    /// thread is gone.
+    public var queuedAlone: [UnsentOp] { queued.filter { q in q.re.map { thread($0) == nil } ?? true } }
+    public func queued(in t: QVCommentThread) -> [UnsentOp] { queued.filter { q in q.re.map { thread($0)?.root == t.root } ?? false } }
+
+    /// "tentar de novo" / "descartar" on a refused comment.
+    public func retry(_ q: UnsentOp) {
+        guard let unsent else { return }
+        Task { await unsent.retry(q.id) }
+    }
+    public func discard(_ q: UnsentOp) { unsent?.discard(q.id) }
 
     public func comment(_ id: String) -> QVComment? { comments.first { $0.id == id } }
     public func thread(_ root: String) -> QVCommentThread? { threads.first { $0.root == root || $0.replies.contains(root) } }
@@ -364,16 +400,62 @@ public final class NoteConversation {
         let re = replyTo
         var args: [(String, JV)] = [("body", .str(GS(body)))]
         if let re { args.append(("re", .str(GS(re)))) }
+        let op = re == nil ? "comment.add" : "comment.reply"
+        let at = path, home = key
+        if let queue, let unsent {
+            do {
+                if let q = try queue(at, op, args) {
+                    try unsent.add(q)   // on disk: now the composer may let go of it
+                    composing = false
+                    drop(body)
+                    Task { @MainActor [weak self] in
+                        let how = await unsent.submit(q)
+                        self?.settled(q, how, here: { $0.path == at && $0.key == home }, next: id)
+                    }
+                    return
+                }
+            } catch {
+                onFlash?(ProjectError.message(error, fallback: L("sync.unsent.not_kept")), true)
+                return
+            }
+        }
         composing = false
         flush()
         // the draft goes only once the write landed; a failure keeps it
-        perform(re == nil ? "comment.add" : "comment.reply", args, toast: L("projects2.comment.sent")) { [weak self] in
+        perform(op, args, toast: L("projects2.comment.sent")) { [weak self] in
             guard let self else { return }
-            if self.draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { self.draft = "" }
-            self.replyTo = nil
-            self.flush()
+            guard self.path == at, self.key == home else {
+                // the pane moved on: that note's stored draft, not this one's
+                if let home { self.store?.clearDraft(home, ifIs: body) }
+                return
+            }
+            self.drop(body)
             self.level = .thread(re ?? id)
             self.fresh = id
+        }
+    }
+
+    /// The composer's text is somewhere safe now.
+    private func drop(_ body: String) {
+        if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
+        replyTo = nil
+        flush()
+    }
+
+    private func settled(_ q: UnsentOp, _ how: UnsentCenter.Outcome, here: (NoteConversation) -> Bool, next: String) {
+        switch how {
+        case let .sent(result, changeset):
+            onSent?(q.path ?? "")
+            if here(self) {
+                let id = result?["id"]?.s.str ?? next
+                lastUndo = changeset
+                level = .thread(q.re ?? id)
+                fresh = id
+            }
+            onFlash?(L("projects2.comment.sent"), false)
+        case .waiting: onFlash?(L("note.compose.waiting"), true)
+        case let .refused(why): onFlash?(L("note.compose.refused", why), true)
+        case .gone: break
         }
     }
 
@@ -387,11 +469,11 @@ public final class NoteConversation {
 
     func perform(_ op: String, _ args: [(String, JV)], toast: String, done: (() -> Void)? = nil) {
         guard let run, !path.isEmpty else { return }
-        let path = path   // the note it was written for, even if the pane moves on
+        let path = path, key = key   // the note it was written for, even if the pane moves on
         Task { @MainActor [weak self] in
             do {
                 let token = try await run(path, op, args)
-                self?.lastUndo = token
+                if let self, self.path == path, self.key == key { self.lastUndo = token }
                 done?()
                 self?.onFlash?(toast, false)
             } catch {
@@ -422,7 +504,7 @@ public final class NoteConversation {
     func persist() {
         guard let key, let store else { return }
         let d = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : draft
-        store.save(key, NoteDeviceState(draft: d, replyTo: d.isEmpty ? nil : replyTo, seen: seen))
+        store.save(key, NoteDeviceState(draft: d, replyTo: d.isEmpty ? nil : replyTo, seen: seen, path: d.isEmpty ? nil : path))
     }
 }
 

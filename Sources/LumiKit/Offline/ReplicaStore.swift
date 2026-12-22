@@ -148,6 +148,10 @@ public struct RecoveredNote: Codable, Sendable, Identifiable, Equatable {
     /// True when the copy can still be uploaded to the same book (lineage
     /// changed / note deleted); false when access is gone (export only).
     public var uploadable: Bool
+    /// A comment or an issue nobody sent (nil: a note's text).
+    public var kind: UnsentOp.Kind?
+    /// The server will not take the copy: its reason (it stays, to export).
+    public var refused: String?
 
     public init(id: UUID = UUID(), key: ReplicaKey, title: String?, path: String?, text: String,
                 reason: Reason, createdAt: Date = Date(), uploadable: Bool) {
@@ -168,7 +172,7 @@ public struct RecoveredNote: Codable, Sendable, Identifiable, Equatable {
     public var account: AccountKey { AccountKey(serverURL: serverURL, username: username) }
 
     /// Title of the note the copy is uploaded as.
-    public var conflictTitle: String { "\(title) (conflito offline)" }
+    public var conflictTitle: String { kind == nil ? "\(title) (conflito offline)" : title }
 }
 
 /// Last-known note list of a book, for the explorer while offline.
@@ -367,20 +371,32 @@ public final class ReplicaStore: Sendable {
     /// first turned into `RecoveredNote`s (text only, `uploadable: false`)
     /// via `materialize` so the user can export them; everything else —
     /// replicas, logs, listing caches — is deleted. Returns the recovered
-    /// records it created.
+    /// records it created. A pending text that could not be written as a
+    /// record keeps its replica: nothing unsent goes without its author.
     @discardableResult
     public func purge(account: AccountKey, vaultID: UUID? = nil, reason: RecoveredNote.Reason,
                       materialize: ([Data]) -> String?) -> [RecoveredNote] {
         locked {
             var recovered: [RecoveredNote] = []
+            var kept = Set<String>()
             for s in summariesLocked() where s.key.account == account && (vaultID == nil || s.key.vaultID == vaultID) {
                 guard s.meta.dirty, let stored = loadLocked(s.key), let text = materialize(stored.updates) else { continue }
                 let rec = RecoveredNote(key: s.key, title: s.meta.title, path: s.meta.path, text: text,
                                         reason: reason, uploadable: false)
-                if (try? saveRecoveredLocked(rec)) != nil { recovered.append(rec) }
+                if (try? saveRecoveredLocked(rec)) != nil { recovered.append(rec) } else {
+                    kept.formUnion([replicaURL(s.key).lastPathComponent, logURL(s.key).lastPathComponent])
+                }
             }
             let dir = vaultID.map { vaultDir(account, $0) } ?? accountDir(account)
-            try? FileManager.default.removeItem(at: dir)
+            if kept.isEmpty {
+                try? FileManager.default.removeItem(at: dir)
+            } else if let walker = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) {
+                let files = walker.compactMap { $0 as? URL }
+                for u in files where !kept.contains(u.lastPathComponent)
+                    && (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
+                    try? FileManager.default.removeItem(at: u)
+                }
+            }
             return recovered
         }
     }
@@ -480,6 +496,10 @@ public final class ReplicaStore: Sendable {
         }
     }
 
+    public func hasRecovered(_ id: UUID) -> Bool {
+        locked { FileManager.default.fileExists(atPath: recoveredDir.appendingPathComponent(id.uuidString.lowercased() + ".json").path) }
+    }
+
     public func deleteRecovered(_ id: UUID) {
         locked {
             try? FileManager.default.removeItem(at: recoveredDir.appendingPathComponent(id.uuidString.lowercased() + ".json"))
@@ -492,7 +512,7 @@ public final class ReplicaStore: Sendable {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         var urls: [URL] = []
         for n in notes {
-            let safe = n.conflictTitle.map { "/:\\?%*|\"<>".contains($0) ? "-" : $0 }
+            let safe = n.conflictTitle.prefix(80).map { $0.isNewline || "/:\\?%*|\"<>".contains($0) ? "-" : $0 }
             var url = directory.appendingPathComponent(String(safe) + ".md")
             var i = 2
             while FileManager.default.fileExists(atPath: url.path) {

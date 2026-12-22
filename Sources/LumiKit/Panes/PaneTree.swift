@@ -846,6 +846,22 @@ public final class PaneLayoutStore: @unchecked Sendable {
         if let data = try? JSONEncoder().encode(all) { try? data.write(to: url, options: .atomic) }
     }
 
+    /// Layouts of books that are gone, and panes of those books in other
+    /// books' layouts (they name notes).
+    public func forget(_ gone: (String) -> Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let was = loadLocked()
+        var all = was
+        for (id, tree) in was {
+            if gone(id) { all[id] = nil; continue }
+            guard tree.foreignBooks.contains(where: gone) else { continue }
+            all[id] = tree.restored(home: id) { !gone($0) }
+        }
+        guard all != was else { return }
+        cache = all
+        if let data = try? JSONEncoder().encode(all) { try? data.write(to: url, options: .atomic) }
+    }
+
     private func loadLocked() -> [String: PaneTree] {
         if let cache { return cache }
         let loaded = (try? Data(contentsOf: url)).flatMap { try? JSONDecoder().decode([String: PaneTree].self, from: $0) } ?? [:]
@@ -914,6 +930,12 @@ public final class BookMemoryStore: @unchecked Sendable {
         var all = loadLocked()
         guard all.removeValue(forKey: id) != nil else { return }
         saveLocked(all)
+    }
+
+    public func forget(books gone: (String) -> Bool) {
+        lock.lock(); defer { lock.unlock() }
+        let was = loadLocked(), all = was.filter { !gone($0.key) }
+        if all.count != was.count { saveLocked(all) }
     }
 
     private func saveLocked(_ all: [String: Entry]) {

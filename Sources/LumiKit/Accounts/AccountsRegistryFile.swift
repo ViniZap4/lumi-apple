@@ -41,10 +41,19 @@ public struct AccountsRegistryFile: Sendable {
 
     public func read() -> Snapshot {
         let fp = FileFingerprint(path: fileURL.path)
-        guard let data = try? Data(contentsOf: fileURL) else {
-            return Snapshot(document: nil, readOnlyReason: nil, fingerprint: fp)
+        let data: Data
+        do { data = try Data(contentsOf: fileURL) } catch {
+            // Only a file that is not there is an empty list. One we cannot
+            // read is never taken for one, nor written over.
+            let missing = (error as? CocoaError)?.code == .fileReadNoSuchFile
+            return Snapshot(document: nil, readOnlyReason: missing ? nil : L("account.registry.unreadable", error.localizedDescription),
+                            fingerprint: fp)
         }
-        let text = String(decoding: data, as: UTF8.self)
+        guard let text = String(data: data, encoding: .utf8) else {
+            return Snapshot(document: nil, readOnlyReason: L("account.registry.unreadable", "UTF-8"), fingerprint: fp)
+        }
+        // A blank file is a write that never finished, not "no accounts".
+        if text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) { return Snapshot(document: nil, readOnlyReason: nil, fingerprint: fp) }
         do {
             return Snapshot(document: try AccountsFile.decode(text), readOnlyReason: nil, fingerprint: fp)
         } catch .unsupportedVersion(let v) {
@@ -65,12 +74,13 @@ public struct AccountsRegistryFile: Sendable {
     /// Lock, re-read from disk, apply `body`, write atomically (0600),
     /// unlock. Returns the accounts as written.
     @discardableResult
-    public func mutate(_ body: (inout [Account]) throws -> Void) throws -> [Account] {
+    public func mutate(seed: [Account] = [], _ body: (inout [Account]) throws -> Void) throws -> [Account] {
         try ensureDirectory()
         return try withLock {
             let snap = read()
             if let reason = snap.readOnlyReason { throw Failure.readOnly(reason) }
-            var accounts = snap.document?.accounts ?? []
+            // no file, or a blank one: the caller's list, not an empty one
+            var accounts = snap.document?.accounts ?? seed
             try body(&accounts)
             let text = AccountsFile.encode(accounts)
             if let doc = snap.document, doc.sourceVersion < AccountsFile.currentVersion {

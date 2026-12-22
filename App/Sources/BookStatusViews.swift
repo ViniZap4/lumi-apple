@@ -199,14 +199,13 @@ struct BookDetailsPanel: View {
                 if let alts = appState.sync.alternates[book.id], !alts.isEmpty {
                     Menu(L("books.manage.switch_server")) {
                         ForEach(alts, id: \.self) { alt in
-                            Button(alt.description) { Task { await appState.sync.switchServer(book.id, to: alt) } }
+                            Button(alt.description) { Task { await appState.switchServer(book.id, to: alt) } }
                         }
                     }
                     .fixedSize()
                 }
                 Button(L("sync.details.unlink")) {
-                    appState.books.unlink(book.id)
-                    appState.sync.forgetBook(book.id)
+                    appState.unlinkBook(book)
                 }
             }
         }
@@ -259,10 +258,7 @@ struct BookUnavailableView: View {
             case .error where appState.sync.revoked.contains(book.id):
                 message(L("sync.unavailable.revoked"))
                 Button(L("books.manage.remove")) {
-                    appState.wipeNoteState(book: book)
-                    appState.books.remove(book.id)
-                    appState.sync.forgetBook(book.id)
-                    appState.selectedRemoteVaultID = nil
+                    if appState.removeBook(book) { appState.selectedRemoteVaultID = nil }
                 }
                 .buttonStyle(.bordered)
             case .error where book.vaultID == nil:

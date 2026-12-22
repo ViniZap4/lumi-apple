@@ -560,6 +560,9 @@ final class AppState {
 
     /// Agent writes waiting for this person (`ai.confirm`).
     let aiConfirmations: AIConfirmationQueue
+    /// Comments and captured issues not sent yet, of every account.
+    let unsent: UnsentCenter
+    @ObservationIgnored var unsentTicker: Task<Void, Never>?
     /// The Mac's own AI (SPEC-AI R2): settings, `ga`, the panel.
     let inAppAI = InAppAI()
     /// Book policy per book id (bound books), for the banner.
@@ -578,6 +581,7 @@ final class AppState {
         self.sync = parent?.sync ?? BooksSyncEngine(accounts: accounts, registry: books)
         self.preferences = parent?.preferences ?? LumiPreferences()
         self.isPrimaryWindow = parent == nil
+        self.unsent = parent?.unsent ?? UnsentCenter(store: .shared)
         // Decisions go out with the account's own session (client kind
         // apple), never with an agent token.
         self.aiConfirmations = parent?.aiConfirmations ?? AIConfirmationQueue { key, id, approve in
@@ -618,12 +622,15 @@ final class AppState {
             await bootstrapSecondaryWindow()
             return
         }
-        accounts.load()
-        startSharedLogin()
         books.importIfNeeded(records: legacyRecords)
         books.reload()
-        books.startWatching()
+        // before the accounts: one may have left while the app was closed
         wireOfflineHooks()
+        accounts.load()
+        startSharedLogin()
+        books.startWatching()
+        sweepTraces()
+        startUnsent()
         wireAI()
         installGlobalHooks()
         // The feed's catch-up reaches every window (each has its own stores).
@@ -678,7 +685,6 @@ final class AppState {
     /// A window other than the first (SPEC-NAVEGACAO §5): the services are
     /// running already; this one only starts where its seed says.
     func bootstrapSecondaryWindow() async {
-        wireOfflineHooks()
         wireAI()
         installGlobalHooks()
         switch windowSeed {
@@ -722,6 +728,7 @@ final class AppState {
     /// Accounts changed (sign in/out/remove): restart feeds and reconcile.
     func accountsChanged() async {
         await sync.syncAccounts()
+        sendUnsent()
         syncFolderMirrors()
         // Cross-book panes of a signed-out account close (§3.1).
         syncCrossBookPanes()
