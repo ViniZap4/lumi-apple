@@ -1,5 +1,6 @@
 import Testing
 import SwiftUI
+import LumiKit
 @testable import LumiUI
 
 /// "Prose in colour": every coloured ink keeps its contrast floor on

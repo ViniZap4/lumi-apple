@@ -16,6 +16,10 @@ struct PaletteItem: Identifiable {
     var symbol: String?
     /// The kind tone of `symbol` (SPEC-CORES-TIPOS §6); nil = untoned.
     var tone: String?
+    /// A theme's miniature, in place of the icon.
+    var swatch: ThemeInfo?
+    /// The heading this row sits under (the theme list).
+    var section: String?
     let run: @MainActor () -> Void
 
     var icon: String {
@@ -49,7 +53,7 @@ struct CommandPalette: View {
                 Text(appState.paletteCommandMode ? ":" : "›")
                     .font(ShellFont.palette)
                     .foregroundStyle(theme.accent)
-                TextField("", text: $query, prompt: Text(appState.paletteCommandMode ? L("palette.prompt.command") : L("palette.prompt.open"))
+                TextField("", text: $query, prompt: Text(appState.paletteThemes ? L("settings.theme.filter") : appState.paletteCommandMode ? L("palette.prompt.command") : L("palette.prompt.open"))
                     .foregroundStyle(theme.textDim.opacity(0.8)))
                     .textFieldStyle(.plain)
                     .font(ShellFont.palette)
@@ -58,6 +62,7 @@ struct CommandPalette: View {
                     // `Space ;`: a leading `;` turns the palette into lumi's
                     // command line (`:` is vim only, owner 2026-12-01).
                     .onChange(of: query) { _, q in
+                        if appState.paletteThemes { return }
                         if !appState.paletteCommandMode, q == ";" {
                             query = ""
                             appState.paletteCommandMode = true
@@ -100,6 +105,16 @@ struct CommandPalette: View {
                     ScrollView {
                         LazyVStack(spacing: 0) {
                             ForEach(Array(items.enumerated()), id: \.element.id) { i, item in
+                                if let s = item.section, i == 0 || items[i - 1].section != s {
+                                    Text(s)
+                                        .font(ShellFont.small)
+                                        .foregroundStyle(theme.textDim)
+                                        .padding(.horizontal, 12)
+                                        .padding(.top, i == 0 ? 6 : 12)
+                                        .padding(.bottom, 4)
+                                        .frame(maxWidth: .infinity, alignment: .leading)
+                                        .accessibilityAddTraits(.isHeader)
+                                }
                                 row(item, selected: i == selection)
                                     .id(item.id)
                                     // Results ripple in (and again per query).
@@ -116,7 +131,7 @@ struct CommandPalette: View {
                         .animation(appState.animation(.travel), value: selection)
                     }
                     .frame(maxHeight: 400)
-                    .onChange(of: selection) { _, s in
+                    .onChange(of: selection, initial: appState.paletteThemes) { _, s in
                         if s < items.count { proxy.scrollTo(items[s].id) }
                     }
                 }
@@ -129,15 +144,23 @@ struct CommandPalette: View {
             appState.paletteSeed = ""
             focused = true
         }
+        .onAppear {
+            // The theme list opens on the theme in use.
+            if appState.paletteThemes, let i = results.firstIndex(where: { $0.id == "t:" + appState.theme.id }) { selection = i }
+        }
         .onChange(of: query) { _, _ in selection = 0 }
     }
 
     private func row(_ item: PaletteItem, selected: Bool) -> some View {
         HStack(spacing: 10) {
-            Image(systemName: item.icon)
-                .font(.system(size: 11, weight: item.tone.map { KindStyle.split($0).strong } == true ? .bold : .regular))
-                .foregroundStyle(item.tone.flatMap { $0 == "ink" ? nil : theme.toneIcon($0) } ?? (selected ? theme.accent : theme.textDim))
-                .frame(width: 16)
+            if let t = item.swatch {
+                ThemeSwatch(t)
+            } else {
+                Image(systemName: item.icon)
+                    .font(.system(size: 11, weight: item.tone.map { KindStyle.split($0).strong } == true ? .bold : .regular))
+                    .foregroundStyle(item.tone.flatMap { $0 == "ink" ? nil : theme.toneIcon($0) } ?? (selected ? theme.accent : theme.textDim))
+                    .frame(width: 16)
+            }
             Text(item.title)
                 .font(ShellFont.row)
                 .foregroundStyle(theme.text)
@@ -185,6 +208,7 @@ struct CommandPalette: View {
 
     private var results: [PaletteItem] {
         var q = query.trimmingCharacters(in: .whitespaces)
+        if appState.paletteThemes { return themeResults(q) }
         if q.hasPrefix(":") { q.removeFirst() }
         let commands = commandItems
         let books = bookItems
@@ -245,10 +269,25 @@ struct CommandPalette: View {
     }
 
     private var themeItems: [PaletteItem] {
-        LumiTheme.allCases.map { t in
-            PaletteItem(id: "t:" + t.rawValue, kind: .theme, title: L("palette.theme_named", t.tokens.name),
-                        subtitle: t == appState.theme ? L("palette.current") : "", aliases: "colorscheme") {
-                appState.theme = t
+        let current = appState.theme.id
+        return ThemeCatalog.grouped().flatMap { g in
+            g.themes.map { t in
+                PaletteItem(id: "t:" + t.id, kind: .theme, title: L("palette.theme_named", t.name()),
+                            subtitle: t.id == current ? L("palette.current") : g.family.name(),
+                            aliases: "colorscheme tema theme " + t.searchText, swatch: t) {
+                    appState.pickTheme(t)
+                }
+            }
+        }
+    }
+
+    /// "Tema…": only the themes, by family; typing filters them.
+    private func themeResults(_ q: String) -> [PaletteItem] {
+        let current = appState.theme.id
+        return ThemeCatalog.grouped(ThemeCatalog.all.filter { $0.matches(q) }).flatMap { g in
+            g.themes.map { t in
+                PaletteItem(id: "t:" + t.id, kind: .theme, title: t.name(), subtitle: t.id == current ? L("palette.current") : "",
+                            swatch: t, section: g.family.name()) { appState.pickTheme(t) }
             }
         }
     }
@@ -529,8 +568,9 @@ extension AppState {
 
     /// Re-open the palette pre-filtered (used by "Switch book…", L("palette.cmd.theme")).
     func query(paletteFor seed: PaletteSeed) {
-        paletteSeed = seed == .books ? "book " : "theme "
+        paletteSeed = seed == .books ? "book " : ""
         paletteCommandMode = true
+        paletteThemes = seed == .themes
         showPalette = true
     }
 

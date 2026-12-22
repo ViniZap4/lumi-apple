@@ -47,9 +47,12 @@ public struct LumiRamp: Hashable, Sendable {
             surface3 = c(OKLab.mix(overlay, bg, 0.95))
         }
         ink1 = c(text)
-        ink2 = c(OKLab.mix(text, bg, 0.78))
-        ink3 = c(OKLab.mix(text, bg, t.isDark ? 0.58 : 0.66))
-        ink4 = c(OKLab.mix(text, bg, 0.36))
+        // The mixes alone miss their floors on some pages (§2.4): each ink
+        // is moved just as far as it needs.
+        let ink = t.colors.ink.rgb
+        ink2 = c(OKLab.readable(OKLab.mix(text, bg, 0.78), ink: ink, on: bg, minimum: 4.5))
+        ink3 = c(OKLab.readable(OKLab.mix(text, bg, t.isDark ? 0.58 : 0.66), ink: ink, on: bg, minimum: 3))
+        ink4 = Color(t.colors.ink4)
         accent = t.primary
         accentInk = c(OKLab.mix(primary, text, 0.82))
         accentWash = t.primary.opacity(0.09)

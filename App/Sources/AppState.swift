@@ -16,7 +16,9 @@ public enum NoteDisplayMode: Hashable, Sendable {
 @Observable
 @MainActor
 final class AppState {
-    var theme: LumiTheme = .defaultDark
+    /// The theme on now: the saved choice over the system's appearance, the
+    /// same in every window.
+    var theme: LumiTheme { ThemeCenter.shared.theme(preferences.themeChoice) }
 
     /// Id of the open *local* book (folder session). Server books use
     /// `selectedRemoteVaultID`.
@@ -89,6 +91,8 @@ final class AppState {
             syncExplorerProjectFolders()
         }
     }
+    /// The book `bookSettings` was read from; nil while nothing was read.
+    var bookSettingsBook: String?
     /// Bumped when the open book's status registry changes (views that
     /// draw statuses re-render).
     var statusRegistryVersion = 0
@@ -241,6 +245,8 @@ final class AppState {
     var paletteCommandMode = false
     /// Text the palette opens with ("book ", "theme ").
     var paletteSeed = ""
+    /// The palette lists only the themes ("Tema…").
+    var paletteThemes = false
     /// Folder picker for "Link folder…".
     var showLinkFolder = false
     /// `?` keymap overlay.

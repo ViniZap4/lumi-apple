@@ -261,10 +261,10 @@ struct ConversationMessage: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text("@" + c.author).foregroundStyle(ramp.ink1)
-                    if c.agent { Text(L("projects2.comment.agent")).font(.system(size: 10.5)).foregroundStyle(theme.toneIcon("secondary")) }
+                    if c.agent { Text(L("projects2.comment.agent")).font(.system(size: 10.5)).foregroundStyle(theme.toneText("secondary")) }
                     Text("· " + P2CommentTime.relative(c.at) + (c.edited ? " · " + L("projects2.comment.edited") : "")).foregroundStyle(ramp.ink3)
                     if unverified {
-                        Text(L("note.sheet.unverified")).font(.system(size: 10.5)).foregroundStyle(theme.toneIcon("warning"))
+                        Text(L("note.sheet.unverified")).font(.system(size: 10.5)).foregroundStyle(theme.toneText("warning"))
                             .help(L("note.sheet.unverified_help"))
                     }
                 }

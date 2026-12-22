@@ -48,16 +48,23 @@ extension LumiAPIClient {
         return (raw.status, doc)
     }
 
+    /// A 2xx whose body is not a settings object (a proxy's page, a cut
+    /// answer) is a failed read, never "a book with default settings".
+    static func settingsAnswer(_ doc: JV?) throws -> BookDateSettings {
+        guard let doc, doc.isObj else { throw BookSettingsFileError.unreadable }
+        return BookDateSettings.from(json: doc)
+    }
+
     /// `GET /api/vaults/:vault/settings` (defaults applied).
     public func bookSettings(vaultID: UUID) async throws -> BookDateSettings {
         let (_, doc) = try await dateJSON("GET", "/api/vaults/\(vaultID.uuidString.lowercased())/settings")
-        return BookDateSettings.from(json: doc)
+        return try Self.settingsAnswer(doc)
     }
 
     /// `PATCH /api/vaults/:vault/settings` (`vault.manage`).
     public func updateBookSettings(vaultID: UUID, _ s: BookDateSettings) async throws -> BookDateSettings {
         let (_, doc) = try await dateJSON("PATCH", "/api/vaults/\(vaultID.uuidString.lowercased())/settings", s.jv)
-        return BookDateSettings.from(json: doc)
+        return try Self.settingsAnswer(doc)
     }
 
     /// `PATCH /api/vaults/:vault/settings` with one section's body
@@ -65,7 +72,7 @@ extension LumiAPIClient {
     /// SPEC-PROJECTS §2.1). Sessions with `vault.manage` only.
     public func patchBookSettings(vaultID: UUID, _ body: JV) async throws -> BookDateSettings {
         let (_, doc) = try await dateJSON("PATCH", "/api/vaults/\(vaultID.uuidString.lowercased())/settings", body)
-        return BookDateSettings.from(json: doc)
+        return try Self.settingsAnswer(doc)
     }
 
     static func tokenInfo(_ v: JV) -> CalendarTokenInfo {

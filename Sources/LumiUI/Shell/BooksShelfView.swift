@@ -199,7 +199,7 @@ public struct BooksShelfView: View {
                 .lineLimit(1)
                 .truncationMode(.middle)
             Circle()
-                .fill(acc.isLocal ? theme.ramp.ink4 : acc.signedIn ? Color.green.opacity(0.8) : theme.warning)
+                .fill(acc.isLocal ? theme.ramp.ink4 : acc.signedIn ? theme.success : theme.warning)
                 .frame(width: 6, height: 6)
             Spacer(minLength: 8)
             Text(BooksShelf.books(acc.books.count))

@@ -679,7 +679,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
                 showRemoteCursors(source.currentRemoteCursors)
             }
         }
-        let styler = self.styler ?? EditorStyler(theme: .tokyoNight, fontSize: 13)
+        let styler = self.styler ?? EditorStyler(theme: .fallback, fontSize: 13)
         textStorage?.setAttributedString(NSAttributedString(string: controller.buffer.text, attributes: insertionAttributes ?? styler.baseAttributes))
         if let storage = textStorage {
             if let live {
@@ -1726,7 +1726,7 @@ final class VimUIKitTextView: UITextView, EditorTextSurface {
         self.controller = controller
         controller.surface = self
         if cursorView.superview == nil { addSubview(cursorView) }
-        let styler = self.styler ?? EditorStyler(theme: .tokyoNight, fontSize: 16)
+        let styler = self.styler ?? EditorStyler(theme: .fallback, fontSize: 16)
         applyingEngineChange = true
         textStorage.setAttributedString(NSAttributedString(string: controller.buffer.text, attributes: styler.baseAttributes))
         styler.highlight(textStorage, range: NSRange(location: 0, length: textStorage.length))

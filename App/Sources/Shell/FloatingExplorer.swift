@@ -270,7 +270,7 @@ enum BookStatusStyle {
         case .needsSignIn: return theme.warning
         case .error: return theme.error
         case .syncing: return theme.info
-        case .upToDate: return Color.green.opacity(0.85)
+        case .upToDate: return theme.success
         }
     }
 }

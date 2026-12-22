@@ -1,9 +1,14 @@
 import SwiftUI
+import LumiKit
 
-/// Resolved theme as colors. Mirrors the `Theme` shape in
-/// `web-client/src/lib/themes.ts` and `tui-client/theme/builtin.go`.
+/// A theme's colours as SwiftUI colours. Every slot is in the theme
+/// (docs/SPEC-THEMES.md §4), `success` included: nothing falls back to a
+/// system colour.
 public struct ThemeTokens: Sendable, Hashable {
+    /// The theme's id.
     public let name: String
+    /// The 8-bit colours behind the ones below (contrast, tones).
+    public let colors: ThemeColors
     public let isDark: Bool
     public let primary: Color
     public let secondary: Color
@@ -19,50 +24,43 @@ public struct ThemeTokens: Sendable, Hashable {
     public let error: Color
     public let warning: Color
     public let info: Color
-    public let logoColors: [Color]
-    /// The `success` tone (SPEC-CORES-TIPOS §2, C3): the theme's own green;
-    /// a theme without one falls back to the system green, never primary.
     public let success: Color
+    /// Tones `1` to `6`.
+    public let logoColors: [Color]
 
-    public init(
-        name: String,
-        isDark: Bool,
-        primary: Color,
-        secondary: Color,
-        accent: Color,
-        muted: Color,
-        background: Color,
-        selectedBackground: Color,
-        overlayBackground: Color,
-        text: Color,
-        textDim: Color,
-        border: Color,
-        separator: Color,
-        error: Color,
-        warning: Color,
-        info: Color,
-        logoColors: [Color],
-        success: Color? = nil
-    ) {
+    public init(name: String, colors c: ThemeColors) {
         self.name = name
-        self.isDark = isDark
-        self.primary = primary
-        self.secondary = secondary
-        self.accent = accent
-        self.muted = muted
-        self.background = background
-        self.selectedBackground = selectedBackground
-        self.overlayBackground = overlayBackground
-        self.text = text
-        self.textDim = textDim
-        self.border = border
-        self.separator = separator
-        self.error = error
-        self.warning = warning
-        self.info = info
-        self.logoColors = logoColors
-        self.success = success ?? .green
+        colors = c
+        isDark = c.isDark
+        primary = Color(c[.primary])
+        secondary = Color(c[.secondary])
+        accent = Color(c[.accent])
+        muted = Color(c[.muted])
+        background = Color(c[.background])
+        selectedBackground = Color(c[.selected])
+        overlayBackground = Color(c[.overlay])
+        text = Color(c[.text])
+        textDim = Color(c[.textDim])
+        border = Color(c[.border])
+        separator = Color(c[.separator])
+        error = Color(c[.error])
+        warning = Color(c[.warning])
+        info = Color(c[.info])
+        success = Color(c[.success])
+        logoColors = c.logo.map { Color($0) }
     }
+
+    public static func == (a: ThemeTokens, b: ThemeTokens) -> Bool { a.name == b.name && a.colors == b.colors }
+    public func hash(into h: inout Hasher) { h.combine(name); h.combine(colors) }
+
+    /// What a view draws with before a theme reaches it.
+    public static let fallback = LumiTheme.defaultDark.tokens
+    static let tokyoNight = LumiTheme.tokyoNight.tokens
+    static let tokyoDay = LumiTheme.tokyoDay.tokens
+}
+
+public extension Color {
+    init(_ c: ThemeColor) { self.init(.sRGB, red: c.rgb.r, green: c.rgb.g, blue: c.rgb.b) }
 }
 
 public extension ThemeTokens {

@@ -39,20 +39,24 @@ struct LumiWindowRoot: View {
     /// kept, and it creates the window's state on first use.
     @State private var holder = WindowStateHolder()
     @Environment(\.openWindow) private var openWindow
+    #if !os(macOS)
+    @Environment(\.colorScheme) private var colorScheme
+    #endif
 
     var body: some View {
         let appState = holder.state
-        // Map preferences.themeMode into a preferredColorScheme (`auto` =
-        // follow the system) so users can pin the OS chrome independent of
-        // the palette.
-        let scheme: ColorScheme? = switch appState.preferences.themeMode {
-        case .auto: nil
-        case .dark: .dark
-        case .light: .light
-        }
+        let active = appState.theme
+        // System controls follow the theme's own appearance. The Mac reads
+        // the system from NSApp, so pinning the window hides nothing; iOS
+        // learns it from the environment and leaves `auto` alone.
+        #if os(macOS)
+        let scheme: ColorScheme? = active.info.appearance == .dark ? .dark : .light
+        #else
+        let scheme: ColorScheme? = appState.preferences.themeMode == .auto ? nil : active.info.appearance == .dark ? .dark : .light
+        #endif
         RootView()
             .environment(appState)
-            .environment(\.theme, appState.theme.tokens)
+            .environment(\.theme, active.tokens)
             .environment(\.markdownHrStyle, appState.preferences.hrStyle)
             // "Cores por tipo" (SPEC-CORES-TIPOS §11).
             .environment(\.kindTones, appState.preferences.kindTones)
@@ -64,7 +68,12 @@ struct LumiWindowRoot: View {
                 FaviconCenter.shared.enabled = on
             }
             .preferredColorScheme(scheme)
-            .tint(appState.theme.tokens.primary)
+            .tint(active.tokens.primary)
+            #if !os(macOS)
+            .onChange(of: colorScheme, initial: true) { _, s in
+                if appState.preferences.themeMode == .auto { ThemeCenter.shared.systemChanged(isDark: s == .dark) }
+            }
+            #endif
             // lumi://open… (SPEC-PARTE2 §8) and files from Finder "Abrir
             // com" / the Dock icon (SPEC-NAVEGACAO §7): this window handles
             // them, never another.
@@ -74,7 +83,10 @@ struct LumiWindowRoot: View {
             .handlesExternalEvents(preferring: ["lumi"], allowing: ["lumi"])
             .focusedSceneValue(\.lumiWindowState, appState)
             .background(WindowAccessor(state: appState))
-            .onAppear { AppWindows.shared.opener = { openWindow(id: "lumi") } }
+            .onAppear {
+                AppWindows.shared.opener = { openWindow(id: "lumi") }
+                ThemeCenter.shared.follow()
+            }
     }
 }
 

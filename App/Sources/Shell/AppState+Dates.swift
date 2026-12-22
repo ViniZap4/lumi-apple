@@ -136,7 +136,7 @@ extension AppState {
                 }.value
                 guard let self, !Task.isCancelled else { return }
                 self.dates.settings = settings
-                self.applyBookSettings(settings)
+                if let read = try? BookDateSettings.read(root: root) { self.applyBookSettings(read, for: book.id) }
                 let fresh = items.map { AgendaEntry(item: $0, bookID: book.id, bookName: "") }
                 self.pulseCalendar(old: self.dates.entries, new: fresh)
                 self.dates.entries = fresh
@@ -154,7 +154,7 @@ extension AppState {
                     let settings = fetched ?? BookDateSettings()
                     guard let self, !Task.isCancelled else { return }
                     self.dates.settings = settings
-                    if let fetched { self.applyBookSettings(fetched) }
+                    if let fetched { self.applyBookSettings(fetched, for: book.id) }
                     let fresh = items.map { AgendaEntry(item: $0, bookID: book.id, vaultID: vaultID) }
                     self.pulseCalendar(old: self.dates.entries, new: fresh)
                     self.dates.entries = fresh

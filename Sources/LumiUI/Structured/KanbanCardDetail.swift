@@ -712,12 +712,12 @@ struct KanbanCardDetail: View {
                         .help(L("board.card.archive_help"))
                     Spacer()
                     if confirmDelete {
-                        Text(L("board.card.delete_this")).foregroundStyle(theme.toneIcon("danger"))
+                        Text(L("board.card.delete_this")).foregroundStyle(theme.toneText("danger"))
                         Button(L("board.cancel")) { confirmDelete = false }
-                        Button(L("board.delete")) { model.delete(cur) }.foregroundStyle(theme.toneIcon("danger"))
+                        Button(L("board.delete")) { model.delete(cur) }.foregroundStyle(theme.toneText("danger"))
                     } else {
                         Button { confirmDelete = true } label: { Label(L("board.delete"), systemImage: "trash") }
-                            .foregroundStyle(theme.toneIcon("danger"))
+                            .foregroundStyle(theme.toneText("danger"))
                     }
                 }
                 .buttonStyle(.plain)

@@ -9,31 +9,77 @@ extension AppState {
     func refreshBookSettings() {
         guard let book = openBook else {
             bookSettings = BookDateSettings()
+            bookSettingsBook = nil
             return
+        }
+        // Another book's settings never stand in for this one's.
+        if bookSettingsBook != book.id {
+            bookSettingsBook = nil
+            if bookSettings != BookDateSettings() { bookSettings = BookDateSettings() }
         }
         switch explorer.source {
         case let .local(root):
-            applyBookSettings(BookDateSettings.load(root: root))
+            if let s = try? BookDateSettings.read(root: root) { applyBookSettings(s, for: book.id) }
         case let .remote(vaultID):
             guard let key = book.accountKey, let client = accounts.client(for: key) else { return }
             let id = book.id
             Task { [weak self] in
                 guard let s = try? await client.bookSettings(vaultID: vaultID) else { return }
-                guard let self, self.openBook?.id == id else { return }
-                self.applyBookSettings(s)
+                self?.applyBookSettings(s, for: id)
             }
         case .none:
             bookSettings = BookDateSettings()
+            bookSettingsBook = nil
         }
     }
 
-    func applyBookSettings(_ s: BookDateSettings) {
+    /// The open book's settings were read: only then may they be edited.
+    var bookSettingsRead: Bool { openBook != nil && bookSettingsBook == openBook?.id }
+
+    /// Take settings read for `book`; a late answer of another book is dropped.
+    func applyBookSettings(_ s: BookDateSettings, for book: String?) {
+        guard let book, openBook?.id == book else { return }
+        bookSettingsBook = book
         let statusesChanged = s.taskStatuses != bookSettings.taskStatuses
         let typesChanged = s.projects2.types != bookSettings.projects2.types
         bookSettings = s
         if statusesChanged { statusRegistryVersion += 1 }
         // Issue types tone the kind index of a bound book's note list.
         if typesChanged { learnRemoteMeta(remoteVaultsStore.notes) }
+    }
+
+    // MARK: Forms (Pastas, Tarefas, Calendário)
+
+    /// A fresh read of the open book's settings for a form. Throws when
+    /// they could not be read: the form then stays closed.
+    func readOpenBookSettings() async throws -> BookDateSettings {
+        guard let id = openBook?.id else { throw BookSettingsFileError.otherBook }
+        let s: BookDateSettings
+        switch explorer.source {
+        case let .local(root): s = try BookDateSettings.read(root: root)
+        case let .remote(vault): s = try await remoteVaultsStore.apiClient.bookSettings(vaultID: vault)
+        case .none: throw BookSettingsFileError.unreadable
+        }
+        applyBookSettings(s, for: id)
+        return s
+    }
+
+    /// Save one part of `book`'s settings; refused when another book is open.
+    func writeBookSettings(_ part: BookSettingsPart, book: String?, _ edit: (inout BookDateSettings) -> Void) async throws -> BookDateSettings {
+        guard let book, openBook?.id == book else { throw BookSettingsFileError.otherBook }
+        let s: BookDateSettings
+        switch explorer.source {
+        case let .local(root):
+            s = try BookDateSettings.writeLocal(root: root, part, edit)
+        case let .remote(vault):
+            var next = BookDateSettings()
+            edit(&next)
+            s = try await remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, next.patchBody(part))
+        case .none:
+            throw BookSettingsFileError.unreadable
+        }
+        applyBookSettings(s, for: book)
+        return s
     }
 
     /// Feed hook: `vault.updated` with `settings`.

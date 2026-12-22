@@ -222,7 +222,7 @@ struct MarkdownPalette {
     // MARK: Prose colour system (shared mapping with the web's
     // `--md-*` tokens; DESIGN-LANGUAGE §4 "prose in colour").
     // Every ink is pushed towards `text` in OKLab only as far as needed
-    // to reach its contrast floor on the background, so all 12 themes,
+    // to reach its contrast floor on the background, so every theme,
     // light and dark, keep the hue *and* pass.
 
     /// Heading ink per level 1…6: h1 primary, h2 secondary, h3 accent,

@@ -808,8 +808,8 @@ struct P2ProgressBar: View {
             }
             .frame(height: 4)
             HStack(spacing: 8) {
-                Text("\(c.done)/\(c.total)").foregroundStyle(theme.toneIcon("success"))
-                if c.doing > 0 { Text(L("projects2.flow.doing", c.doing)).foregroundStyle(theme.toneIcon("accent")) }
+                Text("\(c.done)/\(c.total)").foregroundStyle(theme.toneText("success"))
+                if c.doing > 0 { Text(L("projects2.flow.doing", c.doing)).foregroundStyle(theme.toneText("accent")) }
                 if canceled, c.canceled > 0 { Text(L("projects2.flow.canceled_n", c.canceled)).foregroundStyle(theme.ramp.ink3) }
             }
             .font(.system(size: 10.5, design: .monospaced))

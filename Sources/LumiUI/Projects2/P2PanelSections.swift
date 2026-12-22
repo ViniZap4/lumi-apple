@@ -197,7 +197,7 @@ struct P2PanelSections: View {
     private func target(_ glyph: String, _ id: String, key: String) -> some View {
         let b = Button { [model] in model.panelFlowClicked(id) } label: {
             HStack(spacing: 4) {
-                Text(glyph).foregroundStyle(glyph == "↺" ? theme.toneIcon("warning") : theme.ramp.ink3)
+                Text(glyph).foregroundStyle(glyph == "↺" ? theme.toneText("warning") : theme.ramp.ink3)
                 Text(model.statusLabel(id))
                 P2Kbd(key)
             }

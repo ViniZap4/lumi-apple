@@ -166,7 +166,7 @@ final class LiveWidgetHostView: NSView {
     var onActivate: (Int) -> Void = { _ in }
 
     var media: MediaDisplay?
-    var theme: ThemeTokens = .tokyoNight
+    var theme: ThemeTokens = .fallback
     var canEdit: () -> Bool = { false }
     var onMediaChange: (Int, MediaEmbedChange) -> Void = { _, _ in }
 
@@ -400,7 +400,7 @@ struct MediaEmbedToolbar: View {
 
 /// Corner grip of a media widget.
 final class MediaResizeHandle: NSView {
-    var theme: ThemeTokens = .tokyoNight
+    var theme: ThemeTokens = .fallback
 
     override var isFlipped: Bool { true }
 
@@ -419,7 +419,7 @@ final class MediaResizeHandle: NSView {
 
 /// Outline + width label shown while a resize drag is in progress.
 final class MediaResizeGhost: NSView {
-    var theme: ThemeTokens = .tokyoNight
+    var theme: ThemeTokens = .fallback
     var label = ""
 
     override var isFlipped: Bool { true }

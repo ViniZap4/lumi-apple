@@ -93,7 +93,7 @@ struct PropTextEditor: View {
                 .onExitCommand(perform: cancel)
                 .modifier(PropShake(travel: shake))
             if invalid {
-                Text(L("props.number_invalid")).font(.system(size: 11)).foregroundStyle(theme.toneIcon("warning"))
+                Text(L("props.number_invalid")).font(.system(size: 11)).foregroundStyle(theme.toneText("warning"))
             }
         }
         .onAppear {
@@ -239,7 +239,7 @@ struct PropComboEditor: View {
         let ramp = theme.ramp
         HStack(spacing: 7) {
             optionIcon(o)
-            Text(o.label).font(.system(size: LumiType.xs)).foregroundStyle(o.tone.isEmpty ? ramp.ink1 : theme.toneIcon(o.tone)).lineLimit(1)
+            Text(o.label).font(.system(size: LumiType.xs)).foregroundStyle(o.tone.isEmpty ? ramp.ink1 : theme.toneText(o.tone)).lineLimit(1)
             if !o.detail.isEmpty, o.detail != o.label {
                 Text(o.detail).font(.system(size: 10.5)).foregroundStyle(ramp.ink3).lineLimit(1).truncationMode(.head)
             }
@@ -518,7 +518,7 @@ public struct PropAddKeyEditor: View {
                     }
                 }
             if invalid {
-                Text(L("props.add_invalid")).font(.system(size: 11)).foregroundStyle(theme.toneIcon("warning"))
+                Text(L("props.add_invalid")).font(.system(size: 11)).foregroundStyle(theme.toneText("warning"))
             }
             VStack(alignment: .leading, spacing: 0) {
                 ForEach(Array(list.enumerated()), id: \.offset) { i, k in

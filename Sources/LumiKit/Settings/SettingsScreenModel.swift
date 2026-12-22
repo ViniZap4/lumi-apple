@@ -7,7 +7,14 @@ import Observation
 @MainActor
 public protocol SettingsAccess: AnyObject {
     func value(_ id: String) -> SettingValue
+    /// `.null` only for a row in `resetRemoves`: it leaves the store.
     @discardableResult func set(_ id: String, _ value: SettingValue) -> Bool
+    /// Whether the person changed the row.
+    func isChanged(_ row: SettingRow) -> Bool
+}
+
+public extension SettingsAccess {
+    func isChanged(_ row: SettingRow) -> Bool { value(row.id) != row.defaultValue }
 }
 
 /// One key of the `settings` keymap context (SPEC-KEYMAP §4.7).
@@ -53,7 +60,7 @@ public struct SettingsCommand: Equatable, Sendable {
     static func cmd(_ id: String, n: Int? = nil) -> SettingsCommand { SettingsCommand(id: id, n: n) }
 }
 
-/// A row of the screen that has no registry row (the theme, the AI panels,
+/// A row of the screen that has no registry row (the AI panels,
 /// the calendar feed): reachable by `j`/`k` like any other. `cycle` rows
 /// change in place on `l`/Enter; the others are panels the view hands the
 /// keyboard to.
@@ -85,6 +92,11 @@ public final class SettingsScreenModel {
     /// Rows whose editor is bespoke (vimrc, escape sequences, lists): the
     /// section reset leaves them alone.
     @ObservationIgnored public var keepOnReset: Set<String> = ["editor.vimrc"]
+
+    /// Rows a reset takes out of the store, so that the person is someone
+    /// who never chose (SPEC-THEMES §8.0). The others write the default.
+    public static let resetRemoves: Set<String> = ["appearance.theme-dark", "appearance.theme-light"]
+    private func resetValue(_ row: SettingRow) -> SettingValue { Self.resetRemoves.contains(row.id) ? .null : row.defaultValue }
 
     public private(set) var sectionIndex = 0
     public var focus: Focus = .sections
@@ -169,7 +181,7 @@ public final class SettingsScreenModel {
 
     public func isNonDefault(_ row: SettingRow) -> Bool {
         guard row.type != "action" else { return false }
-        return access.value(row.id) != row.defaultValue
+        return access.isChanged(row)
     }
 
     /// Non-default count of a section ("Editor · 3").
@@ -337,10 +349,10 @@ public final class SettingsScreenModel {
         var changes: Unit = []
         switch t {
         case .row(let id):
-            if let r = registry.byID[id] { changes = [Change(id: id, old: access.value(id), new: r.defaultValue)] }
+            if let r = registry.byID[id] { changes = [Change(id: id, old: access.value(id), new: resetValue(r))] }
         case .section(let s):
             changes = rows(in: s).filter { resettable($0) && isNonDefault($0) }
-                .map { Change(id: $0.id, old: access.value($0.id), new: $0.defaultValue) }
+                .map { Change(id: $0.id, old: access.value($0.id), new: resetValue($0)) }
         }
         write(changes)
     }

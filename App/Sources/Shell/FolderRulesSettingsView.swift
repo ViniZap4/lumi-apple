@@ -41,16 +41,19 @@ struct FolderRulesSettingsView: View {
     @State private var folder = ""
     @State private var rules: [Draft] = []
     @State private var templates: [TemplateEntry] = []
-    @State private var loaded = false
+    @State private var gate = BookFormGate()
     @State private var saving = false
     @State private var message: String?
     @State private var badRule: Int?
 
+    /// Only a good read of the open book may be edited and saved.
+    private var loaded: Bool { gate.isReady(for: appState.openBook?.id) }
     private var isRemote: Bool { if case .remote = appState.explorer.source { return true } else { return false } }
     private var canManage: Bool { !isRemote || appState.can("vault.manage") }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
+            Group {
             section(L("settings.folders.templates")) {
                 HStack(spacing: 10) {
                     Text(L("settings.folders.templates_folder")).foregroundStyle(theme.textDim)
@@ -80,6 +83,8 @@ struct FolderRulesSettingsView: View {
                 }
                 .disabled(!canManage || rules.count >= FolderRule.maxRules)
             }
+            }
+            .disabled(!loaded)
             HStack(spacing: 10) {
                 Button(saving ? L("settings.folders.saving") : L("settings.folders.save")) { Task { await save() } }
                     .keyboardShortcut("s", modifiers: .command)
@@ -91,9 +96,11 @@ struct FolderRulesSettingsView: View {
                     Text(message).font(.caption).foregroundStyle(badRule != nil ? theme.error : theme.textDim)
                         .transition(appState.transition(.opacity))
                 }
+                if gate.phase == .failed {
+                    Button(L("settings.book.file.retry")) { Task { await load() } }
+                }
             }
         }
-        .disabled(!loaded)
         .animation(appState.animation(.standard), value: rules.map(\.id))
         .animation(appState.animation(.fast), value: message)
         .task(id: appState.openBook?.id) { await load() }
@@ -196,32 +203,31 @@ struct FolderRulesSettingsView: View {
     // MARK: Data
 
     private func load() async {
-        loaded = false
+        let book = appState.openBook?.id
+        gate.begin(book)
         message = nil
         badRule = nil
-        var s: BookDateSettings?
-        switch appState.explorer.source {
-        case let .local(root):
-            s = BookDateSettings.load(root: root)
-        case let .remote(vault):
-            s = try? await appState.remoteVaultsStore.apiClient.bookSettings(vaultID: vault)
-            if s == nil { message = L("settings.folders.read_failed") }
-        case .none:
-            break
+        folder = ""
+        rules = []
+        templates = []
+        guard book != nil else { return }
+        let read = try? await appState.readOpenBookSettings()
+        guard gate.finish(book, ok: read != nil) else { return }
+        guard let read else {
+            message = L("settings.folders.read_failed")
+            return
         }
-        if let s {
-            folder = s.templatesFolder
-            rules = s.rules.map(Draft.init)
-            loaded = true
-        }
-        if case let .success(l) = await appState.loadTemplateList() { templates = l.templates }
+        folder = read.templatesFolder
+        rules = read.rules.map(Draft.init)
+        if case let .success(l) = await appState.loadTemplateList(), gate.accepts(book) { templates = l.templates }
     }
 
     private func save() async {
+        let book = gate.book
+        guard loaded else { return }
         badRule = nil
-        let input = rules.map(\.rule)
         let normalized: (folder: String, rules: [FolderRule])
-        switch TemplateRules.normalize(folder: folder, rules: input) {
+        switch TemplateRules.normalize(folder: folder, rules: rules.map(\.rule)) {
         case let .failure(e):
             badRule = e.rule >= 0 ? e.rule : nil
             message = e.message
@@ -232,37 +238,21 @@ struct FolderRulesSettingsView: View {
         saving = true
         defer { saving = false }
         let tf = normalized.folder == TemplatesConfig.defaultFolder.str ? "" : normalized.folder
-        switch appState.explorer.source {
-        case let .local(root):
-            var s = BookDateSettings.load(root: root)
-            s.templatesFolder = tf
-            s.rules = normalized.rules
-            do {
-                try s.save(root: root)
-                appState.applyBookSettings(s)
-                folder = tf
-                rules = s.rules.map(Draft.init)
-                message = L("settings.folders.saved_local")
-            } catch {
-                message = L("settings.folders.save_failed_detail", error.localizedDescription)
+        let remote = isRemote
+        do {
+            let s = try await appState.writeBookSettings(.folders, book: book) {
+                $0.templatesFolder = tf
+                $0.rules = normalized.rules
             }
-        case let .remote(vault):
-            var s = appState.bookSettings
-            s.templatesFolder = tf
-            s.rules = normalized.rules
-            do {
-                let saved = try await appState.remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, s.templatesPatch)
-                appState.applyBookSettings(saved)
-                folder = saved.templatesFolder
-                rules = saved.rules.map(Draft.init)
-                message = L("settings.folders.saved")
-            } catch let DatesAPIError.status(_, m) {
-                message = m
-            } catch {
-                message = L("settings.folders.save_failed")
-            }
-        case .none:
-            break
+            guard gate.accepts(book) else { return }
+            folder = s.templatesFolder
+            rules = s.rules.map(Draft.init)
+            message = L(remote ? "settings.folders.saved" : "settings.folders.saved_local")
+        } catch {
+            guard gate.accepts(book) else { return }
+            if case let DatesAPIError.status(_, m) = error { message = m }
+            else if remote { message = L("settings.folders.save_failed") }
+            else { message = L("settings.folders.save_failed_detail", error.localizedDescription) }
         }
     }
 }

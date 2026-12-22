@@ -46,12 +46,19 @@ public enum OKLab {
     }
 
     public static func rgb(_ p: Lab) -> RGB {
+        let v = linear(p)
+        return RGB(gam(v.r), gam(v.g), gam(v.b))
+    }
+
+    /// Linear-light sRGB, not clamped: a channel outside 0…1 is a colour
+    /// sRGB does not have.
+    static func linear(_ p: Lab) -> RGB {
         let l = pow(p.l + 0.3963377774 * p.a + 0.2158037573 * p.b, 3)
         let m = pow(p.l - 0.1055613458 * p.a - 0.0638541728 * p.b, 3)
         let s = pow(p.l - 0.0894841775 * p.a - 1.2914855480 * p.b, 3)
-        return RGB(gam(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s),
-                   gam(-1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s),
-                   gam(-0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s))
+        return RGB(4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+                   -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+                   -0.0041960863 * l - 0.7034186147 * m + 1.7076147010 * s)
     }
 
     /// CSS `color-mix(in oklab, a p, b)`: `p` of `a`.

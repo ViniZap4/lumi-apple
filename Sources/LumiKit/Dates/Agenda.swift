@@ -413,17 +413,12 @@ public struct BookDateSettings: Equatable, Sendable {
         return out
     }
 
-    /// Load a local book's settings (defaults when the file is absent).
+    /// Load a local book's settings for reading: defaults when the file is
+    /// absent or unreadable. Forms use `read(root:)` and `writeLocal`.
     public static func load(root: URL) -> BookDateSettings {
         let url = root.appendingPathComponent(".lumi/book.yaml")
         guard let t = try? String(contentsOf: url, encoding: .utf8) else { return BookDateSettings() }
         return parseYAML(t)
-    }
-
-    public func save(root: URL) throws {
-        let dir = root.appendingPathComponent(".lumi", isDirectory: true)
-        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
-        try Data(yaml.utf8).write(to: dir.appendingPathComponent("book.yaml"), options: .atomic)
     }
 
     /// A format must round-trip a date (YYYY + M/MM + D/DD).

@@ -6,7 +6,7 @@ import LumiKit
 @testable import LumiUI
 
 /// Kind tones (SPEC-CORES-TIPOS §2, §6, §9): every tone resolves through
-/// the theme, icons hold 3:1 on the background in all 12 themes, and
+/// the theme, icons hold 3:1 on the background in every theme, and
 /// `success` is the theme's success slot, not primary (C3). An explorer
 /// column renders offscreen into `LUMI_RENDER_DIR`.
 @Suite("Kind tones", .serialized)
@@ -26,13 +26,14 @@ struct KindToneRenderTests {
         }
     }
 
-    @Test("success is the theme's success slot, never primary (C3)")
+    @Test("success is the theme's success slot, never a fallback (C3)")
     func success() {
         for theme in LumiTheme.allCases {
             let t = theme.tokens
             #expect(t.toneSlot("success") == t.success)
             #expect(TaskStatusLook.color("success", theme: t) == t.success)
-            #expect(t.success != t.primary, "\(t.name)")
+            // Aro and Everforest are green themes: there the slot equals primary.
+            #expect(t.success == Color(theme.info.colors[.success]), "\(t.name)")
         }
     }
 

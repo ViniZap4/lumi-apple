@@ -223,7 +223,7 @@ public struct IssuePropertiesHeader: View {
             let t = registry?.type(f.value)
             HStack(spacing: 4) {
                 if let registry { P2TypeIcon(type: f.value, registry: registry, size: 11) }
-                Text(t?.name ?? f.value).font(font).foregroundStyle(t.map { theme.toneIcon($0.tone.isEmpty ? "muted" : $0.tone) } ?? ramp.ink1)
+                Text(t?.name ?? f.value).font(font).foregroundStyle(t.map { theme.toneText($0.tone.isEmpty ? "muted" : $0.tone) } ?? ramp.ink1)
             }
         case "priority":
             let c: Color = f.value == "p1" ? theme.error : f.value == "p2" ? theme.warning : ramp.ink3

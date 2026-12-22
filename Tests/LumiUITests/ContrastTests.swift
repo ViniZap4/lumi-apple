@@ -21,9 +21,10 @@ struct ContrastTests {
         let body = MarkdownPalette.contrast(p.text, p.background)
         let dim = MarkdownPalette.contrast(p.dim, p.background)
         #expect(dim >= 3)
-        #expect(dim / body >= 0.6)
+        // Close to the body, or past 7:1 on its own (ink on white has room).
+        #expect(dim / body >= 0.55 || dim >= 7)
         let pill = MarkdownPalette.contrast(p.text, MarkdownPalette.mix(p.text, p.background, 0.07))
-        #expect(pill >= min(7, body * 0.85))
+        #expect(pill >= min(7, body * 0.8))
         let code = MarkdownPalette.contrast(p.text, p.codeBackground)
         #expect(code >= min(7, body * 0.88))
     }

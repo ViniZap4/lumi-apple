@@ -108,13 +108,13 @@ public struct PropLineView: View {
             }
             .foregroundStyle(tone)
         case .priority:
-            Text(text).foregroundStyle(theme.toneIcon(it.tone))
+            Text(text).foregroundStyle(theme.toneText(it.tone))
         case .date:
-            Text(text).foregroundStyle(it.overdue ? theme.toneIcon("warning") : theme.ramp.ink3)
+            Text(text).foregroundStyle(it.overdue ? theme.toneText("warning") : theme.ramp.ink3)
         case .late:
-            Text(text).foregroundStyle(theme.toneIcon("warning"))
+            Text(text).foregroundStyle(theme.toneText("warning"))
         case .tags:
-            Text(text).foregroundStyle(theme.toneIcon("info"))
+            Text(text).foregroundStyle(theme.toneText("info"))
         case .progress:
             HStack(spacing: 6) {
                 bar(done: it.done, total: it.total)
@@ -152,8 +152,8 @@ public struct PropTrailRow: View {
                 let (i, s) = e
                 var t = acc
                 if i > 0 { t = t + Text(" → ").foregroundStyle(ramp.ink3) }
-                if s.ret { t = t + Text("↺ ").foregroundStyle(theme.toneIcon("warning")) }
-                return t + Text(s.name).foregroundStyle(theme.toneIcon(s.tone))
+                if s.ret { t = t + Text("↺ ").foregroundStyle(theme.toneText("warning")) }
+                return t + Text(s.name).foregroundStyle(theme.toneText(s.tone))
             }
             .font(.system(size: LumiType.xs))
             .frame(maxWidth: .infinity, alignment: .leading)

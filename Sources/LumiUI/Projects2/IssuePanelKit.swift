@@ -107,9 +107,9 @@ struct IPProgressLine: View {
             }
             .frame(width: 84, height: 5)
             HStack(spacing: 0) {
-                Text("\(c.done)/\(c.total)").foregroundStyle(theme.toneIcon("success"))
-                if c.doing > 0 { sep; Text(L("projects2.flow.doing", c.doing)).foregroundStyle(theme.toneIcon("accent")) }
-                if late > 0 { sep; Text(P2FlowText.late(late)).foregroundStyle(theme.toneIcon("warning")) }
+                Text("\(c.done)/\(c.total)").foregroundStyle(theme.toneText("success"))
+                if c.doing > 0 { sep; Text(L("projects2.flow.doing", c.doing)).foregroundStyle(theme.toneText("accent")) }
+                if late > 0 { sep; Text(P2FlowText.late(late)).foregroundStyle(theme.toneText("warning")) }
                 if c.canceled > 0 { sep; Text(L("projects2.flow.canceled_n", c.canceled)).foregroundStyle(theme.ramp.ink3) }
             }
             .font(.system(size: 11, design: .monospaced))
@@ -322,7 +322,7 @@ struct IPActionRow<Leading: View>: View {
             HStack(spacing: 8) {
                 leading()
                 Text(title).font(.system(size: LumiType.xs))
-                    .foregroundStyle(tone.map { theme.toneIcon($0) } ?? theme.ramp.ink1)
+                    .foregroundStyle(tone.map { theme.toneText($0) } ?? theme.ramp.ink1)
                     .lineLimit(1)
                 Spacer(minLength: 0)
                 if let key { P2Kbd(key) }

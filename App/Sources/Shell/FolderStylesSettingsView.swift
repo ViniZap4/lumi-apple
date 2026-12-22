@@ -21,11 +21,13 @@ struct FolderStylesSettingsView: View {
             Text(L("folderstyle.section.hint"))
                 .font(.caption).foregroundStyle(theme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
-            if list.isEmpty {
+            if !appState.bookSettingsRead {
+                Text(L("settings.folders.read_failed")).font(.callout).foregroundStyle(theme.warning)
+            } else if list.isEmpty {
                 Text(L("folderstyle.section.none")).font(.callout).foregroundStyle(theme.textDim)
             }
             ForEach(list, id: \.path) { e in
-                FolderStyleRow(entry: e, folders: list, missing: !existing.contains(e.path), canRemove: can && busy == nil) {
+                FolderStyleRow(entry: e, folders: list, missing: !existing.contains(e.path), canRemove: can && busy == nil && appState.bookSettingsRead) {
                     remove(e.path)
                 }
             }

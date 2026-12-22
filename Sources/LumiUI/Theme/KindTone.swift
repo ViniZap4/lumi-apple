@@ -1,47 +1,42 @@
 import SwiftUI
 import LumiKit
 
-/// Tones → colours (SPEC-CORES-TIPOS §2): the one Mac resolver of a tone
-/// name over the active theme. Nothing else maps tones to colours.
+/// Tones → colours (SPEC-CORES-TIPOS §2, docs/SPEC-THEMES.md §6): the one
+/// Mac resolver of a tone name over the active theme. Nothing else maps
+/// tones to colours.
 public extension ThemeTokens {
-    /// The raw theme slot of a tone (`-strong` resolves to its base until
-    /// SPEC-THEMES ships; callers draw it bold / filled). Invalid → dim.
-    func toneSlot(_ tone: String) -> Color {
-        let base = KindStyle.split(tone).base
-        switch base {
-        case "ink": return text
-        case "muted": return textDim
-        case "primary": return primary
-        case "secondary": return secondary
-        case "accent": return accent
-        case "success": return success
-        case "warning": return warning
-        case "danger": return error
-        case "info": return info
-        default:
-            if let n = Int(base), (1...6).contains(n), n - 1 < logoColors.count { return logoColors[n - 1] }
-            return textDim
-        }
-    }
+    /// A tone as a fill: the theme's slot, or its `-strong` step. Invalid → dim.
+    func toneSlot(_ tone: String) -> Color { KindToneCache.tones(self, tone).slot }
 
-    /// A tone as an icon colour: the slot, pulled toward ink in OKLab until
-    /// it holds 3:1 on the background (§9). Cached per theme.
-    func toneIcon(_ tone: String) -> Color { KindToneCache.icon(self, tone) }
+    /// A tone as an icon or a line: 3:1 on the page (§9). Cached per theme.
+    func toneIcon(_ tone: String) -> Color { KindToneCache.tones(self, tone).icon }
+
+    /// A tone as text: 4.5:1 on the page and on floating surfaces.
+    func toneText(_ tone: String) -> Color { KindToneCache.tones(self, tone).text }
 }
 
 enum KindToneCache {
-    private nonisolated(unsafe) static var cache: [ThemeTokens: [String: Color]] = [:]
+    struct Tones { let slot, icon, text: Color }
+    private nonisolated(unsafe) static var cache: [ThemeTokens: [String: Tones]] = [:]
     private static let lock = NSLock()
 
-    static func icon(_ t: ThemeTokens, _ tone: String) -> Color {
+    static func tones(_ t: ThemeTokens, _ tone: String) -> Tones {
         lock.lock()
         defer { lock.unlock() }
         if let hit = cache[t]?[tone] { return hit }
-        let c = RGB.of(t.toneSlot(tone)), ink = RGB.of(t.text), bg = RGB.of(t.background)
-        let out = OKLab.readable(c, ink: ink, on: bg, minimum: 3)
-        let color = Color(.sRGB, red: out.r, green: out.g, blue: out.b)
-        cache[t, default: [:]][tone] = color
-        return color
+        let c = t.colors, base = color(c, tone), page = c[.background], ink = c.ink
+        let out = Tones(slot: Color(base), icon: Color(base.pulled(toward: ink, floor: 3, on: [page])),
+                        text: Color(base.pulled(toward: ink, floor: 4.5, on: [page, c[.overlay]])))
+        cache[t, default: [:]][tone] = out
+        return out
+    }
+
+    static func color(_ c: ThemeColors, _ tone: String) -> ThemeColor {
+        let (base, strong) = KindStyle.split(tone)
+        if let t = ThemeTone(rawValue: base) { return strong ? c.tone(t).strong : c[t.slot] }
+        if base == "ink" { return c[.text] }
+        if let n = Int(base), (1...6).contains(n) { return c.logo[n - 1] }
+        return c[.textDim]
     }
 }
 

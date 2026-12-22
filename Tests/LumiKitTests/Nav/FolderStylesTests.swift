@@ -99,6 +99,7 @@ struct FolderStylesTests {
     func local() throws {
         let root = FileManager.default.temporaryDirectory.appendingPathComponent("lumi-fs-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: root) }
+        try FileManager.default.createDirectory(at: root, withIntermediateDirectories: true)
         try FolderStyles.saveLocal(root: root, [E(path: "A", tone: "info"), E(path: "A/B", icon: "folder.media")])
         #expect(FolderStyles.loadLocal(root: root).count == 2)
         #expect(FolderStyles.followLocal(root: root, from: "A", to: "Z"))

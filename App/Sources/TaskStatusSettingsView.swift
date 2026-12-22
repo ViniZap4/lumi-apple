@@ -14,7 +14,7 @@ struct TaskStatusSettingsView: View {
 
     @State private var rows: [Row] = []
     @State private var custom = false
-    @State private var loadedFor: String?
+    @State private var gate = BookFormGate()
     @State private var saving = false
     @State private var message: String?
 
@@ -51,6 +51,8 @@ struct TaskStatusSettingsView: View {
 
     private var book: Book? { appState.openBook }
     private var isRemote: Bool { if case .remote = appState.explorer.source { return true } else { return false } }
+    /// Only a good read of the open book may be edited and saved.
+    private var loaded: Bool { gate.isReady(for: book?.id) }
     private var canManage: Bool { !isRemote || appState.can("vault.manage") }
     private var error: String { Ops.validateTaskStatuses(rows.map(\.status)).str }
 
@@ -62,28 +64,31 @@ struct TaskStatusSettingsView: View {
                     .font(.caption).foregroundStyle(theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                 Toggle(L("tasks.settings.custom"), isOn: $custom)
-                    .disabled(!canManage)
+                    .disabled(!canManage || !loaded)
                     .onChange(of: custom) { _, on in if !on { rows = TaskStatus.defaults.map(Row.init) } }
                 // Seven fixed columns: scroll sideways in a narrow sheet
                 // instead of widening the settings column (LUMI-198).
                 ScrollView(.horizontal) { table.padding(.bottom, 4) }
-                    .disabled(!custom || !canManage)
+                    .disabled(!custom || !canManage || !loaded)
                     .opacity(custom ? 1 : 0.7)
                 HStack(spacing: 10) {
-                    if custom && canManage {
+                    if custom && canManage && loaded {
                         Button(L("tasks.settings.add")) {
                             rows.append(Row(TaskStatus(symbol: GS(nextFreeSymbol()), name: GS(L("tasks.settings.new_name")), type: "TODO", next: "x", icon: "circle", tone: "muted")))
                         }
                         Button(L("tasks.settings.restore")) { rows = TaskStatus.defaults.map(Row.init) }
                     }
                     Spacer()
-                    if !error.isEmpty && custom {
+                    if gate.phase == .failed {
+                        if let message { Text(message).font(.caption).foregroundStyle(theme.warning) }
+                        Button(L("settings.book.file.retry")) { Task { await load() } }
+                    } else if !error.isEmpty && custom && loaded {
                         Text(error).font(.caption).foregroundStyle(theme.error)
                     } else if let message {
                         Text(message).font(.caption).foregroundStyle(theme.textDim)
                     }
                     Button(saving ? L("tasks.settings.saving") : L("tasks.settings.save")) { Task { await save() } }
-                        .disabled(!canManage || saving || (custom && !error.isEmpty))
+                        .disabled(!canManage || !loaded || saving || (custom && !error.isEmpty))
                         .keyboardShortcut(.defaultAction)
                 }
                 if !canManage {
@@ -95,7 +100,7 @@ struct TaskStatusSettingsView: View {
                     .font(.callout).foregroundStyle(theme.textDim)
             }
         }
-        .task(id: book?.id) { load() }
+        .task(id: book?.id) { await load() }
     }
 
     private var table: some View {
@@ -148,45 +153,48 @@ struct TaskStatusSettingsView: View {
         return "#"
     }
 
-    private func load() {
-        let s = appState.bookSettings
+    private func load() async {
+        let id = book?.id
+        gate.begin(id)
+        message = nil
+        rows = []
+        guard id != nil else { return }
+        // A fresh read: the window's copy may not have arrived yet.
+        let read = try? await appState.readOpenBookSettings()
+        guard gate.finish(id, ok: read != nil) else { return }
+        guard let read else {
+            message = L("tasks.settings.read_failed")
+            return
+        }
+        take(read)
+    }
+
+    private func take(_ s: BookDateSettings) {
         custom = s.taskStatusesCustom && !s.taskStatuses.isEmpty
         rows = (custom ? s.taskStatuses : TaskStatus.defaults).map(Row.init)
-        loadedFor = book?.id
-        message = nil
     }
 
     private func save() async {
-        var s = appState.bookSettings
-        s.taskStatusesCustom = custom
-        s.taskStatuses = custom ? rows.map(\.status) : []
+        let id = gate.book
+        guard loaded else { return }
+        let list = custom ? rows.map(\.status) : []
+        let isCustom = custom
+        let remote = isRemote
         saving = true
         defer { saving = false }
-        switch appState.explorer.source {
-        case let .local(root):
-            // Keep what is on disk (daily, rules…), change only the registry.
-            var disk = BookDateSettings.load(root: root)
-            disk.taskStatuses = s.taskStatuses
-            disk.taskStatusesCustom = s.taskStatusesCustom
-            do {
-                try disk.save(root: root)
-                appState.applyBookSettings(disk)
-                message = L("tasks.settings.saved_local")
-            } catch {
-                message = L("tasks.settings.save_failed_detail", error.localizedDescription)
+        do {
+            let s = try await appState.writeBookSettings(.statuses, book: id) {
+                $0.taskStatuses = list
+                $0.taskStatusesCustom = isCustom
             }
-        case let .remote(vault):
-            do {
-                let back = try await appState.remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, s.statusesPatch)
-                appState.applyBookSettings(back)
-                message = L("tasks.settings.saved")
-            } catch let DatesAPIError.status(_, m) {
-                message = m
-            } catch {
-                message = L("tasks.settings.save_failed")
-            }
-        case .none:
-            break
+            guard gate.accepts(id) else { return }
+            take(s)
+            message = L(remote ? "tasks.settings.saved" : "tasks.settings.saved_local")
+        } catch {
+            guard gate.accepts(id) else { return }
+            if case let DatesAPIError.status(_, m) = error { message = m }
+            else if remote { message = L("tasks.settings.save_failed") }
+            else { message = L("tasks.settings.save_failed_detail", error.localizedDescription) }
         }
     }
 }

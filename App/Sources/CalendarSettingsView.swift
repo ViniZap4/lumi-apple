@@ -14,7 +14,7 @@ struct CalendarSettingsView: View {
     @Environment(\.theme) private var theme
 
     @State private var settings = BookDateSettings()
-    @State private var loaded = false
+    @State private var gate = BookFormGate()
     @State private var saving = false
     @State private var message: String?
     @State private var permission: UNAuthorizationStatus = .notDetermined
@@ -25,6 +25,8 @@ struct CalendarSettingsView: View {
 
     private var book: Book? { appState.openBook }
     private var isRemote: Bool { if case .remote = appState.explorer.source { return true } else { return false } }
+    /// Only a good read of the open book may be edited and saved.
+    private var loaded: Bool { gate.isReady(for: book?.id) }
     private var canManage: Bool { !isRemote || appState.can("vault.manage") }
 
     var body: some View {
@@ -100,6 +102,7 @@ struct CalendarSettingsView: View {
             Button(saving ? L("settings.calendar.saving") : L("settings.calendar.save")) { Task { await save() } }
                 .disabled(!canManage || saving || !loaded)
             if !canManage { Text(L("settings.calendar.manage_only")).font(.caption).foregroundStyle(theme.textDim) }
+            if gate.phase == .failed { Button(L("settings.book.file.retry")) { Task { await load() } } }
             if let message { Text(message).font(.caption).foregroundStyle(theme.textDim) }
         }
         Text(L("settings.calendar.daily_help"))
@@ -172,60 +175,55 @@ struct CalendarSettingsView: View {
     }
 
     private func load() async {
-        permission = await appState.reminders.authorizationStatus()
-        loaded = false
+        let id = book?.id
+        gate.begin(id)
         created = nil
         message = nil
-        switch appState.explorer.source {
-        case let .local(root):
-            settings = BookDateSettings.load(root: root)
-            loaded = true
-        case let .remote(vault):
-            if let s = try? await appState.remoteVaultsStore.apiClient.bookSettings(vaultID: vault) {
-                settings = s
-                loaded = true
-            } else {
-                message = L("settings.calendar.read_failed")
-            }
-            await reloadTokens()
-        case .none:
-            break
-        }
+        tokens = []
+        tokenError = nil
+        settings = BookDateSettings()
+        permission = await appState.reminders.authorizationStatus()
+        guard id != nil, gate.accepts(id) else { return }
+        let read = try? await appState.readOpenBookSettings()
+        guard gate.finish(id, ok: read != nil) else { return }
+        if let read { settings = read } else { message = L("settings.calendar.read_failed") }
+        if isRemote { await reloadTokens() }
     }
 
     private func save() async {
+        let id = gate.book
+        guard loaded else { return }
         guard BookDateSettings.validFormat(settings.daily.format.str) else {
             message = L("settings.calendar.bad_format")
             return
         }
+        let edited = settings
+        let remote = isRemote
         saving = true
         defer { saving = false }
-        switch appState.explorer.source {
-        case let .local(root):
-            do {
-                try settings.save(root: root)
-                message = L("settings.calendar.saved_local")
-            } catch {
-                message = L("settings.calendar.save_failed_detail", error.localizedDescription)
+        do {
+            let s = try await appState.writeBookSettings(.dates, book: id) {
+                $0.timezone = edited.timezone
+                $0.daily = edited.daily
             }
-        case let .remote(vault):
-            do {
-                settings = try await appState.remoteVaultsStore.apiClient.updateBookSettings(vaultID: vault, settings)
-                message = L("settings.calendar.saved")
-            } catch let DatesAPIError.status(_, m) {
-                message = m
-            } catch {
-                message = L("settings.calendar.save_failed")
-            }
-        case .none:
-            break
+            if appState.openBook?.id == id { appState.dates.settings = s }
+            guard gate.accepts(id) else { return }
+            settings = s
+            message = L(remote ? "settings.calendar.saved" : "settings.calendar.saved_local")
+        } catch {
+            guard gate.accepts(id) else { return }
+            if case let DatesAPIError.status(_, m) = error { message = m }
+            else if remote { message = L("settings.calendar.save_failed") }
+            else { message = L("settings.calendar.save_failed_detail", error.localizedDescription) }
         }
-        appState.dates.settings = settings
     }
 
     private func reloadTokens() async {
         guard let client else { return }
-        tokens = (try? await client.calendarTokens()) ?? []
+        let id = book?.id
+        let list = (try? await client.calendarTokens()) ?? []
+        guard gate.accepts(id) else { return }
+        tokens = list
     }
 
     private func createToken() async {
@@ -233,6 +231,7 @@ struct CalendarSettingsView: View {
         tokenError = nil
         do {
             let c = try await client.createCalendarToken(name: newName.isEmpty ? book.name : newName, books: [vault])
+            guard gate.accepts(book.id) else { return }
             created = (c.url(serverURL: base)?.absoluteString ?? c.path, c.webcal(serverURL: base) ?? "")
             newName = ""
             await reloadTokens()

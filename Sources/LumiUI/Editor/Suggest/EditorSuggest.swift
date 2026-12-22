@@ -169,7 +169,7 @@ final class EditorSuggest {
         didSet { if !enabled { close() } }
     }
     var store: SuggestIndexStore?
-    var theme: ThemeTokens = .tokyoNight
+    var theme: ThemeTokens = .fallback
     /// v2 provider families (settings sub-toggles).
     var options: SuggestOptions = .all {
         didSet { if options.words != oldValue.words { wordsStale = true } }

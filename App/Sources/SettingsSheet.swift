@@ -6,7 +6,7 @@ import LumiUI
 /// taxonomy on the left, the registry rows of the section on the right, each
 /// with its one-line help. Keys follow the `settings` keymap context
 /// (SPEC-KEYMAP §4.7) and are interpreted by `SettingsScreenModel`; changes
-/// apply as they are made. Anything without a registry row (the theme, the
+/// apply as they are made. Anything without a registry row (the
 /// agent tokens, the calendar feed, ...) sits in its section below the rows.
 struct SettingsSheet: View {
     @Environment(AppState.self) private var appState
@@ -408,6 +408,8 @@ private struct SettingRowCard: View {
             case "editor.vimrc": VimrcEditorRow(prefs: appState.preferences)
             case "editor.escape-sequences": EscapeSequencesRow(prefs: appState.preferences)
             case "books.task-statuses": TaskStatusSettingsView()
+            case "appearance.theme-dark": ThemeSlotRow(row: row, appearance: .dark, inner: inner, exitInner: exitInner)
+            case "appearance.theme-light": ThemeSlotRow(row: row, appearance: .light, inner: inner, exitInner: exitInner)
             default: standard
             }
         }
@@ -421,7 +423,8 @@ private struct SettingRowCard: View {
             .fill(theme.accent.opacity(flash ? 0.18 : 0)).padding(.horizontal, -10).allowsHitTesting(false))
         .contentShape(Rectangle())
         .onTapGesture { model.focusOption(index); takeFocus() }
-        .keyboardHandoff(active: inner, exit: exitInner)
+        // The theme rows open their own list, which takes the keyboard.
+        .keyboardHandoff(active: inner && !AppState.themeRows.contains(row.id), exit: exitInner)
         .onChange(of: model.flashTick) { _, _ in
             guard model.flashID == row.id else { return }
             // The remote-edit flash; Reduce Motion removes it.
@@ -455,7 +458,8 @@ private struct SettingRowCard: View {
     }
 }
 
-/// A row with no registry row: the theme (cycles on `l`), the calendar feed
+/// A row with no registry row: the themes (until the registry gives them
+/// to the Mac), the calendar feed
 /// and the AI panels (Enter hands them the keyboard, Esc takes it back).
 private struct ExtraRowCard: View {
     let model: SettingsScreenModel
@@ -469,12 +473,15 @@ private struct ExtraRowCard: View {
 
     private var focused: Bool { model.focus == .options && model.optionIndex == index }
     /// Rows `l` / Enter change in place (no panel to enter).
-    static let toggles: Set<String> = ["x.theme", "x.issue-props"]
+    static let toggles: Set<String> = ["x.issue-props"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
             switch id {
-            case "x.theme": ThemeRow()
+            case "appearance.theme-dark", "appearance.theme-light":
+                if let row = SettingsRegistry.shared.byID[id] {
+                    ThemeSlotRow(row: row, appearance: id.hasSuffix("dark") ? .dark : .light, inner: inner, exitInner: exitInner)
+                }
             case "x.issue-props": IssuePropsRow()
             case "x.calendar": CalendarSettingsView()
             case "x.mfa": MFASettingsView()
@@ -482,7 +489,7 @@ private struct ExtraRowCard: View {
             case "x.ai.agents": AIAgentsSettingsView()
             default: EmptyView()
             }
-            if focused && !inner && !Self.toggles.contains(id) {
+            if focused && !inner && !Self.toggles.contains(id) && !AppState.themeRows.contains(id) {
                 Text(L("settings.screen.enter_panel"))
                     .font(.system(size: 11))
                     .foregroundStyle(theme.accent)
@@ -497,7 +504,7 @@ private struct ExtraRowCard: View {
         }
         .contentShape(Rectangle())
         .onTapGesture { model.focusOption(index); takeFocus() }
-        .keyboardHandoff(active: inner, exit: exitInner)
+        .keyboardHandoff(active: inner && !AppState.themeRows.contains(id), exit: exitInner)
     }
 }
 
@@ -623,23 +630,47 @@ private struct KeyViewHandoff: NSViewRepresentable {
 private struct KeyViewHandoff: View { let active: Bool; var body: some View { EmptyView() } }
 #endif
 
-/// The theme picker: the app's colour theme has no registry row yet.
-private struct ThemeRow: View {
+/// "Tema escuro" / "Tema claro": the theme of one appearance. A click or
+/// Enter opens the list, by family and with a filter.
+private struct ThemeSlotRow: View {
+    let row: SettingRow
+    let appearance: ThemeInfo.Appearance
+    let inner: Bool
+    let exitInner: () -> Void
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
+    @State private var open = false
 
     var body: some View {
-        @Bindable var bound = appState
+        let lang = L10n.current.rawValue
+        let picked = appState.preferences.themeChoice.theme(appearance)
         SettingsRowLayout {
-            SettingsRowLabel(title: Text(L("settings.appearance.theme")), help: L("settings.appearance.theme.detail"), badge: nil)
-        } control: {
-            Picker("", selection: $bound.theme) {
-                ForEach(LumiTheme.allCases) { t in Text(t.label).tag(t) }
+            VStack(alignment: .leading, spacing: 4) {
+                SettingsRowLabel(title: Text(row.label[lang] ?? row.id), help: row.help[lang] ?? "", badge: nil)
+                if let id = picked.missing {
+                    Text(L("settings.theme.missing", id)).font(.system(size: 11)).foregroundStyle(theme.toneText("warning"))
+                }
             }
-            .labelsHidden()
-            .pickerStyle(.menu)
+        } control: {
+            Button { open = true } label: {
+                HStack(spacing: 8) {
+                    ThemeSwatch(picked.theme)
+                    Text(picked.theme.name()).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9)).foregroundStyle(theme.textDim)
+                }
+            }
+            .popover(isPresented: $open, arrowEdge: .bottom) {
+                ThemeListView(themes: ThemeCatalog.all.filter { $0.appearance == appearance }, current: picked.theme.id) { t in
+                    appState.setTheme(t, for: appearance)
+                    open = false
+                }
+                .frame(width: 300, height: 380)
+                .environment(\.theme, theme)
+            }
         }
         .settingsCard()
+        .onChange(of: inner) { _, on in if on { open = true } }
+        .onChange(of: open) { _, on in if !on, inner { exitInner() } }
     }
 }
 
@@ -652,21 +683,6 @@ private struct IssuePropsRow: View {
         IssuePropsSettingsRow(selection: Binding(
             get: { IssuePropsPlacement(stored: prefs.issueProps) },
             set: { prefs.issueProps = $0.rawValue }))
-    }
-}
-
-private extension LumiTheme {
-    var label: String {
-        rawValue
-            .replacingOccurrences(of: "-", with: " ")
-            .capitalizedFirst()
-    }
-}
-
-private extension String {
-    func capitalizedFirst() -> String {
-        guard let first = self.first else { return self }
-        return first.uppercased() + dropFirst()
     }
 }
 

@@ -17,8 +17,20 @@ public final class PreferencesSettingsAccess: SettingsAccess {
 
     public func value(_ id: String) -> SettingValue { store.settings.value(id) }
 
+    public func isChanged(_ row: SettingRow) -> Bool {
+        // A theme chosen on purpose counts even when it is the default.
+        if SettingsScreenModel.resetRemoves.contains(row.id) { return store.settings.isSet(row.id) }
+        return value(row.id) != row.defaultValue
+    }
+
     @discardableResult
     public func set(_ id: String, _ value: SettingValue) -> Bool {
+        if value == .null {
+            guard SettingsScreenModel.resetRemoves.contains(id) else { return false }
+            store.settings.unset(id)
+            prefs.reloadFromStore()
+            return true
+        }
         guard let row = SettingsRegistry.shared.byID[id], row.hasScope("device"), row.isValid(value) else { return false }
         // The `.vimrc` text lives in its own file and editor.
         guard id != "editor.vimrc" else { return false }

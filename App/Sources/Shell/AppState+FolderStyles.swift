@@ -53,6 +53,13 @@ extension AppState {
             showToast(L("folderstyle.only_folders"))
             return
         }
+        // Settings that were not read cannot be styled: a write replaces
+        // the whole list. Ask again (a local book answers at once).
+        if !bookSettingsRead { refreshBookSettings() }
+        guard bookSettingsRead else {
+            showToast(L("settings.folders.read_failed"), tone: .warning)
+            return
+        }
         folderPickReadOnly = !canStyleFolders
         folderPickSaving = false
         withMotion(.fast) { folderPick = FolderStylePick(path: cur.path, folders: bookSettings.folderStyles) }
@@ -123,12 +130,12 @@ extension AppState {
         case let .local(root):
             do {
                 try FolderStyles.saveLocal(root: root, list)
-                applyBookSettings(BookDateSettings.load(root: root))
+                applyBookSettings(try BookDateSettings.read(root: root), for: openBook?.id)
                 closeFolderPick()
                 showToast(L(cleared ? "folderstyle.cleared" : "folderstyle.saved", name), tone: .success)
             } catch {
                 closeFolderPick()
-                showToast(L("folderstyle.save_error", String(describing: error)), tone: .error)
+                showToast(L("folderstyle.save_error", Self.styleError(error)), tone: .error)
             }
         case let .remote(vault):
             guard requireOnline(L("folderstyle.action")) else { return }
@@ -142,7 +149,7 @@ extension AppState {
                     var s = saved
                     // An older server echoes settings without `explorer`.
                     if s.folderStyles.isEmpty, !list.isEmpty { s.folderStyles = list }
-                    self.applyBookSettings(s)
+                    self.applyBookSettings(s, for: bookID)
                     self.folderPickSaving = false
                     self.closeFolderPick()
                     self.showToast(L(cleared ? "folderstyle.cleared" : "folderstyle.saved", name), tone: .success)
@@ -166,21 +173,29 @@ extension AppState {
         }
     }
 
+    private static func styleError(_ e: Error) -> String {
+        (e as? BookSettingsFileError)?.errorDescription ?? String(describing: e)
+    }
+
     /// Remove one entry (Configurações do livro → Pastas → Remover).
     func removeFolderStyle(_ path: String) async -> String? {
-        let list = bookSettings.folderStyles.filter { $0.path != path }
         switch explorer.source {
         case let .local(root):
             do {
-                try FolderStyles.saveLocal(root: root, list)
-                applyBookSettings(BookDateSettings.load(root: root))
+                try FolderStyles.removeLocal(root: root, path: path)
+                applyBookSettings(try BookDateSettings.read(root: root), for: openBook?.id)
                 return nil
-            } catch { return L("folderstyle.save_error", String(describing: error)) }
+            } catch { return L("folderstyle.save_error", Self.styleError(error)) }
         case let .remote(vault):
+            // The PATCH replaces the whole list: only a list that was read
+            // for this book may be sent back.
+            guard bookSettingsRead else { return L("settings.folders.read_failed") }
+            let bookID = openBook?.id
+            let list = bookSettings.folderStyles.filter { $0.path != path }
             do {
                 var s = try await remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, FolderStyles.patchBody(list))
                 if s.folderStyles.isEmpty, !list.isEmpty { s.folderStyles = list }
-                applyBookSettings(s)
+                applyBookSettings(s, for: bookID)
                 return nil
             } catch let DatesAPIError.status(code, message) {
                 return code == 403 ? L("folderstyle.denied") : L("folderstyle.save_error", message)
@@ -195,7 +210,7 @@ extension AppState {
     func followFolderMove(from: String, to: String?) {
         guard case let .local(root) = explorer.source else { return }
         if FolderStyles.followLocal(root: root, from: from, to: to) {
-            applyBookSettings(BookDateSettings.load(root: root))
+            if let s = try? BookDateSettings.read(root: root) { applyBookSettings(s, for: openBook?.id) }
         }
     }
 

@@ -286,7 +286,7 @@ public struct P2ProjectView: View {
                 HStack(spacing: LumiSpace.sp3) {
                     // the margin notice of a refused key or an edge (1.2 s)
                     if let n = model.notice {
-                        Text(n).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.toneIcon("warning"))
+                        Text(n).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.toneText("warning"))
                     } else if !model.pendingChord.isEmpty {
                         Text(model.pendingChord).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
                     }

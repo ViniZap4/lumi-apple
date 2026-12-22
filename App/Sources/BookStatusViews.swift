@@ -43,7 +43,7 @@ struct BookStatusDot: View {
                     Circle().fill(theme.info).frame(width: size, height: size)
                 }
             case .upToDate:
-                Circle().fill(Color.green.opacity(0.85)).frame(width: size, height: size)
+                Circle().fill(theme.success).frame(width: size, height: size)
             }
         }
         .frame(width: size + 6, height: size + 6)

@@ -65,7 +65,7 @@ public struct PropValueView: View {
                     Image(systemName: "flag.fill").font(.system(size: 9))
                     Text(p).font(font.monospacedDigit())
                 }
-                .foregroundStyle(theme.toneIcon(PropOptions.priorityTone(p)))
+                .foregroundStyle(theme.toneText(PropOptions.priorityTone(p)))
             default: typed
             }
         }
@@ -86,7 +86,7 @@ public struct PropValueView: View {
         HStack(spacing: 4) {
             if let reg = sources.registry { P2TypeIcon(type: v, registry: reg, size: 11) }
             Text(t?.name ?? v).font(.system(size: LumiType.xs))
-                .foregroundStyle(t.map { theme.toneIcon($0.tone.isEmpty ? "muted" : $0.tone) } ?? theme.ramp.ink1)
+                .foregroundStyle(t.map { theme.toneText($0.tone.isEmpty ? "muted" : $0.tone) } ?? theme.ramp.ink1)
         }
     }
 
@@ -155,7 +155,7 @@ public struct PropValueView: View {
         switch t {
         case .normal: return theme.ramp.ink1
         case .today: return theme.accent
-        case .overdue: return theme.toneIcon("warning")
+        case .overdue: return theme.toneText("warning")
         case .muted: return theme.ramp.ink3
         }
     }

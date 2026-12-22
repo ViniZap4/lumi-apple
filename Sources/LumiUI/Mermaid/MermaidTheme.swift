@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// Mermaid `base`-theme variables derived from lumi's theme tokens, so a
-/// diagram reads as part of the note in every one of the 12 themes
+/// diagram reads as part of the note in every theme
 /// instead of mermaid's stock light/dark palettes.
 ///
 /// Mermaid's base theme derives most of its ~150 colours from a handful

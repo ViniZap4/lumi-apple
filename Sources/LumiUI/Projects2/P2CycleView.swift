@@ -109,7 +109,7 @@ struct P2CycleHeader: View {
                 Text(c?.name ?? "").font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(focused ? ramp.ink1 : ramp.ink2).lineLimit(1)
                 if let c {
                     Text((c.state == "active" ? "● " : "") + L("projects2.cycle.state." + c.state))
-                        .font(.system(size: LumiType.xs)).foregroundStyle(c.state == "active" ? theme.toneIcon("primary") : ramp.ink3)
+                        .font(.system(size: LumiType.xs)).foregroundStyle(c.state == "active" ? theme.toneText("primary") : ramp.ink3)
                 }
                 Spacer(minLength: 0)
             }

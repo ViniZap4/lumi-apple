@@ -295,12 +295,41 @@ public final class LumiPreferences {
         }
     }
 
-    /// How the active theme is chosen: explicit dark, explicit light, or
-    /// auto-follow the system. Auto uses `defaultLight` for light system
-    /// appearance and `defaultDark` otherwise.
+    /// How the active theme is chosen: always the dark one, always
+    /// the light one, or whichever the system asks for.
     public var themeMode: ThemeMode {
         didSet { store.set(Keys.themeMode, themeMode.rawValue) }
     }
+    /// `appearance.theme-dark` / `-light`: the ids chosen for each
+    /// appearance; nil while the person never chose. Registry rows with no
+    /// `apple.yaml` key, stored in `settings.yaml` (shared with the terminal).
+    public var themeDark: String? {
+        didSet { storeTheme(Keys.themeDarkID, themeDark) }
+    }
+    public var themeLight: String? {
+        didSet { storeTheme(Keys.themeLightID, themeLight) }
+    }
+    private func storeTheme(_ id: String, _ v: String?) {
+        // Only an explicit act writes the row: adopting what the file says
+        // must not write it back (SPEC-THEMES §8.0).
+        guard Self.storedTheme(store, id) != v else { return }
+        if let v { store.settings.set(id, .string(v)) } else { store.settings.unset(id) }
+    }
+    private static func storedTheme(_ store: PreferencesStore, _ id: String) -> String? {
+        guard store.settings.isSet(id), let v = store.settings.value(id).stringValue, !v.isEmpty else { return nil }
+        return v
+    }
+
+    /// The three theme settings as one choice.
+    public var themeChoice: ThemeChoice {
+        get { ThemeChoice(mode: themeMode, dark: themeDark, light: themeLight) }
+        set {
+            if themeDark != newValue.dark { themeDark = newValue.dark }
+            if themeLight != newValue.light { themeLight = newValue.light }
+            if themeMode != newValue.mode { themeMode = newValue.mode }
+        }
+    }
+
     public enum ThemeMode: String, CaseIterable, Identifiable, Sendable {
         case auto, dark, light
         public var id: String { rawValue }
@@ -512,6 +541,8 @@ public final class LumiPreferences {
         L10n.preference = language
         let rawTheme = store.string(Keys.themeMode) ?? ThemeMode.auto.rawValue
         self.themeMode = ThemeMode(rawValue: rawTheme) ?? .auto
+        self.themeDark = Self.storedTheme(store, Keys.themeDarkID)
+        self.themeLight = Self.storedTheme(store, Keys.themeLightID)
         let rc = (try? String(contentsOf: store.vimrcURL, encoding: .utf8)).map(Vimrc.sanitize) ?? ""
         self.vimrc = rc
         self.parsedVimrc = Vimrc.parse(rc)
@@ -580,6 +611,8 @@ public final class LumiPreferences {
         let lang = LumiLanguage.parse(store.string(Keys.language))
         if language != lang { language = lang }
         adopt(\.themeMode, ThemeMode(rawValue: store.string(Keys.themeMode) ?? "") ?? .auto)
+        adopt(\.themeDark, Self.storedTheme(store, Keys.themeDarkID))
+        adopt(\.themeLight, Self.storedTheme(store, Keys.themeLightID))
     }
 
     /// One-shot migration of legacy `UserDefaults` values into the yaml
@@ -663,6 +696,8 @@ public final class LumiPreferences {
         static let propsOpenNote = "props_open_note"
         /// SPEC-CORES-TIPOS §11 registry rows with no `apple.yaml` key.
         static let kindTonesID = "appearance.kind-tones"
+        static let themeDarkID = "appearance.theme-dark"
+        static let themeLightID = "appearance.theme-light"
         static let linkKindIconsID = "appearance.link-kind-icons"
         static let linkFormat = "link_format"
         static let onLaunch = "on_launch"

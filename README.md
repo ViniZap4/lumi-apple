@@ -50,7 +50,7 @@ apple-client/
 │   │   ├── Filesystem/      # security-scoped bookmarks, atomic writes (Phase B+)
 │   │   └── Network/         # REST + WS client (Phase E+)
 │   └── LumiUI/              # shared SwiftUI surface
-│       ├── Theme/           # 12 themes, environment injection
+│       ├── Theme/           # Themes (catalogue in LumiKit/Themes), environment injection
 │       └── Components/      # editor, markdown render (Phase B–D)
 ├── Tests/
 │   ├── LumiKitTests/

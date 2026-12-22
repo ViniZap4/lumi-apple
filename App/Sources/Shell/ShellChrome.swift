@@ -409,7 +409,7 @@ struct ShellToastOverlay: View {
     private func color(_ tone: ShellToast.Tone) -> Color {
         switch tone {
         case .info: return theme.info
-        case .success: return Color.green.opacity(0.85)
+        case .success: return theme.success
         case .warning: return theme.warning
         case .error: return theme.error
         }

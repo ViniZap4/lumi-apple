@@ -290,6 +290,23 @@
         }
       }
     },
+    "tasks.settings.read_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't read the book's settings."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não foi possível ler as configurações do livro."
+          }
+        }
+      }
+    },
     "tasks.settings.remove" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -14,6 +14,8 @@ public struct BookYAML: Sendable {
     }
 
     var sections: [Section] = []
+    /// What comes before the first section (comments, `---`).
+    var preamble: [String] = []
 
     public static func parse(_ text: String) -> BookYAML {
         var doc = BookYAML()
@@ -25,9 +27,33 @@ public struct BookYAML: Sendable {
                 doc.sections.append(Section(key: String(line[..<colon]).trimmingCharacters(in: .whitespaces), lines: [line]))
             } else if !doc.sections.isEmpty {
                 doc.sections[doc.sections.count - 1].lines.append(line)
+            } else {
+                doc.preamble.append(line)
             }
         }
         return doc
+    }
+
+    /// Whether `key` is written in the subset this reader knows. A flow
+    /// value (`rules: [{…}]`, `- {…}`), an anchor or a block scalar would
+    /// read as empty or wrong, and a save would then erase it.
+    public func understands(_ key: String) -> Bool {
+        for s in sections where s.key == key {
+            for (i, line) in s.lines.enumerated() {
+                var t = line.trimmingCharacters(in: .whitespaces)
+                if t.isEmpty || t.hasPrefix("#") || t == "-" { continue }
+                if t.hasPrefix("- ") { t = String(t.dropFirst(2)).trimmingCharacters(in: .whitespaces) }
+                guard let colon = t.firstIndex(of: ":"), !t.hasPrefix("{"), !t.hasPrefix("[") else { return false }
+                let v = t[t.index(after: colon)...].trimmingCharacters(in: .whitespaces)
+                if i == 0, v == "[]" || v == "{}" { continue }
+                // A one-character mark written bare (`symbol: !`) reads fine.
+                if v.count == 1, t.hasPrefix("symbol:") || t.hasPrefix("next:") { continue }
+                if let c = v.first, "[{&*!|>".contains(c) { return false }
+                // `rules: text`, `daily: text`: not the list or map we read.
+                if i == 0, key != "timezone", !v.isEmpty, !v.hasPrefix("#") { return false }
+            }
+        }
+        return true
     }
 
     private func section(_ key: String) -> Section? { sections.last { $0.key == key } }

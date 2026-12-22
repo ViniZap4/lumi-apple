@@ -19,10 +19,6 @@ extension AppState {
         let m = SettingsScreenModel(access: settingsAccess, lang: { L10n.current.rawValue })
         // Rows with no registry row stay reachable by j/k (SPEC-KEYMAP §4.7).
         m.extraRows = [
-            SettingsExtraRow(id: "x.theme", section: "appearance", cycle: { [unowned self] in
-                let all = LumiTheme.allCases
-                if let i = all.firstIndex(of: theme) { theme = all[(i + 1) % all.count] }
-            }),
             // "Propriedades da issue": rail (default) / top, per device.
             SettingsExtraRow(id: "x.issue-props", section: "appearance", cycle: { [unowned self] in
                 preferences.issueProps = IssuePropsPlacement(stored: preferences.issueProps).next.rawValue
@@ -32,7 +28,32 @@ extension AppState {
             SettingsExtraRow(id: "x.ai.inapp", section: "ai"),
             SettingsExtraRow(id: "x.ai.agents", section: "ai"),
         ]
+        // Registry version 5 gives these two rows to the Mac; until then
+        // they are extra rows with the same ids and the same card.
+        for id in Self.themeRows.reversed() where SettingsRegistry.shared.byID[id].map({ SettingsUI.onPlatform($0, "apple") }) != true {
+            m.extraRows.insert(SettingsExtraRow(id: id, section: "appearance"), at: 0)
+        }
         return m
+    }
+
+    static let themeRows = ["appearance.theme-dark", "appearance.theme-light"]
+
+    /// Choose a theme: it takes the setting of its own appearance. When the
+    /// system shows the other one now, say when it will be seen.
+    func pickTheme(_ t: ThemeInfo) {
+        var choice = preferences.themeChoice
+        choice.pick(t)
+        preferences.themeChoice = choice
+        settingsRevision += 1
+        if theme.id != t.id {
+            showToast(L(t.appearance == .dark ? "settings.theme.saved_dark" : "settings.theme.saved_light", t.name()))
+        }
+    }
+
+    /// The theme of one appearance, from its settings row: the mode stays.
+    func setTheme(_ t: ThemeInfo, for a: ThemeInfo.Appearance) {
+        if a == .dark { preferences.themeDark = t.id } else { preferences.themeLight = t.id }
+        settingsRevision += 1
     }
 
     /// Opens the screen on what `input` names: `:settings [arg]` or
@@ -125,6 +146,8 @@ extension AppState {
             case "bool": value = (v.boolValue ?? false) ? L("settings.palette.on") : L("settings.palette.off")
             case "enum": value = SettingsLabels.label(row, v)
             case "int", "float": value = SettingsLabels.number(row, v.doubleValue ?? 0)
+            case "string" where Self.themeRows.contains(row.id):
+                value = preferences.themeChoice.theme(row.id == "appearance.theme-dark" ? .dark : .light).theme.name()
             case "string": value = v.stringValue ?? ""
             default: value = ""
             }

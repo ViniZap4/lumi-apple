@@ -251,6 +251,7 @@ extension AppState {
     func openPalette(commands: Bool = false) {
         if bookSwitcher != nil { closeBookSwitcher(restore: false) }
         paletteCommandMode = commands
+        paletteThemes = false
         showPalette = true
         keymap.reset()
     }

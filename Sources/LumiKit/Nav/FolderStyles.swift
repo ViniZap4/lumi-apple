@@ -150,12 +150,17 @@ public enum FolderStyles {
     /// node, and `explorer` when nothing else is left in it.
     public static func saveLocal(root: URL, _ list: [Entry]) throws {
         if let msg = validate(list) { throw FolderStyleError.invalid(msg) }
-        let url = root.appendingPathComponent(".lumi/book.yaml")
-        let before = (try? String(contentsOf: url, encoding: .utf8)) ?? ""
+        // Throws when the file is there and cannot be read.
+        let before = try BookSettingsFile.text(root: root) ?? ""
         let after = writingYAML(before, list)
         guard after != before else { return }
-        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(after.utf8).write(to: url, options: .atomic)
+        try BookSettingsFile.write(after, root: root)
+    }
+
+    /// Remove one folder's entry, starting from what is on disk.
+    public static func removeLocal(root: URL, path: String) throws {
+        guard let t = try BookSettingsFile.text(root: root) else { return }
+        try saveLocal(root: root, parseYAML(t).filter { $0.path != path })
     }
 
     /// Follow a folder move / delete in a local book (best effort: the

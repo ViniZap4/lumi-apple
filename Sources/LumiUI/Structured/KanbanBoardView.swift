@@ -139,7 +139,7 @@ public struct KanbanBoardView: View {
         .overlay(alignment: .topLeading) { KanbanFlowArrows(model: model, animates: animates).allowsHitTesting(false) }
         .overlay(alignment: .top) {
             if !model.flowWarning.isEmpty {
-                Text(L("board.flow.invalid")).font(.caption).foregroundStyle(theme.toneIcon("warning"))
+                Text(L("board.flow.invalid")).font(.caption).foregroundStyle(theme.toneText("warning"))
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(theme.toneIcon("warning").opacity(0.12)))
                     .padding(.top, embedded ? 6 : 50)
