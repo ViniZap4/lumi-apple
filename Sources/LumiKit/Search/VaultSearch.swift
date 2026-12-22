@@ -229,7 +229,7 @@ public actor VaultSearch {
         // Walk lines; first match wins (lower lines are more salient
         // anyway, and a single snippet keeps the UI scannable).
         var lineNumber = 0
-        for line in content.split(separator: "\n", omittingEmptySubsequences: false) {
+        for line in content.split(omittingEmptySubsequences: false, whereSeparator: TextLines.isBreak) {
             let lineH = options.caseSensitive ? String(line) : String(line).lowercased()
             if lineH.contains(needle) {
                 let snippet = centeredSnippet(

@@ -276,7 +276,6 @@ struct MarkdownPalette {
         success = Self.concrete(theme.success)
         ink3 = Self.concrete(theme.ramp.ink3)
         unresolvedLine = Self.mix(Self.concrete(theme.text), Self.concrete(theme.background), 0.3)
-        dim = Self.mix(text, background, 0.82)
         marker = Self.mix(text, background, 0.48)
         rule = Self.mix(text, background, 0.13)
         codeBackground = Self.mix(text, background, 0.04)
@@ -286,6 +285,13 @@ struct MarkdownPalette {
             Self.platform(OKLab.readable(c, ink: t, on: bg, minimum: min))
         }
         let p = Self.rgbv(primary), s2 = Self.rgbv(secondary), a = Self.rgbv(accent)
+        // Quotes sit on their own tint, code punctuation on the code block:
+        // 4.5:1 on those too, not only on the page.
+        quoteFill = secondary.withAlphaComponent(theme.isDark ? 0.07 : 0.06)
+        let quote = OKLab.over(s2, alpha: theme.isDark ? 0.07 : 0.06, on: bg)
+        dim = Self.platform([bg, quote, Self.rgbv(codeBackground)].reduce(Self.rgbv(Self.mix(text, background, 0.82))) {
+            OKLab.readable($0, ink: t, on: $1, minimum: 4.5)
+        })
         let w = Self.rgbv(warning), e = Self.rgbv(error), inf = Self.rgbv(info)
         func pick(_ c: [RGB], _ min: Double = 4.5) -> MarkdownPlatformColor {
             Self.platform(OKLab.pick(c, ink: t, on: bg, minimum: min))
@@ -338,7 +344,6 @@ struct MarkdownPalette {
         hrEnd = Self.platform(OKLab.mix(s2, bg, 0.7))
         footnote = ink(p)
         quoteBar = Self.platform(OKLab.readable(s2, ink: t, on: bg, minimum: 3))
-        quoteFill = secondary.withAlphaComponent(theme.isDark ? 0.07 : 0.06)
     }
 
     /// One palette per theme, shared (the contrast search is not free).

@@ -4085,6 +4085,57 @@
           }
         }
       }
+    },
+    "settings.theme.not_saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ stays until lumi closes: the choice couldn't be saved."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ vale até fechar o lumi: não foi possível salvar a escolha."
+          }
+        }
+      }
+    },
+    "settings.book.file.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "These settings changed somewhere else while you were editing. Nothing was saved, and what you typed is still here. Reload shows the new values instead."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estas configurações mudaram em outro lugar enquanto você editava. Nada foi salvo e o que você digitou continua aqui. Recarregar mostra os valores novos no lugar."
+          }
+        }
+      }
+    },
+    "settings.book.file.reload" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reload"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recarregar"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

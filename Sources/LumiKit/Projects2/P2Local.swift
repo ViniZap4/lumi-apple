@@ -59,29 +59,22 @@ public enum P2Local {
 
     /// Raise `issues.seq` in `.lumi/book.yaml` to `seq` (never lowers it):
     /// the high-water mark that keeps a deleted newest key from coming back.
-    public static func bumpSeq(root: URL, to seq: Int) {
-        let url = root.appendingPathComponent(".lumi/book.yaml")
-        guard let text = try? String(contentsOf: url, encoding: .utf8) else { return }
-        guard let out = bumpedSeq(text, to: seq), out != text else { return }
-        try? Data(out.utf8).write(to: url, options: .atomic)
+    /// Throws, and writes nothing, when the file could not be read or holds
+    /// `issues` in a form lumi does not read.
+    public static func bumpSeq(root: URL, to seq: Int) throws {
+        guard let text = try BookSettingsFile.text(root: root), let out = try bumpedSeq(text, to: seq) else { return }
+        try BookSettingsFile.write(out, root: root)
     }
 
     /// The YAML with `issues.seq` raised to `seq` (nil: nothing to change).
-    public static func bumpedSeq(_ text: String, to seq: Int) -> String? {
-        var lines = text.components(separatedBy: "\n")
-        guard let at = lines.firstIndex(where: { $0.hasPrefix("issues:") }) else { return nil }
-        var i = at + 1
-        while i < lines.count, lines[i].hasPrefix(" ") || lines[i].hasPrefix("\t") {
-            let t = lines[i].trimmingCharacters(in: .whitespaces)
-            if t.hasPrefix("seq:") {
-                let cur = Int(t.dropFirst(4).trimmingCharacters(in: .whitespaces)) ?? 0
-                if cur >= seq { return nil }
-                lines[i] = String(lines[i].prefix { $0 == " " || $0 == "\t" }) + "seq: \(seq)"
-                return lines.joined(separator: "\n")
-            }
-            i += 1
-        }
-        lines.insert("  seq: \(seq)", at: at + 1)
-        return lines.joined(separator: "\n")
+    public static func bumpedSeq(_ text: String, to seq: Int) throws -> String? {
+        var doc = BookYAML.parse(text)
+        guard let at = doc.sections.lastIndex(where: { $0.key == "issues" }) else { return nil }
+        guard doc.understands("issues") else { throw BookSettingsFileError.unsupported("issues") }
+        let now = doc.direct("issues")["seq"] ?? ""
+        guard now.isEmpty || Int(now) != nil else { throw BookSettingsFileError.unsupported("issues") }
+        guard (Int(now) ?? 0) < seq else { return nil }
+        doc.sections[at].lines = BookYAML.editingMap(doc.sections[at].lines, old: [.init("seq", plain: now)], new: [.init("seq", plain: String(seq))])
+        return TextLines(text).text(with: doc.preamble + doc.sections.flatMap(\.lines))
     }
 }

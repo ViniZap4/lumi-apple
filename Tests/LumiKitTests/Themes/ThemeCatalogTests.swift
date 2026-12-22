@@ -96,7 +96,7 @@ struct ThemeCatalogTests {
             #expect(least(.textDim, [page, over]) >= 4.5 && least(.muted, [page, over]) >= 4.5, "\(t.id) quiet text")
             #expect(least(.border, [page]) >= 1.3, "\(t.id) border")
             for tone in ThemeTone.allCases {
-                #expect(least(tone.slot, [page, over]) >= 3, "\(t.id) \(tone)")
+                #expect(least(tone.slot, [page, over, row]) >= 3, "\(t.id) \(tone)")
                 #expect(ThemeColor.contrast(c.tone(tone).onStrong, c.tone(tone).strong) >= 4.5, "\(t.id) \(tone) label")
             }
             for l in c.logo { #expect(ThemeColor.contrast(l, page) >= 3, "\(t.id) palette") }
@@ -104,6 +104,14 @@ struct ThemeCatalogTests {
             #expect(ThemeColor.distance(c.tone(.danger).strong, c[.error]) >= 0.08, "\(t.id) hotfix against bug")
             if t.family == "access", t.id.hasPrefix("contraste") { #expect(least(.text, [page]) >= 7) }
         }
+    }
+
+    @Test("success is told apart from primary, but for the themes whose own palette joins them")
+    func successAgainstPrimary() {
+        // Published palettes that use one green for both.
+        let joined: Set = ["aro-dark", "aro-light", "everforest-dark", "everforest-light"]
+        let same = Set(ThemeCatalog.all.filter { ThemeColor.distance($0.colors[.success], $0.colors[.primary]) < 0.03 }.map(\.id))
+        #expect(same == joined)
     }
 
     @Test("colours parse strictly")
@@ -223,6 +231,28 @@ struct ThemeChoiceTests {
         #expect(p.themeDark == nil && !text().contains("theme-dark"))
         #expect(access.set("appearance.theme-dark", .string("nord")) && p.themeDark == "nord")
         #expect(!access.set("editor.vim", .null))
+    }
+
+    @Test("a pick that does not reach settings.yaml is told, and tried again")
+    func pickNotSaved() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let apple = dir.appendingPathComponent("apple.yaml"), settings = dir.appendingPathComponent("settings.yaml")
+        let p = LumiPreferences(store: PreferencesStore(fileURL: apple))
+        p.themeDark = "nord"
+        #expect(!p.takeThemeSaveFailed())
+        let good = try Data(contentsOf: settings)
+        // Someone leaves the file in a state lumi must not write over.
+        try Data("version: 1\nsettings:\n  editor.vim: [oops\n".utf8).write(to: settings)
+        p.themeDark = "lumi-farol"
+        #expect(p.themeDark == "lumi-farol" && p.takeThemeSaveFailed())
+        #expect(!p.takeThemeSaveFailed(), "told once")
+        p.themeMode = p.themeMode == .dark ? .light : .dark
+        #expect(p.takeThemeSaveFailed())
+        // Mended: the same pick is written now.
+        try good.write(to: settings)
+        p.themeDark = "gruvbox-dark"
+        #expect(!p.takeThemeSaveFailed())
+        #expect(try String(contentsOf: settings, encoding: .utf8).contains("theme-dark: gruvbox-dark"))
     }
 
     @Test("a theme id this build does not know is kept in the settings")

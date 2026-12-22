@@ -61,18 +61,15 @@ extension LumiAPIClient {
         return try Self.settingsAnswer(doc)
     }
 
-    /// `PATCH /api/vaults/:vault/settings` (`vault.manage`).
-    public func updateBookSettings(vaultID: UUID, _ s: BookDateSettings) async throws -> BookDateSettings {
-        let (_, doc) = try await dateJSON("PATCH", "/api/vaults/\(vaultID.uuidString.lowercased())/settings", s.jv)
-        return try Self.settingsAnswer(doc)
-    }
-
-    /// `PATCH /api/vaults/:vault/settings` with one section's body
-    /// (`templates`/`rules`, `task_statuses`; SPEC-TEMPLATES §3,
-    /// SPEC-PROJECTS §2.1). Sessions with `vault.manage` only.
-    public func patchBookSettings(vaultID: UUID, _ body: JV) async throws -> BookDateSettings {
-        let (_, doc) = try await dateJSON("PATCH", "/api/vaults/\(vaultID.uuidString.lowercased())/settings", body)
-        return try Self.settingsAnswer(doc)
+    /// The raw settings document and its PATCH (`vault.manage`): what a
+    /// save needs to change one thing and keep the rest.
+    public nonisolated func bookSettingsRemote(vaultID: UUID) -> BookSettingsRemote {
+        let path = "/api/vaults/\(vaultID.uuidString.lowercased())/settings"
+        @Sendable func raw(_ method: String, _ body: JV?) async throws -> JV {
+            guard let doc = try await dateJSON(method, path, body).1, doc.isObj else { throw BookSettingsFileError.unreadable }
+            return doc
+        }
+        return BookSettingsRemote(get: { try await raw("GET", nil) }, patch: { try await raw("PATCH", $0) })
     }
 
     static func tokenInfo(_ v: JV) -> CalendarTokenInfo {

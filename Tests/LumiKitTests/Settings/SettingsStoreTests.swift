@@ -118,4 +118,81 @@ struct SettingsStoreTests {
         #expect(store.set("editor.escape-timeout", .number(300)) == true)
         #expect(store.value("editor.escape-timeout") == .number(300))
     }
+
+    @Test("the migration merges with settings.yaml as it is when it writes, not as it was when the store opened")
+    func migrationReReads() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let apple = dir.appendingPathComponent("apple.yaml"), url = dir.appendingPathComponent("settings.yaml")
+        try "reading_scale: 1.2\n".write(to: apple, atomically: true, encoding: .utf8)
+        SettingsStore(fileURL: url).set("editor.vim", .bool(true))
+        let store = PreferencesStore(fileURL: apple)      // has read settings.yaml
+        // The terminal writes before this store merges.
+        SettingsStore(fileURL: url).set("editor.vim", .bool(false))
+        SettingsStore(fileURL: url).set("appearance.theme-dark", .string("nord"))
+        try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(-60)], ofItemAtPath: url.path)
+        #expect(store.double("reading_scale") == 1.2)
+        let after = SettingsStore(fileURL: url)
+        #expect(after.value("editor.vim") == .bool(false) && after.value("appearance.theme-dark") == .string("nord"))
+        #expect(after.value("appearance.reading-scale") == .number(1.2))
+    }
+
+    @Test("settings.yaml created while the store was opening is merged into, not replaced")
+    func migrationFindsANewFile() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let apple = dir.appendingPathComponent("apple.yaml"), url = dir.appendingPathComponent("settings.yaml")
+        try "vim_enabled: true\n".write(to: apple, atomically: true, encoding: .utf8)
+        let store = PreferencesStore(fileURL: apple)
+        SettingsStore(fileURL: url).set("editor.vim", .bool(false))
+        SettingsStore(fileURL: url).set("appearance.theme-dark", .string("nord"))
+        _ = store.bool("vim_enabled")
+        #expect(SettingsStore(fileURL: url).value("appearance.theme-dark") == .string("nord"))
+        #expect(SettingsStore(fileURL: url).value("editor.vim") == .bool(false))
+    }
+
+    @Test("a write that fails leaves the store on what the file holds")
+    func failedWrite() throws {
+        guard getuid() != 0 else { return }
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let store = SettingsStore(fileURL: dir.appendingPathComponent("settings.yaml"))
+        #expect(store.set("appearance.theme-dark", .string("nord")))
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: dir.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: dir.path) }
+        #expect(!store.set("appearance.theme-dark", .string("lumi-farol")))
+        #expect(store.value("appearance.theme-dark") == .string("nord"))
+    }
+
+    // MARK: Windows line endings in the other files the app rewrites
+
+    @Test("apple.yaml with CRLF keeps its other settings on a write")
+    func appleCRLF() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let apple = dir.appendingPathComponent("apple.yaml")
+        try Data("reading_scale: 1.2\r\nsome_unknown_key: a\r\nother: b\r\n".utf8).write(to: apple)
+        let store = PreferencesStore(fileURL: apple)
+        #expect(store.string("some_unknown_key") == "a" && store.string("other") == "b")
+        store.set("third", "c")
+        let text = try String(contentsOf: apple, encoding: .utf8)
+        for l in ["some_unknown_key: a\n", "other: b\n", "third: c\n"] { #expect(text.contains(l), "\(l)") }
+    }
+
+    @Test("vaults.yaml with CRLF reads and keeps every row")
+    func vaultsCRLF() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("vaults.yaml")
+        let rows = (0..<2).map { "  - id: \(UUID().uuidString.lowercased())\r\n    name: b\($0)\r\n    path: /tmp/b\($0)\r\n    added_at: 2026-01-0\($0 + 1)T00:00:00Z\r\n" }
+        try Data(("# vaults\r\nvaults:\r\n" + rows.joined()).utf8).write(to: url)
+        let reg = VaultRegistry(fileURL: url)
+        #expect(Set(reg.entries().map(\.name)) == ["b0", "b1"])
+        reg.remove(id: UUID())
+        #expect(VaultRegistry(fileURL: url).entries().count == 2)
+    }
+
+    @Test("a duplicated CRLF note gets its own id and title, and keeps its line endings")
+    func duplicateCRLF() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let note = dir.appendingPathComponent("a.md")
+        try Data("---\r\nid: a\r\ntitle: Ata\r\n---\r\n\r\ntext\r\n".utf8).write(to: note)
+        let copy = try FileOperations.duplicateNote(at: note)
+        #expect(try Data(contentsOf: copy) == Data("---\r\nid: a-copy\r\ntitle: Ata (copy)\r\n---\r\n\r\ntext\r\n".utf8))
+    }
 }

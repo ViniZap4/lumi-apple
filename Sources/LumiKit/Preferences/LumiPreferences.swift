@@ -298,7 +298,7 @@ public final class LumiPreferences {
     /// How the active theme is chosen: always the dark one, always
     /// the light one, or whichever the system asks for.
     public var themeMode: ThemeMode {
-        didSet { store.set(Keys.themeMode, themeMode.rawValue) }
+        didSet { if !store.set(Keys.themeMode, themeMode.rawValue) { themeSaveFailed = true } }
     }
     /// `appearance.theme-dark` / `-light`: the ids chosen for each
     /// appearance; nil while the person never chose. Registry rows with no
@@ -313,7 +313,17 @@ public final class LumiPreferences {
         // Only an explicit act writes the row: adopting what the file says
         // must not write it back (SPEC-THEMES §8.0).
         guard Self.storedTheme(store, id) != v else { return }
-        if let v { store.settings.set(id, .string(v)) } else { store.settings.unset(id) }
+        let saved = if let v { store.settings.set(id, .string(v)) } else { store.settings.unset(id) }
+        if !saved { themeSaveFailed = true }
+    }
+    /// A theme choice did not reach `settings.yaml`: it holds until the app
+    /// closes. Read it with `takeThemeSaveFailed()` after a pick.
+    @ObservationIgnored private var themeSaveFailed = false
+
+    /// Whether the last pick was not saved; clears the mark.
+    public func takeThemeSaveFailed() -> Bool {
+        defer { themeSaveFailed = false }
+        return themeSaveFailed
     }
     private static func storedTheme(_ store: PreferencesStore, _ id: String) -> String? {
         guard store.settings.isSet(id), let v = store.settings.value(id).stringValue, !v.isEmpty else { return nil }

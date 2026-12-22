@@ -200,7 +200,9 @@ extension AppState {
                 guard let k = r?["key"], k.isStr else { return nil }
                 return Int(k.s.str.split(separator: "-").last ?? "")
             }.max()
-            if let seq { P2Local.bumpSeq(root: root, to: seq) }
+            if let seq {
+                do { try P2Local.bumpSeq(root: root, to: seq) } catch { showToast(L("projects.error.seq_not_saved"), tone: .warning) }
+            }
         }
         return (results, recordLocalChangeset(plan, book: target))
     }

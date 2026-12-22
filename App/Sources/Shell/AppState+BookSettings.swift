@@ -64,22 +64,23 @@ extension AppState {
         return s
     }
 
-    /// Save one part of `book`'s settings; refused when another book is open.
-    func writeBookSettings(_ part: BookSettingsPart, book: String?, _ edit: (inout BookDateSettings) -> Void) async throws -> BookDateSettings {
-        guard let book, openBook?.id == book else { throw BookSettingsFileError.otherBook }
-        let s: BookDateSettings
-        switch explorer.source {
-        case let .local(root):
-            s = try BookDateSettings.writeLocal(root: root, part, edit)
-        case let .remote(vault):
-            var next = BookDateSettings()
-            edit(&next)
-            s = try await remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, next.patchBody(part))
-        case .none:
-            throw BookSettingsFileError.unreadable
-        }
-        applyBookSettings(s, for: book)
+    /// Save one part of the settings `form` read (`BookFormGate.save`:
+    /// refused for another book, or when the part changed since).
+    func writeBookSettings(_ part: BookSettingsPart, form: BookFormGate, origins: [Int?]? = nil,
+                           _ edit: @Sendable (inout BookDateSettings) -> Void) async throws -> BookDateSettings {
+        guard let place = bookSettingsPlace else { throw BookSettingsFileError.unreadable }
+        let s = try await form.save(part, open: openBook?.id, in: place, origins: origins, edit)
+        applyBookSettings(s, for: form.book)
         return s
+    }
+
+    /// Where the open book keeps its settings.
+    var bookSettingsPlace: BookSettingsPlace? {
+        switch explorer.source {
+        case let .local(root): return .local(root)
+        case let .remote(vault): return .remote(remoteVaultsStore.apiClient.bookSettingsRemote(vaultID: vault))
+        case .none: return nil
+        }
     }
 
     /// Feed hook: `vault.updated` with `settings`.

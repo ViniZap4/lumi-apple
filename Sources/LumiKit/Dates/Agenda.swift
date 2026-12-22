@@ -347,35 +347,22 @@ public struct BookDateSettings: Equatable, Sendable {
         return s
     }
 
-    public var jv: JV { .obj(["timezone": .str(GS(timezone)), "daily": daily.jv]) }
-
-    /// The PATCH body of the templates section (`templates` + `rules`;
-    /// `rules` replaces the whole list).
-    public var templatesPatch: JV {
-        .obj(["templates": .obj(["folder": .str(GS(effectiveTemplatesFolder))]), "rules": .arr(rules.map(\.jv))])
-    }
-
-    /// The PATCH body of the statuses section (`[]` restores the defaults).
-    public var statusesPatch: JV {
-        .obj(["task_statuses": .arr(taskStatusesCustom ? taskStatuses.map(\.jv) : [])])
-    }
-
     /// `.lumi/book.yaml`: `timezone`, `daily`, `templates`, `rules` and
     /// `task_statuses` (a YAML subset; other top-level sections are kept).
     public static func parseYAML(_ text: String) -> BookDateSettings {
         var s = BookDateSettings()
         let doc = BookYAML.parse(text)
         if let tz = doc.scalar("timezone"), !tz.isEmpty { s.timezone = tz }
-        let d = doc.map("daily")
+        let d = doc.direct("daily")
         if let f = d["folder"] { s.daily.folder = GS(f) }
         if let f = d["format"] { s.daily.format = GS(f.isEmpty ? "YYYY-MM-DD" : f) }
         if let t = d["template"] { s.daily.template = GS(t) }
-        s.templatesFolder = doc.map("templates")["folder"] ?? ""
-        s.rules = doc.list("rules").map {
+        s.templatesFolder = doc.direct("templates")["folder"] ?? ""
+        s.rules = doc.directList("rules").map {
             FolderRule(folder: GS($0["folder"] ?? ""), template: GS($0["template"] ?? ""), name: GS($0["name"] ?? ""),
                        kind: GS($0["kind"] ?? ""), promoteTarget: $0["promote_target"] == "true")
         }
-        s.taskStatuses = doc.list("task_statuses").map {
+        s.taskStatuses = doc.directList("task_statuses").map {
             TaskStatus(symbol: GS($0["symbol"] ?? ""), name: GS($0["name"] ?? ""), type: GS($0["type"] ?? ""),
                        next: GS($0["next"] ?? ""), icon: GS($0["icon"] ?? ""), tone: GS($0["tone"] ?? ""))
         }

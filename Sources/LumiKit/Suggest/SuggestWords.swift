@@ -106,9 +106,7 @@ public enum SuggestWordScan {
     private static let fenceRE = try! NSRegularExpression(pattern: #"^\s{0,3}(`{3,}|~{3,})"#)
 
     public static func words(_ text: String, skipLine: Int = -1) -> [WordCount] {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
-        }
+        let lines = TextLines.split(text)
         return words(lines: lines, skipLine: skipLine)
     }
 

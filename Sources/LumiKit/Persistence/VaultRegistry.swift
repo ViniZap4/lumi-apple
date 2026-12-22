@@ -138,8 +138,7 @@ private func readFromDisk(_ url: URL) -> [VaultRegistryEntry] {
         currentFields = [:]
     }
 
-    for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
-        let line = String(raw)
+    for line in TextLines.split(text) {
         let trimmedLeading = line.drop(while: { $0 == " " || $0 == "\t" })
         if trimmedLeading.isEmpty || trimmedLeading.first == "#" { continue }
 

@@ -323,7 +323,7 @@ public enum FileOperations {
     }
 
     private static func readFrontmatterValue(_ raw: String, key: String) -> String? {
-        let lines = raw.split(separator: "\n", omittingEmptySubsequences: false)
+        let lines = TextLines.split(raw)
         guard let firstDelim = lines.firstIndex(where: { $0 == "---" }) else { return nil }
         for i in (firstDelim + 1)..<lines.count {
             let line = lines[i]
@@ -338,7 +338,8 @@ public enum FileOperations {
     }
 
     private static func bumpFrontmatterValue(_ raw: String, key: String, to newValue: String) -> String {
-        var lines = raw.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
+        let file = TextLines(raw)
+        var lines = file.lines
         guard let firstDelim = lines.firstIndex(of: "---") else { return raw }
         for i in (firstDelim + 1)..<lines.count {
             if lines[i] == "---" { break }
@@ -347,7 +348,7 @@ public enum FileOperations {
                 break
             }
         }
-        return lines.joined(separator: "\n")
+        return file.text(with: lines)
     }
 
     private static func updateFrontmatterTitle(at url: URL, newTitle: String) throws {

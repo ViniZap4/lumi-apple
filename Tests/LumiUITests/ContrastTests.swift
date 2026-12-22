@@ -1,5 +1,6 @@
 import Testing
 import SwiftUI
+import LumiKit
 @testable import LumiUI
 
 /// Port of the web's `contrast.test.ts`: body text and prose tokens stay
@@ -20,11 +21,18 @@ struct ContrastTests {
         let p = MarkdownPalette(theme.tokens)
         let body = MarkdownPalette.contrast(p.text, p.background)
         let dim = MarkdownPalette.contrast(p.dim, p.background)
-        #expect(dim >= 3)
-        // Close to the body, or past 7:1 on its own (ink on white has room).
-        #expect(dim / body >= 0.55 || dim >= 7)
-        let pill = MarkdownPalette.contrast(p.text, MarkdownPalette.mix(p.text, p.background, 0.07))
-        #expect(pill >= min(7, body * 0.8))
+        // The web's rule, and small text everywhere it is drawn: the page,
+        // a quote's own tint, a code block.
+        #expect(dim >= min(6, body * 0.6))
+        let page = MarkdownPalette.rgbv(p.background)
+        func drawn(_ ink: MarkdownPlatformColor, on fill: MarkdownPlatformColor) -> Double {
+            let c = MarkdownPalette.concrete(Color(fill)), a = Double(c.alphaComponent)
+            return OKLab.contrast(MarkdownPalette.rgbv(ink), OKLab.over(MarkdownPalette.rgbv(c.withAlphaComponent(1)), alpha: a, on: page))
+        }
+        for (name, fill) in [("page", p.background), ("quote", p.quoteFill), ("code", p.codeBackground)] {
+            #expect(drawn(p.dim, on: fill) >= 4.49, "\(theme.rawValue): quiet text on \(name)")
+        }
+        #expect(drawn(p.inlineCodeText, on: p.inlineBackground) >= 4.49, "\(theme.rawValue): inline code")
         let code = MarkdownPalette.contrast(p.text, p.codeBackground)
         #expect(code >= min(7, body * 0.88))
     }

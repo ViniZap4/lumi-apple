@@ -63,8 +63,9 @@ public final class SettingsStore: @unchecked Sendable {
         return (try? update { $0.settings[id] = value }) != nil
     }
 
-    public func unset(_ id: String) {
-        _ = try? update { $0.settings[id] = nil }
+    @discardableResult
+    public func unset(_ id: String) -> Bool {
+        (try? update { $0.settings[id] = nil }) != nil
     }
 
     /// Read-modify-write of the whole file under the cross-process lock.
@@ -87,13 +88,16 @@ public final class SettingsStore: @unchecked Sendable {
             mutate(&next)
             let existedBefore = FileManager.default.fileExists(atPath: fileURL.path)
             let empty = next.settings.isEmpty && next.unknown.isEmpty && next.legacy.isEmpty
-            file = next
+            // The store holds what the file holds: a write that fails must
+            // not look saved, nor stop the next try.
+            file = disk.file
             unreadable = false
             _warning = nil
-            if empty && !existedBefore && !createIfEmpty { return }
+            if empty && !existedBefore && !createIfEmpty { file = next; return }
             let text = try SettingsFileCodec.serialize(next, registry: registry)
-            if existedBefore, let cur = try? String(contentsOf: fileURL, encoding: .utf8), cur == text { return }
+            if existedBefore, let cur = try? String(contentsOf: fileURL, encoding: .utf8), cur == text { file = next; return }
             try Self.writeAtomically(text, to: fileURL)
+            file = next
         }
     }
 

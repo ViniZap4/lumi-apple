@@ -17,6 +17,8 @@ struct CalendarSettingsView: View {
     @State private var gate = BookFormGate()
     @State private var saving = false
     @State private var message: String?
+    /// The part changed elsewhere: only a reload lets it be saved again.
+    @State private var stale = false
     @State private var permission: UNAuthorizationStatus = .notDetermined
     @State private var tokens: [CalendarTokenInfo] = []
     @State private var newName = ""
@@ -97,12 +99,13 @@ struct CalendarSettingsView: View {
                 .labelsHidden().frame(maxWidth: 240)
             }
         }
-        .disabled(!canManage || !loaded)
+        .disabled(!canManage || !loaded || saving)
         HStack(spacing: 10) {
             Button(saving ? L("settings.calendar.saving") : L("settings.calendar.save")) { Task { await save() } }
-                .disabled(!canManage || saving || !loaded)
+                .disabled(!canManage || saving || !loaded || stale)
             if !canManage { Text(L("settings.calendar.manage_only")).font(.caption).foregroundStyle(theme.textDim) }
             if gate.phase == .failed { Button(L("settings.book.file.retry")) { Task { await load() } } }
+            if stale { Button(L("settings.book.file.reload")) { Task { await load() } }.disabled(saving) }
             if let message { Text(message).font(.caption).foregroundStyle(theme.textDim) }
         }
         Text(L("settings.calendar.daily_help"))
@@ -179,13 +182,14 @@ struct CalendarSettingsView: View {
         gate.begin(id)
         created = nil
         message = nil
+        stale = false
         tokens = []
         tokenError = nil
         settings = BookDateSettings()
         permission = await appState.reminders.authorizationStatus()
         guard id != nil, gate.accepts(id) else { return }
         let read = try? await appState.readOpenBookSettings()
-        guard gate.finish(id, ok: read != nil) else { return }
+        guard gate.finish(id, read) else { return }
         if let read { settings = read } else { message = L("settings.calendar.read_failed") }
         if isRemote { await reloadTokens() }
     }
@@ -202,17 +206,19 @@ struct CalendarSettingsView: View {
         saving = true
         defer { saving = false }
         do {
-            let s = try await appState.writeBookSettings(.dates, book: id) {
+            let s = try await appState.writeBookSettings(.dates, form: gate) {
                 $0.timezone = edited.timezone
                 $0.daily = edited.daily
             }
             if appState.openBook?.id == id { appState.dates.settings = s }
             guard gate.accepts(id) else { return }
+            _ = gate.finish(id, s)
             settings = s
             message = L(remote ? "settings.calendar.saved" : "settings.calendar.saved_local")
         } catch {
             guard gate.accepts(id) else { return }
-            if case let DatesAPIError.status(_, m) = error { message = m }
+            if let e = error as? BookSettingsFileError { stale = e == .changed; message = e.localizedDescription }
+            else if case let DatesAPIError.status(_, m) = error { message = m }
             else if remote { message = L("settings.calendar.save_failed") }
             else { message = L("settings.calendar.save_failed_detail", error.localizedDescription) }
         }

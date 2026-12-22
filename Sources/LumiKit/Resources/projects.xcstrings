@@ -1907,6 +1907,23 @@
         }
       }
     },
+    "projects.error.seq_not_saved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue created, but the number counter wasn't saved in .lumi/book.yaml. If you delete the newest issue, its number may be used again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Issue criada, mas o contador de números não foi salvo em .lumi/book.yaml. Se você apagar a issue mais nova, o número dela pode se repetir."
+          }
+        }
+      }
+    },
     "projects.error.undo" : {
       "extractionState" : "manual",
       "localizations" : {

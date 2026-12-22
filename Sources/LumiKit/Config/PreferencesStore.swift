@@ -79,7 +79,9 @@ public final class PreferencesStore: @unchecked Sendable {
 
     // MARK: - Typed writes
 
-    public func set(_ key: String, _ value: String) { write(key, value) }
+    /// False when the value did not reach `settings.yaml`.
+    @discardableResult
+    public func set(_ key: String, _ value: String) -> Bool { write(key, value) }
     public func set(_ key: String, _ value: Bool) { write(key, value ? "true" : "false") }
     public func set(_ key: String, _ value: Int) { write(key, String(value)) }
     public func set(_ key: String, _ value: Double) {
@@ -90,12 +92,13 @@ public final class PreferencesStore: @unchecked Sendable {
 
     // MARK: - Internals
 
-    private func write(_ key: String, _ value: String) {
+    @discardableResult
+    private func write(_ key: String, _ value: String) -> Bool {
         load()
-        queue.sync {
+        return queue.sync {
             cache[key] = value
             persistLocked()
-            mirror(key, value)
+            return mirror(key, value)
         }
     }
 
@@ -112,34 +115,45 @@ public final class PreferencesStore: @unchecked Sendable {
     /// SPEC-SETTINGS §5.2: read old, write new. Runs while `settings.yaml`
     /// does not exist, and again when an older build wrote `apple.yaml`
     /// after it (our own dual write keeps `settings.yaml` newer).
+    ///
+    /// Everything is decided on the file as it is under the lock: the
+    /// terminal may have written or created it since this store read it.
     private func migrateLocked(hadLegacyFile: Bool) {
-        guard hadLegacyFile else { return }
-        let hasNew = settings.fileExists
-        var legacyNewer = false
-        if hasNew {
-            let a = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
-            guard let a, let s = settings.modificationDate, a > s else { return }
-            legacyNewer = true
-        }
-        var dict = AppleSettingsBridge.legacyDictionary(cache)
-        if !hasNew {
-            for (k, raw) in AppleSettingsBridge.preS1Defaults where cache[k] == nil {
-                if let id = AppleSettingsBridge.idForKey[k], let row = SettingsRegistry.shared.byID[id], let rk = row.legacy["apple"] {
-                    dict[rk] = AppleSettingsBridge.typed(raw, row: row)
+        guard hadLegacyFile, migrationNeed() != .none else { return }
+        try? settings.update(createIfEmpty: true) { disk in
+            let need = migrationNeed()
+            guard need != .none else { return }
+            var dict = AppleSettingsBridge.legacyDictionary(cache)
+            if need == .create {
+                for (k, raw) in AppleSettingsBridge.preS1Defaults where cache[k] == nil {
+                    if let id = AppleSettingsBridge.idForKey[k], let row = SettingsRegistry.shared.byID[id], let rk = row.legacy["apple"] {
+                        dict[rk] = AppleSettingsBridge.typed(raw, row: row)
+                    }
                 }
             }
+            let next = SettingsMigrate.migrate(store: .appleYAML, legacy: dict, existing: need == .merge ? disk : nil, legacyNewer: need == .merge).file
+            disk = SettingsFile(registry: max(disk.registry, next.registry), settings: next.settings, unknown: next.unknown, legacy: next.legacy)
         }
-        let current = settings.snapshot
-        let result = SettingsMigrate.migrate(store: .appleYAML, legacy: dict, existing: hasNew ? current : nil, legacyNewer: legacyNewer)
-        let next = result.file
-        try? settings.update(createIfEmpty: true) { $0 = SettingsFile(registry: max($0.registry, next.registry), settings: next.settings, unknown: next.unknown, legacy: next.legacy) }
+    }
+
+    private enum MigrationNeed { case none, create, merge }
+
+    /// `create`: no `settings.yaml` yet. `merge`: `apple.yaml` is newer.
+    private func migrationNeed() -> MigrationNeed {
+        guard settings.fileExists else { return .create }
+        let a = (try? FileManager.default.attributesOfItem(atPath: fileURL.path))?[.modificationDate] as? Date
+        guard let a, let s = settings.modificationDate, a > s else { return .none }
+        return .merge
     }
 
     /// Mirrors a legacy write into `settings.yaml` (after `apple.yaml`).
-    private func mirror(_ key: String, _ raw: String) {
-        guard let id = AppleSettingsBridge.idForKey[key], let row = SettingsRegistry.shared.byID[id] else { return }
+    @discardableResult
+    private func mirror(_ key: String, _ raw: String) -> Bool {
+        guard let id = AppleSettingsBridge.idForKey[key], let row = SettingsRegistry.shared.byID[id] else { return true }
         // An invalid value is rejected (§3.4): the default applies again.
-        if !settings.set(id, AppleSettingsBridge.typed(raw, row: row)) { settings.unset(id) }
+        if settings.set(id, AppleSettingsBridge.typed(raw, row: row)) { return true }
+        settings.unset(id)
+        return false
     }
 
     private func persistLocked() {
@@ -187,7 +201,7 @@ private func readFromDisk(_ url: URL) -> [String: String]? {
           let text = String(data: data, encoding: .utf8)
     else { return nil }
     var out: [String: String] = [:]
-    for raw in text.split(separator: "\n", omittingEmptySubsequences: false) {
+    for raw in TextLines.split(text) {
         let line = raw.drop(while: { $0 == " " || $0 == "\t" })
         if line.isEmpty || line.first == "#" { continue }
         guard let colon = line.firstIndex(of: ":") else { continue }

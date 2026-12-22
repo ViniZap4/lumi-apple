@@ -14,6 +14,8 @@ struct FolderRulesSettingsView: View {
     /// One editable rule (stable id for the list).
     struct Draft: Identifiable, Equatable {
         let id = UUID()
+        /// Its place in the rules as they were read (nil: a new rule).
+        var origin: Int?
         var folder = ""
         var template = ""
         var name = ""
@@ -29,8 +31,9 @@ struct FolderRulesSettingsView: View {
             self.promoteTarget = promoteTarget
         }
 
-        init(_ r: FolderRule) {
+        init(_ r: FolderRule, origin: Int) {
             self.init(folder: r.folder.str, template: r.template.str, name: r.name.str, kind: r.kind.str, promoteTarget: r.promoteTarget)
+            self.origin = origin
         }
 
         var rule: FolderRule {
@@ -44,6 +47,8 @@ struct FolderRulesSettingsView: View {
     @State private var gate = BookFormGate()
     @State private var saving = false
     @State private var message: String?
+    /// The part changed elsewhere: only a reload lets it be saved again.
+    @State private var stale = false
     @State private var badRule: Int?
 
     /// Only a good read of the open book may be edited and saved.
@@ -84,11 +89,11 @@ struct FolderRulesSettingsView: View {
                 .disabled(!canManage || rules.count >= FolderRule.maxRules)
             }
             }
-            .disabled(!loaded)
+            .disabled(!loaded || saving)
             HStack(spacing: 10) {
                 Button(saving ? L("settings.folders.saving") : L("settings.folders.save")) { Task { await save() } }
                     .keyboardShortcut("s", modifiers: .command)
-                    .disabled(!canManage || saving || !loaded)
+                    .disabled(!canManage || saving || !loaded || stale)
                 if !canManage {
                     Text(L("settings.folders.manage_only")).font(.caption).foregroundStyle(theme.textDim)
                 }
@@ -99,6 +104,7 @@ struct FolderRulesSettingsView: View {
                 if gate.phase == .failed {
                     Button(L("settings.book.file.retry")) { Task { await load() } }
                 }
+                if stale { Button(L("settings.book.file.reload")) { Task { await load() } }.disabled(saving) }
             }
         }
         .animation(appState.animation(.standard), value: rules.map(\.id))
@@ -206,19 +212,20 @@ struct FolderRulesSettingsView: View {
         let book = appState.openBook?.id
         gate.begin(book)
         message = nil
+        stale = false
         badRule = nil
         folder = ""
         rules = []
         templates = []
         guard book != nil else { return }
         let read = try? await appState.readOpenBookSettings()
-        guard gate.finish(book, ok: read != nil) else { return }
+        guard gate.finish(book, read) else { return }
         guard let read else {
             message = L("settings.folders.read_failed")
             return
         }
         folder = read.templatesFolder
-        rules = read.rules.map(Draft.init)
+        rules = read.rules.enumerated().map { Draft($0.element, origin: $0.offset) }
         if case let .success(l) = await appState.loadTemplateList(), gate.accepts(book) { templates = l.templates }
     }
 
@@ -238,19 +245,23 @@ struct FolderRulesSettingsView: View {
         saving = true
         defer { saving = false }
         let tf = normalized.folder == TemplatesConfig.defaultFolder.str ? "" : normalized.folder
+        // Normalizing keeps every rule, in order.
+        let origins = rules.map(\.origin)
         let remote = isRemote
         do {
-            let s = try await appState.writeBookSettings(.folders, book: book) {
+            let s = try await appState.writeBookSettings(.folders, form: gate, origins: origins) {
                 $0.templatesFolder = tf
                 $0.rules = normalized.rules
             }
             guard gate.accepts(book) else { return }
+            _ = gate.finish(book, s)
             folder = s.templatesFolder
-            rules = s.rules.map(Draft.init)
+            rules = s.rules.enumerated().map { Draft($0.element, origin: $0.offset) }
             message = L(remote ? "settings.folders.saved" : "settings.folders.saved_local")
         } catch {
             guard gate.accepts(book) else { return }
-            if case let DatesAPIError.status(_, m) = error { message = m }
+            if let e = error as? BookSettingsFileError { stale = e == .changed; message = e.localizedDescription }
+            else if case let DatesAPIError.status(_, m) = error { message = m }
             else if remote { message = L("settings.folders.save_failed") }
             else { message = L("settings.folders.save_failed_detail", error.localizedDescription) }
         }

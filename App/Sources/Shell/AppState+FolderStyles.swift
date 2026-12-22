@@ -53,8 +53,8 @@ extension AppState {
             showToast(L("folderstyle.only_folders"))
             return
         }
-        // Settings that were not read cannot be styled: a write replaces
-        // the whole list. Ask again (a local book answers at once).
+        // The picker starts from the folder's style now: settings that were
+        // not read have none to show. Ask again (a local book answers at once).
         if !bookSettingsRead { refreshBookSettings() }
         guard bookSettingsRead else {
             showToast(L("settings.folders.read_failed"), tone: .warning)
@@ -115,93 +115,60 @@ extension AppState {
             closeFolderPick()
         case .apply:
             folderPick = pick
-            writeFolderStyles(pick.list, path: pick.path, cleared: FolderStyles.own(pick.list, pick.path) == nil)
+            writeFolderStyle(pick.edit, path: pick.path, cleared: FolderStyles.own(pick.list, pick.path) == nil)
         case .clear:
             folderPick = pick
-            writeFolderStyles(pick.cleared, path: pick.path, cleared: true)
+            writeFolderStyle(.clear(path: pick.path), path: pick.path, cleared: true)
         }
         return true
     }
 
-    /// One settings write; the picker closes on success.
-    func writeFolderStyles(_ list: [KindStyle.FolderEntry], path: String, cleared: Bool) {
+    /// One entry written over the list as it is now (the file, or a fresh
+    /// read of the server); the picker closes on success.
+    func writeFolderStyle(_ edit: FolderStyleEdit, path: String, cleared: Bool) {
         let name = NoteTree.baseName(path)
-        switch explorer.source {
-        case let .local(root):
-            do {
-                try FolderStyles.saveLocal(root: root, list)
-                applyBookSettings(try BookDateSettings.read(root: root), for: openBook?.id)
-                closeFolderPick()
-                showToast(L(cleared ? "folderstyle.cleared" : "folderstyle.saved", name), tone: .success)
-            } catch {
-                closeFolderPick()
-                showToast(L("folderstyle.save_error", Self.styleError(error)), tone: .error)
+        guard let place = bookSettingsPlace else { return closeFolderPick() }
+        if case .remote = place { guard requireOnline(L("folderstyle.action")) else { return } }
+        folderPickSaving = true
+        let bookID = openBook?.id
+        Task { [weak self] in
+            let done: Result<BookDateSettings, Error>
+            do { done = .success(try await FolderStyles.apply(edit, in: place)) } catch { done = .failure(error) }
+            guard let self else { return }
+            self.folderPickSaving = false
+            // The answer of a book that is no longer open says nothing here.
+            guard self.openBook?.id == bookID else { return }
+            switch done {
+            case let .success(s):
+                self.applyBookSettings(s, for: bookID)
+                self.closeFolderPick()
+                self.showToast(L(cleared ? "folderstyle.cleared" : "folderstyle.saved", name), tone: .success)
+            case .failure(DatesAPIError.status(403, _)):
+                self.folderPickReadOnly = true
+                self.showToast(L("folderstyle.denied"), tone: .warning)
+            case let .failure(error):
+                self.closeFolderPick()
+                self.showToast(L("folderstyle.save_error", self.styleError(error)), tone: .error)
             }
-        case let .remote(vault):
-            guard requireOnline(L("folderstyle.action")) else { return }
-            folderPickSaving = true
-            let bookID = openBook?.id
-            Task { [weak self] in
-                guard let self else { return }
-                do {
-                    let saved = try await self.remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, FolderStyles.patchBody(list))
-                    guard self.openBook?.id == bookID else { return }
-                    var s = saved
-                    // An older server echoes settings without `explorer`.
-                    if s.folderStyles.isEmpty, !list.isEmpty { s.folderStyles = list }
-                    self.applyBookSettings(s, for: bookID)
-                    self.folderPickSaving = false
-                    self.closeFolderPick()
-                    self.showToast(L(cleared ? "folderstyle.cleared" : "folderstyle.saved", name), tone: .success)
-                } catch let DatesAPIError.status(code, message) {
-                    self.folderPickSaving = false
-                    if code == 403 {
-                        self.folderPickReadOnly = true
-                        self.showToast(L("folderstyle.denied"), tone: .warning)
-                    } else {
-                        self.closeFolderPick()
-                        self.showToast(L("folderstyle.save_error", message), tone: .error)
-                    }
-                } catch {
-                    self.folderPickSaving = false
-                    self.closeFolderPick()
-                    self.showToast(L("folderstyle.save_error", self.describe(error)), tone: .error)
-                }
-            }
-        case .none:
-            closeFolderPick()
         }
     }
 
-    private static func styleError(_ e: Error) -> String {
-        (e as? BookSettingsFileError)?.errorDescription ?? String(describing: e)
+    private func styleError(_ e: Error) -> String {
+        if case let DatesAPIError.status(_, message) = e { return message }
+        return (e as? BookSettingsFileError)?.errorDescription ?? (e as? FolderStyleError)?.description ?? describe(e)
     }
 
     /// Remove one entry (Configurações do livro → Pastas → Remover).
     func removeFolderStyle(_ path: String) async -> String? {
-        switch explorer.source {
-        case let .local(root):
-            do {
-                try FolderStyles.removeLocal(root: root, path: path)
-                applyBookSettings(try BookDateSettings.read(root: root), for: openBook?.id)
-                return nil
-            } catch { return L("folderstyle.save_error", Self.styleError(error)) }
-        case let .remote(vault):
-            // The PATCH replaces the whole list: only a list that was read
-            // for this book may be sent back.
-            guard bookSettingsRead else { return L("settings.folders.read_failed") }
-            let bookID = openBook?.id
-            let list = bookSettings.folderStyles.filter { $0.path != path }
-            do {
-                var s = try await remoteVaultsStore.apiClient.patchBookSettings(vaultID: vault, FolderStyles.patchBody(list))
-                if s.folderStyles.isEmpty, !list.isEmpty { s.folderStyles = list }
-                applyBookSettings(s, for: bookID)
-                return nil
-            } catch let DatesAPIError.status(code, message) {
-                return code == 403 ? L("folderstyle.denied") : L("folderstyle.save_error", message)
-            } catch { return L("folderstyle.save_error", describe(error)) }
-        case .none:
+        guard let place = bookSettingsPlace else { return nil }
+        let bookID = openBook?.id
+        do {
+            applyBookSettings(try await FolderStyles.apply(.clear(path: path), in: place), for: bookID)
             return nil
+        } catch DatesAPIError.status(403, _) {
+            return L("folderstyle.denied")
+        } catch {
+            return L("folderstyle.save_error", styleError(error))
         }
     }
 

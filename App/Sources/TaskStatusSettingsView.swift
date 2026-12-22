@@ -17,9 +17,13 @@ struct TaskStatusSettingsView: View {
     @State private var gate = BookFormGate()
     @State private var saving = false
     @State private var message: String?
+    /// The part changed elsewhere: only a reload lets it be saved again.
+    @State private var stale = false
 
     struct Row: Identifiable, Equatable {
         let id = UUID()
+        /// Its place in the registry as it was read (nil: a new mark).
+        var origin: Int?
         var symbol: String
         var name: String
         var type: String
@@ -27,7 +31,8 @@ struct TaskStatusSettingsView: View {
         var icon: String
         var tone: String
 
-        init(_ s: TaskStatus) {
+        init(_ s: TaskStatus, origin: Int? = nil) {
+            self.origin = origin
             symbol = s.symbol.str
             name = s.name.str
             type = s.type.str
@@ -64,19 +69,20 @@ struct TaskStatusSettingsView: View {
                     .font(.caption).foregroundStyle(theme.textDim)
                     .fixedSize(horizontal: false, vertical: true)
                 Toggle(L("tasks.settings.custom"), isOn: $custom)
-                    .disabled(!canManage || !loaded)
-                    .onChange(of: custom) { _, on in if !on { rows = TaskStatus.defaults.map(Row.init) } }
+                    .disabled(!canManage || !loaded || saving)
+                    .onChange(of: custom) { _, on in if !on { rows = Self.defaultRows } }
                 // Seven fixed columns: scroll sideways in a narrow sheet
                 // instead of widening the settings column (LUMI-198).
                 ScrollView(.horizontal) { table.padding(.bottom, 4) }
-                    .disabled(!custom || !canManage || !loaded)
+                    .disabled(!custom || !canManage || !loaded || saving)
                     .opacity(custom ? 1 : 0.7)
                 HStack(spacing: 10) {
                     if custom && canManage && loaded {
                         Button(L("tasks.settings.add")) {
                             rows.append(Row(TaskStatus(symbol: GS(nextFreeSymbol()), name: GS(L("tasks.settings.new_name")), type: "TODO", next: "x", icon: "circle", tone: "muted")))
                         }
-                        Button(L("tasks.settings.restore")) { rows = TaskStatus.defaults.map(Row.init) }
+                        .disabled(saving)
+                        Button(L("tasks.settings.restore")) { rows = Self.defaultRows }.disabled(saving)
                     }
                     Spacer()
                     if gate.phase == .failed {
@@ -87,8 +93,9 @@ struct TaskStatusSettingsView: View {
                     } else if let message {
                         Text(message).font(.caption).foregroundStyle(theme.textDim)
                     }
+                    if stale { Button(L("settings.book.file.reload")) { Task { await load() } }.disabled(saving) }
                     Button(saving ? L("tasks.settings.saving") : L("tasks.settings.save")) { Task { await save() } }
-                        .disabled(!canManage || !loaded || saving || (custom && !error.isEmpty))
+                        .disabled(!canManage || !loaded || saving || stale || (custom && !error.isEmpty))
                         .keyboardShortcut(.defaultAction)
                 }
                 if !canManage {
@@ -157,11 +164,12 @@ struct TaskStatusSettingsView: View {
         let id = book?.id
         gate.begin(id)
         message = nil
+        stale = false
         rows = []
         guard id != nil else { return }
         // A fresh read: the window's copy may not have arrived yet.
         let read = try? await appState.readOpenBookSettings()
-        guard gate.finish(id, ok: read != nil) else { return }
+        guard gate.finish(id, read) else { return }
         guard let read else {
             message = L("tasks.settings.read_failed")
             return
@@ -171,28 +179,33 @@ struct TaskStatusSettingsView: View {
 
     private func take(_ s: BookDateSettings) {
         custom = s.taskStatusesCustom && !s.taskStatuses.isEmpty
-        rows = (custom ? s.taskStatuses : TaskStatus.defaults).map(Row.init)
+        rows = custom ? s.taskStatuses.enumerated().map { Row($0.element, origin: $0.offset) } : Self.defaultRows
     }
+
+    private static var defaultRows: [Row] { TaskStatus.defaults.map { Row($0) } }
 
     private func save() async {
         let id = gate.book
         guard loaded else { return }
         let list = custom ? rows.map(\.status) : []
+        let origins = custom ? rows.map(\.origin) : []
         let isCustom = custom
         let remote = isRemote
         saving = true
         defer { saving = false }
         do {
-            let s = try await appState.writeBookSettings(.statuses, book: id) {
+            let s = try await appState.writeBookSettings(.statuses, form: gate, origins: origins) {
                 $0.taskStatuses = list
                 $0.taskStatusesCustom = isCustom
             }
             guard gate.accepts(id) else { return }
+            _ = gate.finish(id, s)
             take(s)
             message = L(remote ? "tasks.settings.saved" : "tasks.settings.saved_local")
         } catch {
             guard gate.accepts(id) else { return }
-            if case let DatesAPIError.status(_, m) = error { message = m }
+            if let e = error as? BookSettingsFileError { stale = e == .changed; message = e.localizedDescription }
+            else if case let DatesAPIError.status(_, m) = error { message = m }
             else if remote { message = L("tasks.settings.save_failed") }
             else { message = L("tasks.settings.save_failed_detail", error.localizedDescription) }
         }

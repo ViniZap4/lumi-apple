@@ -41,19 +41,24 @@ extension AppState {
     /// Choose a theme: it takes the setting of its own appearance. When the
     /// system shows the other one now, say when it will be seen.
     func pickTheme(_ t: ThemeInfo) {
+        _ = preferences.takeThemeSaveFailed()
         var choice = preferences.themeChoice
         choice.pick(t)
         preferences.themeChoice = choice
         settingsRevision += 1
-        if theme.id != t.id {
+        if preferences.takeThemeSaveFailed() {
+            showToast(L("settings.theme.not_saved", t.name()), tone: .warning)
+        } else if theme.id != t.id {
             showToast(L(t.appearance == .dark ? "settings.theme.saved_dark" : "settings.theme.saved_light", t.name()))
         }
     }
 
     /// The theme of one appearance, from its settings row: the mode stays.
     func setTheme(_ t: ThemeInfo, for a: ThemeInfo.Appearance) {
+        _ = preferences.takeThemeSaveFailed()
         if a == .dark { preferences.themeDark = t.id } else { preferences.themeLight = t.id }
         settingsRevision += 1
+        if preferences.takeThemeSaveFailed() { showToast(L("settings.theme.not_saved", t.name()), tone: .warning) }
     }
 
     /// Opens the screen on what `input` names: `:settings [arg]` or

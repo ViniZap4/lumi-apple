@@ -251,9 +251,7 @@ public enum SuggestScan {
     /// image destinations; `skipLine` (0-based) is left out — the line
     /// being typed, so a half-typed `#ta` never suggests itself.
     public static func scan(_ text: String, path: String = "", skipLine: Int = -1, words: Bool = true) -> NoteFacts {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            $0.hasSuffix("\r") ? String($0.dropLast()) : String($0)
-        }
+        let lines = TextLines.split(text)
         var tags: [String] = [], tagSet = Set<String>()
         var keys: [String] = [], keySet = Set<String>()
         var headings: [String] = [], blocks: [String] = []
