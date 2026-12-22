@@ -175,9 +175,9 @@ struct FolderStylesTests {
         try FolderStyles.editLocal(root: root, .set(path: "A", tone: "info", icon: nil, inherit: true))
         try FolderStyles.editLocal(root: root, .set(path: "A/B", tone: nil, icon: "folder.media", inherit: true))
         #expect(FolderStyles.loadLocal(root: root).count == 2)
-        #expect(FolderStyles.followLocal(root: root, from: "A", to: "Z"))
+        #expect(try FolderStyles.followLocal(root: root, from: "A", to: "Z"))
         #expect(FolderStyles.loadLocal(root: root).map(\.path) == ["Z", "Z/B"])
-        #expect(FolderStyles.followLocal(root: root, from: "Z/B", to: nil))
+        #expect(try FolderStyles.followLocal(root: root, from: "Z/B", to: nil))
         #expect(FolderStyles.loadLocal(root: root).map(\.path) == ["Z"])
     }
 

@@ -56,7 +56,7 @@ struct AIAgentsSettingsView: View {
                     consentsSection
                 }
                 if let error {
-                    Text(error).font(.caption).foregroundStyle(theme.error)
+                    Text(error).font(.caption).foregroundStyle(theme.toneText("danger"))
                 }
             }
         }
@@ -205,7 +205,7 @@ struct AIAgentsSettingsView: View {
                     .frame(maxWidth: 140)
                 }
                 HStack {
-                    if let p = draft.problem { Text(p).font(.caption).foregroundStyle(theme.warning) }
+                    if let p = draft.problem { Text(p).font(.caption).foregroundStyle(theme.toneText("warning")) }
                     Spacer()
                     Button(L("ai.agents.create_token")) { Task { await mint() } }
                         .disabled(draft.problem != nil || loading)
@@ -223,7 +223,7 @@ struct AIAgentsSettingsView: View {
                     Spacer()
                 }
                 Text(L("ai.agents.copy_now"))
-                    .font(.caption).foregroundStyle(theme.warning)
+                    .font(.caption).foregroundStyle(theme.toneText("warning"))
                 HStack(spacing: 8) {
                     Text(m.token)
                         .font(.system(size: 11.5, design: .monospaced))

@@ -140,7 +140,9 @@ public final class SettingsScreenModel {
 
     /// Sections that have at least one visible row, in taxonomy order.
     public var sections: [String] {
-        registry.sections.filter { sec in registry.rows.contains { $0.section == sec && visible($0) } }
+        registry.sections.filter { sec in
+            registry.rows.contains { $0.section == sec && visible($0) } || extraRows.contains { $0.section == sec }
+        }
     }
 
     public var currentSection: String? { sections.indices.contains(sectionIndex) ? sections[sectionIndex] : nil }

@@ -13,6 +13,13 @@ public extension ThemeTokens {
 
     /// A tone as text: 4.5:1 on the page and on floating surfaces.
     func toneText(_ tone: String) -> Color { KindToneCache.tones(self, tone).text }
+
+    /// Small text on a selected row (`ramp.surface2`): moved only as far as
+    /// 4.5:1 needs there.
+    func onSelectedRow(_ c: Color) -> Color {
+        let v = OKLab.readable(RGB.of(c), ink: colors.ink.rgb, on: RGB.of(ramp.surface2), minimum: 4.5)
+        return Color(.sRGB, red: v.r, green: v.g, blue: v.b)
+    }
 }
 
 enum KindToneCache {

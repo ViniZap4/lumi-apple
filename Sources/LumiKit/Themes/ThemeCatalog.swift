@@ -52,6 +52,20 @@ public enum ThemeCatalog {
     public static var credits: String { notice("THEME-CREDITS") }
     public static var licenses: String { notice("THEME-LICENSES") }
 
+    /// One line of the credits: which themes, whose colours, under what.
+    public struct Credit: Equatable, Sendable {
+        public var themes, author, license: String
+        public var source: URL?
+    }
+
+    /// The tables of `credits`, in order.
+    public static let creditRows: [Credit] = credits.split(whereSeparator: \.isNewline).compactMap { line in
+        guard line.hasPrefix("| ") else { return nil }
+        let c = line.split(separator: "|").map { $0.trimmingCharacters(in: .whitespaces) }
+        guard c.count == 4, c[0] != "themes" else { return nil }
+        return Credit(themes: c[0], author: c[1], license: c[2], source: c[3].hasPrefix("https://") ? URL(string: c[3]) : nil)
+    }
+
     private static func notice(_ name: String) -> String {
         Bundle.module.url(forResource: name, withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
     }

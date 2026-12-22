@@ -46,7 +46,7 @@ public struct AIConfirmationCard: View {
             if let error {
                 Text(error)
                     .font(ShellFont.chrome)
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                     .fixedSize(horizontal: false, vertical: true)
             }
             footer
@@ -73,7 +73,7 @@ public struct AIConfirmationCard: View {
             Spacer(minLength: 8)
             Text(Self.countdown(secondsLeft))
                 .font(ShellFont.chromeBold.monospacedDigit())
-                .foregroundStyle(secondsLeft <= 20 ? theme.warning : theme.text.opacity(0.7))
+                .foregroundStyle(secondsLeft <= 20 ? theme.toneText("warning") : theme.text.opacity(0.7))
                 .accessibilityLabel(L("ai.confirm.expires_in", secondsLeft))
         }
     }

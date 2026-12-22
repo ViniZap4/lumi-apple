@@ -388,7 +388,7 @@ struct ShellToastOverlay: View {
                         }
                         .buttonStyle(.borderless)
                         .font(ShellFont.chrome.weight(.semibold))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.toneText("accent"))
                     }
                 }
                 .padding(.horizontal, 12)

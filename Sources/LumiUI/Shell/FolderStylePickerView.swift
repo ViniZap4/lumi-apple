@@ -72,7 +72,7 @@ public struct FolderStylePickerView: View {
             if readOnly {
                 Text(L("folderstyle.denied"))
                     .font(ShellFont.small)
-                    .foregroundStyle(theme.warning)
+                    .foregroundStyle(theme.toneText("warning"))
                     .fixedSize(horizontal: false, vertical: true)
             }
             hints

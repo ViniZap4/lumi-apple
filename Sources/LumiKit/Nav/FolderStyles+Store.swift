@@ -149,19 +149,15 @@ extension FolderStyles {
     /// Apply `edit` to a local book's file. True when the file changed.
     @discardableResult
     public static func editLocal(root: URL, _ edit: FolderStyleEdit) throws -> Bool {
-        // Throws when the file is there and cannot be read.
-        let before = try BookSettingsFile.text(root: root) ?? ""
-        let after = try writingYAML(before, edit)
-        guard after != before else { return false }
-        try BookSettingsFile.write(after, root: root)
-        return true
+        try BookSettingsFile.change(root: root) { try writingYAML($0, edit) }.changed
     }
 
-    /// Follow a folder move / delete in a local book (best effort: the
-    /// move already happened). True when the file changed.
+    /// Follow a folder move / delete in a local book. True when the file
+    /// changed; throws when a style could not follow (the move itself
+    /// already happened).
     @discardableResult
-    public static func followLocal(root: URL, from: String, to: String?) -> Bool {
-        (try? editLocal(root: root, .follow(from: from, to: to))) ?? false
+    public static func followLocal(root: URL, from: String, to: String?) throws -> Bool {
+        try editLocal(root: root, .follow(from: from, to: to))
     }
 
     /// `text` after `edit`: only the lines of the entry it is about change.
@@ -179,6 +175,7 @@ extension FolderStyles {
         let doc = BookYAML.parse(text)
         guard !doc.isForeign else { throw BookSettingsFileError.unsupported("explorer") }
         let node = try node(doc)
+        try readable(node, edit)
         let p = try plan(node.entries.map(\.map), edit)
         guard p.add != nil || p.changes.contains(where: { if case .keep = $0 { false } else { true } }) else { return text }
 
@@ -211,6 +208,29 @@ extension FolderStyles {
         return TextLines(text).text(with: out)
     }
 
+    /// An entry this reader does not take apart and that names the folder
+    /// may be the one `edit` is about: refuse, never write a second one.
+    private static func readable(_ node: Node, _ edit: FolderStyleEdit) throws {
+        let path: String
+        switch edit {
+        case let .set(p, _, _, _), let .clear(p):
+            path = trim(p)
+            // Its own readable entry is the one that counts.
+            if node.entries.contains(where: { $0.map["path"] as? String == path }) { return }
+        case let .follow(from, _): path = from
+        }
+        func plain(_ s: String) -> String {
+            s.precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        }
+        let name = plain(path)
+        for w in node.entries where w.isOpaque || (w.map["path"] != nil && !(w.map["path"] is String)) {
+            // An escape may spell the name in another way.
+            if w.source.contains("\\") || plain(w.source).contains(name) || w.source.contains(name.replacingOccurrences(of: "'", with: "''")) {
+                throw BookSettingsFileError.unsupported("explorer.folders")
+            }
+        }
+    }
+
     /// One entry as it is written.
     struct Written {
         var map: [String: Any]
@@ -222,6 +242,8 @@ extension FolderStyles {
         /// Written in a way this reader does not take apart: only kept or
         /// dropped whole.
         var isOpaque = false
+        /// Everything written for it.
+        var source = ""
     }
 
     struct Node {
@@ -255,7 +277,7 @@ extension FolderStyles {
             out.entries = splitFlow(body).map { part in
                 let t = part.trimmingCharacters(in: .whitespaces)
                 let map = enclosed(t, "{").map(flowMap)
-                return Written(map: map ?? [:], lines: f.line..<f.end, text: t, isOpaque: map == nil)
+                return Written(map: map ?? [:], lines: f.line..<f.end, text: t, isOpaque: map == nil, source: t)
             }
             return out
         }
@@ -264,13 +286,17 @@ extension FolderStyles {
         }
         out.dash = items.first.map { BookYAML.indent(lines[$0.range.lowerBound]) }
         out.entries = items.map { item in
+            let source = lines[item.range].joined(separator: " ")
             if item.rest.hasPrefix("{") {
-                let whole = item.range.count == 1 ? enclosed(item.rest, "{") : nil
-                return Written(map: whole.map(flowMap) ?? [:], lines: item.range, text: item.rest, item: item, isOpaque: whole == nil)
+                // Written over more than one line, it still is one value.
+                let text = ([item.rest] + lines[item.range].dropFirst().map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+                    .joined(separator: " ")
+                let whole = enclosed(text, "{")
+                return Written(map: whole.map(flowMap) ?? [:], lines: item.range, text: text, item: item, isOpaque: whole == nil, source: source)
             }
             let fields = BookYAML.fields(of: item, in: lines)
             let map = Dictionary((fields ?? []).map { ($0.key, $0.isSingleLine ? typed($0.raw) : [:] as [String: Any]) }, uniquingKeysWith: { $1 })
-            return Written(map: map, lines: item.range, item: item, isOpaque: fields == nil)
+            return Written(map: map, lines: item.range, item: item, isOpaque: fields == nil, source: source)
         }
         return out
     }
@@ -282,7 +308,9 @@ extension FolderStyles {
             if case .update = c { throw BookSettingsFileError.unsupported("explorer.folders") }
         }
         let empty = adding == nil && changes.allSatisfy { if case .drop = $0 { true } else { false } }
-        if node.isInline { return empty ? [] : [inline(lines[f.line], node.entries.map(\.text), changes, adding: adding)] }
+        // The key goes with its last entry; its comments stay.
+        let note = BookYAML.comment(lines[f.line]).map { [String(repeating: " ", count: node.indent) + $0] } ?? []
+        if node.isInline { return empty ? note : [inline(lines[f.line], node.entries.map(\.text), changes, adding: adding)] }
         var out = [lines[f.line]]
         var at = f.line + 1
         for (w, c) in zip(node.entries, changes) {
@@ -298,8 +326,10 @@ extension FolderStyles {
                     let new = keys.map { BookYAML.Value($0.key, plain: $0.value.map(scalar) ?? "") }
                     out += BookYAML.editing(Array(lines[w.lines]), column: item.column ?? 0, old: old, new: new)
                 } else {
+                    // `rest` ends its line.
                     let line = lines[item.range.lowerBound]
-                    out.append(line.replacingOccurrences(of: w.text, with: updating(w.text, keys)))
+                    let head = line.range(of: item.rest, options: .backwards)?.lowerBound ?? line.endIndex
+                    out.append(line[..<head] + updating(w.text, keys))
                 }
             }
         }
@@ -308,12 +338,7 @@ extension FolderStyles {
             out[0] = BookYAML.opened(out[0])
             out.append(String(repeating: " ", count: node.dash ?? node.indent + 2) + "- " + adding)
         }
-        if empty {
-            // The key goes with its last entry; its comments stay.
-            out.removeFirst()
-            if let c = BookYAML.comment(lines[f.line]) { out.insert(String(repeating: " ", count: node.indent) + c, at: 0) }
-        }
-        return out
+        return empty ? note + out.dropFirst() : out
     }
 
     private static func inline(_ line: String, _ texts: [String], _ changes: [Change], adding: String?) -> String {

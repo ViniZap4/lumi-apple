@@ -285,18 +285,30 @@ public enum SuggestScan {
         while i < lines.count {
             let l = lines[i]
             defer { i += 1 }
-            let f = groups(fenceRE, l)?[1]
+            // Each pattern needs one of these: most lines have none, and an
+            // open list scans the whole note between two keystrokes.
+            var tick = false, hash = false, caret = false, bang = false
+            for b in l.utf8 {
+                switch b {
+                case 0x60, 0x7E: tick = true
+                case 0x23: hash = true
+                case 0x5E: caret = true
+                case 0x21: bang = true
+                default: break
+                }
+            }
+            let f = tick ? groups(fenceRE, l)?[1] : nil
             if let open = fence {
                 if let f, f.first == open.first, f.count >= open.count, l.trimmingCharacters(in: .whitespaces) == f { fence = nil }
                 continue
             }
             if let f { fence = f; continue }
             if i == skipLine { continue }
-            let h = groups(atxRE, l)?[1]
+            let h = hash ? groups(atxRE, l)?[1] : nil
             if let h { headings.append(h.trimmingCharacters(in: .whitespaces)) }
-            if let b = groups(blockRE, l)?[1] { blocks.append(b) }
-            lineTags(h ?? l).forEach(addTag)
-            if l.contains("![") {
+            if caret, let b = groups(blockRE, l)?[1] { blocks.append(b) }
+            if hash { lineTags(h ?? l).forEach(addTag) }
+            if bang, l.contains("![") {
                 let ns = l as NSString
                 for m in wikiEmbedRE.matches(in: l, range: NSRange(location: 0, length: ns.length)) {
                     let t = ns.substring(with: m.range(at: 1)).trimmingCharacters(in: .whitespaces)

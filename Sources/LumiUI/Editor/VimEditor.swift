@@ -239,7 +239,7 @@ struct VimMessageView: View {
             }
         }
         .font(.system(.callout, design: .monospaced))
-        .foregroundStyle(message.isError ? theme.error : theme.text)
+        .foregroundStyle(message.isError ? theme.toneText("danger") : theme.text)
         .padding(.horizontal, 12)
         .padding(.vertical, 6)
         .background(theme.overlayBackground)

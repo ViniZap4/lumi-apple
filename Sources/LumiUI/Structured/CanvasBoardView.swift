@@ -399,7 +399,7 @@ public struct CanvasBoardView: View {
             if let p = model.pending {
                 Text(p == "C-w" ? "⌃w" : p)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
             }
             Spacer(minLength: 8)
             if model.hasSelection && model.isEditable { palette }
@@ -432,7 +432,7 @@ public struct CanvasBoardView: View {
             if let p = model.pending {
                 Text(p == "C-w" ? "⌃w" : p)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
             }
             if model.hasSelection && model.isEditable { palette }
             HStack(spacing: 2) {
@@ -1054,7 +1054,7 @@ struct CanvasNodeCard: View {
                 .foregroundStyle(theme.text)
                 Text(node.url)
                     .font(.system(size: 12))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
                     .lineLimit(3)
                     .truncationMode(.middle)
             }

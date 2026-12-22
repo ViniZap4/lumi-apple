@@ -122,14 +122,14 @@ struct CalendarSettingsView: View {
         }
         if let created {
             VStack(alignment: .leading, spacing: 6) {
-                Text(L("settings.calendar.copy_now")).font(.caption.weight(.semibold)).foregroundStyle(theme.warning)
+                Text(L("settings.calendar.copy_now")).font(.caption.weight(.semibold)).foregroundStyle(theme.toneText("warning"))
                 copyRow(created.webcal)
                 copyRow(created.url)
             }
             .padding(10)
             .background(RoundedRectangle(cornerRadius: 8).fill(theme.warning.opacity(0.08)))
         }
-        if let tokenError { Text(tokenError).font(.caption).foregroundStyle(theme.error) }
+        if let tokenError { Text(tokenError).font(.caption).foregroundStyle(theme.toneText("danger")) }
         ForEach(tokens) { t in
             HStack(spacing: 8) {
                 Image(systemName: "calendar.badge.checkmark").foregroundStyle(theme.accent)

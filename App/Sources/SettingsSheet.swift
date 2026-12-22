@@ -290,7 +290,7 @@ struct SettingsSheet: View {
                     if let n = model.notice {
                         Text(n == "unknown-setting" ? L("settings.screen.unknown") : n)
                             .font(.callout)
-                            .foregroundStyle(theme.warning)
+                            .foregroundStyle(theme.toneText("warning"))
                     }
                     let ids = model.optionIDs
                     if ids.isEmpty {
@@ -357,7 +357,7 @@ struct SettingsSheet: View {
                 HStack(spacing: 10) {
                     Text(confirmText(model, target))
                         .font(.system(size: 13))
-                        .foregroundStyle(theme.warning)
+                        .foregroundStyle(theme.toneText("warning"))
                     Spacer()
                     Button(L("settings.legend.confirm")) { model.confirmReset(); rootFocused = true }
                     Button(L("settings.legend.cancel")) { model.cancelReset(); rootFocused = true }
@@ -469,11 +469,12 @@ private struct ExtraRowCard: View {
     let exitInner: () -> Void
     let takeFocus: () -> Void
     let enter: () -> Void
+    @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
 
     private var focused: Bool { model.focus == .options && model.optionIndex == index }
     /// Rows `l` / Enter change in place (no panel to enter).
-    static let toggles: Set<String> = ["x.issue-props"]
+    static let toggles: Set<String> = ["x.issue-props", "x.credits"]
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -487,12 +488,14 @@ private struct ExtraRowCard: View {
             case "x.mfa": MFASettingsView()
             case "x.ai.inapp": InAppAISettingsSection()
             case "x.ai.agents": AIAgentsSettingsView()
+            case "x.credits":
+                ThemeCreditsView(open: Binding(get: { appState.showThemeCredits }, set: { appState.showThemeCredits = $0 }))
             default: EmptyView()
             }
             if focused && !inner && !Self.toggles.contains(id) && !AppState.themeRows.contains(id) {
                 Text(L("settings.screen.enter_panel"))
                     .font(.system(size: 11))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
             }
         }
         .padding(.vertical, SettingsMetrics.cardPadding)
@@ -721,7 +724,7 @@ private struct EscapeSequencesRow: View {
                     .onSubmit(add)
             }
             if let error {
-                Text(error).font(.caption).foregroundStyle(theme.error)
+                Text(error).font(.caption).foregroundStyle(theme.toneText("danger"))
             }
         }
         .padding(14)
@@ -765,7 +768,7 @@ private struct VimrcEditorRow: View {
                 Spacer()
                 Text(dirty ? L("settings.vimrc.unsaved") : L("settings.vimrc.applied"))
                     .font(.caption)
-                    .foregroundStyle(dirty ? theme.warning : theme.textDim)
+                    .foregroundStyle(dirty ? theme.toneText("warning") : theme.textDim)
             }
             Text(L("settings.vimrc.detail"))
                 .font(.caption)
@@ -812,7 +815,7 @@ private struct VimrcEditorRow: View {
                 Spacer()
                 Text(L("settings.vimrc.mappings", parsed.maps.count) + " · " + L("settings.vimrc.leader", parsed.leader) + (parsed.errorCount > 0 ? " · " + L("settings.vimrc.errors", parsed.errorCount) : ""))
                     .font(.caption)
-                    .foregroundStyle(parsed.errorCount > 0 ? theme.error : theme.textDim)
+                    .foregroundStyle(parsed.errorCount > 0 ? theme.toneText("danger") : theme.textDim)
             }
             .font(.callout)
         }

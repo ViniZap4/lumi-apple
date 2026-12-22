@@ -99,7 +99,7 @@ struct PeopleSettingsView: View {
                 ForEach(Array(m.rows.enumerated()), id: \.element.id) { i, row in
                     rowView(m, i, row)
                 }
-                if let e = m.error { Text(e).font(ShellFont.chrome).foregroundStyle(theme.error) }
+                if let e = m.error { Text(e).font(ShellFont.chrome).foregroundStyle(theme.toneText("danger")) }
                 groupsSection
                 inviteSection
                 Text(L("books.people.hint")).font(ShellFont.small).foregroundStyle(theme.textDim).padding(.top, 6)
@@ -174,7 +174,7 @@ struct PeopleSettingsView: View {
             if selected, m.mode == .confirmingRemove {
                 HStack {
                     Text(L("books.people.remove_confirm", row.title, appState.openBook?.name ?? ""))
-                        .font(ShellFont.chrome).foregroundStyle(theme.warning)
+                        .font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                     Spacer()
                     Button(L("books.common.cancel")) { m.cancel() }
                     Button(L("books.people.remove_yes"), role: .destructive) { Task { await m.confirmRemove() } }

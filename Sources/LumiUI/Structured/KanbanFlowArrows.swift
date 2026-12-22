@@ -47,7 +47,7 @@ struct KanbanFlowArrows: View {
                 P2ArrowHead(path: path).fill(tone.opacity((ret ? 0.75 : 0.5) * dim))
                 if ret, let m = path.labelPoint {
                     Text(L("projects2.flow.return_label", a.from, a.to)).font(.system(size: 10, design: .monospaced))
-                        .foregroundStyle(tone.opacity(0.75 * dim)).padding(.horizontal, 5).background(theme.background.opacity(0.9))
+                        .foregroundStyle(dim == 1 ? theme.toneText("warning") : theme.ramp.ink2).padding(.horizontal, 5).background(theme.background.opacity(0.9))
                         .fixedSize().position(m)
                 }
                 if ret, let p = pulse, p.from == a.from, p.to == a.to {

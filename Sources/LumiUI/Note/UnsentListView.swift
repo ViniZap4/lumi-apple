@@ -21,7 +21,7 @@ public struct UnsentListView: View {
             }
             .padding(.horizontal, LumiSpace.sp4).padding(.vertical, LumiSpace.sp3)
             if model.list.isEmpty {
-                Text(L("sync.list.empty")).font(LumiType.ui(LumiType.sm)).foregroundStyle(ramp.ink3)
+                Text(L("sync.list.empty")).font(LumiType.ui(LumiType.sm)).foregroundStyle(ramp.ink2)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 ScrollViewReader { scroll in
@@ -65,24 +65,24 @@ public struct UnsentListView: View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 6) {
                 Text(place(e)).foregroundStyle(ramp.ink1).lineLimit(1).truncationMode(.middle)
-                if let b = e.bookName { Text("· " + b).foregroundStyle(ramp.ink3).lineLimit(1) }
+                if let b = e.bookName { Text("· " + b).foregroundStyle(ink(ramp.ink2, e.id)).lineLimit(1) }
                 Spacer(minLength: 8)
                 status(e)
             }
             .font(LumiType.ui(LumiType.xs))
             if let t = text(e) {
-                Text(t).font(LumiType.ui(LumiType.sm)).foregroundStyle(ramp.ink2).lineLimit(model.selection == e.id ? 12 : 2)
+                Text(t).font(LumiType.ui(LumiType.sm)).foregroundStyle(ink(ramp.ink2, e.id)).lineLimit(model.selection == e.id ? 12 : 2)
                     .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
             }
             if let why = reason(e) {
-                Text(why).font(LumiType.ui(LumiType.xs)).foregroundStyle(ramp.ink2).fixedSize(horizontal: false, vertical: true)
+                Text(why).font(LumiType.ui(LumiType.xs)).foregroundStyle(ink(ramp.ink2, e.id)).fixedSize(horizontal: false, vertical: true)
             }
             if model.confirming == e.id {
                 confirm(L("sync.list.confirm"))
             } else {
                 HStack(spacing: 14) {
                     if case let .op(op) = e.item { button(L("note.sheet.retry"), e.id, "retry") { model.actions.retry(op) } }
-                    if case let .copy(c) = e.item { button(L("sync.recovery.export"), e.id, "export") { model.actions.export(c) } }
+                    if case let .copy(c) = e.item { button(L("sync.list.export_documents"), e.id, "export") { model.actions.export(c) } }
                     if e.canOpen { button(L("sync.list.open"), e.id, "open") { model.actions.open(e) } }
                     if e.canDiscard { button(L("note.sheet.discard"), e.id, "discard") { model.askDiscard(e.id) } }
                 }
@@ -94,7 +94,7 @@ public struct UnsentListView: View {
     @ViewBuilder
     private func hidden(_ h: UnsentList.Hidden) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(L("sync.list.hidden", h.count, h.account.description)).font(LumiType.ui(LumiType.sm)).foregroundStyle(theme.ramp.ink2)
+            Text(L("sync.list.hidden", h.count, h.account.description)).font(LumiType.ui(LumiType.sm)).foregroundStyle(ink(theme.ramp.ink2, h.id))
                 .fixedSize(horizontal: false, vertical: true)
             if model.confirming == h.id {
                 if model.exporting {
@@ -113,7 +113,7 @@ public struct UnsentListView: View {
 
     private func confirm(_ question: String, yes: String = L("note.sheet.discard"), tone: String = "danger") -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(question).font(LumiType.ui(LumiType.xs)).foregroundStyle(tone == "danger" ? theme.toneText(tone) : theme.ramp.ink1)
+            Text(question).font(LumiType.ui(LumiType.xs)).foregroundStyle(tone == "danger" ? theme.onSelectedRow(theme.toneText(tone)) : theme.ramp.ink1)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 14) {
                 button(yes + " (y)", "confirm", "yes", tone: tone) { model.confirm(true) }
@@ -154,14 +154,17 @@ public struct UnsentListView: View {
         }
     }
 
+    /// `c` where it is drawn: the selected row has a fill of its own.
+    private func ink(_ c: Color, _ id: String?) -> Color { id != nil && model.selection == id ? theme.onSelectedRow(c) : c }
+
     @ViewBuilder
     private func status(_ e: UnsentEntry) -> some View {
         switch e.item {
-        case let .op(op) where op.refused != nil: Text(L("note.sheet.refused")).foregroundStyle(theme.toneText("warning"))
-        case .unread: Text(L("sync.list.unread")).foregroundStyle(theme.toneText("warning"))
-        case .draft: Text(L("sync.list.draft")).foregroundStyle(theme.ramp.ink3)
-        case _ where isWaiting(e): Text(L("note.sheet.waiting")).foregroundStyle(theme.ramp.ink3)
-        default: Text(L("sync.list.copy")).foregroundStyle(theme.toneText("warning"))
+        case let .op(op) where op.refused != nil: Text(L("note.sheet.refused")).foregroundStyle(ink(theme.toneText("warning"), e.id))
+        case .unread: Text(L("sync.list.unread")).foregroundStyle(ink(theme.toneText("warning"), e.id))
+        case .draft: Text(L("sync.list.draft")).foregroundStyle(ink(theme.ramp.ink2, e.id))
+        case _ where isWaiting(e): Text(L("note.sheet.waiting")).foregroundStyle(ink(theme.ramp.ink2, e.id))
+        default: Text(L("sync.list.copy")).foregroundStyle(ink(theme.toneText("warning"), e.id))
         }
     }
 
@@ -172,7 +175,7 @@ public struct UnsentListView: View {
 
     private func button(_ title: String, _ id: String, _ what: String, tone: String = "accent", _ run: @escaping () -> Void) -> some View {
         Button(title, action: run).buttonStyle(.plain)
-            .font(LumiType.ui(LumiType.xs, .medium)).foregroundStyle(theme.toneText(tone))
+            .font(LumiType.ui(LumiType.xs, .medium)).foregroundStyle(ink(theme.toneText(tone), id == "confirm" ? model.selection : id))
             .lumiHintTarget("unsent.\(id).\(what)", action: run)
     }
 }

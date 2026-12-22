@@ -208,7 +208,7 @@ public struct KanbanBoardView: View {
             if let p = model.pending {
                 Text(p)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
             }
             if !embedded { Spacer(minLength: 8) }
             if model.filterOpen || !model.filter.isEmpty {
@@ -250,7 +250,7 @@ public struct KanbanBoardView: View {
         } label: {
             Label(model.dueFilter == .all ? L("board.due.label") : model.dueFilter.title, systemImage: "clock.badge.exclamationmark")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(model.dueFilter == .all ? theme.textDim : model.dueFilter == .overdue ? theme.error : theme.warning)
+                .foregroundStyle(model.dueFilter == .all ? theme.textDim : model.dueFilter == .overdue ? theme.toneText("danger") : theme.toneText("warning"))
         }
         .menuStyle(.borderlessButton)
         .fixedSize()
@@ -260,7 +260,7 @@ public struct KanbanBoardView: View {
         } label: {
             Label(L("board.calendar.label"), systemImage: model.showCalendar ? "rectangle.split.3x1" : "calendar")
                 .font(.caption.weight(.medium))
-                .foregroundStyle(model.showCalendar ? theme.accent : theme.textDim)
+                .foregroundStyle(model.showCalendar ? theme.toneText("accent") : theme.textDim)
         }
         .buttonStyle(.plain)
         .help(model.showCalendar ? L("board.calendar.back") : L("board.calendar.show"))
@@ -502,7 +502,7 @@ public struct KanbanBoardView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(lane.total == 0 ? L("board.lane.delete_confirm") : L("board.lane.delete_confirm_cards", lane.total))
                 .font(.caption.weight(.medium))
-                .foregroundStyle(theme.error)
+                .foregroundStyle(theme.toneText("danger"))
             HStack(spacing: 8) {
                 Button(L("board.delete"), role: .destructive) { model.confirmDeleteLane(true) }
                     .controlSize(.small)
@@ -889,7 +889,7 @@ struct KanbanCardView: View, Equatable {
                     Text(L("board.card.delete_confirm"))
                         .font(.caption.weight(.medium))
                 }
-                .foregroundStyle(theme.error)
+                .foregroundStyle(theme.toneText("danger"))
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 6).fill(theme.error.opacity(0.12)))
@@ -957,7 +957,7 @@ struct KanbanChips: View {
             ForEach(meta.tags, id: \.self) { t in
                 Text("#" + t)
                     .font(.system(size: 10.5, weight: .medium))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
                     .padding(.horizontal, 6).padding(.vertical, 2)
                     .background(Capsule().fill(theme.accent.opacity(0.13)))
             }
@@ -1091,7 +1091,7 @@ struct BoardCalendar: View {
                 Text(AgendaCalendar.monthTitle(a)).font(.system(size: 13, weight: .semibold)).foregroundStyle(theme.text)
                 Button { anchor = mode == .month ? AgendaCalendar.addMonths(a, 1) : AgendaCalendar.add(a, 7) } label: { Image(systemName: "chevron.right") }
                     .buttonStyle(.plain)
-                Button(L("board.due.today_button")) { anchor = today }.buttonStyle(.plain).foregroundStyle(theme.accent)
+                Button(L("board.due.today_button")) { anchor = today }.buttonStyle(.plain).foregroundStyle(theme.toneText("accent"))
                 Spacer()
                 Text(entries.isEmpty ? L("board.calendar.none") : L("board.calendar.count", entries.count))
                     .font(.caption).foregroundStyle(theme.textDim)

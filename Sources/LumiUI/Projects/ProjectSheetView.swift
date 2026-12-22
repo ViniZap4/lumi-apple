@@ -121,7 +121,7 @@ public struct ProjectSheetView: View {
                         VStack(spacing: 5) {
                             HStack(spacing: 4) {
                                 Text("\(i + 1)").font(.system(size: LumiType.xxs, weight: .medium, design: .monospaced))
-                                    .foregroundStyle(on ? theme.accent : ramp.ink3)
+                                    .foregroundStyle(on ? theme.toneText("accent") : ramp.ink3)
                                 Text(v.label).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
                                     .foregroundStyle(on ? ramp.ink1 : ramp.ink2)
                             }
@@ -200,7 +200,7 @@ public struct ProjectSheetView: View {
     @ViewBuilder
     private var content: some View {
         if let e = model.error, model.status == nil {
-            Text(e).foregroundStyle(theme.warning).padding(LumiSpace.sp5)
+            Text(e).foregroundStyle(theme.toneText("warning")).padding(LumiSpace.sp5)
         } else if !model.loading, model.projects.isEmpty {
             VStack(spacing: LumiSpace.sp3) {
                 Text(L("projects.empty")).foregroundStyle(theme.ramp.ink3)
@@ -382,7 +382,7 @@ struct ProjectHomeView: View {
                         Image(systemName: "diamond.fill").font(.system(size: 8)).foregroundStyle(PMStyle.state(m.state, theme))
                         Text(m.title).font(.system(size: LumiType.sm)).lineLimit(1)
                         Spacer()
-                        Text(PMFormat.state(m.state)).font(.system(size: LumiType.xs)).foregroundStyle(m.state == "atrasado" ? theme.error : ramp.ink2)
+                        Text(PMFormat.state(m.state)).font(.system(size: LumiType.xs)).foregroundStyle(m.state == "atrasado" ? theme.toneText("danger") : ramp.ink2)
                         if m.due != nil { Text(PMDate.ddmm(m.due)).font(.system(size: LumiType.xs).monospacedDigit()).foregroundStyle(ramp.ink3) }
                     }
                     HStack {
@@ -410,7 +410,7 @@ struct ProjectHomeView: View {
                         RoundedRectangle(cornerRadius: 2).fill(PMStyle.epic(e.color, theme)).frame(width: 8, height: 8)
                         Text(e.title).font(.system(size: LumiType.sm)).lineLimit(1)
                         Spacer()
-                        Text(PMFormat.state(e.state)).font(.system(size: LumiType.xs)).foregroundStyle(e.state == "atrasado" ? theme.error : ramp.ink2)
+                        Text(PMFormat.state(e.state)).font(.system(size: LumiType.xs)).foregroundStyle(e.state == "atrasado" ? theme.toneText("danger") : ramp.ink2)
                         Text("\(e.progress.done)/\(e.progress.issues)").font(.system(size: LumiType.xs).monospacedDigit()).foregroundStyle(ramp.ink3)
                     }
                     HStack {

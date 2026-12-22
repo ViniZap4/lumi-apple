@@ -74,7 +74,7 @@ struct ProjectIssuesView: View {
                 .focused($filterFocused)
                 // ↩ / Esc hand the keys back to the table (n/N, j/k).
                 .onSubmit { filterFocused = false }
-                .onExitCommand { filterFocused = false }
+                .lumiOnExit { filterFocused = false }
             menu(L("projects.field.assignee"), value: model.query.assignee.map { "@" + $0 }, options: f.assignees.map { ($0, "@" + $0) }) { model.query.assignee = $0 }
             menu(L("projects.field.epic"), value: model.query.epic.map(ProjectPaths.name), options: epics.map { ($0.path, $0.title) }) { model.query.epic = $0 }
             menu(L("projects.field.milestone"), value: model.query.milestone.map(ProjectPaths.name), options: milestones.map { ($0.path, $0.title) }) { model.query.milestone = $0 }
@@ -181,7 +181,7 @@ struct ProjectIssuesView: View {
                     Text(i.title).font(.system(size: LumiType.sm)).strikethrough(i.done).lineLimit(1)
                 default:
                     Text(IssuesTable.cell(i, c)).font(.system(size: LumiType.sm).monospacedDigit()).lineLimit(1)
-                        .foregroundStyle(c == .due && (i.due.map { $0 < model.today } ?? false) && !i.done ? theme.error : ramp.ink1)
+                        .foregroundStyle(c == .due && (i.due.map { $0 < model.today } ?? false) && !i.done ? theme.toneText("danger") : ramp.ink1)
                 }
             }
         }
@@ -208,7 +208,7 @@ struct ProjectIssuesView: View {
                 .font(.system(size: LumiType.sm))
                 .focused($editFocused)
                 .onSubmit { model.run { await $0.commitEdit() } }
-                .onExitCommand { model.cancelEdit() }
+                .lumiOnExit { model.cancelEdit() }
         }
     }
 

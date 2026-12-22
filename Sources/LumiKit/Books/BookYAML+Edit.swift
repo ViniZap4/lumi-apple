@@ -58,6 +58,32 @@ extension BookYAML {
         return t == "-" || t.hasPrefix("- ") || t.hasPrefix("-\t")
     }
 
+    private static let blockScalar = try! NSRegularExpression(pattern: #"^\s*(?:[&!]\S*\s+)*[|>](?:[1-9][+-]?|[+-][1-9]?)?(?:\s+#.*)?$"#)
+
+    /// `lines` for reading the structure: the text of a `|` or `>` value
+    /// (every deeper line after its header, `#` and `- ` ones included)
+    /// reads as plain content.
+    static func scanned(_ lines: [String]) -> [String] {
+        var out = lines
+        var i = 0
+        while i < lines.count {
+            let l = lines[i]
+            i += 1
+            guard l.contains("|") || l.contains(">"), isContent(l) else { continue }
+            let flat = undashed(l), kv = keyValue(flat)
+            let raw = kv?.raw ?? flat
+            guard blockScalar.firstMatch(in: raw, range: NSRange(raw.startIndex..., in: raw)) != nil else { continue }
+            let column = kv == nil ? indent(l) : indent(flat)
+            while i < lines.count {
+                let blank = lines[i].allSatisfy { $0 == " " || $0 == "\t" }
+                guard blank || indent(lines[i]) > column else { break }
+                if !blank { out[i] = String(lines[i].prefix(indent(lines[i]))) + "x" }
+                i += 1
+            }
+        }
+        return out
+    }
+
     /// `line` with its dash blanked: an item's first line then reads like
     /// the others, at the same column.
     static func undashed(_ line: String) -> String {
@@ -68,6 +94,7 @@ extension BookYAML {
     /// The `key: value` pairs at `column` in `range`; nil when a line there
     /// is something else.
     static func fields(_ lines: [String], _ range: Range<Int>, column: Int) -> [Field]? {
+        let lines = scanned(lines)
         var out: [Field] = []
         for i in range where isContent(lines[i]) {
             let ind = indent(lines[i])
@@ -86,12 +113,14 @@ extension BookYAML {
 
     /// The direct keys of a section's body (`lines[0]` is its header).
     static func children(_ lines: [String]) -> [Field]? {
+        let lines = scanned(lines)
         guard let first = lines.indices.dropFirst().first(where: { isContent(lines[$0]) }) else { return [] }
         return fields(lines, 1..<lines.count, column: indent(lines[first]))
     }
 
     /// The items of the list in `range`; nil when it is not one.
     static func items(_ lines: [String], _ range: Range<Int>) -> [Item]? {
+        let lines = scanned(lines)
         var out: [Item] = []
         var dash = 0
         for i in range where isContent(lines[i]) {
@@ -245,7 +274,8 @@ extension BookYAML {
         let flat = lines.enumerated().map { $0.offset == 0 ? undashed($0.element) : $0.element }
         let fields = fields(flat, 0..<flat.count, column: column) ?? []
         let known = Set(new.map(\.key))
-        let anchor = fields.last { known.contains($0.key) }?.line
+        // New lines go after the last key lumi knows.
+        var anchor = fields.last { known.contains($0.key) }?.line
         var gone = Set<Int>()
         var added: [String] = []
         for (o, n) in zip(old, new) where o.text != n.text {
@@ -264,6 +294,8 @@ extension BookYAML {
             }
             if let f = fields.first(where: { !gone.contains($0.line) }) {
                 out[f.line] = dashed(out[f.line])
+                // Nothing of the item may come before its dash.
+                if let a = anchor, a < f.line { anchor = f.end - 1 }
             } else if !added.isEmpty {
                 added[0] = dashed(added[0])
             } else {
@@ -287,7 +319,7 @@ extension BookYAML {
 
     /// Where a section's last content line ends; comments and blank lines
     /// after it belong to what follows.
-    static func contentEnd(_ lines: [String]) -> Int { (lines.lastIndex(where: isContent) ?? 0) + 1 }
+    static func contentEnd(_ lines: [String]) -> Int { (scanned(lines).lastIndex(where: isContent) ?? 0) + 1 }
 
     /// A map section with its changed values written; the header goes away
     /// with the last key.

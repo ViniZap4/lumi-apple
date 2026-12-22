@@ -52,7 +52,7 @@ struct CommandPalette: View {
             HStack(spacing: 10) {
                 Text(appState.paletteCommandMode ? ":" : "›")
                     .font(ShellFont.palette)
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
                 TextField("", text: $query, prompt: Text(appState.paletteThemes ? L("settings.theme.filter") : appState.paletteCommandMode ? L("palette.prompt.command") : L("palette.prompt.open"))
                     .foregroundStyle(theme.textDim.opacity(0.8)))
                     .textFieldStyle(.plain)

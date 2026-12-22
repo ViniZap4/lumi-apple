@@ -110,7 +110,7 @@ public struct TableNoteView: View {
                             .overlay(alignment: .bottom) { Rectangle().fill(ramp.hairlineSoft).frame(height: 1) }
                             .contentShape(Rectangle())
                             .onTapGesture(count: 2) { model.onOpen(r.path, false) }
-                            .simultaneousGesture(TapGesture().modifiers(.command).onEnded { model.onOpen(r.path, true) })
+                            .lumiOnCommandClick { model.onOpen(r.path, true) }
                             .onTapGesture { model.cursor = i }
                             .id(i)
                         }

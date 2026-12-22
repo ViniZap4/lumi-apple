@@ -292,7 +292,7 @@ public struct CalendarPaneView: View {
                     if !narrow { Text(L("dates.cal.all_books")) }
                 }
                 .font(.system(size: LumiType.xxs, weight: allBooks ? .semibold : .regular))
-                .foregroundStyle(allBooks ? theme.accent : ramp.ink2)
+                .foregroundStyle(allBooks ? theme.toneText("accent") : ramp.ink2)
                 .padding(.horizontal, 8).padding(.vertical, 4)
                 .background(Capsule().fill(allBooks ? theme.accent.opacity(0.12) : ramp.surface1))
             }
@@ -408,7 +408,7 @@ public struct CalendarPaneView: View {
                     .frame(width: narrow ? 52 : 96)
                     .focused($searchFocused)
                     .onSubmit { searchFocused = false }
-                    .onExitCommand { searchFocused = false }
+                    .lumiOnExit { searchFocused = false }
             }
             .padding(.horizontal, 8).padding(.vertical, 4)
             .background(Capsule().fill(ramp.surface1))
@@ -564,7 +564,7 @@ struct CalendarMonthGrid: View {
             HStack(spacing: 4) {
                 Text("\(Int(day.suffix(2)) ?? 0)")
                     .font(.system(size: 12, weight: isToday ? .bold : .medium).monospacedDigit())
-                    .foregroundStyle(isToday ? theme.accent : inMonth ? ramp.ink1 : ramp.ink3.opacity(0.55))
+                    .foregroundStyle(isToday ? theme.toneText("accent") : inMonth ? ramp.ink1 : ramp.ink3.opacity(0.55))
                     .frame(minWidth: 22, minHeight: 22)
                     .background {
                         if isToday { Circle().strokeBorder(theme.accent, lineWidth: 1.5) }
@@ -820,10 +820,10 @@ struct CalendarTimeGrid: View {
                 HStack(alignment: .firstTextBaseline, spacing: 5) {
                     Text(AgendaCalendar.weekdayShort[n].uppercased())
                         .font(.system(size: 10, weight: .semibold)).tracking(0.8)
-                        .foregroundStyle(isToday ? theme.accent : ramp.ink3)
+                        .foregroundStyle(isToday ? theme.toneText("accent") : ramp.ink3)
                     Text("\(Int(day.suffix(2)) ?? 0)")
                         .font(.system(size: 15, weight: isToday ? .bold : .medium).monospacedDigit())
-                        .foregroundStyle(isToday ? theme.accent : ramp.ink1)
+                        .foregroundStyle(isToday ? theme.toneText("accent") : ramp.ink1)
                 }
                 .frame(width: colW, height: 34)
                 .background(day == cursor.day ? theme.accent.opacity(0.07) : .clear)
@@ -1081,7 +1081,7 @@ struct CalendarDayColumn: View {
                         Button(L("dates.cal.open_day_note")) { actions.base.openDay(cursor.day) }
                             .buttonStyle(.plain)
                             .font(.system(size: LumiType.xxs, weight: .medium))
-                            .foregroundStyle(theme.accent)
+                            .foregroundStyle(theme.toneText("accent"))
                             .help(L("dates.cal.open_day_help", AgendaCalendar.shortLabel(cursor.day)))
                     }
                     if let dailyPreview, !dailyPreview.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
@@ -1143,7 +1143,7 @@ struct QuickAddField: View {
                 .font(.system(size: LumiType.md))
                 .focused($focused)
                 .onSubmit { onCommit(text.trimmingCharacters(in: .whitespaces)) }
-                .onExitCommand(perform: onCancel)
+                .lumiOnExit(perform: onCancel)
             Text(L("dates.cal.quick_hint")).font(.system(size: 10)).foregroundStyle(ramp.ink3)
         }
         .padding(12)
@@ -1266,7 +1266,7 @@ struct CalendarMonthList: View {
                             HStack(spacing: 6) {
                                 Text("\(Int(day.suffix(2)) ?? 0)")
                                     .font(.system(size: 15, weight: isToday ? .bold : .semibold).monospacedDigit())
-                                    .foregroundStyle(isToday ? theme.accent : ramp.ink1)
+                                    .foregroundStyle(isToday ? theme.toneText("accent") : ramp.ink1)
                                     .frame(minWidth: 26, minHeight: 26)
                                     .background { if isToday { Circle().strokeBorder(theme.accent, lineWidth: 1.5) } }
                                 Text(AgendaCalendar.weekdayLabel(day))

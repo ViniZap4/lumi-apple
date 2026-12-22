@@ -119,7 +119,7 @@ public struct AISuggestionCard: View {
     @ViewBuilder private var content: some View {
         switch suggestion.phase {
         case .failed(let msg):
-            Text(msg).font(.system(size: 13)).foregroundStyle(theme.warning).fixedSize(horizontal: false, vertical: true)
+            Text(msg).font(.system(size: 13)).foregroundStyle(theme.toneText("warning")).fixedSize(horizontal: false, vertical: true)
         case .streaming:
             Text(suggestion.proposal.isEmpty ? L("ai.suggest.thinking") : suggestion.proposal)
                 .font(.system(size: 13.5))
@@ -152,7 +152,7 @@ public struct AISuggestionCard: View {
             case let .removed(t, h):
                 let rejected = suggestion.rejected.contains(h)
                 let piece = Text(t)
-                    .foregroundColor(rejected ? theme.text : theme.error)
+                    .foregroundColor(rejected ? theme.text : theme.toneText("danger"))
                     .strikethrough(!rejected, color: theme.error)
                     .underline(h == suggestion.focusedHunk && !rejected, color: theme.primary)
                 out = Text("\(out)\(piece)")

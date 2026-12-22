@@ -209,7 +209,7 @@ struct RemoteNoteDetailView: View {
                     .foregroundStyle(theme.error)
                 Text(message)
                     .font(.system(.callout, design: .monospaced))
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                 Spacer()
                 Button(L("books.common.dismiss")) { appState.remoteEditor.discard() }
                     .buttonStyle(.borderless)
@@ -476,7 +476,7 @@ struct RemoteNoteDetailView: View {
         VStack(alignment: .leading, spacing: 8) {
             Label(L("sync.note.load_failed"), systemImage: "exclamationmark.triangle")
                 .font(.system(.headline, design: .monospaced))
-                .foregroundStyle(theme.error)
+                .foregroundStyle(theme.toneText("danger"))
             Text(describe(error))
                 .font(.system(.callout, design: .monospaced))
                 .foregroundStyle(theme.textDim)

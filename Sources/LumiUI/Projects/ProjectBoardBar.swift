@@ -33,7 +33,7 @@ public struct ProjectBoardBar: View {
                 .font(.system(size: LumiType.xxs, weight: .medium))
             }
             .buttonStyle(.plain)
-            .foregroundStyle(theme.accent)
+            .foregroundStyle(theme.toneText("accent"))
         }
         .padding(.horizontal, 14)
         .frame(height: 28)

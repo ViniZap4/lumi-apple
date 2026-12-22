@@ -143,7 +143,7 @@ struct BookDetailsPanel: View {
                 Divider()
                 Text(L("sync.details.recent_errors")).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
                 ForEach(errors, id: \.self) { e in
-                    Text(e).font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.error)
+                    Text(e).font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.toneText("danger"))
                         .lineLimit(2)
                 }
             }
@@ -163,7 +163,7 @@ struct BookDetailsPanel: View {
         if let s = book.serverURL, ServerURL.isInsecure(s) {
             Text(L("sync.details.plain_http"))
                 .font(.system(.caption2, design: .monospaced))
-                .foregroundStyle(theme.warning)
+                .foregroundStyle(theme.toneText("warning"))
         }
         row(L("sync.details.account"), book.account ?? "—")
         row(L("sync.details.role"), appState.sync.remote[book.id]?.role ?? "—")

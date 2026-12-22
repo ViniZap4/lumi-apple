@@ -125,7 +125,7 @@ struct KeymapHelpOverlay: View {
         VStack(alignment: .leading, spacing: 5) {
             Text(s.0.uppercased())
                 .font(ShellFont.small)
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.toneText("accent"))
                 .padding(.bottom, 2)
             ForEach(Array(s.1.enumerated()), id: \.offset) { _, kv in
                 HStack(alignment: .firstTextBaseline, spacing: 10) {

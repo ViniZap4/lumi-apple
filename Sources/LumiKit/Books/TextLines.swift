@@ -14,18 +14,25 @@ public struct TextLines: Sendable, Equatable {
 
     public init(_ text: String) {
         hasBOM = text.unicodeScalars.first == "\u{FEFF}"
-        var cur = ""
-        for c in hasBOM ? String(text.unicodeScalars.dropFirst()) : text {
-            if Self.isBreak(c) {
-                lines.append(cur)
-                ends.append(String(c))
-                cur = ""
-            } else {
-                cur.append(c)
+        // Over the bytes, not the characters: a break is never part of a
+        // longer sequence, and a large note is scanned while someone types.
+        var text = text
+        let skip = hasBOM ? 3 : 0
+        text.withUTF8 { b in
+            var start = skip, i = skip
+            func line(to end: Int) { lines.append(String(decoding: b[start..<end], as: UTF8.self)) }
+            while i < b.count {
+                let c = b[i]
+                guard c == 0x0A || c == 0x0D else { i += 1; continue }
+                line(to: i)
+                let crlf = c == 0x0D && i + 1 < b.count && b[i + 1] == 0x0A
+                ends.append(crlf ? "\r\n" : c == 0x0A ? "\n" : "\r")
+                i += crlf ? 2 : 1
+                start = i
             }
+            line(to: b.count)
+            ends.append("")
         }
-        lines.append(cur)
-        ends.append("")
     }
 
     static func isBreak(_ c: Character) -> Bool { c == "\n" || c == "\r\n" || c == "\r" }

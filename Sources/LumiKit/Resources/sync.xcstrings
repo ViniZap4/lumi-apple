@@ -886,6 +886,23 @@
         }
       }
     },
+    "sync.list.export_documents" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "export to Documents"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "exportar para Documentos"
+          }
+        }
+      }
+    },
     "sync.list.hidden" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1770,6 +1787,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Um livro de %@ saiu deste aparelho."
+          }
+        }
+      }
+    },
+    "sync.purge.lost" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld text could not be written to this device and was lost."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texts could not be written to this device and were lost."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texto não pôde ser gravado neste aparelho e se perdeu."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos não puderam ser gravados neste aparelho e se perderam."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos não puderam ser gravados neste aparelho e se perderam."
+                }
+              }
+            }
           }
         }
       }

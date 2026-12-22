@@ -188,7 +188,7 @@ public struct AgendaListView: View {
                     Text("\(items.count)").font(.system(size: 11)).foregroundStyle(theme.textDim)
                     Spacer()
                 }
-                .foregroundStyle(s == .overdue ? theme.error : theme.text)
+                .foregroundStyle(s == .overdue ? theme.toneText("danger") : theme.text)
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
@@ -249,7 +249,7 @@ struct AgendaRow: View {
                     if it.status?.type == TaskStatus.inProgress {
                         Text(L("dates.status.in_progress"))
                             .font(.system(size: 10, weight: .semibold))
-                            .foregroundStyle(theme.accent)
+                            .foregroundStyle(theme.toneText("accent"))
                     }
                     if !it.date.isEmpty {
                         let level = KanbanCardMeta.dueLevel(it.date.str, today: today)
@@ -266,10 +266,10 @@ struct AgendaRow: View {
                     if !it.priority.isEmpty {
                         Text(it.priority.str.uppercased())
                             .font(.system(size: 10, weight: .bold))
-                            .foregroundStyle(it.priority == "p1" ? theme.error : theme.warning)
+                            .foregroundStyle(it.priority == "p1" ? theme.toneText("danger") : theme.toneText("warning"))
                     }
                     ForEach(it.tags.prefix(3).map(\.str), id: \.self) { t in
-                        Text("#" + t).font(.system(size: 10.5)).foregroundStyle(theme.accent)
+                        Text("#" + t).font(.system(size: 10.5)).foregroundStyle(theme.toneText("accent"))
                     }
                     Text(it.kind == "daily" ? L("dates.daily_note") : breadcrumb)
                         .font(.system(size: 10.5))
@@ -280,7 +280,7 @@ struct AgendaRow: View {
                             Text(L("dates.action.open_note_link")).font(.system(size: 10.5, weight: .medium))
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.toneText("accent"))
                         .help(L("dates.action.open_note_path", linked.item.note.str))
                     }
                 }
@@ -569,7 +569,7 @@ public struct DatesSurfaceView: View {
             Button(L("dates.today"), action: onToday)
                 .buttonStyle(.plain)
                 .font(.callout.weight(.medium))
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.toneText("accent"))
                 .help(L("dates.action.open_today"))
             Button(action: onClose) { Image(systemName: "xmark").font(.system(size: 11, weight: .semibold)) }
                 .buttonStyle(.plain)

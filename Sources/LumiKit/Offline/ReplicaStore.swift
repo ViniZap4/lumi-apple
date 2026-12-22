@@ -301,10 +301,15 @@ public final class ReplicaStore: Sendable {
     // MARK: Replicas
 
     /// Write the compacted replica atomically and drop the log it absorbed.
+    /// Throws, and changes nothing, when a file that cannot be read is in
+    /// the way and cannot be moved: it may be the only copy of an edit.
     public func save(_ meta: ReplicaMeta, state: Data) throws {
         try locked {
             let key = meta.key
             try ensureDir(vaultDir(key.account, key.vaultID))
+            if FileManager.default.fileExists(atPath: replicaURL(key).path), Self.header(replicaURL(key))?.key != key, !clearWayLocked(key) {
+                throw CocoaError(.fileWriteNoPermission)
+            }
             let metaJSON = try Self.encoder.encode(meta)
             var out = Self.magic
             out.append(Self.u32(UInt32(metaJSON.count)))
@@ -349,10 +354,9 @@ public final class ReplicaStore: Sendable {
         }
     }
 
-    /// Read a replica back. nil when absent or unreadable (a corrupt
-    /// replica is deleted: it is a cache of server state, never the only
-    /// copy of anything except pending edits, which a corrupt file has
-    /// lost already; one that a newer lumi wrote is set aside).
+    /// Read a replica back. nil when absent or unreadable: one whose header
+    /// does not parse is set aside, because it or its log may hold unsent
+    /// edits (only a copy known to be sent just goes).
     public func load(_ key: ReplicaKey) -> StoredReplica? {
         locked { loadLocked(key) }
     }
@@ -366,8 +370,8 @@ public final class ReplicaStore: Sendable {
     public func delete(_ key: ReplicaKey, andAside: Bool = false) {
         locked {
             if andAside { removeAsideLocked(key) }
-            try? FileManager.default.removeItem(at: replicaURL(key))
-            try? FileManager.default.removeItem(at: logURL(key))
+            removeFilesLocked(key)
+            tidyLocked(key.account)
         }
     }
 
@@ -404,6 +408,7 @@ public final class ReplicaStore: Sendable {
                 total -= s.byteSize
                 evicted.append(s.key)
             }
+            for a in Set(evicted.map(\.account)) { tidyLocked(a) }
             return evicted
         }
     }
@@ -424,13 +429,17 @@ public final class ReplicaStore: Sendable {
             for book in (try? fm.contentsOfDirectory(at: accountDir(account), includingPropertiesForKeys: nil)) ?? [] {
                 try? fm.removeItem(at: book.appendingPathComponent("listing.json"))
             }
+            tidyLocked(account)
         }
     }
 
-    /// Offline notes of the account that cannot be turned into text.
+    /// Offline notes of the account that cannot be turned into text. Those
+    /// set aside are tried again first: another version of lumi may have
+    /// written them, and this may be it now.
     public func unread(account: AccountKey, vaultID: UUID? = nil, materialize: ([Data]) -> String? = ReplicaText.materialize) -> [UnreadReplica] {
         locked {
-            strangersLocked(account, vaultID) + summariesLocked().filter {
+            recoverAsideLocked(account, vaultID, materialize)
+            return strangersLocked(account, vaultID) + summariesLocked().filter {
                 $0.meta.dirty && $0.key.account == account && (vaultID == nil || $0.key.vaultID == vaultID)
                     && loadLocked($0.key).flatMap({ materialize($0.updates) }) == nil
             }.map {
@@ -445,15 +454,29 @@ public final class ReplicaStore: Sendable {
         locked { strangersLocked(account, vaultID) }
     }
 
-    public func discard(_ u: UnreadReplica) {
+    /// False: it reads now, so it is a text again and stays.
+    @discardableResult
+    public func discard(_ u: UnreadReplica, materialize: ([Data]) -> String? = ReplicaText.materialize) -> Bool {
         locked {
-            for p in u.places { try? FileManager.default.removeItem(at: accountDir(u.account).appendingPathComponent(p)) }
+            let main = accountDir(u.account).appendingPathComponent(u.places[0]), log = accountDir(u.account).appendingPathComponent(u.places[1])
+            if let stored = Self.read(main, log: log), !u.isAside, u.key == nil || materialize(stored.updates) != nil { return false }
+            if u.isAside, Self.read(main, log: log).flatMap({ materialize($0.updates) }) != nil { return false }
+            for f in [main, log] { try? FileManager.default.removeItem(at: f) }
+            tidyLocked(u.account)
+            return true
         }
     }
 
     /// The replica cannot be read: its files make room for a fresh one and
-    /// stay until their author decides.
-    public func setAside(_ key: ReplicaKey) { locked { setAsideLocked(key) } }
+    /// stay until their author decides. False: they could not be moved.
+    @discardableResult
+    public func setAside(_ key: ReplicaKey) -> Bool { locked { setAsideLocked(key) } }
+
+    /// The note has another id now: copies of it that were set aside go
+    /// with it, so they leave with the note (T24) and not before.
+    public func moveAside(_ key: ReplicaKey, to newNoteID: String) {
+        locked { moveAsideLocked(key, to: newNoteID) }
+    }
 
     /// Accounts with replicas here, listed on this device or not.
     public func owners() -> Set<AccountKey> {
@@ -523,6 +546,7 @@ public final class ReplicaStore: Sendable {
             for u in strangersLocked(account, vaultID) where !seen.contains(String(u.name.prefix(40))) {
                 for p in u.places { try? FileManager.default.removeItem(at: accountDir(account).appendingPathComponent(p)) }
             }
+            tidyLocked(account)
             return dropped
         }
     }
@@ -542,6 +566,7 @@ public final class ReplicaStore: Sendable {
                 try? FileManager.default.removeItem(at: logURL(key))
                 dropped.append(key)
             }
+            tidyLocked(account)
             return dropped
         }
     }
@@ -553,8 +578,11 @@ public final class ReplicaStore: Sendable {
     public func rekey(_ key: ReplicaKey, to newNoteID: String) -> Bool {
         locked {
             let target = ReplicaKey(account: key.account, vaultID: key.vaultID, noteID: newNoteID)
-            guard newNoteID != key.noteID, !FileManager.default.fileExists(atPath: replicaURL(target).path),
-                  let stored = loadLocked(key), let state = ReplicaText.merge(stored.updates)
+            guard newNoteID != key.noteID else { return false }
+            let loaded = loadLocked(key)
+            moveAsideLocked(key, to: newNoteID)
+            guard !FileManager.default.fileExists(atPath: replicaURL(target).path),
+                  let stored = loaded, let state = ReplicaText.merge(stored.updates)
             else { return false }
             var meta = stored.meta
             meta.noteID = newNoteID
@@ -615,10 +643,19 @@ public final class ReplicaStore: Sendable {
     }
 
     /// Write recovered texts as `.md` files into `directory` (created if
-    /// needed) and return their URLs. Records are not deleted here.
-    public static func export(_ notes: [RecoveredNote], to directory: URL) throws -> [URL] {
+    /// needed) and return their URLs. Records are not deleted here. One
+    /// that fails takes back the files this call wrote, and only those.
+    public static func export(_ notes: [RecoveredNote], to directory: URL,
+                              write: (Data, URL) throws -> Void = { try $0.write(to: $1, options: .atomic) }) throws -> [URL] {
+        let isNew = !FileManager.default.fileExists(atPath: directory.path)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var urls: [URL] = []
+        var urls: [URL] = [], whole = false
+        defer {
+            if !whole {
+                for u in urls { try? FileManager.default.removeItem(at: u) }
+                if isNew { rmdir(directory.path) }
+            }
+        }
         for n in notes {
             let safe = n.conflictTitle.prefix(80).map { $0.isNewline || "/:\\?%*|\"<>".contains($0) ? "-" : $0 }
             var url = directory.appendingPathComponent(String(safe) + ".md")
@@ -628,9 +665,10 @@ public final class ReplicaStore: Sendable {
                 i += 1
             }
             let note = n.mayHaveArrived == true ? "> " + L("sync.recovery.may_have_arrived") + "\n\n" : ""
-            try Data((note + n.text).utf8).write(to: url, options: .atomic)
+            try write(Data((note + n.text).utf8), url)
             urls.append(url)
         }
+        whole = true
         return urls
     }
 
@@ -673,22 +711,38 @@ public final class ReplicaStore: Sendable {
     }
 
     private func loadLocked(_ key: ReplicaKey) -> StoredReplica? {
-        guard let blob = try? Data(contentsOf: replicaURL(key)) else { return nil }
-        guard let (meta, state) = Self.parseReplica(blob), meta.key == key else {
-            if Self.isNewer(blob) {
-                setAsideLocked(key)
-                return nil
-            }
-            try? FileManager.default.removeItem(at: replicaURL(key))
-            try? FileManager.default.removeItem(at: logURL(key))
+        guard FileManager.default.isReadableFile(atPath: replicaURL(key).path) else { return nil }
+        guard let stored = Self.read(replicaURL(key), log: logURL(key)), stored.meta.key == key else {
+            clearWayLocked(key)
             return nil
         }
+        return stored
+    }
+
+    /// nil: the header does not parse.
+    private static func read(_ url: URL, log: URL) -> StoredReplica? {
+        guard let blob = try? Data(contentsOf: url), let (meta, state) = parseReplica(blob) else { return nil }
         var result = StoredReplica(meta: meta, updates: state.isEmpty ? [] : [state], byteSize: blob.count)
-        if let log = try? Data(contentsOf: logURL(key)) {
+        if let log = try? Data(contentsOf: log) {
             result.byteSize += log.count
-            Self.replayLog(log, into: &result)
+            replayLog(log, into: &result)
         }
         return result
+    }
+
+    private func removeFilesLocked(_ key: ReplicaKey) {
+        try? FileManager.default.removeItem(at: replicaURL(key))
+        try? FileManager.default.removeItem(at: logURL(key))
+    }
+
+    /// Room for a fresh replica where one cannot be read. False: it could
+    /// not be moved, so nothing may be written there.
+    @discardableResult
+    private func clearWayLocked(_ key: ReplicaKey) -> Bool {
+        if Self.mayHoldText(replicaURL(key), log: logURL(key)) { return setAsideLocked(key) }
+        removeFilesLocked(key)
+        tidyLocked(key.account)
+        return true
     }
 
     private static let ownerFile = "account.json"
@@ -699,11 +753,56 @@ public final class ReplicaStore: Sendable {
         try? writeAtomically(data, to: accountDir(account).appendingPathComponent(Self.ownerFile))
     }
 
-    private func setAsideLocked(_ key: ReplicaKey) {
+    /// Both files or none.
+    @discardableResult
+    private func setAsideLocked(_ key: ReplicaKey) -> Bool {
+        let fm = FileManager.default
         let to = replicaURL(key).deletingPathExtension().appendingPathExtension(String(UUID().uuidString.prefix(8)).lowercased())
-        guard (try? FileManager.default.moveItem(at: replicaURL(key), to: to.appendingPathExtension("unread"))) != nil else { return }
-        try? FileManager.default.moveItem(at: logURL(key), to: to.appendingPathExtension("unread-log"))
+        let log = to.appendingPathExtension("unread-log"), hasLog = fm.fileExists(atPath: logURL(key).path)
+        if hasLog, (try? fm.moveItem(at: logURL(key), to: log)) == nil { return false }
+        guard (try? fm.moveItem(at: replicaURL(key), to: to.appendingPathExtension("unread"))) != nil else {
+            if hasLog { try? fm.moveItem(at: log, to: logURL(key)) }
+            return false
+        }
         nameOwnerLocked(key.account)
+        return true
+    }
+
+    private func moveAsideLocked(_ key: ReplicaKey, to newNoteID: String) {
+        let dir = vaultDir(key.account, key.vaultID), old = Self.hex(key.noteID, 40), new = Self.hex(newNoteID, 40)
+        guard old != new else { return }
+        for f in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? []
+        where f.hasPrefix(old + ".") && (f.hasSuffix(".unread") || f.hasSuffix(".unread-log")) {
+            try? FileManager.default.moveItem(at: dir.appendingPathComponent(f), to: dir.appendingPathComponent(new + f.dropFirst(old.count)))
+        }
+    }
+
+    /// Those that read now become recovered texts, for their author to
+    /// export or discard; the files go once that is on disk.
+    private func recoverAsideLocked(_ account: AccountKey, _ vaultID: UUID?, _ materialize: ([Data]) -> String?) {
+        for u in strangersLocked(account, vaultID) where u.isAside {
+            let at = u.places.map { accountDir(account).appendingPathComponent($0) }
+            guard let stored = Self.read(at[0], log: at[1]), let text = materialize(stored.updates) else { continue }
+            let rec = RecoveredNote(key: stored.meta.key, title: stored.meta.title, path: stored.meta.path, text: text,
+                                    reason: .lineageChanged, uploadable: false)
+            guard (try? saveRecoveredLocked(rec)) != nil else { continue }
+            for f in at { try? FileManager.default.removeItem(at: f) }
+        }
+        tidyLocked(account)
+    }
+
+    /// Nothing left to name an owner for: its address and user name, and
+    /// folders with nothing in them, do not stay on disk.
+    private func tidyLocked(_ account: AccountKey) {
+        let fm = FileManager.default, dir = accountDir(account)
+        guard let books = try? fm.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil) else { return }
+        let vaults = books.filter { UUID(uuidString: $0.lastPathComponent) != nil }
+        let holds = vaults.contains { v in
+            ((try? fm.contentsOfDirectory(atPath: v.path)) ?? []).contains { $0.hasSuffix(".replica") || $0.hasSuffix(".unread") }
+        }
+        if !holds { try? fm.removeItem(at: dir.appendingPathComponent(Self.ownerFile)) }
+        // only empty ones go
+        for v in vaults + [dir] { rmdir(v.path) }
     }
 
     private func removeAsideLocked(_ key: ReplicaKey) {
@@ -723,6 +822,8 @@ public final class ReplicaStore: Sendable {
                 guard ["replica", "unread"].contains(u.pathExtension) else { return nil }
                 let head = Self.header(u), aside = u.pathExtension == "unread"
                 if head != nil, !aside { return nil }
+                let log = u.deletingPathExtension().appendingPathExtension(aside ? "unread-log" : "log")
+                guard Self.mayHoldText(u, log: log) else { return nil }
                 return UnreadReplica(account: account, vaultID: vault, name: u.deletingPathExtension().lastPathComponent, isAside: aside,
                                      key: head?.key, title: head?.title, path: head?.path)
             }
@@ -741,6 +842,7 @@ public final class ReplicaStore: Sendable {
             }
             nameOwnerLocked(account)
         }
+        tidyLocked(account)
     }
 
     private func summariesLocked() -> [ReplicaSummary] {
@@ -769,14 +871,15 @@ public final class ReplicaStore: Sendable {
         return parseReplica(head + meta)?.0
     }
 
-    /// Written by a lumi newer than this one, as far as it can be told.
-    private static func isNewer(_ blob: Data) -> Bool {
-        struct Version: Decodable { var version: Int }
-        guard blob.count >= 8, blob.prefix(3) == magic.prefix(3) else { return false }
-        guard blob.prefix(4) == magic else { return true }
+    /// A file that does not parse may hold unsent edits, unless what can be
+    /// read of its header says it was sent and nothing was logged since.
+    private static func mayHoldText(_ url: URL, log: URL) -> Bool {
+        struct Loose: Decodable { var dirty: Bool? }
+        if let size = (try? FileManager.default.attributesOfItem(atPath: log.path))?[.size] as? NSNumber, size.intValue > 0 { return true }
+        guard let blob = try? Data(contentsOf: url), blob.count >= 8, blob.prefix(3) == magic.prefix(3) else { return true }
         let len = blob.dropFirst(4).prefix(4).reduce(0) { $0 << 8 | Int($1) }
-        guard let v = try? decoder.decode(Version.self, from: Data(blob.dropFirst(8).prefix(len))) else { return false }
-        return v.version > ReplicaMeta.currentVersion
+        guard let loose = try? decoder.decode(Loose.self, from: Data(blob.dropFirst(8).prefix(len))) else { return true }
+        return loose.dirty != false
     }
 
     static func parseReplica(_ blob: Data) -> (ReplicaMeta, Data)? {

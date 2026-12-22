@@ -141,7 +141,7 @@ struct ProjectRoadmapView: View {
                     // Today.
                     Rectangle().fill(theme.error).frame(width: 2, height: height - 14)
                         .offset(x: scale.x(today) + scale.pxPerDay / 2 - 1, y: 14)
-                    Text(L("projects.roadmap.today_tick")).font(.system(size: 9)).foregroundStyle(theme.error)
+                    Text(L("projects.roadmap.today_tick")).font(.system(size: 9)).foregroundStyle(theme.toneText("danger"))
                         .offset(x: scale.x(today) + scale.pxPerDay / 2 + 3, y: height - 18)
                     Color.clear.frame(width: 1, height: 1).id("today").offset(x: scale.x(today))
                 }

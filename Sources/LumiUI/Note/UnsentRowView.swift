@@ -26,12 +26,12 @@ struct UnsentRowView: View {
                 HStack(spacing: 6) {
                     if op.kind == .comment { Text("@" + op.username).foregroundStyle(ramp.ink1) }
                     if op.refused == nil {
-                        Text(L("note.sheet.waiting")).foregroundStyle(ramp.ink3)
+                        Text(L("note.sheet.waiting")).foregroundStyle(ramp.ink2)
                     } else {
                         Text(L("note.sheet.refused")).foregroundStyle(theme.toneText("warning"))
                     }
                     if elsewhere, let path = op.path {
-                        Text("· " + ((path as NSString).lastPathComponent as NSString).deletingPathExtension).foregroundStyle(ramp.ink3).lineLimit(1)
+                        Text("· " + ((path as NSString).lastPathComponent as NSString).deletingPathExtension).foregroundStyle(ramp.ink2).lineLimit(1)
                     }
                 }
                 .font(.system(size: LumiType.xs))
@@ -42,7 +42,7 @@ struct UnsentRowView: View {
                     Text(t.reason).font(.system(size: LumiType.xs)).foregroundStyle(theme.toneText("warning")).fixedSize(horizontal: false, vertical: true)
                 }
                 if let why = op.refused {
-                    Text(why).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).fixedSize(horizontal: false, vertical: true)
+                    Text(why).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 14) {
                         if canSend { button(L("note.sheet.retry"), "retry", retry) }
                         button(L("note.sheet.discard"), "discard", discard)

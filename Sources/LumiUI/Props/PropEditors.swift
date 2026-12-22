@@ -90,7 +90,7 @@ struct PropTextEditor: View {
             PropBox(text: $text, placeholder: row.label, invalid: invalid)
                 .focused($focused)
                 .onSubmit(submit)
-                .onExitCommand(perform: cancel)
+                .lumiOnExit(perform: cancel)
                 .modifier(PropShake(travel: shake))
             if invalid {
                 Text(L("props.number_invalid")).font(.system(size: 11)).foregroundStyle(theme.toneText("warning"))
@@ -163,7 +163,7 @@ struct PropComboEditor: View {
             PropBox(text: $query, placeholder: L("props.filter"))
                 .focused($focused)
                 .onSubmit { accept(list, close: true) }
-                .onExitCommand(perform: cancel)
+                .lumiOnExit(perform: cancel)
                 .onKeyPress(phases: .down) { press in key(press, list) }
             ScrollViewReader { proxy in
                 ScrollView {
@@ -282,7 +282,7 @@ struct PropAvatar: View {
     var body: some View {
         let n = String(name.drop(while: { $0 == "@" }))
         Text(String(n.prefix(1)).uppercased())
-            .font(.system(size: size * 0.56, weight: .bold)).foregroundStyle(theme.accent)
+            .font(.system(size: size * 0.56, weight: .bold)).foregroundStyle(theme.toneText("accent"))
             .frame(width: size, height: size)
             .background(Circle().fill(theme.accent.opacity(0.16)))
     }
@@ -332,7 +332,7 @@ struct PropDateEditor: View {
             PropBox(text: $text, placeholder: L(withTime ? "props.datetime_box" : "props.date_box"), invalid: invalid)
                 .focused($focus, equals: .box)
                 .onSubmit(submitBox)
-                .onExitCommand(perform: cancel)
+                .lumiOnExit(perform: cancel)
                 .onKeyPress(phases: .down) { press in
                     if press.key == .downArrow || (press.key == .tab && text.isEmpty) { enterGrid(); return .handled }
                     return .ignored
@@ -346,7 +346,7 @@ struct PropDateEditor: View {
                 .onKeyPress(phases: .down) { press in gridKey(press) }
             HStack(spacing: 10) {
                 Button(L("props.today")) { pick(today) }
-                    .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.accent)
+                    .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.toneText("accent"))
                 Button(L("props.clear")) { commit(.clear) }
                     .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.ramp.ink3)
                 Spacer(minLength: 0)
@@ -451,7 +451,7 @@ struct PropDateEditor: View {
                             let isToday = n == grid.today
                             Text(String(PropDateGrid.dayOfMonth(n)))
                                 .font(.system(size: 11.5, weight: isValue || isToday ? .semibold : .regular).monospacedDigit())
-                                .foregroundStyle(isCursor && gridFocused ? ramp.accentInk : isValue ? theme.accent : ramp.ink1)
+                                .foregroundStyle(isCursor && gridFocused ? ramp.accentInk : isValue ? theme.toneText("accent") : ramp.ink1)
                                 .frame(maxWidth: .infinity).frame(height: 26)
                                 .background(RoundedRectangle(cornerRadius: 5, style: .continuous)
                                     .fill(isCursor ? (gridFocused ? theme.accent : ramp.accentWash) : .clear))
@@ -508,7 +508,7 @@ public struct PropAddKeyEditor: View {
             PropBox(text: $query, placeholder: L("props.add_key"), invalid: invalid)
                 .focused($focused)
                 .onSubmit { take(list) }
-                .onExitCommand(perform: cancel)
+                .lumiOnExit(perform: cancel)
                 .onKeyPress(phases: .down) { press in
                     switch press.key {
                     case .downArrow: cursor = min(cursor + 1, max(0, list.count - 1)); return .handled

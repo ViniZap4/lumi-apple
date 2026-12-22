@@ -81,7 +81,7 @@ public struct KaTeXBlockView: View {
     private var rawFallback: some View {
         Text(latex)
             .font(.system(.body, design: .monospaced))
-            .foregroundStyle(theme.warning)
+            .foregroundStyle(theme.toneText("warning"))
             .padding(.vertical, 6)
             .padding(.horizontal, 8)
             .frame(maxWidth: .infinity, alignment: .leading)

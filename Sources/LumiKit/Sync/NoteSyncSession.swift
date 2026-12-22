@@ -73,6 +73,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// id (`/changes` `reason: "rekeyed"`, SPEC-ENTERPRISE §8.8): the
     /// replica moved there and the host may reopen it.
     public private(set) var movedToNoteID: String?
+    /// Its edits are on disk under that id.
+    @ObservationIgnored private var savedAsMoved = false
 
     @ObservationIgnored public var changeHandler: ((DocumentChange) -> Void)?
     /// Called once when the session concludes the token is dead.
@@ -182,7 +184,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             crdt = fresh
             replica?.stateProvider = { fresh.encodeStateAsUpdate() }
             // An unsent edit may be in there.
-            if stored.meta.dirty { replica?.setAside() } else { replica?.discard() }
+            replica?.startOver(keeping: stored.meta.dirty)
             return
         }
         hasSynced = true
@@ -240,7 +242,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
 
     /// Write unsent edits to this device now. False: they are only here.
     public func saveUnsent() -> Bool {
-        guard hasPendingLocalChanges, !destroyed, replicaConflict == nil else { return true }
+        guard hasPendingLocalChanges, !destroyed, replicaConflict == nil, !savedAsMoved else { return true }
         return replica?.checkpoint() ?? true
     }
 
@@ -642,8 +644,14 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         var meta = replica.meta
         meta.noteID = newID
         meta.lastAccess = Date()
-        try? replica.store.save(meta, state: crdt.encodeStateAsUpdate())
-        replica.discard()
+        replica.store.moveAside(replica.key, to: newID)
+        if (try? replica.store.save(meta, state: crdt.encodeStateAsUpdate())) != nil {
+            savedAsMoved = true
+            replica.discard()
+        } else {
+            // the old files stay: they are moved the next time
+            replica.close()
+        }
         movedToNoteID = newID
     }
 

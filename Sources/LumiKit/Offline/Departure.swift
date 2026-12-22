@@ -47,6 +47,9 @@ public struct Departure {
         case gone
         /// So many texts are only in memory and could not be written.
         case stuck(Int)
+        /// The session was over already: so many are still open in a
+        /// project, and so many were in notes and drafts that had to close.
+        case ended(open: Int, lost: Int)
         /// These cannot be read: go on without them?
         case unread([UnreadReplica])
         case notExported(String)
@@ -100,14 +103,17 @@ public struct Departure {
     }
 
     /// Sign-out that keeps the texts. `ended`: the session is over already,
-    /// so what the server has leaves even when a text is stuck.
+    /// so what the server has leaves even when a text is stuck, and a live
+    /// note or draft that could not be written is lost.
     public func keep(ended: Bool = false) -> Outcome {
-        let stuck = Self.rescue(views, reason: .sessionEnded, save: replicas.saveRecovered).kept + saveLive()
-        guard stuck == 0 || ended else { return .stuck(stuck) }
+        let live = saveLive()
+        guard live == 0 || ended else { return .stuck(live) }
+        let open = Self.rescue(views, reason: .sessionEnded, save: replicas.saveRecovered).kept
+        guard open == 0 || ended else { return .stuck(open) }
         letGo()
         drafts.keepDrafts(account: account)
         replicas.wipeSent(account: account)
-        return stuck == 0 ? .gone : .stuck(stuck)
+        return open + live == 0 ? .gone : .ended(open: open, lost: live)
     }
 
     /// Every text is written by `write`, then all of the account leaves.

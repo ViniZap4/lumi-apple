@@ -20,7 +20,7 @@ struct VimCommandLineOverlay: View {
     var body: some View {
         HStack(spacing: 0) {
             Text(String(prefix))
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.toneText("accent"))
             Text(buffer)
                 .foregroundStyle(theme.text)
             caret

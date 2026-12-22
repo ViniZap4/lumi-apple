@@ -62,8 +62,7 @@ public enum P2Local {
     /// Throws, and writes nothing, when the file could not be read or holds
     /// `issues` in a form lumi does not read.
     public static func bumpSeq(root: URL, to seq: Int) throws {
-        guard let text = try BookSettingsFile.text(root: root), let out = try bumpedSeq(text, to: seq) else { return }
-        try BookSettingsFile.write(out, root: root)
+        try BookSettingsFile.change(root: root) { try bumpedSeq($0, to: seq) ?? $0 }
     }
 
     /// The YAML with `issues.seq` raised to `seq` (nil: nothing to change).

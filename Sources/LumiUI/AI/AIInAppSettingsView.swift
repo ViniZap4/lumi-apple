@@ -62,7 +62,7 @@ public struct AIInAppSettingsView: View {
             Picker(L("ai.settings.provider"), selection: $settings.provider) {
                 ForEach(providers) { p in Text(p.label).tag(p) }
             }
-            .pickerStyle(.radioGroup)
+            .lumiRadioPicker()
             .labelsHidden()
             status(settings.provider)
             Text(settings.provider.dataNote).font(.system(size: 12)).foregroundStyle(theme.textDim)
@@ -77,7 +77,7 @@ public struct AIInAppSettingsView: View {
                     Button(L("ai.settings.check"), action: onRefresh)
                 }
                 if AIInAppSettings.ollamaBase(settings.ollamaURL) == nil {
-                    Text(L("ai.settings.ollama_local_only")).font(.system(size: 12)).foregroundStyle(theme.warning)
+                    Text(L("ai.settings.ollama_local_only")).font(.system(size: 12)).foregroundStyle(theme.toneText("warning"))
                 }
             case .anthropic:
                 keyRow
@@ -115,7 +115,7 @@ public struct AIInAppSettingsView: View {
                     }
                     .disabled(keyDraft.isEmpty)
                 }
-                if let keyProblem { Text(keyProblem).font(.system(size: 12)).foregroundStyle(theme.warning) }
+                if let keyProblem { Text(keyProblem).font(.system(size: 12)).foregroundStyle(theme.toneText("warning")) }
             }
         }
     }

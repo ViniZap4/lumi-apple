@@ -140,7 +140,7 @@ public struct SettingsStandardRow<BookNote: View>: View {
     private func highlighted(_ text: String) -> Text {
         let q = model.query.trimmingCharacters(in: .whitespaces)
         guard !q.isEmpty, let r = text.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) else { return Text(text) }
-        return Text(text[..<r.lowerBound]) + Text(text[r]).foregroundColor(theme.accent).underline() + Text(text[r.upperBound...])
+        return Text(text[..<r.lowerBound]) + Text(text[r]).foregroundColor(theme.toneText("accent")).underline() + Text(text[r.upperBound...])
     }
 
     @ViewBuilder
@@ -197,7 +197,7 @@ public struct SettingsStandardRow<BookNote: View>: View {
             if focused && model.stepperOpen {
                 Text(L("settings.screen.stepper"))
                     .font(.system(size: 11))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
             }
             Text(SettingsLabels.number(row, value.wrappedValue))
                 .font(.system(size: 12).monospacedDigit())

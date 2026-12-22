@@ -101,7 +101,7 @@ struct SignInSheet: View {
                 if let normalized = try? ServerURL.normalize(serverURL), ServerURL.isInsecure(normalized) {
                     Text(L("account.plain_http_warning"))
                         .font(.caption)
-                        .foregroundStyle(theme.warning)
+                        .foregroundStyle(theme.toneText("warning"))
                 }
 
                 if mode == .invite {
@@ -217,7 +217,7 @@ struct SignInSheet: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(.callout)
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                     .padding(.vertical, 4)
             }
 
@@ -363,7 +363,7 @@ struct SignInSheet: View {
                 Text("·").foregroundStyle(theme.textDim)
                 Text(preview.roleName)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
             }
             if let email = preview.emailHint, !email.isEmpty {
                 Text(L("account.invite.for", email))

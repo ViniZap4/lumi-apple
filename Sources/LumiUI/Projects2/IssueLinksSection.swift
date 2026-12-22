@@ -154,7 +154,7 @@ public struct IssueLinksSection: View {
                     return .handled
                 }
             if let e = box?.error {
-                Text(e.message).font(.system(size: LumiType.xxs)).foregroundStyle(theme.warning)
+                Text(e.message).font(.system(size: LumiType.xxs)).foregroundStyle(theme.toneText("warning"))
                     .accessibilityAddTraits(.isStaticText)
             } else {
                 Text(L("links.issue.box_hint")).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
@@ -162,7 +162,7 @@ public struct IssueLinksSection: View {
         }
         .padding(.horizontal, 8).padding(.vertical, 6)
         .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(ramp.surface2))
-        .onExitCommand(perform: cancel)
+        .lumiOnExit(perform: cancel)
         .onAppear { field = box?.titleFocused == true ? .title : .url }
     }
 }

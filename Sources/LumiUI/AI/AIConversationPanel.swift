@@ -142,7 +142,7 @@ public struct AIConversationPanel: View {
         case .tool(let a):
             toolRow(a)
         case let .notice(t, warning):
-            Text(t).font(.system(size: 12)).foregroundStyle(warning ? theme.warning : theme.textDim)
+            Text(t).font(.system(size: 12)).foregroundStyle(warning ? theme.toneText("warning") : theme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -162,10 +162,10 @@ public struct AIConversationPanel: View {
             }
             if case let .awaitingApproval(w) = a.status, w.confirmationID != nil {
                 Text(L("ai.chat.approve_in_card"))
-                    .font(.system(size: 11.5)).foregroundStyle(theme.warning)
+                    .font(.system(size: 11.5)).foregroundStyle(theme.toneText("warning"))
             }
-            if case let .failed(m) = a.status { Text(m).font(.system(size: 11.5)).foregroundStyle(theme.warning).fixedSize(horizontal: false, vertical: true) }
-            if case let .refused(m) = a.status { Text(m).font(.system(size: 11.5)).foregroundStyle(theme.warning).fixedSize(horizontal: false, vertical: true) }
+            if case let .failed(m) = a.status { Text(m).font(.system(size: 11.5)).foregroundStyle(theme.toneText("warning")).fixedSize(horizontal: false, vertical: true) }
+            if case let .refused(m) = a.status { Text(m).font(.system(size: 11.5)).foregroundStyle(theme.toneText("warning")).fixedSize(horizontal: false, vertical: true) }
         }
         .padding(8)
         .frame(maxWidth: .infinity, alignment: .leading)

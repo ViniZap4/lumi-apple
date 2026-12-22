@@ -649,13 +649,15 @@ extension UnsentCenter {
     /// the stores. `unread`: offline notes that cannot be read.
     public func copies(account: AccountKey, reason: RecoveredNote.Reason = .sessionEnded, drafts: NoteStateStore, replicas: ReplicaStore,
                        materialize: ([Data]) -> String? = ReplicaText.materialize) -> (notes: [RecoveredNote], unread: [UnreadReplica]) {
+        // first: one that reads again becomes a recovered text
+        let unread = replicas.unread(account: account, materialize: materialize)
         var out = replicas.recovered(account: account) + items(account).map { RecoveredNote($0, reason: reason) }
             + drafts.drafts(account: account).map { RecoveredNote($0, account: account, reason: reason) }
         for s in replicas.pending(account: account) {
             guard let text = replicas.load(s.key).flatMap({ materialize($0.updates) }) else { continue }
             out.append(RecoveredNote(key: s.key, title: s.meta.title, path: s.meta.path, text: text, reason: reason, uploadable: false))
         }
-        return (out, replicas.unread(account: account, materialize: materialize))
+        return (out, unread)
     }
 
     /// The account or book leaves: each text becomes a recovered text

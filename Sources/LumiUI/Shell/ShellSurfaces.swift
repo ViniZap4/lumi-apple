@@ -705,7 +705,7 @@ public struct HoverCardView: View {
                     .foregroundStyle(theme.textDim)
                 Text(L("explorer.empty.in_folder", path))
                     .font(ShellFont.small)
-                    .foregroundStyle(theme.warning)
+                    .foregroundStyle(theme.toneText("warning"))
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         case let .external(card, _):

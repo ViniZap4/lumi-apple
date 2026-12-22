@@ -53,7 +53,7 @@ struct BookSettingsFileTests {
             #expect(throws: BookSettingsFileError.unreadable) { try FolderStyles.editLocal(root: root, .set(path: "A", tone: "info", icon: nil, inherit: true)) }
             #expect(throws: BookSettingsFileError.unreadable) { try FolderStyles.editLocal(root: root, .clear(path: "Projetos")) }
             #expect(throws: BookSettingsFileError.unreadable) { try P2Local.bumpSeq(root: root, to: 9) }
-            #expect(!FolderStyles.followLocal(root: root, from: "Projetos", to: "X"))
+            #expect(throws: BookSettingsFileError.unreadable) { try FolderStyles.followLocal(root: root, from: "Projetos", to: "X") }
             let after = try Data(contentsOf: BookSettingsFile.url(root: root))
             #expect(after == bytes)
         }

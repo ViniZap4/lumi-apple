@@ -187,7 +187,7 @@ struct MermaidErrorCard: View {
             if !compact {
                 Text(error.detail)
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                     .textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
                 sourceListing
@@ -218,7 +218,7 @@ extension MermaidErrorCard {
                 let number = index + 1
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     Text(String(number).leftPadded(to: gutter))
-                        .foregroundStyle(number == blamed ? theme.error : theme.textDim.opacity(0.8))
+                        .foregroundStyle(number == blamed ? theme.toneText("danger") : theme.textDim.opacity(0.8))
                     Text(line.isEmpty ? " " : String(line))
                         .foregroundStyle(theme.text)
                         .fixedSize(horizontal: false, vertical: true)

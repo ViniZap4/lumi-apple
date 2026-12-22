@@ -554,6 +554,8 @@ final class AppState {
     /// export or discard.
     var recovery = RecoveryQueue()
     var unreadPrompt: UnreadPrompt?
+    /// The theme credits in Sobre are open.
+    var showThemeCredits = false
     /// "Textos não enviados" over the panes (nil: closed).
     var unsentList: UnsentListModel?
     /// The link converter / note.move preview (CONTRACT links §3, §4).

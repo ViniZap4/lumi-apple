@@ -68,8 +68,17 @@ struct DepartureTests {
         #expect(d.keep() == .stuck(2))
         #expect(d.export(reason: .accountRemoved, write: { _ in wrote += 1 }) == .stuck(2))
         #expect(closed == 0 && wrote == 0 && here(c) == [1, 1, 1, 1])
-        // ended elsewhere: it cannot stop, and it says so
-        #expect(d.keep(ended: true) == .stuck(2) && closed == 1)
+        let v = FakeView(ana, vault, ["linha"])
+        #expect(departure(c, [v], live: 1).keep() == .stuck(1) && v.held.count == 1 && here(c) == [1, 1, 1, 1], "L1: the typed line did not move")
+        // ended elsewhere: it cannot stop, and what was lost is said as lost
+        #expect(d.keep(ended: true) == .ended(open: 0, lost: 2) && closed == 1)
+        for lang in [ResolvedLanguage.ptBR, .en] {
+            L10n.$override.withValue(lang) {
+                let said = L("sync.purge.lost", 2)
+                #expect(said.contains("2 ") && said.contains(lang == .en ? "lost" : "perderam") && !said.contains(lang == .en ? "open" : "abert"))
+            }
+        }
+        for f in ["keepUnsent(", "purgeOffline("] { #expect(try LeavingTests.function(f, in: "Shell/AppState+Offline.swift").contains("L(\"sync.purge.lost\", lost)"), "\(f)") }
     }
 
     @Test("F9: each line leaves its view as it is saved: a second try copies none twice")
@@ -106,7 +115,8 @@ struct DepartureTests {
         #expect(shown.entries.count == 1 && shown.entries[0].canDiscard && !shown.entries[0].canOpen)
         let other = UnsentList(ops: [], copies: [], notes: replicas.pending(), unread: left, signedIn: [], books: [])
         #expect(other.entries.isEmpty && other.hidden.map(\.count) == [1] && !"\(other)".contains("Ruim"))
-        replicas.discard(left[0])
+        #expect(!replicas.discard(left[0]) { _ in "nota" }, "L4: it reads now")
+        #expect(replicas.discard(left[0]) { _ in nil } && replicas.owners().isEmpty)
         #expect(replicas.pending().isEmpty && !replicas.exists(key("bad")))
     }
 
@@ -164,6 +174,115 @@ struct DepartureTests {
         _ = r.load(k)
         r.dropReplicas(account: ana, vaultID: vault, noteIDs: ["n1"])
         #expect(r.strangers(account: ana).isEmpty)
+    }
+
+    func files(_ r: ReplicaStore) -> [String] {
+        let all = FileManager.default.enumerator(at: r.root, includingPropertiesForKeys: nil)?.compactMap { ($0 as? URL)?.lastPathComponent } ?? []
+        return all.filter { $0.contains(".") }.map { String($0.drop { $0 != "." }) }.sorted()
+    }
+
+    /// `x.replica` with a header of noise and a log with an unsent edit.
+    func damaged(_ r: ReplicaStore, _ k: ReplicaKey) throws {
+        try r.save(ReplicaMeta(key: k, title: "T"), state: Data([1]))
+        try r.append(k, [.local(Data([7, 7]))])
+        try Data("LRP1".utf8 + [0, 0, 0, 3, 1, 2, 3]).write(to: r.replicaURL(k))
+    }
+
+    @Test("M1: a damaged header with a log beside it: opening the note deletes neither")
+    func damagedHeader() throws {
+        let r = replicas, k = key("n1")
+        try damaged(r, k)
+        let log = try Data(contentsOf: r.logURL(k))
+        #expect(r.load(k) == nil && r.strangers(account: ana).count == 1)
+        try r.save(ReplicaMeta(key: k), state: Data([2]))
+        let aside = FileManager.default.enumerator(at: r.root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.filter { $0.pathExtension == "unread-log" } ?? []
+        #expect(try aside.count == 1 && Data(contentsOf: aside[0]) == log, "the edits, byte for byte")
+    }
+
+    @Test("M1: files that cannot be moved aside are never written over, nor is their log deleted")
+    func cannotMove() throws {
+        let r = replicas, k = key("n1")
+        try damaged(r, k)
+        let log = r.logURL(k), before = try [Data(contentsOf: log), Data(contentsOf: r.replicaURL(k))]
+        try FileManager.default.setAttributes([.immutable: true], ofItemAtPath: log.path)
+        defer { try? FileManager.default.setAttributes([.immutable: false], ofItemAtPath: log.path) }
+        let b = ReplicaBinding(store: r, key: k)
+        b.stateProvider = { Data([2]) }
+        #expect(b.restored == nil && !b.checkpoint(), "says it is not saved")
+        #expect(try [Data(contentsOf: log), Data(contentsOf: r.replicaURL(k))] == before)
+        #expect(r.strangers(account: ana).count == 1)
+    }
+
+    @Test("L6: a sent note a newer lumi wrote is no unsent text; with a log it may be one")
+    func newerButSent() throws {
+        let r = replicas, k = key("n1")
+        var meta = ReplicaMeta(key: k, title: "T")
+        meta.version = 9
+        try r.save(meta, state: Data([1]))
+        #expect(r.strangers(account: ana).isEmpty)
+        try Data([1, 0, 0, 0, 1, 7]).write(to: r.logURL(k))
+        #expect(r.strangers(account: ana).count == 1)
+        try FileManager.default.removeItem(at: r.logURL(k))
+        #expect(r.load(k) == nil && !r.exists(k) && r.strangers(account: ana).isEmpty)
+    }
+
+    @Test("L2: when the last copy of an account is gone, by any way, its name and its folders are gone", arguments: ["discard", "delete", "visible", "ids", "purge", "read"])
+    func nothingLeft(_ way: String) throws {
+        let r = replicas, k = key("n1")
+        try damaged(r, k)
+        _ = r.load(k)
+        #expect(files(r).contains(".json") && r.owners() == [ana])
+        switch way {
+        case "discard": for u in r.unread(account: ana) { r.discard(u) }
+        case "delete": r.delete(k, andAside: true)
+        case "visible": r.dropReplicas(account: ana, vaultID: vault, keeping: [])
+        case "ids": r.dropReplicas(account: ana, vaultID: vault, noteIDs: ["n1"])
+        case "purge": r.purge(account: ana, vaultID: vault, reason: .accessRevoked, offer: false) { _ in nil }
+        default:
+            // a version that reads it: only the recovered text stays
+            let aside = try #require(FileManager.default.enumerator(at: r.root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL }.first { $0.pathExtension == "unread" })
+            let other = ReplicaStore(root: root.appendingPathComponent("other"))
+            try other.save(ReplicaMeta(key: k, dirty: true), state: Data([1]))
+            try Data(contentsOf: other.replicaURL(k)).write(to: aside)
+            #expect(r.unread(account: ana) { _ in "texto" }.isEmpty && r.recovered().map(\.text) == ["texto"])
+        }
+        #expect(r.owners().isEmpty && !FileManager.default.fileExists(atPath: r.accountDir(ana).path), "\(way)")
+    }
+
+    @Test("L2: the owner's file names the account and nothing else")
+    func ownerFile() throws {
+        let r = replicas
+        try damaged(r, key("n1"))
+        _ = r.load(key("n1"))
+        let doc = try JSONSerialization.jsonObject(with: Data(contentsOf: r.accountDir(ana).appendingPathComponent("account.json"))) as? [String: String]
+        #expect(doc == ["server": "https://a.test", "account": "ana"])
+    }
+
+    @Test("L3: a note that changes id takes its set-aside copy along: a folder change keeps it, a hidden note erases it", arguments: [true, false])
+    func rekeyed(_ hasFresh: Bool) throws {
+        let r = replicas, k = key("velho")
+        try damaged(r, k)
+        _ = r.load(k)
+        if hasFresh { try r.save(ReplicaMeta(key: k), state: Data()) }
+        r.rekey(k, to: "novo")
+        r.dropReplicas(account: ana, vaultID: vault, keeping: ["novo"])
+        #expect(r.strangers(account: ana).count == 1)
+        r.dropReplicas(account: ana, vaultID: vault, noteIDs: ["novo"])
+        #expect(r.strangers(account: ana).isEmpty)
+    }
+
+    @Test("L5: an export that fails halfway takes back what it wrote, and only that")
+    func halfExport() throws {
+        let out = root.appendingPathComponent("out")
+        func n(_ t: String) -> RecoveredNote { RecoveredNote(key: key(t), title: t, path: nil, text: t, reason: .sessionEnded, uploadable: false) }
+        var wrote = 0
+        let second: (Data, URL) throws -> Void = { d, u in wrote += 1; if wrote == 2 { throw Full() }; try d.write(to: u) }
+        #expect(throws: Full.self) { try ReplicaStore.export([n("a"), n("b")], to: out, write: second) }
+        #expect(!FileManager.default.fileExists(atPath: out.path))
+        #expect(try ReplicaStore.export([n("a")], to: out).count == 1)
+        wrote = 0
+        #expect(throws: Full.self) { try ReplicaStore.export([n("a"), n("b")], to: out, write: second) }
+        #expect(try FileManager.default.contentsOfDirectory(atPath: out.path).count == 1, "the one from before stays")
     }
 
     @Test("a note whose edits cannot be written says so")
@@ -233,6 +352,50 @@ extension YrsSerial {
             // access lost (T24): both go
             s.loseAccess()
             #expect(!r.exists(k) && r.unread(account: accountA).isEmpty)
+        }
+
+        @Test("M2: a sent note whose copy does not decode starts over, and what is typed after that is saved")
+        func cleanUndecodable() async throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            try r.save(ReplicaMeta(key: k, title: "T"), state: Data([0xff, 0xff, 0xff]))
+            let b = ReplicaBinding(store: r, key: k), connector = FakeConnector(room: FakeRoom(text: "do servidor"))
+            b.flushDelay = 0
+            let s = NoteSyncSession(vaultID: k.vaultID, noteID: "n1", connector: connector, user: nil, replica: b)
+            #expect(!r.exists(k) && r.strangers(account: accountA).isEmpty, "a cache: it just goes")
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            s.applyLocal(Replica.ins(0, "novo "))
+            #expect(s.hasPendingLocalChanges && s.saveUnsent())
+            #expect(r.load(k).flatMap { LumiCRDT.materializeText($0.updates) } == "novo do servidor")
+            #expect(r.pending().count == 1)
+            s.destroy()
+        }
+
+        @Test("M2: edits of a session whose binding is closed are only in memory, and it says so")
+        func closedBinding() async throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            let b = ReplicaBinding(store: r, key: k)
+            let s = NoteSyncSession(vaultID: k.vaultID, noteID: "n1", connector: FakeConnector(room: FakeRoom(text: "a")), user: nil, replica: b)
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            b.close()
+            s.applyLocal(Replica.ins(0, "b"))
+            #expect(s.hasPendingLocalChanges && !s.saveUnsent())
+            s.destroy()
+        }
+
+        @Test("M3: a note set aside that this version can read becomes a recovered text; its files go only once that is saved")
+        func triedAgain() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            let doc = Replica.server("texto escrito offline")
+            try r.save(ReplicaMeta(key: k, title: "Ata", dirty: true), state: doc.encodeStateAsUpdate())
+            r.setAside(k)
+            try Data().write(to: r.root.appendingPathComponent("recovered"))
+            #expect(r.unread(account: accountA).count == 1, "nowhere to save it: it stays")
+            try FileManager.default.removeItem(at: r.root.appendingPathComponent("recovered"))
+            #expect(r.unread(account: accountA).isEmpty)
+            #expect(r.recovered().map(\.text) == ["texto escrito offline"] && r.recovered()[0].title == "Ata")
+            #expect(r.strangers(account: accountA).isEmpty)
         }
     }
 }

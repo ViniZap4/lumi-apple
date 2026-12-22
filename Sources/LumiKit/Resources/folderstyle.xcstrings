@@ -392,6 +392,23 @@
         }
       }
     },
+    "folderstyle.not_followed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The colour and icon of “%@” did not follow the folder. %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A cor e o ícone de “%@” não acompanharam a pasta. %@"
+          }
+        }
+      }
+    },
     "folderstyle.only_folders" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -22,7 +22,7 @@ struct FolderStylesSettingsView: View {
                 .font(.caption).foregroundStyle(theme.textDim)
                 .fixedSize(horizontal: false, vertical: true)
             if !appState.bookSettingsRead {
-                Text(L("settings.folders.read_failed")).font(.callout).foregroundStyle(theme.warning)
+                Text(L("settings.folders.read_failed")).font(.callout).foregroundStyle(theme.toneText("warning"))
             } else if list.isEmpty {
                 Text(L("folderstyle.section.none")).font(.callout).foregroundStyle(theme.textDim)
             }
@@ -35,7 +35,7 @@ struct FolderStylesSettingsView: View {
                 Text(L("folderstyle.denied")).font(.caption).foregroundStyle(theme.textDim)
             }
             if let message {
-                Text(message).font(.caption).foregroundStyle(theme.error)
+                Text(message).font(.caption).foregroundStyle(theme.toneText("danger"))
             }
         }
         .animation(appState.animation(.standard), value: list.map(\.path))
@@ -73,7 +73,7 @@ struct FolderStyleRow: View {
             if missing {
                 Text(L("folderstyle.section.missing"))
                     .font(.caption2)
-                    .foregroundStyle(theme.warning)
+                    .foregroundStyle(theme.toneText("warning"))
                     .padding(.horizontal, 5)
                     .padding(.vertical, 1)
                     .background(Capsule().stroke(theme.warning.opacity(0.6), lineWidth: 0.5))

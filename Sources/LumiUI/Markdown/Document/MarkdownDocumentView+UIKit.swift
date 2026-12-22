@@ -294,6 +294,11 @@ struct MarkdownDocumentView: UIViewRepresentable {
     let style: MarkdownRenderStyle
     let readingWidth: CGFloat
     var onToggleTask: ((Int) -> Void)?
+    /// The Mac view edits tables and shows remote changes with these; this
+    /// one only reads.
+    var source: String = ""
+    var onTableEdit: ((TableRequest) -> Bool)?
+    var changeFlash: MarkdownChangeFlash?
     @Environment(\.splitScrollSync) private var sync
     @Environment(\.markdownLinkAction) private var linkAction
     @Environment(\.markdownVaultRoot) private var vaultRoot

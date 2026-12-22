@@ -331,7 +331,7 @@ struct ConversationComposer: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .focused($focused)
                     .onKeyPress(phases: .down) { key(mentions, $0) }
-                    .onExitCommand {
+                    .lumiOnExit {
                         if !mentions.isEmpty { conversation.closeMention() } else { conversation.leaveComposer(); focused = false }
                     }
             }
@@ -346,7 +346,7 @@ struct ConversationComposer: View {
                 Text(L("note.compose.keys"))
                 Spacer(minLength: 0)
                 let send = Button(L("projects2.comment.send")) { conversation.send() }
-                    .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(theme.accent)
+                    .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(theme.toneText("accent"))
                 if let hintPrefix { send.lumiHintTarget("\(hintPrefix).sheet.send", action: { conversation.send() }) } else { send }
             }
             .font(.system(size: 11)).foregroundStyle(ramp.ink3)

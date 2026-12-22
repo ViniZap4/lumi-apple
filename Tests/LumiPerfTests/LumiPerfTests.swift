@@ -36,6 +36,24 @@ final class LumiPerfTests: XCTestCase {
         }
     }
 
+    /// What opening a suggestion list scans in the note being edited: at
+    /// 200 KB it shares the keystroke's 16 ms (p99), at 20 KB its 8.3 ms.
+    func testSuggestScan20KB() { suggestScan(20) }
+    func testSuggestScan200KB() { suggestScan(200) }
+
+    private func suggestScan(_ kb: Int) {
+        let text = PerfCorpus.prose(kb * PerfCorpus.kb)
+        measure(metrics: metrics, options: opts) {
+            XCTAssertFalse(SuggestScan.scan(text, words: false).headings.isEmpty)
+        }
+    }
+
+    /// The lines alone, as every file lumi edits in place is read.
+    func testTextLines200KB() {
+        let text = PerfCorpus.prose(200 * PerfCorpus.kb)
+        measure(metrics: metrics, options: opts) { XCTAssertGreaterThan(TextLines.split(text).count, 100) }
+    }
+
     /// Live Preview: scan a 200 KB note and plan one screen of lines
     /// around the cursor (what each keystroke pays today: the scan is
     /// O(note), the plan per visible line).

@@ -21,7 +21,7 @@ struct FederationsSection: View {
             HStack {
                 Text(L("federation.section.title"))
                     .font(.system(size: 11, weight: .semibold, design: .monospaced))
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
                 Spacer()
                 if canInvite {
                     Button { showInvite = true } label: { Label(L("federation.section.invite"), systemImage: "plus.circle") }
@@ -37,7 +37,7 @@ struct FederationsSection: View {
             if loading {
                 ProgressView().controlSize(.small)
             } else if let error {
-                Text(error).font(.callout).foregroundStyle(theme.error)
+                Text(error).font(.callout).foregroundStyle(theme.toneText("danger"))
             } else if links.isEmpty {
                 Text(L("federation.section.none"))
                     .font(.system(.callout, design: .monospaced))
@@ -80,7 +80,7 @@ struct FederationsSection: View {
                     .font(.caption)
                     .padding(.horizontal, 6).padding(.vertical, 1)
                     .background(Capsule().fill((l.status == "active" && !l.paused ? theme.info : theme.warning).opacity(0.16)))
-                    .foregroundStyle(l.status == "active" && !l.paused ? theme.info : theme.warning)
+                    .foregroundStyle(l.status == "active" && !l.paused ? theme.toneText("info") : theme.toneText("warning"))
             }
             Text(l.peerURL).font(.caption.monospaced()).foregroundStyle(theme.textDim).textSelection(.enabled)
             let facts = [FederationCopy.lag(l), FederationCopy.pendingDeletes(l), FederationCopy.integrity(l),
@@ -93,7 +93,7 @@ struct FederationsSection: View {
             if let warn = FederationCopy.erasureWarning(l) {
                 Label(warn, systemImage: "exclamationmark.triangle.fill")
                     .font(.caption)
-                    .foregroundStyle(theme.warning)
+                    .foregroundStyle(theme.toneText("warning"))
             }
         }
         .padding(10)
@@ -177,7 +177,7 @@ struct MirrorInviteSheet: View {
                     .background(RoundedRectangle(cornerRadius: 8).fill(theme.warning.opacity(0.10)))
                 Toggle(L("federation.invite.consent"), isOn: $consent)
             }
-            if let error { Text(error).font(.callout).foregroundStyle(theme.error) }
+            if let error { Text(error).font(.callout).foregroundStyle(theme.toneText("danger")) }
             if let created {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L("federation.invite.created"))

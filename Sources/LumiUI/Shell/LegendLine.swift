@@ -74,7 +74,7 @@ struct LegendChip: View {
         let label = HStack(spacing: 5) {
             Text(item.keys)
                 .font(ShellFont.chromeBold)
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.toneText("accent"))
             Text(item.label)
                 .font(ShellFont.small)
                 .foregroundStyle(hover ? theme.text : theme.textDim)

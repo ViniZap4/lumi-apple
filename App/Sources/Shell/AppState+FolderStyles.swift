@@ -173,11 +173,23 @@ extension AppState {
     }
 
     /// A local folder was renamed (`to`) or deleted (`to == nil`): its
-    /// entries follow (§7.4). Best effort: the move already happened.
+    /// entries follow (§7.4). The move already happened: a style that could
+    /// not follow says so.
     func followFolderMove(from: String, to: String?) {
         guard case let .local(root) = explorer.source else { return }
-        if FolderStyles.followLocal(root: root, from: from, to: to) {
-            if let s = try? BookDateSettings.read(root: root) { applyBookSettings(s, for: openBook?.id) }
+        let bookID = openBook?.id
+        Task { [weak self] in
+            // Another program may hold the file: never wait on the main thread.
+            let done = await Task.detached {
+                Result { try FolderStyles.followLocal(root: root, from: from, to: to) ? try BookDateSettings.read(root: root) : nil }
+            }.value
+            guard let self else { return }
+            switch done {
+            case let .success(s):
+                if let s, self.openBook?.id == bookID { self.applyBookSettings(s, for: bookID) }
+            case let .failure(error):
+                self.showToast(L("folderstyle.not_followed", NoteTree.baseName(from), self.styleError(error)), tone: .warning)
+            }
         }
     }
 

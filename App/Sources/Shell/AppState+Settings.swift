@@ -27,6 +27,7 @@ extension AppState {
             SettingsExtraRow(id: "x.calendar", section: "privacy"),
             SettingsExtraRow(id: "x.ai.inapp", section: "ai"),
             SettingsExtraRow(id: "x.ai.agents", section: "ai"),
+            SettingsExtraRow(id: "x.credits", section: "about", cycle: { [unowned self] in showThemeCredits.toggle() }),
         ]
         // Registry version 5 gives these two rows to the Mac; until then
         // they are extra rows with the same ids and the same card.
@@ -42,23 +43,41 @@ extension AppState {
     /// system shows the other one now, say when it will be seen.
     func pickTheme(_ t: ThemeInfo) {
         _ = preferences.takeThemeSaveFailed()
-        var choice = preferences.themeChoice
+        let before = preferences.themeChoice
+        var choice = before
         choice.pick(t)
         preferences.themeChoice = choice
         settingsRevision += 1
         if preferences.takeThemeSaveFailed() {
             showToast(L("settings.theme.not_saved", t.name()), tone: .warning)
-        } else if theme.id != t.id {
-            showToast(L(t.appearance == .dark ? "settings.theme.saved_dark" : "settings.theme.saved_light", t.name()))
+        } else if choice != before {
+            let text = theme.id == t.id ? L("settings.theme.picked", t.name())
+                : L(t.appearance == .dark ? "settings.theme.saved_dark" : "settings.theme.saved_light", t.name())
+            showToast(text, action: themeUndo(from: choice, to: before))
+        }
+    }
+
+    /// "Desfazer" on a theme's toast: what was chosen before, "never chose"
+    /// included, unless another theme was picked meanwhile.
+    private func themeUndo(from now: ThemeChoice, to before: ThemeChoice) -> ShellToast.Action {
+        ShellToast.Action(title: L("shell.undo")) { [weak self] in
+            guard let self, self.preferences.themeChoice == now else { return }
+            self.preferences.themeChoice = before
+            self.settingsRevision += 1
         }
     }
 
     /// The theme of one appearance, from its settings row: the mode stays.
     func setTheme(_ t: ThemeInfo, for a: ThemeInfo.Appearance) {
         _ = preferences.takeThemeSaveFailed()
+        let before = preferences.themeChoice
         if a == .dark { preferences.themeDark = t.id } else { preferences.themeLight = t.id }
         settingsRevision += 1
-        if preferences.takeThemeSaveFailed() { showToast(L("settings.theme.not_saved", t.name()), tone: .warning) }
+        if preferences.takeThemeSaveFailed() {
+            showToast(L("settings.theme.not_saved", t.name()), tone: .warning)
+        } else if preferences.themeChoice != before {
+            showToast(L("settings.theme.picked", t.name()), action: themeUndo(from: preferences.themeChoice, to: before))
+        }
     }
 
     /// Opens the screen on what `input` names: `:settings [arg]` or

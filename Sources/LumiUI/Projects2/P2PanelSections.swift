@@ -366,7 +366,7 @@ struct P2BodyEditor: View {
                     model.saveBodyEdit()
                     return .handled
                 }
-                .onExitCommand { model.cancelBodyEdit() }
+                .lumiOnExit { model.cancelBodyEdit() }
                 .padding(.vertical, 6).padding(.horizontal, 4)
                 .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(ramp.surfaceSunk.opacity(0.6)))
             HStack(spacing: 10) {
@@ -375,7 +375,7 @@ struct P2BodyEditor: View {
                 Button(L("projects2.panel.edit_cancel")) { model.cancelBodyEdit() }
                     .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(ramp.ink3)
                 Button(L("projects2.panel.edit_save")) { model.saveBodyEdit() }
-                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.accent)
+                    .buttonStyle(.plain).font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.toneText("accent"))
                     .lumiHintTarget("\(P2PanelHints.prefix(model)).save", action: { [model] in model.saveBodyEdit() })
             }
         }

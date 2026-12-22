@@ -32,6 +32,10 @@ public enum BookSettingsFileError: Error, Equatable, LocalizedError {
     case otherBook
     /// The part was changed elsewhere since the form read it.
     case changed
+    /// Another program is changing the file.
+    case busy
+    /// The file, or its folder, does not take writes.
+    case readOnly
 
     public var errorDescription: String? {
         switch self {
@@ -39,6 +43,8 @@ public enum BookSettingsFileError: Error, Equatable, LocalizedError {
         case let .unsupported(key): return L("settings.book.file.unsupported", key)
         case .otherBook: return L("settings.book.file.other_book")
         case .changed: return L("settings.book.file.changed")
+        case .busy: return L("settings.book.file.busy")
+        case .readOnly: return L("settings.book.file.read_only")
         }
     }
 }
@@ -64,17 +70,6 @@ public enum BookSettingsFile {
         guard let t = String(validating: data, as: UTF8.self) else { throw BookSettingsFileError.unreadable }
         return t
     }
-
-    static func write(_ text: String, root: URL) throws {
-        // The book's folder must be there: a disk unmounted meanwhile is
-        // not an empty book to create.
-        guard FileManager.default.fileExists(atPath: root.path) else { throw BookSettingsFileError.unreadable }
-        let u = url(root: root)
-        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-        // An atomic write replaces what the path names: follow a link, so
-        // the link stays and the file it points at gets the text.
-        try Data(text.utf8).write(to: u.resolvingSymlinksInPath(), options: .atomic)
-    }
 }
 
 public extension BookDateSettings {
@@ -91,11 +86,10 @@ public extension BookDateSettings {
     @discardableResult
     static func writeLocal(root: URL, _ part: BookSettingsPart, loaded: BookDateSettings? = nil, origins: [Int?]? = nil,
                            _ edit: (inout BookDateSettings) -> Void) throws -> BookDateSettings {
-        let before = try BookSettingsFile.text(root: root) ?? ""
-        if let loaded, !parseYAML(before).sameValues(part, as: loaded) { throw BookSettingsFileError.changed }
-        let after = try rewriting(before, part, origins: origins, edit)
-        if after != before { try BookSettingsFile.write(after, root: root) }
-        return parseYAML(after)
+        parseYAML(try BookSettingsFile.change(root: root) { before in
+            if let loaded, !parseYAML(before).sameValues(part, as: loaded) { throw BookSettingsFileError.changed }
+            return try rewriting(before, part, origins: origins, edit)
+        }.text)
     }
 
     /// `text` with only the changed values of `part` replaced.

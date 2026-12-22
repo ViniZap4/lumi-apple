@@ -37,6 +37,15 @@ struct ContrastTests {
         #expect(code >= min(7, body * 0.88))
     }
 
+    @Test("unsent texts: the status, the book and the reasons are readable, on the page and on the selected row", arguments: LumiTheme.allCases)
+    func unsentRows(theme: LumiTheme) {
+        let t = theme.tokens, r = t.ramp
+        for (name, ink) in [("quiet", r.ink2), ("warning", t.toneText("warning")), ("danger", t.toneText("danger")), ("accent", t.toneText("accent"))] {
+            #expect(OKLab.contrast(RGB.of(ink), RGB.of(t.background)) >= 4.49, "\(theme.rawValue): \(name) on the page")
+            #expect(OKLab.contrast(RGB.of(t.onSelectedRow(ink)), RGB.of(r.surface2)) >= 4.49, "\(theme.rawValue): \(name) on the selected row")
+        }
+    }
+
     @Test("visual selection is visible and keeps text readable", arguments: LumiTheme.allCases)
     func selection(theme: LumiTheme) {
         let t = theme.tokens

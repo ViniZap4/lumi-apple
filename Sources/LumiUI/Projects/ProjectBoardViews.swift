@@ -19,7 +19,7 @@ struct ProjectBacklogView: View {
                         head
                         if model.planning { planBar.transition(motion.transition(.opacity.combined(with: .offset(y: -6)))) }
                         if let e = model.backlogError {
-                            Text(e).font(.callout).foregroundStyle(theme.warning)
+                            Text(e).font(.callout).foregroundStyle(theme.toneText("warning"))
                         } else {
                             lanes
                         }
@@ -59,7 +59,7 @@ struct ProjectBacklogView: View {
         return HStack(spacing: LumiSpace.sp3) {
             Text(L("projects.field.sprint")).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3)
             if model.plannableSprints.isEmpty {
-                Text(L("projects.sprint.none_open")).font(.system(size: LumiType.xs)).foregroundStyle(theme.warning)
+                Text(L("projects.sprint.none_open")).font(.system(size: LumiType.xs)).foregroundStyle(theme.toneText("warning"))
                 PMButton(title: L("projects.new.sprint")) { model.beginCreate(.sprint) }
             } else {
                 Picker("", selection: Binding(get: { model.planTarget }, set: { v in model.planTarget = v; model.run { await $0.loadPlanTarget() } })) {
@@ -216,11 +216,11 @@ struct ProjectSprintView: View {
                 Text(L("projects.msg.the_backlog")).tag(false)
                 Text(L("projects.close.next_sprint")).tag(true)
             }
-            .pickerStyle(.radioGroup)
+            .lumiRadioPicker()
             .labelsHidden()
             if model.carryNext {
                 if model.carryOptions.isEmpty {
-                    Text(L("projects.sprint.none_open_create")).font(.system(size: LumiType.xs)).foregroundStyle(theme.warning)
+                    Text(L("projects.sprint.none_open_create")).font(.system(size: LumiType.xs)).foregroundStyle(theme.toneText("warning"))
                 } else {
                     Picker("", selection: $model.carryTarget) {
                         ForEach(model.carryOptions) { s in Text(s.name).tag(s.path) }
@@ -311,7 +311,7 @@ struct ProjectSprintView: View {
         let list = model.sprintData?.cards ?? []
         return VStack(alignment: .leading, spacing: 4) {
             Text(L("projects.board.cards_header")).font(.system(size: LumiType.xxs, weight: .semibold)).tracking(0.8).foregroundStyle(ramp.ink3)
-            if let e = model.sprintError { Text(e).font(.callout).foregroundStyle(theme.warning) }
+            if let e = model.sprintError { Text(e).font(.callout).foregroundStyle(theme.toneText("warning")) }
             ForEach(Array(list.enumerated()), id: \.element.key) { i, c in
                 PMRow(selected: model.cursor == i, onTap: { model.cursor = i }, onOpen: { model.onOpen(c.issue?.path ?? model.sprintChosen, $0) }) {
                     HStack(spacing: LumiSpace.sp3) {

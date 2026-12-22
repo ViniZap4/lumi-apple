@@ -32,7 +32,7 @@ struct ManageBooksSheet: View {
                 Button(L("books.common.done")) { dismiss() }.buttonStyle(.borderless)
             }
             if let reason = appState.books.readOnlyReason {
-                Text(reason).font(.caption).foregroundStyle(theme.warning)
+                Text(reason).font(.caption).foregroundStyle(theme.toneText("warning"))
             }
             if order.isEmpty {
                 Text(L("books.overview.empty")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
@@ -74,11 +74,11 @@ struct ManageBooksSheet: View {
     @ViewBuilder
     private var footer: some View {
         if let errorMessage {
-            Text(errorMessage).font(.callout).foregroundStyle(theme.error)
+            Text(errorMessage).font(.callout).foregroundStyle(theme.toneText("danger"))
         }
         if let action = model.confirming, let row = model.current {
             Text(row.confirmText(action))
-                .font(ShellFont.chrome).foregroundStyle(theme.warning)
+                .font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                 .padding(8)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .background(RoundedRectangle(cornerRadius: 6).stroke(theme.warning, lineWidth: 0.5))
@@ -88,7 +88,7 @@ struct ManageBooksSheet: View {
                     HStack(spacing: 8) {
                         Text(String(item.action.key)).font(ShellFont.small).foregroundStyle(theme.textDim).frame(width: 14)
                         Text(item.title).font(ShellFont.chrome)
-                            .foregroundStyle(item.enabled ? (item.action.isDestructive ? theme.error : theme.text) : theme.textDim)
+                            .foregroundStyle(item.enabled ? (item.action.isDestructive ? theme.toneText("danger") : theme.text) : theme.textDim)
                         if let why = item.disabledReason {
                             Text(why).font(ShellFont.small).foregroundStyle(theme.textDim)
                         }
@@ -105,7 +105,7 @@ struct ManageBooksSheet: View {
             Text(L("books.overview.menu_hint")).font(ShellFont.small).foregroundStyle(theme.textDim)
         } else {
             if let notice = model.notice {
-                Text(notice).font(ShellFont.small).foregroundStyle(theme.warning)
+                Text(notice).font(ShellFont.small).foregroundStyle(theme.toneText("warning"))
             }
             Text(L("books.overview.hint")).font(ShellFont.small).foregroundStyle(theme.textDim)
         }

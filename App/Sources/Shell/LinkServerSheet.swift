@@ -201,7 +201,7 @@ struct LinkServerSheet: View {
                 Text(L("books.link.subtitle")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
                 if let job = model.existing {
                     HStack {
-                        Text(L("books.link.resume_banner", job.remaining)).font(ShellFont.chrome).foregroundStyle(theme.warning)
+                        Text(L("books.link.resume_banner", job.remaining)).font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                         Spacer()
                         Button(L("books.link.restart")) { model.restart() }
                         Button(L("books.link.resume")) { model.resume(appState) }.keyboardShortcut("r", modifiers: [])
@@ -234,7 +234,7 @@ struct LinkServerSheet: View {
                     Toggle(L("books.link.option.job_in_book"), isOn: $model.jobInBook).font(ShellFont.chrome)
                 }
                 if let e = model.error {
-                    Text(e).font(ShellFont.chrome).foregroundStyle(theme.error)
+                    Text(e).font(ShellFont.chrome).foregroundStyle(theme.toneText("danger"))
                 }
                 HStack {
                     Text(L("books.link.hint.choose")).font(ShellFont.small).foregroundStyle(theme.textDim)
@@ -319,7 +319,7 @@ struct LinkServerSheet: View {
     private func interruptedStep(_ flow: LinkFlow, needsSignIn: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text(needsSignIn ? L("books.link.needs_login") : L("books.link.interrupted"))
-                .font(ShellFont.chrome).foregroundStyle(theme.warning)
+                .font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
             Spacer()
             HStack {
                 Spacer()
@@ -352,7 +352,7 @@ private struct DisclosureStep: View {
                     Text(L("books.link.disc.dest", ServerURL.displayHost(flow.account.serverURL), flow.account.username))
                         .font(ShellFont.chrome).foregroundStyle(theme.text)
                     Text(flow.account.serverURL).font(ShellFont.small).foregroundStyle(theme.textDim)
-                    Text(L("books.link.disc.access")).font(ShellFont.chrome).foregroundStyle(theme.warning)
+                    Text(L("books.link.disc.access")).font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                     if !flow.targetMembers.isEmpty {
                         Text(L("books.link.disc.members", flow.targetMembers.joined(separator: ", ")))
                             .font(ShellFont.chrome).foregroundStyle(theme.textDim)
@@ -376,7 +376,7 @@ private struct DisclosureStep: View {
                     Text(L("books.link.disc.sends")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
                     Text(L("books.link.disc.not_sent")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
                     if !t.sensitive.isEmpty {
-                        Text(L("books.link.disc.sensitive")).font(ShellFont.chromeBold).foregroundStyle(theme.warning)
+                        Text(L("books.link.disc.sensitive")).font(ShellFont.chromeBold).foregroundStyle(theme.toneText("warning"))
                         ForEach(t.sensitive, id: \.path) { e in
                             Toggle(e.path, isOn: Binding(get: { flow.excluded.contains(e.path) },
                                                          set: { on in if on { flow.excluded.insert(e.path) } else { flow.excluded.remove(e.path) } }))
@@ -416,7 +416,7 @@ private struct ConflictStep: View {
                 Text(L("books.link.conflict.title", min(plan.items.count, plan.items.firstIndex(of: e).map { $0 + 1 } ?? 1), plan.items.count))
                     .font(ShellFont.chromeBold).foregroundStyle(theme.text)
                 Text(e.conflict?.kind == "path" ? L("books.link.conflict.path") : L("books.link.conflict.id"))
-                    .font(ShellFont.chrome).foregroundStyle(theme.warning)
+                    .font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                 VStack(alignment: .leading, spacing: 4) {
                     Text(L("books.link.conflict.local", e.path)).font(ShellFont.row).foregroundStyle(theme.text)
                     Text(L("books.link.conflict.server", e.conflict?.otherPath.isEmpty == false ? (e.conflict?.otherPath ?? "") : (e.conflict?.otherNoteID ?? "")))
@@ -488,7 +488,7 @@ private struct ReportStep: View {
                 VStack(alignment: .leading, spacing: 8) {
                     if let r {
                         Text(r.incomplete ? L("books.link.report.incomplete") : L("books.link.report.done"))
-                            .font(ShellFont.chromeBold).foregroundStyle(r.incomplete ? theme.warning : theme.info)
+                            .font(ShellFont.chromeBold).foregroundStyle(r.incomplete ? theme.toneText("warning") : theme.toneText("info"))
                         Text(L("books.link.report.target", flow.name, ServerURL.displayHost(flow.account.serverURL)))
                             .font(ShellFont.chrome).foregroundStyle(theme.text)
                         Text(L("books.link.report.files", r.notes, r.canvases, r.files)).font(ShellFont.chrome).foregroundStyle(theme.textDim)
@@ -511,10 +511,10 @@ private struct ReportStep: View {
                         case .keptServer:
                             Text(L("books.link.report.settings_kept")).font(ShellFont.small).foregroundStyle(theme.textDim)
                         case let .failed(why):
-                            Text(L("books.link.report.settings_failed", why)).font(ShellFont.chrome).foregroundStyle(theme.warning)
+                            Text(L("books.link.report.settings_failed", why)).font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                         }
                         if flow.bindNote == .vaultAlreadyListed {
-                            Text(L("books.link.report.vault_listed")).font(ShellFont.chrome).foregroundStyle(theme.warning)
+                            Text(L("books.link.report.vault_listed")).font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
                         }
                         if r.incomplete {
                             Text(L("books.link.report.resume_hint")).font(ShellFont.chrome).foregroundStyle(theme.textDim)
@@ -549,7 +549,7 @@ private struct ReportStep: View {
     private func problem(_ p: LinkProblem) -> some View {
         VStack(alignment: .leading, spacing: 1) {
             HStack {
-                Text(L("books.link.state." + p.state.rawValue)).font(ShellFont.small).foregroundStyle(theme.warning)
+                Text(L("books.link.state." + p.state.rawValue)).font(ShellFont.small).foregroundStyle(theme.toneText("warning"))
                 Text(p.path).font(ShellFont.small).foregroundStyle(theme.text).lineLimit(1)
             }
             let why = reason(p.reason.isEmpty ? p.resolution : p.reason)

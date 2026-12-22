@@ -254,7 +254,7 @@ struct KanbanCardDetail: View {
                     HStack(spacing: 4) {
                         P2Kbd(k)
                         Text(label).font(.system(size: LumiType.xs, weight: on ? .semibold : .regular))
-                            .foregroundStyle(on ? theme.accent : theme.ramp.ink1)
+                            .foregroundStyle(on ? theme.toneText("accent") : theme.ramp.ink1)
                     }
                     .padding(.horizontal, 5).frame(height: 22)
                     .background(RoundedRectangle(cornerRadius: 6).fill(on ? theme.accent.opacity(0.10) : .clear))
@@ -365,7 +365,7 @@ struct KanbanCardDetail: View {
                 if on { P2Kbd("↵") }
                 if let path = linkedPath {
                     Button(L("board.cardpanel.open_linked")) { model.onOpenNote?(path, false) }
-                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.accent)
+                        .buttonStyle(.plain).font(.system(size: 11.5)).foregroundStyle(theme.toneText("accent"))
                         .help(L("board.cardpanel.open_linked") + " (⏎)")
                 }
             }
@@ -500,7 +500,7 @@ struct KanbanCardDetail: View {
             Image(systemName: "plus").font(.system(size: 8.5, weight: .bold))
             Text(s).font(.system(size: 10.5))
         }
-        .foregroundStyle(theme.accent)
+        .foregroundStyle(theme.toneText("accent"))
         .padding(.horizontal, 6).frame(height: 18)
         .background(RoundedRectangle(cornerRadius: 4, style: .continuous).fill(theme.accent.opacity(0.10)))
     }
@@ -686,7 +686,7 @@ struct KanbanCardDetail: View {
                 .focused($field, equals: .create)
                 .onSubmit(createNote)
             Button(L("board.cardpanel.create"), action: createNote).buttonStyle(.plain)
-                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.accent)
+                .font(.system(size: 11.5, weight: .semibold)).foregroundStyle(theme.toneText("accent"))
         }
         .padding(.leading, 7)
     }
@@ -747,7 +747,7 @@ struct KanbanCardDetail: View {
                 Button { model.detailAsk = nil; model.requestPromote(cur) } label: {
                     HStack(spacing: 4) { Text(L("board.cardpanel.promote_confirm")); P2Kbd("y") }
                 }
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.toneText("accent"))
             }
             .buttonStyle(.plain).font(.system(size: 12, weight: .medium))
         }

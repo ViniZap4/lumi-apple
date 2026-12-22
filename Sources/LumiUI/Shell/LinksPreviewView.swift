@@ -65,7 +65,7 @@ public struct LinksPreviewView: View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L("links.prompt.skipped", skipped.count))
                 .font(ShellFont.small)
-                .foregroundStyle(theme.warning)
+                .foregroundStyle(theme.toneText("warning"))
             ScrollView {
                 VStack(alignment: .leading, spacing: 3) {
                     ForEach(Array(skipped.prefix(200).enumerated()), id: \.offset) { _, s in

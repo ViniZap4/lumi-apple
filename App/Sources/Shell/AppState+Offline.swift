@@ -125,6 +125,8 @@ extension AppState {
                       offerExport: Bool = true, atStart: Bool = false) {
         let store = replicas ?? .shared
         let held = Departure.rescue(heldViews(account, vaultID: vaultID), reason: reason, offer: offerExport, save: store.saveRecovered)
+        // What is only in memory cannot stay: these sessions end now.
+        let lost = offerExport ? AppWindows.shared.all.reduce(0) { $0 + $1.saveLive(account, vaultID: vaultID) } : 0
         letGo(account: account, vaultID: vaultID)
         var dropped = held.dropped + (offerExport ? 0 : store.pending(account: account, vaultID: vaultID).count)
         let left = unsent.leave(account: account, vault: vaultID, reason: reason, offerExport: offerExport, drafts: .shared, into: store)
@@ -140,6 +142,7 @@ extension AppState {
         let window = AppWindows.shared.front ?? self
         if dropped > 0 { window.showToast(why + " " + L("sync.purge.dropped", dropped), tone: .warning) }
         if kept > 0 { window.showToast(L("sync.purge.kept", kept), tone: .error) }
+        if lost > 0 { window.showToast(L("sync.purge.lost", lost), tone: .error) }
         // said once, not at every reconnect
         if !Set(unread.map(\.id)).subtracting(AppWindows.shared.toldUnread).isEmpty {
             AppWindows.shared.toldUnread.formUnion(unread.map(\.id))
@@ -160,22 +163,25 @@ extension AppState {
 
     private func departure(_ key: AccountKey) -> Departure {
         Departure(account: key, views: heldViews(key, vaultID: nil), unsent: unsent, drafts: .shared, replicas: replicas ?? .shared,
-                  saveLive: { AppWindows.shared.all.reduce(0) { $0 + $1.saveLive(key) } },
+                  saveLive: { AppWindows.shared.all.reduce(0) { $0 + $1.saveLive(key, vaultID: nil) } },
                   letGo: { [self] in letGo(account: key, vaultID: nil) })
     }
 
     /// Live notes and drafts of this window, written to this device: how
     /// many could not be.
-    private func saveLive(_ key: AccountKey) -> Int {
-        allConversations.count { $0.key?.account == key && !$0.saved() }
-            + ([remoteVaultsStore] + Array(foreignStores.values)).reduce(0) { $0 + $1.saveUnsentSessions(account: key) }
+    private func saveLive(_ key: AccountKey, vaultID: UUID?) -> Int {
+        let vault = vaultID?.uuidString.lowercased()
+        return allConversations.count { $0.key?.account == key && (vault == nil || $0.key?.book == vault) && !$0.saved() }
+            + ([remoteVaultsStore] + Array(foreignStores.values)).reduce(0) { $0 + $1.saveUnsentSessions(account: key, vaultID: vaultID) }
     }
 
     /// The session is over: unsent texts stay for the same account, as its
     /// unsent notes do; read markers and everything the server has go.
     private func keepUnsent(_ key: AccountKey) {
-        if case let .stuck(n) = departure(key).keep(ended: true) {
-            (AppWindows.shared.front ?? self).showToast(L("sync.purge.stuck", n), tone: .error)
+        if case let .ended(open, lost) = departure(key).keep(ended: true) {
+            let window = AppWindows.shared.front ?? self
+            if open > 0 { window.showToast(L("sync.purge.stuck", open), tone: .error) }
+            if lost > 0 { window.showToast(L("sync.purge.lost", lost), tone: .error) }
         }
         AttachmentCenter.shared.purge()
     }
@@ -199,7 +205,7 @@ extension AppState {
         case .gone:
             AttachmentCenter.shared.purge()
             return true
-        case let .stuck(n): showToast(L("sync.purge.stuck", n) + stays, tone: .error)
+        case let .stuck(n), let .ended(n, _): showToast(L("sync.purge.stuck", n) + stays, tone: .error)
         case let .notExported(why): showToast(L("sync.recovery.export_failed", why) + stays, tone: .error)
         case let .unread(notes):
             let prompt = UnreadPrompt(kind: kind, key: key, notes: notes, showsTitles: accounts.state(key).isSignedIn)

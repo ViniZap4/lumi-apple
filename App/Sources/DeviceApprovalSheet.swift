@@ -32,7 +32,7 @@ struct DeviceApprovalSheet: View {
             case .denied: done(L("account.device.denied"), tone: theme.textDim)
             }
             if let e = model.error {
-                Text(e.message).font(.callout).foregroundStyle(theme.error)
+                Text(e.message).font(.callout).foregroundStyle(theme.toneText("danger"))
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isStaticText)
             }
@@ -107,7 +107,7 @@ struct DeviceApprovalSheet: View {
                 .font(.system(.body, design: .monospaced))
         }
         .font(.callout).foregroundStyle(theme.textDim)
-        Text(L("account.device.warning")).font(.callout.weight(.medium)).foregroundStyle(theme.warning)
+        Text(L("account.device.warning")).font(.callout.weight(.medium)).foregroundStyle(theme.toneText("warning"))
             .fixedSize(horizontal: false, vertical: true)
         switch model.phase {
         case .approving: Text(L("account.device.approving")).font(.caption).foregroundStyle(theme.textDim)

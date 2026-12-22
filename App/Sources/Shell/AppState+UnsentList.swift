@@ -42,8 +42,10 @@ extension AppState {
         guard let m = unsentList else { return }
         for w in AppWindows.shared.all { for c in w.allConversations { c.flush() } }
         let store = remoteVaultsStore.replicaStore ?? .shared
+        // before the copies: one that reads again becomes a copy
+        let unread = knownAccounts().flatMap { store.unread(account: $0) }
         m.show(UnsentList(ops: unsent.items, copies: store.recovered(), notes: store.pending(), drafts: drafts(), draftsOnDisk: NoteStateStore.shared.draftCount(),
-                          unread: knownAccounts().flatMap { store.unread(account: $0) },
+                          unread: unread,
                           signedIn: Set(accounts.accounts.map(\.key).filter { accounts.state($0).isSignedIn }), books: books.books))
     }
 

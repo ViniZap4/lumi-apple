@@ -136,15 +136,25 @@ struct SettingsStoreTests {
         #expect(after.value("appearance.reading-scale") == .number(1.2))
     }
 
-    @Test("settings.yaml created while the store was opening is merged into, not replaced")
-    func migrationFindsANewFile() throws {
+    @Test("settings.yaml created between the migration's first look and its lock is merged into, not replaced")
+    func migrationFindsANewFile() async throws {
         let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
         let apple = dir.appendingPathComponent("apple.yaml"), url = dir.appendingPathComponent("settings.yaml")
         try "vim_enabled: true\n".write(to: apple, atomically: true, encoding: .utf8)
+        let other = dir.appendingPathComponent("other.yaml")
+        SettingsStore(fileURL: other).set("editor.vim", .bool(false))
+        SettingsStore(fileURL: other).set("appearance.theme-dark", .string("nord"))
+        // The terminal holds the lock: the store has seen no settings.yaml
+        // and waits here to write its own.
+        let lock = open(url.path + ".lock", O_CREAT | O_RDWR, 0o600)
+        try #require(flock(lock, LOCK_EX | LOCK_NB) == 0)
         let store = PreferencesStore(fileURL: apple)
-        SettingsStore(fileURL: url).set("editor.vim", .bool(false))
-        SettingsStore(fileURL: url).set("appearance.theme-dark", .string("nord"))
-        _ = store.bool("vim_enabled")
+        let read = Task.detached { store.bool("vim_enabled") }
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!FileManager.default.fileExists(atPath: url.path))
+        try FileManager.default.copyItem(at: other, to: url)
+        close(lock)
+        _ = await read.value
         #expect(SettingsStore(fileURL: url).value("appearance.theme-dark") == .string("nord"))
         #expect(SettingsStore(fileURL: url).value("editor.vim") == .bool(false))
     }

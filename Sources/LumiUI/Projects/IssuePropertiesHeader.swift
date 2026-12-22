@@ -186,7 +186,7 @@ public struct IssuePropertiesHeader: View {
                     .frame(minWidth: 90, maxWidth: inline ? 180 : .infinity)
                     .focused($focus, equals: f.key)
                     .onSubmit { commit(f) }
-                    .onExitCommand { editing = nil }
+                    .lumiOnExit { editing = nil }
             } else if f.value.isEmpty {
                 HStack(spacing: 4) {
                     Image(systemName: f.icon).font(.system(size: 9.5))
@@ -236,7 +236,7 @@ public struct IssuePropertiesHeader: View {
             let name = String(f.value.drop(while: { $0 == "@" }))
             HStack(spacing: 5) {
                 Text(String(name.prefix(1)).uppercased())
-                    .font(.system(size: 9, weight: .bold)).foregroundStyle(theme.accent)
+                    .font(.system(size: 9, weight: .bold)).foregroundStyle(theme.toneText("accent"))
                     .frame(width: 16, height: 16)
                     .background(Circle().fill(theme.accent.opacity(0.16)))
                 Text(name).font(font).foregroundStyle(ramp.ink1)
@@ -289,7 +289,7 @@ public struct IssuePropertiesHeader: View {
                         .font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(theme.accent.opacity(0.14)))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.toneText("accent"))
                 }
                 Text(L("projects.issue.label")).font(.system(size: LumiType.xxs, weight: .medium)).foregroundStyle(ramp.ink3)
                 Spacer()
@@ -322,7 +322,7 @@ public struct IssuePropertiesHeader: View {
                     .font(.system(size: LumiType.xs))
                     .focused($focus, equals: f.key)
                     .onSubmit { commit(f) }
-                    .onExitCommand { editing = nil }
+                    .lumiOnExit { editing = nil }
             } else {
                 Text(f.value.isEmpty ? "—" : f.value)
                     .font(.system(size: LumiType.xs, weight: f.key == "status" ? .semibold : .regular).monospacedDigit())

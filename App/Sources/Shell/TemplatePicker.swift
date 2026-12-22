@@ -84,7 +84,7 @@ struct TemplatePicker: View {
                 Hairline()
                 Text(error)
                     .font(ShellFont.small)
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                     .padding(.horizontal, 16).padding(.vertical, 8)
                     .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(appState.transition(.opacity))
@@ -140,7 +140,7 @@ struct TemplatePicker: View {
                         .lineLimit(1).truncationMode(.middle)
                     if let r = p.rule {
                         Text("· " + L("templates.rule_suffix", r.folder.isEmpty ? L("templates.root") : r.folder.str))
-                            .font(ShellFont.small).foregroundStyle(theme.accent)
+                            .font(ShellFont.small).foregroundStyle(theme.toneText("accent"))
                     }
                 }
                 .font(ShellFont.small)

@@ -201,7 +201,7 @@ extension AppState {
                 return Int(k.s.str.split(separator: "-").last ?? "")
             }.max()
             if let seq {
-                do { try P2Local.bumpSeq(root: root, to: seq) } catch { showToast(L("projects.error.seq_not_saved"), tone: .warning) }
+                do { try await Task.detached { try P2Local.bumpSeq(root: root, to: seq) }.value } catch { showToast(L("projects.error.seq_not_saved"), tone: .warning) }
             }
         }
         return (results, recordLocalChangeset(plan, book: target))

@@ -62,7 +62,7 @@ public struct P2ProjectView: View {
         let ramp = theme.ramp
         return HStack(spacing: LumiSpace.sp3) {
             Image(systemName: model.isOverview ? "square.grid.2x2" : "square.stack.3d.up")
-                .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.accent)
+                .font(.system(size: 12, weight: .medium)).foregroundStyle(theme.toneText("accent"))
             Text(model.title).font(.system(size: LumiType.md, weight: .semibold)).foregroundStyle(ramp.ink1).lineLimit(1)
                 .layoutPriority(-1)
             // narrow (< 640 pt): one menu chip "▾ Quadro" opens the view
@@ -81,7 +81,7 @@ public struct P2ProjectView: View {
             inlineFilter
             Text(L("projects2.open_count", model.openCount)).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).lineLimit(1)
             Button { model.beginCapture(child: false) } label: {
-                Text(L("projects2.bar.new")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.accent)
+                Text(L("projects2.bar.new")).font(.system(size: LumiType.xs, weight: .medium)).foregroundStyle(theme.toneText("accent"))
             }
             .buttonStyle(.plain)
             .focusable(false)
@@ -180,7 +180,7 @@ public struct P2ProjectView: View {
                         .font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3).lineLimit(1)
                 }
                 if model.selecting {
-                    Text(L("projects2.selected", model.selected.count)).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.accent)
+                    Text(L("projects2.selected", model.selected.count)).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.toneText("accent"))
                 }
             }
             .padding(.horizontal, 8).frame(height: 24)
@@ -308,7 +308,7 @@ public struct P2ProjectView: View {
                     if let n = model.notice {
                         Text(n).font(.system(size: LumiType.xxs, weight: .semibold)).foregroundStyle(theme.toneText("warning"))
                     } else if !model.pendingChord.isEmpty {
-                        Text(model.pendingChord).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.accent)
+                        Text(model.pendingChord).font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced)).foregroundStyle(theme.toneText("accent"))
                     }
                     Spacer(minLength: 0)
                 }
@@ -399,7 +399,7 @@ struct P2GroupPickerCard: View {
                 Text(L("projects2.groupby.title")).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 Spacer()
                 if picker.typing || !picker.query.isEmpty {
-                    Text("/" + picker.query).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.accent)
+                    Text("/" + picker.query).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.toneText("accent"))
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 4)
@@ -440,7 +440,7 @@ struct P2ViewPickerCard: View {
                 Text(L("projects2.views.title")).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 Spacer()
                 if picker.typing || !picker.query.isEmpty {
-                    Text("/" + picker.query).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.accent)
+                    Text("/" + picker.query).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.toneText("accent"))
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 4)
@@ -501,7 +501,7 @@ struct P2Field: View {
             .foregroundStyle(theme.ramp.ink1)
             .focused($focused)
             .onSubmit(onSubmit)
-            .onExitCommand(perform: onCancel)
+            .lumiOnExit(perform: onCancel)
             .onAppear { focused = true }
     }
 }
@@ -879,7 +879,7 @@ struct P2PickerCard: View {
                 Text(picker.title).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(ramp.ink3)
                 Spacer()
                 if picker.filtering || !picker.filter.isEmpty {
-                    Text("/" + picker.filter).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.accent)
+                    Text("/" + picker.filter).font(.system(size: LumiType.xxs, design: .monospaced)).foregroundStyle(theme.toneText("accent"))
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 4)

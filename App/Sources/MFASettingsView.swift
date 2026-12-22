@@ -50,7 +50,7 @@ struct MFASettingsView: View {
             }
             if prompt.isAsking { SecondFactorPromptView(prompt: prompt) }
             if let message {
-                Text(message).font(.caption).foregroundStyle(theme.error)
+                Text(message).font(.caption).foregroundStyle(theme.toneText("danger"))
             }
         }
         .animation(reduceMotion ? nil : .easeOut(duration: 0.16), value: enrolment?.id)
@@ -73,10 +73,10 @@ struct MFASettingsView: View {
         Text(statusLine(s)).font(.callout).foregroundStyle(s.hasFactor ? theme.text : theme.textDim)
         if s.required {
             Text(L(s.hasFactor ? "account.mfa.policy_met" : "account.mfa.policy_required"))
-                .font(.caption).foregroundStyle(s.hasFactor ? theme.textDim : theme.warning)
+                .font(.caption).foregroundStyle(s.hasFactor ? theme.textDim : theme.toneText("warning"))
         }
         if s.isEnrolmentOnly {
-            Text(L("account.mfa.restricted")).font(.caption).foregroundStyle(theme.warning)
+            Text(L("account.mfa.restricted")).font(.caption).foregroundStyle(theme.toneText("warning"))
         }
         if let codes {
             recoveryCodes(codes)
@@ -114,7 +114,7 @@ struct MFASettingsView: View {
             Text(f.createdAt.prefix(10)).font(.caption).foregroundStyle(theme.textDim)
             Spacer()
             if pendingRemove == f.id {
-                Text(L("account.mfa.remove_confirm")).font(.caption).foregroundStyle(theme.warning)
+                Text(L("account.mfa.remove_confirm")).font(.caption).foregroundStyle(theme.toneText("warning"))
                 Button(L("account.mfa.remove")) { Task { await remove(f.id) } }.disabled(busy)
                 Button(L("books.common.cancel")) { pendingRemove = nil }
             } else {
@@ -162,7 +162,7 @@ struct MFASettingsView: View {
     @ViewBuilder
     private func recoveryCodes(_ list: [String]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(L("account.mfa.codes_once")).font(.callout).foregroundStyle(theme.warning)
+            Text(L("account.mfa.codes_once")).font(.callout).foregroundStyle(theme.toneText("warning"))
             Text(list.joined(separator: "\n"))
                 .font(.system(.body, design: .monospaced))
                 .textSelection(.enabled)
@@ -303,7 +303,7 @@ struct SecondFactorPromptView: View {
             Text(L(prompt.kind == .stepUp ? "account.mfa.stepup_help" : "account.mfa.sso_help"))
                 .font(.caption).foregroundStyle(theme.textDim)
             if let e = prompt.error {
-                Text(e).font(.caption).foregroundStyle(theme.error)
+                Text(e).font(.caption).foregroundStyle(theme.toneText("danger"))
             }
             if prompt.kind == .stepUp {
                 SecureField(L("account.mfa.password"), text: $prompt.password)

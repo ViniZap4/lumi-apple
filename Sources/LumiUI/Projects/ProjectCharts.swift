@@ -106,7 +106,7 @@ public struct BurndownChart: View {
                             .foregroundStyle(theme.warning.opacity(0.75))
                             .lineStyle(StrokeStyle(lineWidth: 1))
                             .annotation(position: .top, alignment: .leading, spacing: 2) {
-                                Text(L("projects.key.today")).font(.system(size: 9)).foregroundStyle(theme.warning)
+                                Text(L("projects.key.today")).font(.system(size: 9)).foregroundStyle(theme.toneText("warning"))
                             }
                     }
                 }

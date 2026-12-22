@@ -279,7 +279,7 @@ struct TransclusionView: View {
                     HStack(spacing: 5) {
                         Image(systemName: "doc.text").font(.system(size: 10.5 * scale)).foregroundStyle(theme.textDim)
                         Text(label).lineLimit(1).truncationMode(.middle)
-                            .foregroundStyle(hovering ? theme.accent : theme.text.opacity(0.88))
+                            .foregroundStyle(hovering ? theme.toneText("accent") : theme.text.opacity(0.88))
                         Image(systemName: "arrow.up.right").font(.system(size: 8.5 * scale, weight: .semibold))
                             .foregroundStyle(theme.textDim)
                     }
@@ -352,7 +352,7 @@ struct TransclusionView: View {
                             // Compact (Kanban card, canvas node): say it opens.
                             Spacer(minLength: 6)
                             Text(L("markdown.transclusion.open"))
-                                .foregroundStyle(theme.accent)
+                                .foregroundStyle(theme.toneText("accent"))
                         } else {
                             Image(systemName: "arrow.up.right")
                                 .font(.system(size: 9 * scale, weight: .semibold))

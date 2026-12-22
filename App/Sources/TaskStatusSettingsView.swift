@@ -86,10 +86,10 @@ struct TaskStatusSettingsView: View {
                     }
                     Spacer()
                     if gate.phase == .failed {
-                        if let message { Text(message).font(.caption).foregroundStyle(theme.warning) }
+                        if let message { Text(message).font(.caption).foregroundStyle(theme.toneText("warning")) }
                         Button(L("settings.book.file.retry")) { Task { await load() } }
                     } else if !error.isEmpty && custom && loaded {
-                        Text(error).font(.caption).foregroundStyle(theme.error)
+                        Text(error).font(.caption).foregroundStyle(theme.toneText("danger"))
                     } else if let message {
                         Text(message).font(.caption).foregroundStyle(theme.textDim)
                     }

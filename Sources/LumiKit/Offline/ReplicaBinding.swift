@@ -80,7 +80,8 @@ public final class ReplicaBinding {
     /// False: it could not be written, so the edits are only in memory.
     @discardableResult
     public func checkpoint() -> Bool {
-        guard !closed, let state = stateProvider?() else { return true }
+        guard !closed else { return false }
+        guard let state = stateProvider?() else { return true }
         flushTask?.cancel()
         flushTask = nil
         buffer.removeAll()
@@ -129,10 +130,15 @@ public final class ReplicaBinding {
         closed = true
     }
 
-    /// What was on disk does not decode: its files stay apart, and this
-    /// binding starts over from the server's copy.
-    func setAside() {
-        store.setAside(key)
+    /// What was on disk does not decode: this binding starts over from the
+    /// server's copy. `keeping`: an unsent edit may be in the old files, so
+    /// they stay apart; if they cannot be moved, nothing is written here.
+    func startOver(keeping: Bool) {
+        if keeping, !store.setAside(key) {
+            closed = true
+            return
+        }
+        if !keeping { store.delete(key) }
         meta = ReplicaMeta(key: key, title: meta.title, path: meta.path)
         persisted = false
     }

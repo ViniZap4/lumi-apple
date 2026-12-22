@@ -98,7 +98,7 @@ struct FolderRulesSettingsView: View {
                     Text(L("settings.folders.manage_only")).font(.caption).foregroundStyle(theme.textDim)
                 }
                 if let message {
-                    Text(message).font(.caption).foregroundStyle(badRule != nil ? theme.error : theme.textDim)
+                    Text(message).font(.caption).foregroundStyle(badRule != nil ? theme.toneText("danger") : theme.textDim)
                         .transition(appState.transition(.opacity))
                 }
                 if gate.phase == .failed {
@@ -170,7 +170,7 @@ struct FolderRulesSettingsView: View {
                     for i in rules.indices { rules[i].promoteTarget = on && rules[i].id == d.id }
                 } label: {
                     Label(L("settings.folders.promote_target"), systemImage: d.promoteTarget ? "largecircle.fill.circle" : "circle")
-                        .foregroundStyle(d.promoteTarget ? theme.accent : theme.textDim)
+                        .foregroundStyle(d.promoteTarget ? theme.toneText("accent") : theme.textDim)
                 }
                 .buttonStyle(.plain)
                 .help(L("settings.folders.promote_help"))

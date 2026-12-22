@@ -99,7 +99,7 @@ struct TransferOwnershipSheet: View {
             if let errorMessage {
                 Text(errorMessage)
                     .font(.callout)
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                     .padding(.vertical, 4)
             }
 

@@ -119,7 +119,7 @@ struct PMMeter: View {
             .frame(height: 6)
             Text(label(st.state, total))
                 .font(.system(size: LumiType.xxs))
-                .foregroundStyle(st.state == .over ? theme.error : st.state == .near ? theme.warning : ramp.ink3)
+                .foregroundStyle(st.state == .over ? theme.toneText("danger") : st.state == .near ? theme.toneText("warning") : ramp.ink3)
         }
     }
 
@@ -189,7 +189,7 @@ struct PMRow<Content: View>: View {
             .contentShape(Rectangle())
             .onHover { hover = $0 }
             .onTapGesture(count: 2) { onOpen(false) }
-            .simultaneousGesture(TapGesture().modifiers(.command).onEnded { onOpen(true) })
+            .lumiOnCommandClick { onOpen(true) }
             .onTapGesture { onTap() }
     }
 }
@@ -370,7 +370,7 @@ public struct IssuePanelView: View {
                         .font(.system(size: LumiType.xxs, weight: .semibold, design: .monospaced))
                         .padding(.horizontal, 6).padding(.vertical, 2)
                         .background(Capsule().fill(theme.accent.opacity(0.14)))
-                        .foregroundStyle(theme.accent)
+                        .foregroundStyle(theme.toneText("accent"))
                 }
                 Text(lane.uppercased()).font(.system(size: LumiType.xxs, weight: .medium)).tracking(0.6).foregroundStyle(ramp.ink3)
                 Spacer(minLength: 4)
@@ -378,7 +378,7 @@ public struct IssuePanelView: View {
                     .buttonStyle(.plain).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink2)
                     .help(L("projects.action.open_beside_o"))
                 Button(L("projects.action.open_note"), action: onOpen)
-                    .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(theme.accent)
+                    .buttonStyle(.plain).font(.system(size: LumiType.xs, weight: .semibold)).foregroundStyle(theme.toneText("accent"))
                     .padding(.horizontal, 8).padding(.vertical, 3)
                     .background(Capsule().fill(theme.accent.opacity(0.12)))
                     .help(L("projects.action.open_note_help"))

@@ -135,7 +135,7 @@ struct ProjectCreateDialog: View {
             }
             .frame(maxHeight: 460)
             if let e = model.formServerError {
-                Text(e).font(.system(size: LumiType.xs)).foregroundStyle(theme.error).padding(.horizontal, LumiSpace.sp3)
+                Text(e).font(.system(size: LumiType.xs)).foregroundStyle(theme.toneText("danger")).padding(.horizontal, LumiSpace.sp3)
             }
             Rectangle().fill(ramp.hairlineSoft).frame(height: 1)
             HStack {
@@ -246,7 +246,7 @@ struct ProjectCreateDialog: View {
                 .focused($focus, equals: name)
                 .onSubmit { submit() }
             if let e = model.formErrors[name] {
-                Text(e).font(.system(size: LumiType.xxs)).foregroundStyle(theme.error)
+                Text(e).font(.system(size: LumiType.xxs)).foregroundStyle(theme.toneText("danger"))
             } else if let hint {
                 Text(hint).font(.system(size: LumiType.xxs)).foregroundStyle(ramp.ink3)
             }

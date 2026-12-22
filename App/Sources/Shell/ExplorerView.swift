@@ -349,7 +349,7 @@ struct ExplorerPromptBar: View {
             HStack(spacing: 8) {
                 Text(L("explorer.delete.title"))
                     .font(ShellFont.chromeBold)
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                 Text(entry.kind == .folder ? L("explorer.delete.folder", entry.name) : L("explorer.delete.note", entry.name))
                     .font(ShellFont.chrome)
                     .foregroundStyle(theme.text)
@@ -371,7 +371,7 @@ struct ExplorerPromptBar: View {
             HStack(spacing: 8) {
                 Text(prompt.label)
                     .font(ShellFont.chromeBold)
-                    .foregroundStyle(theme.accent)
+                    .foregroundStyle(theme.toneText("accent"))
                 Text("›")
                     .font(ShellFont.prompt)
                     .foregroundStyle(theme.textDim)

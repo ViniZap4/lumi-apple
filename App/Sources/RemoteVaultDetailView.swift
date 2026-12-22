@@ -488,7 +488,7 @@ struct RemoteVaultDetailView: View {
             if let manageError {
                 Text(manageError)
                     .font(.caption)
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
             }
             Text(vault.slug)
                 .font(.system(.callout, design: .monospaced))
@@ -512,7 +512,7 @@ struct RemoteVaultDetailView: View {
             if let error = appState.remoteVaultsStore.lastError {
                 Text(describe(error))
                     .font(.system(.caption, design: .monospaced))
-                    .foregroundStyle(theme.error)
+                    .foregroundStyle(theme.toneText("danger"))
                     .padding(.top, 6)
             }
         }
@@ -606,7 +606,7 @@ struct RemoteVaultDetailView: View {
                             .padding(.horizontal, 6)
                             .padding(.vertical, 2)
                             .background(theme.overlayBackground)
-                            .foregroundStyle(theme.accent)
+                            .foregroundStyle(theme.toneText("accent"))
                             .clipShape(Capsule())
                     }
                 }
@@ -777,7 +777,7 @@ struct RemoteVaultDetailView: View {
     private func sectionTitle(_ text: String) -> some View {
         Text(text.uppercased())
             .font(.system(size: 11, weight: .semibold, design: .monospaced))
-            .foregroundStyle(theme.accent)
+            .foregroundStyle(theme.toneText("accent"))
     }
 
     /// Crown chip marking the vault owner (SPEC-V3 ownership). The owner
@@ -798,7 +798,7 @@ struct RemoteVaultDetailView: View {
                 .fill(theme.overlayBackground)
                 .overlay(Capsule().stroke(theme.border, lineWidth: 0.5))
         )
-        .foregroundStyle(theme.warning)
+        .foregroundStyle(theme.toneText("warning"))
         .help(L("books.remote.owner_hint"))
     }
 
@@ -812,7 +812,7 @@ struct RemoteVaultDetailView: View {
                     .fill(theme.overlayBackground)
                     .overlay(Capsule().stroke(theme.border, lineWidth: 0.5))
             )
-            .foregroundStyle(isSeed ? theme.accent : theme.primary)
+            .foregroundStyle(isSeed ? theme.toneText("accent") : theme.primary)
     }
 
     private func describe(_ error: LumiAPIError) -> String {

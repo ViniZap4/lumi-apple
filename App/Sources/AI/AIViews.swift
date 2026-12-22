@@ -63,7 +63,7 @@ struct AIBookBanner: View {
             Button(L("ai.book.settings_button")) { appState.showBookSettings = true }
                 .buttonStyle(.borderless)
                 .font(ShellFont.chrome)
-                .foregroundStyle(theme.accent)
+                .foregroundStyle(theme.toneText("accent"))
             Spacer(minLength: 0)
         }
         .padding(.horizontal, 14)
@@ -101,7 +101,7 @@ struct AIBookPolicySection: View {
                     ProgressView().controlSize(.small)
                 }
                 if let error {
-                    Text(error).font(.caption).foregroundStyle(theme.error)
+                    Text(error).font(.caption).foregroundStyle(theme.toneText("danger"))
                 }
             }
             .task(id: vault.id) { await load() }
