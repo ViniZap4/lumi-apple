@@ -67,7 +67,7 @@ public final class BooksRegistry {
             books = doc.books
             tuiActive = doc.active
             // Writing would drop the rows we could not read.
-            readOnlyReason = isWhole ? nil : L("books.registry.unread_rows", doc.unreadRows)
+            readOnlyReason = isWhole ? nil : L("books.registry.unread_rows", (fileURL.path as NSString).abbreviatingWithTildeInPath, doc.unreadLine)
             lastWrittenText = text
         } catch .unsupportedVersion(let v) {
             readOnlyReason = L("books.registry.newer", v)

@@ -593,6 +593,18 @@ public final class RemoteVaultsStore {
         #endif
     }
 
+    /// Live notes of `account` with edits the server does not have, in any
+    /// pane of this window; the last ones may not be on disk yet.
+    public func unsentSessions(account: AccountKey, vaultID: UUID? = nil) -> Set<ReplicaKey> {
+        guard replicaAccount == account else { return [] }
+        var live = openSession.map { [$0] } ?? []
+        #if canImport(YSwift)
+        live += sessionPool.keys.compactMap { sessionPool.peek($0) }
+        #endif
+        return Set(live.filter { $0.hasPendingLocalChanges && (vaultID == nil || $0.vaultID == vaultID) }
+            .map { ReplicaKey(account: account, vaultID: $0.vaultID, noteID: $0.noteID) })
+    }
+
     /// The shared session of a note, if a pane holds one.
     public func pooledSession(vaultID: UUID, noteID: String) -> OpenNoteSession? {
         #if canImport(YSwift)
@@ -744,8 +756,8 @@ public final class RemoteVaultsStore {
                               offerExport: Bool = true) -> [RecoveredNote] {
         guard let store = replicaStore else { return [] }
         letGo(account: account, vaultID: vaultID)
-        let recovered = store.purge(account: account, vaultID: vaultID, reason: reason,
-                                    materialize: offerExport ? ReplicaText.materialize : { _ in nil })
+        let recovered = store.purge(account: account, vaultID: vaultID, reason: reason, offer: offerExport,
+                                    materialize: ReplicaText.materialize)
         reloadRecovered()
         return recovered
     }

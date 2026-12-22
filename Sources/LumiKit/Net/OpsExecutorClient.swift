@@ -163,7 +163,8 @@ public struct OpsExecutorClient: Sendable {
                 }
                 return Self.decode(raw)
             } catch {
-                guard case .network = error, attempt < maxAttempts else { throw error }
+                // a server that hangs is not asked again at once
+                guard case .network = error, attempt < maxAttempts, delivery?.timedOut != true else { throw error }
                 try? await Task.sleep(for: retryDelay * attempt)
             }
         }

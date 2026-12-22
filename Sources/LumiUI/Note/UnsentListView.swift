@@ -29,6 +29,11 @@ public struct UnsentListView: View {
                         LazyVStack(alignment: .leading, spacing: 2) {
                             ForEach(model.list.entries) { e in row(e.id) { entry(e) } }
                             ForEach(model.list.hidden) { h in row(h.id) { hidden(h) } }
+                            if model.list.otherDrafts > 0 {
+                                Text(L("sync.list.other_drafts", model.list.otherDrafts)).font(LumiType.ui(LumiType.sm)).foregroundStyle(ramp.ink2)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                    .padding(.horizontal, LumiSpace.sp3).padding(.vertical, LumiSpace.sp2)
+                            }
                         }
                         .padding(.horizontal, LumiSpace.sp2).padding(.bottom, LumiSpace.sp4)
                         .frame(maxWidth: 820, alignment: .leading)
@@ -92,18 +97,28 @@ public struct UnsentListView: View {
             Text(L("sync.list.hidden", h.count, h.account.description)).font(LumiType.ui(LumiType.sm)).foregroundStyle(theme.ramp.ink2)
                 .fixedSize(horizontal: false, vertical: true)
             if model.confirming == h.id {
-                confirm(L("sync.list.confirm_account", h.account.description))
+                if model.exporting {
+                    confirm(L("sync.list.confirm_export", h.count, h.account.description), yes: L("sync.list.key_export"), tone: "accent")
+                } else {
+                    confirm(L("sync.list.confirm_account", h.count, h.account.description))
+                }
             } else {
-                button(L("note.sheet.discard"), h.id, "discard") { model.askDiscard(h.id) }
+                HStack(spacing: 14) {
+                    button(L("sync.list.key_export"), h.id, "export") { model.askExport(h.id) }
+                    button(L("note.sheet.discard"), h.id, "discard") { model.askDiscard(h.id) }
+                }
             }
         }
     }
 
-    private func confirm(_ question: String) -> some View {
-        HStack(spacing: 14) {
-            Text(question).font(LumiType.ui(LumiType.xs)).foregroundStyle(theme.toneText("danger"))
-            button(L("note.sheet.discard"), "confirm", "yes", tone: "danger") { model.confirmDiscard(true) }
-            button(L("books.common.cancel"), "confirm", "no") { model.confirmDiscard(false) }
+    private func confirm(_ question: String, yes: String = L("note.sheet.discard"), tone: String = "danger") -> some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(question).font(LumiType.ui(LumiType.xs)).foregroundStyle(tone == "danger" ? theme.toneText(tone) : theme.ramp.ink1)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 14) {
+                button(yes + " (y)", "confirm", "yes", tone: tone) { model.confirm(true) }
+                button(L("books.common.cancel") + " (n)", "confirm", "no") { model.confirm(false) }
+            }
         }
         .padding(.top, 1)
     }
@@ -113,6 +128,7 @@ public struct UnsentListView: View {
         case let .op(op): op.kind == .issue ? L("sync.list.issue") : L("sync.recovery.comment_in", stem(op.path))
         case let .copy(c): c.title
         case let .note(_, title): title
+        case .draft: L("sync.recovery.comment_in", stem(e.path))
         }
     }
 
@@ -122,15 +138,17 @@ public struct UnsentListView: View {
         switch e.item {
         case let .op(op): op.text
         case let .copy(c): c.text
+        case let .draft(d, _): d.state.draft
         case .note: nil
         }
     }
 
     private func reason(_ e: UnsentEntry) -> String? {
         switch e.item {
-        case let .op(op): op.refused ?? op.trouble.map { L("sync.list.last_try", $0.reason) }
-        case let .copy(c): c.refused
-        case .note: L("sync.list.note_waits")
+        case let .op(op): op.refused ?? op.trouble.map { $0.disk == true ? $0.reason : L("sync.list.last_try", $0.reason) }
+        case let .copy(c): c.refused ?? (c.mayHaveArrived == true ? L("sync.recovery.may_have_arrived") : nil)
+        case .draft: nil
+        case .note: e.bookID == nil ? L("sync.list.note_no_book") : L("sync.list.note_waits")
         }
     }
 
@@ -138,6 +156,7 @@ public struct UnsentListView: View {
     private func status(_ e: UnsentEntry) -> some View {
         switch e.item {
         case let .op(op) where op.refused != nil: Text(L("note.sheet.refused")).foregroundStyle(theme.toneText("warning"))
+        case .draft: Text(L("sync.list.draft")).foregroundStyle(theme.ramp.ink3)
         case _ where isWaiting(e): Text(L("note.sheet.waiting")).foregroundStyle(theme.ramp.ink3)
         default: Text(L("sync.list.copy")).foregroundStyle(theme.toneText("warning"))
         }

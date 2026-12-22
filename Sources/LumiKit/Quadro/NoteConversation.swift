@@ -435,6 +435,14 @@ public final class NoteConversation {
         }
     }
 
+    /// The draft was discarded in the list of unsent texts.
+    public func discardDraft() {
+        composing = false
+        draft = ""
+        replyTo = nil
+        flush()
+    }
+
     /// The composer's text is somewhere safe now.
     private func drop(_ body: String) {
         if draft.trimmingCharacters(in: .whitespacesAndNewlines) == body { draft = "" }
@@ -454,6 +462,7 @@ public final class NoteConversation {
             }
             onFlash?(L("projects2.comment.sent"), false)
         case .waiting: onFlash?(L("note.compose.waiting"), true)
+        case let .notWritten(why): onFlash?(why, true)
         case let .refused(why): onFlash?(L("note.compose.refused", why), true)
         case .gone: break
         }

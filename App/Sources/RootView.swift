@@ -212,6 +212,8 @@ struct ShellMain: View {
                     if let m = appState.unsentList, !appState.showSettings {
                         UnsentListView(model: m)
                             .transition(appState.transition(.opacity))
+                            // it was behind Settings, or in another window's list
+                            .onAppear { appState.reloadUnsentList() }
                             .onChange(of: appState.unsent.items) { _, _ in appState.reloadUnsentList() }
                             // an account that signs out hides its texts at once
                             .onChange(of: appState.accounts.authState) { _, _ in appState.reloadUnsentList() }
@@ -400,7 +402,8 @@ struct ShellMain: View {
         #if !os(macOS)
         .focusable()
         .onKeyPress(phases: [.down, .repeat]) { press in
-            guard appState.surface != .explorer, let k = KeyStroke(press: press) else { return .ignored }
+            guard appState.surface != .explorer, var k = KeyStroke(press: press) else { return .ignored }
+            k.isRepeat = press.phase == .repeat
             return appState.handleShellKey(k) ? .handled : .ignored
         }
         #endif
@@ -473,6 +476,7 @@ extension ToolbarContent {
 /// synced (export or discard).
 private struct OfflinePrompts: ViewModifier {
     @Environment(AppState.self) private var appState
+    @State private var swapping = false
 
     func body(content: Content) -> some View {
         content
@@ -521,10 +525,10 @@ private struct OfflinePrompts: ViewModifier {
             }
             .confirmationDialog(
                 L("sync.recovery.title"),
-                isPresented: Binding(get: { appState.recoveryPrompt != nil },
-                                     set: { if !$0 { appState.recoveryPrompt = nil } }),
+                isPresented: Binding(get: { appState.recovery.current != nil && !swapping },
+                                     set: { if !$0 { nextRecovery() } }),
                 titleVisibility: .visible,
-                presenting: appState.recoveryPrompt
+                presenting: appState.recovery.current
             ) { prompt in
                 Button(L("sync.recovery.export")) { appState.exportRecovered(prompt.notes) }
                 Button(L("sync.recovery.discard"), role: .destructive) { appState.discardRecovered(prompt.notes) }
@@ -532,6 +536,18 @@ private struct OfflinePrompts: ViewModifier {
             } message: { prompt in
                 Text(prompt.message + " " + prompt.notes.map(\.conflictTitle).prefix(5).joined(separator: ", "))
             }
+    }
+
+    /// The next prompt shows once this one is off the screen.
+    private func nextRecovery() {
+        guard !swapping else { return }
+        swapping = true
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            let store = appState.remoteVaultsStore.replicaStore ?? .shared
+            appState.recovery.next { store.hasRecovered($0) }
+            swapping = false
+        }
     }
 
     private var accountTitle: String {

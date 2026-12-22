@@ -90,14 +90,22 @@ struct QuietNoteRenderTests {
             slow.trouble = UnsentOp.Trouble(since: Date(), reason: "O servidor teve um problema.")
             let copy = RecoveredNote(key: ReplicaKey(account: me, vaultID: vault, noteID: "a"), title: "Ata de reunião", path: "Ata.md", text: "Decidimos adiar a entrega para quinta.", reason: .noteDeleted, uploadable: false)
             let note = ReplicaSummary(key: ReplicaKey(account: me, vaultID: vault, noteID: "r"), meta: ReplicaMeta(key: ReplicaKey(account: me, vaultID: vault, noteID: "r"), title: "Rascunho do roteiro", dirty: true), byteSize: 1)
-            let m = UnsentListModel(actions: .init(retry: { _ in }, discard: { _ in }, export: { _ in }, open: { _ in }, erase: { _ in }, close: {}))
-            m.show(UnsentList(ops: [slow, bad, op(.comment, other, "não mostrar", nil)], copies: [copy], notes: [note], signedIn: [me], books: [book]))
+            let m = UnsentListModel(actions: .init(retry: { _ in }, discard: { _ in }, export: { _ in }, open: { _ in }, erase: { _ in }, exportAll: { _ in }, close: {}))
+            m.show(UnsentList(ops: [slow, bad, op(.comment, other, "não mostrar", nil)], copies: [copy], notes: [note], draftsOnDisk: 1, signedIn: [me], books: [book]))
             #expect(m.ids.count == 5)
             for (name, width, confirm) in [("wide", 1000.0, false), ("narrow", 380.0, true)] {
                 if confirm { m.askDiscard(m.ids[0]) }
                 let h = StructuredRenderTests.host(UnsentListView(model: m), theme: theme, size: NSSize(width: width, height: 560))
                 StructuredRenderTests.settle(h)
                 try StructuredRenderTests.png(h, "unsent-list-\(name)-\(theme.tokens.isDark ? "dark" : "light")")
+                if confirm {
+                    for (ask, tag) in [(m.askExport, "export"), (m.askDiscard, "erase")] {
+                        ask(m.ids.last)
+                        let h = StructuredRenderTests.host(UnsentListView(model: m), theme: theme, size: NSSize(width: width, height: 560))
+                        StructuredRenderTests.settle(h)
+                        try StructuredRenderTests.png(h, "unsent-list-\(tag)-\(theme.tokens.isDark ? "dark" : "light")")
+                    }
+                }
             }
         }
     }

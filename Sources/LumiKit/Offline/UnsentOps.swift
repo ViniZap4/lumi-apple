@@ -50,13 +50,12 @@ public enum WriteAnswer: Equatable, Sendable {
     /// The account (or the connection) is what waits: nothing else of it
     /// would go now. Any other "later" may be about this one text.
     static func stopsAccount(status: Int, code: String) -> Bool {
-        [401, 429].contains(status) || ["unauthorized", "token_expired", "rate_limited"].contains(code)
+        [401, 408, 429, 504].contains(status) || ["unauthorized", "token_expired", "rate_limited"].contains(code)
     }
 
-    static func stopsAccount(_ e: LumiAPIError, _ delivery: RequestDelivery) -> Bool {
+    static func stopsAccount(_ e: LumiAPIError) -> Bool {
         switch e {
-        case .unauthorized, .accountLocked: return true
-        case .network: return !delivery.mayHaveArrived
+        case .unauthorized, .accountLocked, .network: return true
         case let .server(status, code, _): return stopsAccount(status: status, code: code)
         case .decoding, .invalidResponse: return false
         }
@@ -68,7 +67,11 @@ public final class RequestDelivery: @unchecked Sendable {
     private let lock = NSLock()
     private var arrived = false
     private var lost = false
+    private var hung = false
     public init() {}
+
+    /// The last word was a timeout: the server hangs.
+    var timedOut: Bool { lock.withLock { hung } }
 
     public var mayHaveArrived: Bool { lock.withLock { arrived } }
     /// A try that may have been applied got no clear answer. What a later
@@ -82,7 +85,7 @@ public final class RequestDelivery: @unchecked Sendable {
             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .appTransportSecurityRequiresSecureConnection,
         ]
         if let e = error as? URLError, never.contains(e.code) { return }
-        lock.withLock { (arrived, lost) = (true, true) }
+        lock.withLock { (arrived, lost, hung) = (true, true, (error as? URLError)?.code == .timedOut) }
     }
 
     /// 401 and 429 are said before anything is written.
@@ -133,8 +136,14 @@ public struct UnsentOp: Codable, Equatable, Sendable, Identifiable {
     public struct Trouble: Codable, Equatable, Sendable {
         public var since: Date
         public var reason: String
+        /// The last failure.
+        public var last: Date?
         /// Its author was told.
         public var told = false
+        /// The server did not answer (nil: it answered, about this text).
+        var noAnswer: Bool?
+        /// It never left: this device could not write it down first.
+        public var disk: Bool?
 
         public init(since: Date, reason: String) { (self.since, self.reason) = (since, reason) }
     }
@@ -211,6 +220,8 @@ public final class UnsentCenter {
         /// No answer yet: it goes when the server is back.
         case waiting
         case refused(String)
+        /// This device could not write it down, so it was not sent.
+        case notWritten(String)
         /// Discarded, or offered in an export, meanwhile.
         case gone
     }
@@ -224,11 +235,17 @@ public final class UnsentCenter {
     @ObservationIgnored private var running: [AccountKey: Task<Void, Never>] = [:]
     @ObservationIgnored private var awaited: Set<String> = []
     @ObservationIgnored private var done: [String: Outcome] = [:]
+    /// Who waits for one text's own answer.
+    @ObservationIgnored private var waiters: [String: [CheckedContinuation<Void, Never>]] = [:]
     /// Texts the server had trouble with: each waits longer after every
     /// failure and goes after the others, so none holds the line.
     @ObservationIgnored private var pauses: [String: (times: Int, until: Date)] = [:]
     /// How long a text may keep failing before its author is told.
     static let patience: TimeInterval = 6 * 3600
+    /// Longer than this without a try (the Mac slept, lumi was closed) and
+    /// the clock starts again: nothing was failing meanwhile.
+    static let gap: TimeInterval = 3600
+    @ObservationIgnored private var toldAt: Date?
     /// Comments accepted a moment ago (place and id).
     @ObservationIgnored private var accepted: [(place: String, id: String, at: Date)] = []
     /// The account's own executor (nil: not signed in, everything waits).
@@ -236,8 +253,9 @@ public final class UnsentCenter {
     /// A text was accepted or refused with nobody waiting for the answer
     /// (sent again on reconnect, or "tentar de novo").
     @ObservationIgnored public var onSettled: ((UnsentOp, Outcome) -> Void)?
-    /// A text has been failing for hours (told once, with the last reason).
-    @ObservationIgnored public var onStuck: ((UnsentOp) -> Void)?
+    /// Texts that have been failing for hours, or that this device cannot
+    /// write down: told once, together, each with its last reason.
+    @ObservationIgnored public var onStuck: (([UnsentOp]) -> Void)?
 
     public init(store: UnsentStore, now: @escaping () -> Date = { Date() }) {
         self.store = store
@@ -271,14 +289,26 @@ public final class UnsentCenter {
 
     private static func place(_ op: UnsentOp) -> String { "\(op.account)|\(op.vaultID)|\(op.note ?? "")" }
 
-    /// Send what waits for the account and say how this one went.
+    /// Send what waits for the account and say how this one went, as soon
+    /// as it did: the others go on.
     public func submit(_ op: UnsentOp) async -> Outcome {
         awaited.insert(op.id)
-        await send(op.account)
+        await withCheckedContinuation { (c: CheckedContinuation<Void, Never>) in
+            waiters[op.id, default: []].append(c)
+            Task { @MainActor in
+                await self.send(op.account)
+                self.answered(op.id)   // the run ended before its turn
+            }
+        }
         awaited.remove(op.id)
         if let r = done.removeValue(forKey: op.id) { return r }
         guard let left = items.first(where: { $0.id == op.id }) else { return .gone }
+        if left.trouble?.disk == true { return .notWritten(left.trouble?.reason ?? "") }
         return left.refused.map(Outcome.refused) ?? .waiting
+    }
+
+    private func answered(_ id: String) {
+        for c in waiters.removeValue(forKey: id) ?? [] { c.resume() }
     }
 
     /// "Tentar de novo": the server gave a final answer to the old key, so
@@ -287,12 +317,21 @@ public final class UnsentCenter {
     public func retry(_ id: String) async {
         guard var op = items.first(where: { $0.id == id }) else { return }
         pauses[id] = nil
+        // asked for: a full disk is said again
+        if op.trouble?.disk == true {
+            op.trouble = nil
+            keep(op)
+        }
+        let old = op
         guard op.refused != nil else { return await send(op.account) }
         op.refused = nil
         op.trouble = nil
         op.recheck = op.attemptedAt == nil ? nil : true
         op.key = ULID.make()
-        guard replace(op) else { return }
+        guard replace(op) else {
+            diskFull(old)
+            return
+        }
         await send(op.account)
     }
 
@@ -320,12 +359,18 @@ public final class UnsentCenter {
             tried.insert(op.key)
             guard let client = executor?(account) else { return }
             let how = await step(op, client)
-            guard case .stop = how else {
-                if let left = items.first(where: { $0.id == op.id }) { tried.insert(left.key) }
-                if case let .trouble(reason) = how { inTrouble(op.id, reason) } else { pauses[op.id] = nil }
-                continue
+            if let left = items.first(where: { $0.id == op.id }) { tried.insert(left.key) }
+            switch how {
+            case .settled: pauses[op.id] = nil
+            case let .trouble(reason): inTrouble(op.id, reason, noAnswer: false)
+            case let .hangs(reason): inTrouble(op.id, reason, noAnswer: true)
+            case .stop: break
             }
-            return
+            answered(op.id)
+            switch how {
+            case .settled, .trouble: continue
+            case .stop, .hangs: return
+            }
         }
     }
 
@@ -335,31 +380,82 @@ public final class UnsentCenter {
         return left.first { pauses[$0.id] == nil } ?? left.first { pauses[$0.id].map { $0.until <= now() } ?? false }
     }
 
-    private func inTrouble(_ id: String, _ reason: String) {
+    private func inTrouble(_ id: String, _ reason: String, noAnswer: Bool) {
         guard var op = items.first(where: { $0.id == id }) else { return }
         let times = (pauses[id]?.times ?? 0) + 1
         pauses[id] = (times, now().addingTimeInterval(min(600, 30 * pow(2, Double(times - 1)))))
         var t = op.trouble ?? UnsentOp.Trouble(since: now(), reason: reason)
+        if now().timeIntervalSince(t.last ?? t.since) > Self.gap { t.since = now() }
         t.reason = reason
-        let tell = !t.told && now().timeIntervalSince(t.since) >= Self.patience
-        if tell { t.told = true }
-        guard op.trouble != t else { return }
+        t.last = now()
+        t.noAnswer = noAnswer ? true : nil
+        t.disk = nil
         op.trouble = t
-        if replace(op), tell { onStuck?(op) }
+        keep(op)
+        tellStuck()
+    }
+
+    private func isStuck(_ op: UnsentOp) -> Bool {
+        guard op.refused == nil, let t = op.trouble, t.disk != true else { return false }
+        return now().timeIntervalSince(t.since) >= Self.patience
+    }
+
+    /// One notice for every text that has been failing for hours. Others
+    /// that get there soon after are on the list it opens.
+    private func tellStuck() {
+        let stuck = items.filter(isStuck)
+        guard stuck.contains(where: { $0.trouble?.told == false }) else { return }
+        if let at = toldAt, now().timeIntervalSince(at) < Self.patience { return }
+        toldAt = now()
+        for var op in stuck {
+            op.trouble?.told = true
+            keep(op)
+        }
+        onStuck?(stuck)
+    }
+
+    /// The server answers again: texts that only waited for it start over.
+    private func answersAgain(_ account: AccountKey) {
+        for var op in items where op.account == account && op.trouble?.noAnswer == true {
+            op.trouble = nil
+            keep(op)
+        }
+    }
+
+    /// A text is never sent before its attempt is on disk: with no room for
+    /// that it stays as it is, and says why. False: it is gone.
+    @discardableResult
+    private func diskFull(_ op: UnsentOp) -> Bool {
+        guard let i = items.firstIndex(where: { $0.id == op.id }) else { return false }
+        let told = items.contains { $0.trouble?.disk == true }
+        var t = UnsentOp.Trouble(since: now(), reason: L("sync.unsent.disk"))
+        t.disk = true
+        items[i].trouble = t
+        if !told, !awaited.contains(op.id) { onStuck?([items[i]]) }
+        return true
+    }
+
+    /// Show `op` as it is now, and store it when there is room.
+    private func keep(_ op: UnsentOp) {
+        if !replace(op), let i = items.firstIndex(where: { $0.id == op.id }) { items[i] = op }
     }
 
     /// `trouble`: this text did not go, for a reason that is not about it.
+    /// `hangs`: no answer; the others are not made to wait for one too.
     /// `stop`: nothing of the account can go now.
-    private enum Step { case settled, trouble(String), stop }
+    private enum Step { case settled, trouble(String), hangs(String), stop }
 
     private static func later(_ r: OpsResponse) -> Step {
         let e = r.firstError
+        if [408, 504].contains(r.status) { return .hangs(e?.localizedMessage ?? L("sync.unsent.odd_answer")) }
         if WriteAnswer.stopsAccount(status: r.status, code: e?.code ?? "") { return .stop }
         return .trouble(e?.localizedMessage ?? L("sync.unsent.odd_answer"))
     }
 
     private static func later(_ e: LumiAPIError, _ delivery: RequestDelivery) -> Step {
-        WriteAnswer.stopsAccount(e, delivery) ? .stop : .trouble(e.localizedMessage())
+        // it may have left: next time the others go first
+        if case .network = e, delivery.mayHaveArrived { return .hangs(e.localizedMessage()) }
+        return WriteAnswer.stopsAccount(e) ? .stop : .trouble(e.localizedMessage())
     }
 
     private func step(_ asked: UnsentOp, _ client: OpsExecutorClient) async -> Step {
@@ -383,7 +479,8 @@ public final class UnsentCenter {
         // Written before the request: if the app quits, the answer is lost.
         let first = op.attemptedAt == nil
         if first { op.attemptedAt = now() }
-        guard replace(op) else { return .settled }
+        if op.trouble?.disk == true { op.trouble = nil }
+        guard replace(op) else { return diskFull(asked) ? .stop : .settled }
         let how: Step
         let delivery = RequestDelivery()
         do {
@@ -403,7 +500,7 @@ public final class UnsentCenter {
         }
         if first, !delivery.mayHaveArrived {
             op.attemptedAt = nil
-            replace(op)
+            keep(op)
         }
         return how
     }
@@ -491,13 +588,14 @@ public final class UnsentCenter {
     private func finish(_ op: UnsentOp, _ how: Outcome) {
         store.remove(op)
         items.removeAll { $0.id == op.id }
+        answersAgain(op.account)
         if case let .sent(result, _) = how, op.kind == .comment, let id = result?["id"]?.s.str, !id.isEmpty {
             // This id answers for this text only.
             let place = Self.place(op)
             accepted.append((place, id, now()))
             for var other in items where Self.place(other) == place && other.kind == .comment {
                 other.taken = (other.taken ?? []) + [id]
-                replace(other)
+                keep(other)
             }
         }
         if awaited.contains(op.id) { done[op.id] = how } else { onSettled?(op, how) }
@@ -506,7 +604,10 @@ public final class UnsentCenter {
     private func refuse(_ op: UnsentOp, _ why: String) {
         var op = op
         op.refused = why
-        if replace(op), !awaited.contains(op.id) { onSettled?(op, .refused(why)) }
+        op.trouble = nil
+        guard items.contains(where: { $0.id == op.id }) else { return }
+        keep(op)
+        if !awaited.contains(op.id) { onSettled?(op, .refused(why)) }
     }
 
     /// Discarded or exported meanwhile: nothing is written back.
@@ -529,6 +630,8 @@ public struct UnsentLeaving: Equatable, Sendable {
     public var dropped = 0
     /// Could not be written elsewhere: still where they were.
     public var kept = 0
+
+    public init(offered: Int = 0, dropped: Int = 0, kept: Int = 0) { (self.offered, self.dropped, self.kept) = (offered, dropped, kept) }
 }
 
 extension UnsentCenter {
@@ -568,11 +671,21 @@ extension UnsentCenter {
 }
 
 extension RecoveredNote {
+    /// A line or a body typed in a project and never saved.
+    public init(_ h: P2ViewModel.Held, account: AccountKey, vaultID: UUID, reason: Reason) {
+        self.init(key: ReplicaKey(account: account, vaultID: vaultID, noteID: h.path ?? ""),
+                  title: h.path.map { (($0 as NSString).lastPathComponent as NSString).deletingPathExtension } ?? L("sync.recovery.issue", h.text),
+                  path: h.path, text: h.text, reason: reason, uploadable: false)
+        if h.path == nil { kind = .issue }
+    }
+
     init(_ op: UnsentOp, reason: Reason) {
         self.init(key: ReplicaKey(account: op.account, vaultID: op.vaultID, noteID: op.note ?? op.id),
                   title: op.kind == .issue ? L("sync.recovery.issue", op.text) : Self.commentTitle(op.path),
                   path: op.path, text: op.text, reason: reason, createdAt: op.createdAt, uploadable: false)
         kind = op.kind
+        // sent, with no answer yet
+        if op.attemptedAt != nil { mayHaveArrived = true }
     }
 
     init(_ d: NoteStateStore.Draft, account: AccountKey, reason: Reason) {

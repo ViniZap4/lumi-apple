@@ -80,6 +80,18 @@ public struct NoteStateStore: Sendable {
         public var vaultID: UUID
         public var state: NoteDeviceState
         let url: URL
+        public var id: String { url.lastPathComponent }
+    }
+
+    /// Every draft on this device, local books and accounts that are not
+    /// listed any more included.
+    public func draftCount() -> Int {
+        guard let walker = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil) else { return 0 }
+        var n = 0
+        for case let u as URL in walker where u.pathExtension == "json" {
+            if let data = try? Data(contentsOf: u), let s = try? JSONDecoder().decode(NoteDeviceState.self, from: data), !s.draft.isEmpty { n += 1 }
+        }
+        return n
     }
 
     private func states(account: AccountKey, vault: UUID?) -> [Draft] {
@@ -101,7 +113,7 @@ public struct NoteStateStore: Sendable {
         states(account: account, vault: vault).filter { !$0.state.draft.isEmpty }
     }
 
-    func remove(_ d: Draft) { try? FileManager.default.removeItem(at: d.url) }
+    public func remove(_ d: Draft) { try? FileManager.default.removeItem(at: d.url) }
 
     /// Sign-out: read markers go; drafts wait for the same account, as its
     /// unsent notes do.

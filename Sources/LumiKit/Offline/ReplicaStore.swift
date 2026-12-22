@@ -154,6 +154,8 @@ public struct RecoveredNote: Codable, Sendable, Identifiable, Equatable {
     public var kind: UnsentOp.Kind?
     /// The server will not take the copy: its reason (it stays, to export).
     public var refused: String?
+    /// It was sent and no answer came: it may be on the server already.
+    public var mayHaveArrived: Bool?
 
     public init(id: UUID = UUID(), key: ReplicaKey, title: String?, path: String?, text: String,
                 reason: Reason, createdAt: Date = Date(), uploadable: Bool) {
@@ -259,6 +261,9 @@ public final class ReplicaStore: Sendable {
     func logURL(_ key: ReplicaKey) -> URL {
         vaultDir(key.account, key.vaultID).appendingPathComponent(Self.hex(key.noteID, 40) + ".log")
     }
+
+    /// `<vault>/<file>`: the file name alone repeats across books.
+    static func place(_ u: URL) -> String { u.pathComponents.suffix(2).joined(separator: "/") }
 
     var recoveredDir: URL { root.appendingPathComponent("recovered", isDirectory: true) }
 
@@ -374,12 +379,15 @@ public final class ReplicaStore: Sendable {
     /// cannot read may hold a text, so it stays.
     public func wipeSent(account: AccountKey) {
         locked {
-            let dir = accountDir(account)
-            let sent = Set(summariesLocked().filter { $0.key.account == account && !$0.meta.dirty }
-                .flatMap { [replicaURL($0.key).lastPathComponent, logURL($0.key).lastPathComponent] })
-            guard let walker = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { return }
-            for case let u as URL in walker where sent.contains(u.lastPathComponent) || u.lastPathComponent == "listing.json" {
-                try? FileManager.default.removeItem(at: u)
+            let fm = FileManager.default
+            // by key, never by file name: names hash the note id alone, and
+            // two books may hold the same id
+            for s in summariesLocked() where s.key.account == account && !s.meta.dirty {
+                try? fm.removeItem(at: replicaURL(s.key))
+                try? fm.removeItem(at: logURL(s.key))
+            }
+            for book in (try? fm.contentsOfDirectory(at: accountDir(account), includingPropertiesForKeys: nil)) ?? [] {
+                try? fm.removeItem(at: book.appendingPathComponent("listing.json"))
             }
         }
     }
@@ -389,19 +397,24 @@ public final class ReplicaStore: Sendable {
     /// via `materialize` so the user can export them; everything else —
     /// replicas, logs, listing caches — is deleted. Returns the recovered
     /// records it created. A pending text that could not be written as a
-    /// record keeps its replica: nothing unsent goes without its author.
+    /// record, or that cannot be read, keeps its replica: nothing unsent
+    /// goes without its author. `offer` false: access is gone, all goes.
     @discardableResult
-    public func purge(account: AccountKey, vaultID: UUID? = nil, reason: RecoveredNote.Reason,
+    public func purge(account: AccountKey, vaultID: UUID? = nil, reason: RecoveredNote.Reason, offer: Bool = true,
                       materialize: ([Data]) -> String?) -> [RecoveredNote] {
         locked {
             var recovered: [RecoveredNote] = []
             var kept = Set<String>()
             for s in summariesLocked() where s.key.account == account && (vaultID == nil || s.key.vaultID == vaultID) {
-                guard s.meta.dirty, let stored = loadLocked(s.key), let text = materialize(stored.updates) else { continue }
+                guard s.meta.dirty, offer else { continue }
+                guard let text = loadLocked(s.key).flatMap({ materialize($0.updates) }) else {
+                    kept.formUnion([Self.place(replicaURL(s.key)), Self.place(logURL(s.key))])
+                    continue
+                }
                 let rec = RecoveredNote(key: s.key, title: s.meta.title, path: s.meta.path, text: text,
                                         reason: reason, uploadable: false)
                 if (try? saveRecoveredLocked(rec)) != nil { recovered.append(rec) } else {
-                    kept.formUnion([replicaURL(s.key).lastPathComponent, logURL(s.key).lastPathComponent])
+                    kept.formUnion([Self.place(replicaURL(s.key)), Self.place(logURL(s.key))])
                 }
             }
             let dir = vaultID.map { vaultDir(account, $0) } ?? accountDir(account)
@@ -409,7 +422,7 @@ public final class ReplicaStore: Sendable {
                 try? FileManager.default.removeItem(at: dir)
             } else if let walker = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: [.isRegularFileKey]) {
                 let files = walker.compactMap { $0 as? URL }
-                for u in files where !kept.contains(u.lastPathComponent)
+                for u in files where !kept.contains(Self.place(u))
                     && (try? u.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
                     try? FileManager.default.removeItem(at: u)
                 }
@@ -536,7 +549,8 @@ public final class ReplicaStore: Sendable {
                 url = directory.appendingPathComponent("\(String(safe)) \(i).md")
                 i += 1
             }
-            try Data(n.text.utf8).write(to: url, options: .atomic)
+            let note = n.mayHaveArrived == true ? "> " + L("sync.recovery.may_have_arrived") + "\n\n" : ""
+            try Data((note + n.text).utf8).write(to: url, options: .atomic)
             urls.append(url)
         }
         return urls

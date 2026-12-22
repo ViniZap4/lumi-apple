@@ -60,7 +60,9 @@ struct LeavingTests {
         #expect(hurt != whole)
         try hurt.write(to: url, atomically: true, encoding: .utf8)
         store.reload(force: true)
-        #expect(!store.isWhole && store.readOnlyReason != nil)
+        let line = try #require(hurt.components(separatedBy: "\n").lastIndex { $0.hasPrefix("  - ") }) + 1
+        #expect(!store.isWhole)
+        #expect(store.readOnlyReason?.contains("accounts.yaml") == true && store.readOnlyReason?.contains("\(line)") == true)
         #expect(throws: AccountsRegistryFile.Failure.self) { try store.registry.mutate { $0.append(self.ana) } }
         let key = AccountKey(serverURL: "https://b.test", username: "caio")
         _ = try store.adoptLinkedSession(key, response: SessionResponse(token: "c", expiresAt: at("2027-01-01T00:00:00Z"),
@@ -88,9 +90,79 @@ struct LeavingTests {
         let hurt = try String(contentsOf: url, encoding: .utf8) + "  - name: \"Sem id\"\n    kind: local\n    path: \"/tmp/c\"\n"
         try hurt.write(to: url, atomically: true, encoding: .utf8)
         reg.reload()
-        #expect(reg.books.map(\.name) == ["A"] && !reg.isWhole && reg.readOnlyReason != nil)
+        let line = try #require(hurt.components(separatedBy: "\n").firstIndex { $0.contains("Sem id") }) + 1
+        #expect(reg.books.map(\.name) == ["A"] && !reg.isWhole)
+        #expect(reg.readOnlyReason?.contains("books.yaml") == true && reg.readOnlyReason?.contains("\(line)") == true)
         #expect(reg.addLocal(name: "B", path: "/tmp/b", bookmark: nil) == nil)
         #expect(try String(contentsOf: url, encoding: .utf8) == hurt)
+    }
+
+    func session(_ a: Account, until: String) -> SessionResponse {
+        SessionResponse(token: "n", expiresAt: at(until), user: UserDTO(id: a.userID, username: a.username, displayName: a.displayName))
+    }
+
+    @Test("N5: a write that failed once is forgotten after a good one")
+    func reasonIsCleared() throws {
+        let (store, _, _) = try signedIn()
+        let fm = FileManager.default
+        try fm.setAttributes([.posixPermissions: 0o555], ofItemAtPath: dir.path)
+        defer { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path) }
+        _ = try store.adoptLinkedSession(ana.key, response: session(ana, until: "2027-01-01T00:00:00Z"))
+        #expect(store.readOnlyReason != nil)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: dir.path)
+        _ = try store.adoptLinkedSession(ana.key, response: session(ana, until: "2027-02-01T00:00:00Z"))
+        #expect(store.readOnlyReason == nil)
+    }
+
+    @Test("N7: a sign-out or a removal the file could not take says so")
+    func notWritten() async throws {
+        let (store, _, url) = try signedIn()
+        let whole = try Data(contentsOf: url)
+        try (whole + Data("  - server: https://c.test\n".utf8)).write(to: url)
+        #expect(await !store.signOutEverywhereOnThisMac(ana.key) && store.readOnlyReason != nil)
+        #expect(await !store.remove(bia.key))
+        try whole.write(to: url)
+        #expect(await store.signOutEverywhereOnThisMac(ana.key) && store.readOnlyReason == nil)
+    }
+
+    @Test("N5, N7, N8, N9, L2, L5, L6, L8: the app's side")
+    func appSide() throws {
+        let off = "Shell/AppState+Offline.swift"
+        let out = try Self.function("performSignOut(", in: off)
+        let close = try #require(out.range(of: "accountTraces(key)")), ask = try #require(out.range(of: "await accounts.signOutEverywhereOnThisMac(key)"))
+        #expect(close.lowerBound < ask.lowerBound && out.contains("account.signed_out_not_written"))
+        let remove = try Self.function("performRemoveAccount(", in: off)
+        #expect(remove.contains("reload(force: true)") && remove.contains("account.remove.blocked") && remove.contains("account.removed_not_written"))
+        let traces = try #require(remove.range(of: "forgetTraces(ids)")), gone = try #require(remove.range(of: "accounts.remove(key)"))
+        #expect(traces.lowerBound < gone.lowerBound)
+        #expect(try Self.function("wireOfflineHooks(", in: off).contains("sync.purge.waits"))
+        let count = try Self.function("unsentTexts(", in: "Shell/AppState+Leaving.swift")
+        #expect(count.contains("foreignStores.values") && count.contains("heldViews("))
+        for f in ["purgeOffline(", "keepUnsent(", "emptyTexts("] {
+            let body = try Self.function(f, in: off)
+            let keep = try #require(body.range(of: "keepHeld("), "\(f)")
+            #expect(body.range(of: "letGo(").map { keep.lowerBound < $0.lowerBound } == true, "\(f)")
+        }
+        #expect(out.contains("guard keepUnsent(key) else") && remove.contains("guard emptyTexts("))
+        #expect(try Self.function("forgetTraces(", in: "Shell/AppState+Leaving.swift").contains("$0.heldStuck"))
+        #expect(try Self.function("sweepTraces(", in: "Shell/AppState+Leaving.swift").contains("LeftBehind.places("))
+        #expect(try BookSettingsFileTests.appSource("RootView.swift").contains(".onAppear { appState.reloadUnsentList() }"))
+        #expect(try BookSettingsFileTests.appSource("Shell/KeyRouter.swift").contains("stroke.isRepeat = event.isARepeat"))
+    }
+
+    @Test("N10: signing in again while the file cannot be written: an account whose row is there can still be removed elsewhere")
+    func unwrittenOnlyMissing() throws {
+        let (store, _, url) = try signedIn()
+        let whole = try String(contentsOf: url, encoding: .utf8)
+        try (whole + "  - server: https://c.test\n").write(to: url, atomically: true, encoding: .utf8)
+        store.reload(force: true)
+        _ = try store.adoptLinkedSession(ana.key, response: session(ana, until: "2027-01-01T00:00:00Z"))
+        var left: [String] = []
+        store.onLeft = { left.append($0.username + ($1 ? " removed" : " out")) }
+        try AccountsRegistryFile(fileURL: dir.appendingPathComponent("b.yaml")).mutate { $0 = [self.bia] }
+        try Data(contentsOf: dir.appendingPathComponent("b.yaml")).write(to: url)
+        store.reload(force: true)
+        #expect(left == ["ana removed"] && store.accounts.map(\.username) == ["bia"])
     }
 
     // MARK: call sites

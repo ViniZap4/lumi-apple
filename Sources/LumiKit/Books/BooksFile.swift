@@ -11,6 +11,8 @@ public struct BooksDocument: Sendable, Equatable {
     /// Rows without an id: they are not in `books`, and a rewrite would
     /// drop them.
     public var unreadRows = 0
+    /// The line the first of them starts on.
+    public var unreadLine = 0
 
     public init(version: Int = BooksFile.currentVersion, active: String? = nil, books: [Book] = []) {
         self.version = version
@@ -151,6 +153,7 @@ public enum BooksFile {
         var inBooks = false
         var current: [String: String?]?
         var rows: [[String: String?]] = []
+        var rowLines: [Int] = []
 
         func flush() {
             if let c = current { rows.append(c) }
@@ -193,6 +196,7 @@ public enum BooksFile {
             if item.first == "-" {
                 flush()
                 current = [:]
+                rowLines.append(idx + 1)
                 item = String(item.dropFirst().drop(while: { $0 == " " }))
                 if item.isEmpty { continue }
             }
@@ -210,7 +214,11 @@ public enum BooksFile {
         if !sawVersion { doc.version = currentVersion }
 
         for (i, row) in rows.enumerated() {
-            guard let idRaw = row["id"] ?? nil, !idRaw.isEmpty else { doc.unreadRows += 1; continue }
+            guard let idRaw = row["id"] ?? nil, !idRaw.isEmpty else {
+                if doc.unreadRows == 0 { doc.unreadLine = rowLines[i] }
+                doc.unreadRows += 1
+                continue
+            }
             let serverURL = (row["server_url"] ?? nil).map(ServerURL.normalizedOrRaw)
             let kind: Book.Kind
             if let k = row["kind"] ?? nil, let parsed = Book.Kind(rawValue: k) {

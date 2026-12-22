@@ -8,11 +8,14 @@ public struct AccountsDocument: Sendable, Equatable {
     public var accounts: [Account]
     /// Rows without a server or a username: we cannot tell whose they are.
     public var unreadRows: Int
+    /// The line the first of them starts on.
+    public var unreadLine: Int
 
-    public init(sourceVersion: Int = AccountsFile.currentVersion, accounts: [Account] = [], unreadRows: Int = 0) {
+    public init(sourceVersion: Int = AccountsFile.currentVersion, accounts: [Account] = [], unreadRows: Int = 0, unreadLine: Int = 0) {
         self.sourceVersion = sourceVersion
         self.accounts = accounts
         self.unreadRows = unreadRows
+        self.unreadLine = unreadLine
     }
 }
 
@@ -87,6 +90,7 @@ public enum AccountsFile {
         var inAccounts = false
         var current: [String: String?]?
         var rows: [[String: String?]] = []
+        var rowLines: [Int] = []
 
         func flush() {
             if let c = current { rows.append(c) }
@@ -124,6 +128,7 @@ public enum AccountsFile {
             if item.first == "-" {
                 flush()
                 current = [:]
+                rowLines.append(idx + 1)
                 item = String(item.dropFirst().drop(while: { $0 == " " }))
                 if item.isEmpty { continue }
             }
@@ -138,11 +143,15 @@ public enum AccountsFile {
         if source > currentVersion { throw .unsupportedVersion(source) }
 
         var out: [Account] = []
-        var unread = 0
+        var unread = 0, unreadLine = 0
         var index: [AccountKey: Int] = [:]
-        for row in rows {
+        for (row, line) in zip(rows, rowLines) {
             let server = (row["server"] ?? nil) ?? (row["server_url"] ?? nil)
-            guard let server, !server.isEmpty, let user = row["username"] ?? nil, !user.isEmpty else { unread += 1; continue }
+            guard let server, !server.isEmpty, let user = row["username"] ?? nil, !user.isEmpty else {
+                if unread == 0 { unreadLine = line }
+                unread += 1
+                continue
+            }
             let acc = Account(
                 serverURL: server,
                 username: user,
@@ -164,7 +173,7 @@ public enum AccountsFile {
                 out.append(acc)
             }
         }
-        return AccountsDocument(sourceVersion: source, accounts: canonicalOrder(out), unreadRows: unread)
+        return AccountsDocument(sourceVersion: source, accounts: canonicalOrder(out), unreadRows: unread, unreadLine: unreadLine)
     }
 
     /// Timestamps truncated to whole seconds, so a decoded document

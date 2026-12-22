@@ -38,6 +38,9 @@ struct UnsentRowView: View {
                 Text(op.text).font(.system(size: LumiType.sm)).foregroundStyle(ramp.ink2)
                     .lineLimit(op.refused == nil ? 2 : nil).textSelection(.enabled)
                     .fixedSize(horizontal: false, vertical: true)
+                if op.refused == nil, let t = op.trouble, t.disk == true {
+                    Text(t.reason).font(.system(size: LumiType.xs)).foregroundStyle(theme.toneText("warning")).fixedSize(horizontal: false, vertical: true)
+                }
                 if let why = op.refused {
                     Text(why).font(.system(size: LumiType.xs)).foregroundStyle(ramp.ink3).fixedSize(horizontal: false, vertical: true)
                     HStack(spacing: 14) {

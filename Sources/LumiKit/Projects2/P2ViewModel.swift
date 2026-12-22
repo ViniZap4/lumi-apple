@@ -1266,6 +1266,38 @@ public final class P2ViewModel {
         lastWrite = Task { if await !write([call], done, select: nil, created: true) { giveBack(line, child: child) } }
     }
 
+    /// A text typed here that nobody saved: a captured line (no path) or
+    /// a note's body.
+    public struct Held: Equatable, Sendable {
+        public var path: String?
+        public var text: String
+        public init(path: String? = nil, text: String) { (self.path, self.text) = (path, text) }
+    }
+
+    /// What closing this view would lose.
+    public var held: [Held] {
+        func text(_ s: String) -> Bool { !s.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+        var out: [Held] = []
+        if case .capture = mode, text(capture) { out.append(Held(text: capture)) }
+        if text(heldCapture) { out.append(Held(text: heldCapture)) }
+        if let d = bodyDraft, let p = panelPath, d != panelEditableBody, text(d) { out.append(Held(path: p, text: d)) }
+        out += heldBody.sorted { $0.key < $1.key }.filter { text($0.value) }.map { Held(path: $0.key, text: $0.value) }
+        return out
+    }
+
+    /// They could not be written anywhere: the view must stay open.
+    @ObservationIgnored public var heldStuck = false
+
+    /// They are kept elsewhere now, or go with the access.
+    public func dropHeld() {
+        if case .capture = mode { mode = .normal }
+        capture = ""
+        heldCapture = ""
+        heldBody = [:]
+        heldStuck = false
+        cancelBodyEdit()
+    }
+
     /// The write failed: the line is back in the field it was typed in, or
     /// in the next one when something else has the keyboard.
     private func giveBack(_ line: String, child: Bool) {
@@ -1283,6 +1315,7 @@ public final class P2ViewModel {
             onWrote?()
             onFlash?(done, false, changeset)
         case .waiting: onFlash?(L("projects2.unsent.waiting"), true, nil)
+        case let .notWritten(why): onFlash?(why, true, nil)
         case let .refused(why): onFlash?(L("projects2.unsent.refused", why), true, nil)
         case .gone: break
         }

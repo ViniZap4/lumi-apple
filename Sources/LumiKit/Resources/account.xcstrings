@@ -1841,45 +1841,15 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "accounts.yaml has %lld account that could not be read; fix the file so it can be saved"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "accounts.yaml has %lld accounts that could not be read; fix the file so it can be saved"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An account in %@, line %lld, could not be read. Fix its server and username; until then nothing is written to that file."
           }
         },
         "pt-BR" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "accounts.yaml tem %lld conta que não deu para ler; corrija o arquivo para poder gravar"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "accounts.yaml tem %lld contas que não deu para ler; corrija o arquivo para poder gravar"
-                }
-              },
-              "zero" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "accounts.yaml tem %lld contas que não deu para ler; corrija o arquivo para poder gravar"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu para ler uma conta em %@, linha %lld. Corrija o servidor e o usuário dela; até lá nada é gravado nesse arquivo."
           }
         }
       }
@@ -1897,6 +1867,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "não deu para ler accounts.yaml (%@); corrija ou remova o arquivo"
+          }
+        }
+      }
+    },
+    "account.remove.blocked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The account was not removed. To erase the unsent texts of %@ now, sign out and choose “Erase without exporting”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conta não foi removida. Para apagar os textos não enviados de %@ agora, saia da conta e escolha “Apagar sem exportar”."
           }
         }
       }
@@ -2012,6 +1999,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Remover %@ deste aparelho?"
+          }
+        }
+      }
+    },
+    "account.removed_not_written" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ left this app, but accounts.yaml could not be written: the account may return to the list. %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ saiu deste app, mas não deu para gravar accounts.yaml: a conta pode voltar para a lista. %@"
           }
         }
       }
@@ -2195,6 +2199,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "saiu de %@ neste Mac"
+          }
+        }
+      }
+    },
+    "account.signed_out_not_written" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Signed out of %@ in this app, but accounts.yaml could not be written: the Terminal may keep the account. %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Saiu de %@ neste app, mas não deu para gravar accounts.yaml: o Terminal pode continuar com a conta. %@"
           }
         }
       }

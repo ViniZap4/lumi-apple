@@ -26,6 +26,11 @@ extension AppState {
                 _ = self.emptyTexts(key, reason: .sessionEnded, export: false)
                 self.reloadUnsentList()
             },
+            exportAll: { [weak self] key in
+                guard let self else { return }
+                _ = self.emptyTexts(key, reason: .sessionEnded, export: true)
+                self.reloadUnsentList()
+            },
             close: { [weak self] in self?.closeUnsentList() }))
         withMotion(.standard) { unsentList = m }
         reloadUnsentList()
@@ -35,8 +40,9 @@ extension AppState {
 
     func reloadUnsentList() {
         guard let m = unsentList else { return }
+        for w in AppWindows.shared.all { for c in w.allConversations { c.flush() } }
         let store = remoteVaultsStore.replicaStore ?? .shared
-        m.show(UnsentList(ops: unsent.items, copies: store.recovered(), notes: store.pending(),
+        m.show(UnsentList(ops: unsent.items, copies: store.recovered(), notes: store.pending(), drafts: drafts(), draftsOnDisk: NoteStateStore.shared.draftCount(),
                           signedIn: Set(accounts.accounts.map(\.key).filter { accounts.state($0).isSignedIn }), books: books.books))
     }
 
@@ -60,7 +66,13 @@ extension AppState {
         switch e.item {
         case let .op(op): unsent.discard(op.id)
         case let .copy(c): discardRecovered([c])
-        case .note: return
+        case let .draft(d, account):
+            let vault = d.vaultID.uuidString.lowercased()
+            for w in AppWindows.shared.all {
+                for c in w.allConversations where c.key?.account == account && c.key?.book == vault && c.key?.note == d.state.path { c.discardDraft() }
+            }
+            NoteStateStore.shared.remove(d)
+        case let .note(k, _): (remoteVaultsStore.replicaStore ?? .shared).delete(k)
         }
         recoveredChanged()
     }
@@ -88,7 +100,7 @@ extension AppState {
         case .some: return true
         case nil: key = k.control ? "" : k.chars ?? ""
         }
-        if m.key(key) { return true }
+        if m.key(key, held: k.isRepeat) { return true }
         switch key {
         case ":": openPalette(commands: true)
         case "?": showHelp = true

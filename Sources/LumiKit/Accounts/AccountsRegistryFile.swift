@@ -58,7 +58,7 @@ public struct AccountsRegistryFile: Sendable {
             let doc = try AccountsFile.decode(text)
             // Writing would drop the rows we could not read, and their
             // accounts would then look removed: show the rest, never write.
-            return Snapshot(document: doc, readOnlyReason: doc.unreadRows > 0 ? L("account.registry.unread_rows", doc.unreadRows) : nil, fingerprint: fp)
+            return Snapshot(document: doc, readOnlyReason: doc.unreadRows > 0 ? L("account.registry.unread_rows", (fileURL.path as NSString).abbreviatingWithTildeInPath, doc.unreadLine) : nil, fingerprint: fp)
         } catch .unsupportedVersion(let v) {
             // Show the rows, refuse to write.
             let lenient = text.replacingOccurrences(of: "version: \(v)", with: "version: \(AccountsFile.currentVersion)")

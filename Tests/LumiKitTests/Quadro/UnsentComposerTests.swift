@@ -136,6 +136,21 @@ struct UnsentComposerTests {
         #expect(vm.unsentIssues.isEmpty)
     }
 
+    @Test("L6: a line and bodies typed in a project and not saved are counted, become recovered texts, and leave the view")
+    func held() async throws {
+        let vm = try await project()
+        #expect(vm.held.isEmpty)
+        vm.beginCapture(child: false)
+        vm.capture = "Linha aberta"
+        vm.heldCapture = "Linha que voltou"
+        vm.heldBody = ["Issues/LUMI-2.md": "Corpo que voltou", "Issues/LUMI-3.md": "  "]
+        #expect(vm.held == [.init(text: "Linha aberta"), .init(text: "Linha que voltou"), .init(path: "Issues/LUMI-2.md", text: "Corpo que voltou")])
+        let kept = vm.held.map { RecoveredNote($0, account: ana, vaultID: vault, reason: .sessionEnded) }
+        #expect(kept.map(\.kind) == [.issue, .issue, nil] && kept[2].title == "LUMI-2" && kept.allSatisfy { !$0.uploadable })
+        vm.dropHeld()
+        #expect(vm.held.isEmpty && vm.capture.isEmpty && vm.mode == .normal)
+    }
+
     @Test("a capture that fails in a local book gives the line back")
     func captureLocal() async throws {
         let vm = try await project()

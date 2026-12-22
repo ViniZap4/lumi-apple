@@ -1,0 +1,106 @@
+import Foundation
+import Testing
+@testable import LumiKit
+
+/// "Textos não enviados": what its keys may do, and what it says.
+@MainActor
+@Suite("Unsent list: discarding, exporting, drafts")
+struct UnsentListTests {
+    let ana = AccountKey(serverURL: "https://a.test", username: "ana"), bia = AccountKey(serverURL: "https://a.test", username: "bia")
+    let vault = UUID()
+    func op(_ t: String, _ who: AccountKey) -> UnsentOp {
+        UnsentOp(kind: .comment, account: who, vaultID: vault, note: "n", path: "A.md", op: "comment.add", args: .obj(["body": .str(GS(t))]), text: t)
+    }
+
+    @Test("N2: `d` pressed ten times discards nothing")
+    func tenTimes() {
+        var ops = (1...5).map { op("t\($0)", ana) } + [op("de bia", bia)], gone: [String] = []
+        var m: UnsentListModel!
+        func show() { m.show(UnsentList(ops: ops, copies: [], notes: [], signedIn: [ana], books: [])) }
+        m = UnsentListModel(actions: .init(retry: { _ in }, discard: { e in gone.append(e.id); ops.removeAll { "op." + $0.id == e.id }; show() }, export: { _ in },
+                                           open: { _ in }, erase: { gone.append($0.username) }, exportAll: { gone.append($0.username) }, close: {}))
+        show()
+        for _ in 0..<10 { _ = m.key("d") }
+        #expect(gone.isEmpty && ops.count == 6)
+        _ = m.key("G")
+        for _ in 0..<10 { _ = m.key("d") }
+        #expect(gone.isEmpty)
+        _ = m.key("g")
+        _ = m.key("d")
+        _ = m.key("y")
+        #expect(gone.count == 1 && m.confirming == nil)
+        _ = m.key("y")
+        #expect(gone.count == 1, "the next row is not armed")
+        _ = m.key("d")
+        _ = m.key("y", held: true)
+        #expect(gone.count == 1 && m.confirming != nil, "a held key never answers")
+        _ = m.key("n")
+        _ = m.key("d", held: true)
+        #expect(m.confirming == nil)
+        _ = m.key("j", held: true)
+        #expect(m.selection == m.ids[1])
+    }
+
+    @Test("N2, N3: the question about an account gives the count and what goes; it never shows a text")
+    func copy() {
+        for lang in [ResolvedLanguage.ptBR, .en] {
+            L10n.$override.withValue(lang) {
+                let erase = L("sync.list.confirm_account", 2, "@bia"), out = L("sync.list.confirm_export", 2, "@bia")
+                #expect([erase, out].allSatisfy { $0.contains("2 ") && $0.contains("@bia") && $0.contains("offline") })
+                #expect(erase.contains(lang == .en ? "cannot be undone" : "Não dá para desfazer"))
+                #expect(L("sync.list.confirm").contains(lang == .en ? "cannot be undone" : "Não dá para desfazer"))
+            }
+        }
+    }
+
+    @Test("N6: drafts are listed, counted for another account, and never `everything was sent` while one is on disk")
+    func drafts() throws {
+        let store = NoteStateStore(root: tempDir())
+        for a in [ana, bia] { store.save(NoteStateKey(account: a, vault: vault, note: "A.md"), NoteDeviceState(draft: "rascunho de " + a.username, path: "A.md")) }
+        store.save(NoteStateKey(account: ana, vault: vault, note: "B.md"), NoteDeviceState(seen: "2026-12-01 10:00"))
+        #expect(store.draftCount() == 2)
+        let all = [ana, bia].flatMap { a in store.drafts(account: a).map { (a, $0) } }
+        let l = UnsentList(ops: [], copies: [], notes: [], drafts: all, draftsOnDisk: 2, signedIn: [ana], books: [])
+        #expect(l.entries.count == 1 && l.entries[0].path == "A.md" && l.hidden.map(\.count) == [1] && l.otherDrafts == 0)
+        #expect(!"\(l)".contains("rascunho de bia"))
+        store.save(NoteStateKey(account: nil, book: "/tmp/livro", note: "C.md"), NoteDeviceState(draft: "x", path: "C.md"))
+        let local = UnsentList(ops: [], copies: [], notes: [], draftsOnDisk: 1, signedIn: [ana], books: [])
+        #expect(!local.isEmpty && local.otherDrafts == 1 && store.draftCount() == 3)
+    }
+
+    @Test("the same note offline in two accounts makes two rows")
+    func rowIDs() {
+        let notes = [ana, bia].map { a in
+            let k = ReplicaKey(account: a, vaultID: vault, noteID: "n")
+            return ReplicaSummary(key: k, meta: ReplicaMeta(key: k, dirty: true), byteSize: 1)
+        }
+        let l = UnsentList(ops: [], copies: [], notes: notes, signedIn: [ana, bia], books: [])
+        #expect(Set(l.entries.map(\.id)).count == 2)
+    }
+
+    @Test("L3: prompts of two accounts wait for each other; one whose texts are gone is skipped")
+    func queue() {
+        func p(_ t: String) -> RecoveryPrompt {
+            RecoveryPrompt(notes: [RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: nil, text: t, reason: .sessionEnded, uploadable: false)], message: t)
+        }
+        let a = p("a"), b = p("b"), c = p("c")
+        var q = RecoveryQueue()
+        for x in [a, b, c] { q.offer(x) }
+        #expect(q.current == a)
+        q.next { $0 != b.notes[0].id }
+        #expect(q.current == c)
+        q.next { _ in true }
+        #expect(q.current == nil)
+    }
+
+    @Test("L8: books with texts here and no row are found; one that passed to another account is not")
+    func leftBehind() {
+        let gone = UUID()
+        let book = Book(id: "b", name: "L", kind: .bound, serverURL: bia.serverURL, account: "bia", vaultID: vault.uuidString.lowercased(), path: nil, sort: 1, addedAt: Date(), lastOpenedAt: nil)
+        var o = op("x", ana)
+        o.vaultID = gone
+        let r = [ReplicaKey(account: ana, vaultID: vault, noteID: "n"), ReplicaKey(account: bia, vaultID: gone, noteID: "n")]
+        #expect(LeftBehind.places(replicas: r, ops: [o], drafts: [], books: [book]) == [.init(account: ana, vaultID: gone), .init(account: bia, vaultID: gone)])
+        #expect(LeftBehind.places(replicas: [r[0]], ops: [], drafts: [], books: [book]).isEmpty)
+    }
+}

@@ -4494,45 +4494,15 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "books.yaml has %lld book without an id; fix the file so it can be saved"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "books.yaml has %lld books without an id; fix the file so it can be saved"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A book in %@, line %lld, has no id. Fix the line; until then nothing is written to that file."
           }
         },
         "pt-BR" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "books.yaml tem %lld livro sem id; corrija o arquivo para poder gravar"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "books.yaml tem %lld livros sem id; corrija o arquivo para poder gravar"
-                }
-              },
-              "zero" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "books.yaml tem %lld livros sem id; corrija o arquivo para poder gravar"
-                }
-              }
-            }
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um livro em %@, linha %lld, está sem id. Corrija a linha; até lá nada é gravado nesse arquivo."
           }
         }
       }

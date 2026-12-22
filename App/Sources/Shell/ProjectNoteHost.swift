@@ -462,6 +462,7 @@ extension AppState {
                             self?.offerProjectUndo(L("projects.toast.issue_created", result?.pmString("key") ?? title), token: changeset, book: book)
                             self?.loadProjectIssues(key, soon: true)
                         case .waiting: self?.showToast(L("projects2.unsent.waiting"), tone: .warning)
+                        case let .notWritten(why): self?.showToast(why, tone: .warning)
                         case let .refused(why): self?.showToast(L("projects2.unsent.refused", why), tone: .warning)
                         case .gone: break
                         }

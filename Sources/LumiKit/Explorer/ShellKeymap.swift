@@ -17,6 +17,12 @@ public struct KeyStroke: Sendable, Equatable {
     public var control: Bool
     public var command: Bool
     public var option: Bool
+    /// The key is held down. Not part of which key it is.
+    public var isRepeat = false
+
+    public static func == (a: KeyStroke, b: KeyStroke) -> Bool {
+        (a.chars, a.special, a.control, a.command, a.option) == (b.chars, b.special, b.control, b.command, b.option)
+    }
 
     public init(_ chars: String? = nil, special: Special? = nil, control: Bool = false, command: Bool = false, option: Bool = false) {
         self.chars = chars

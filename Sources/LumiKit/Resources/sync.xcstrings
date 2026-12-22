@@ -730,13 +730,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Discard this text?"
+            "value" : "Discard this text? This cannot be undone."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Descartar este texto?"
+            "value" : "Descartar este texto? Não dá para desfazer."
           }
         }
       }
@@ -745,15 +745,92 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erase the texts of %@ from this device?"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Erase %lld unsent text of %@? The offline notes of that account leave this device too. This cannot be undone."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Erase %lld unsent texts of %@? The offline notes of that account leave this device too. This cannot be undone."
+                }
+              }
+            }
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Apagar os textos de %@ deste aparelho?"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Apagar %lld texto não enviado de %@? As notas offline dessa conta também saem deste aparelho. Não dá para desfazer."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Apagar %lld textos não enviados de %@? As notas offline dessa conta também saem deste aparelho. Não dá para desfazer."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Apagar %lld textos não enviados de %@? As notas offline dessa conta também saem deste aparelho. Não dá para desfazer."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.list.confirm_export" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld text of %@ to Documents? Anyone who uses this computer will be able to read the file. The text and the offline notes of that account leave lumi."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Export %lld texts of %@ to Documents? Anyone who uses this computer will be able to read the files. The texts and the offline notes of that account leave lumi."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exportar %lld texto de %@ para Documentos? Quem usa este computador poderá ler o arquivo. O texto e as notas offline dessa conta saem do lumi."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exportar %lld textos de %@ para Documentos? Quem usa este computador poderá ler os arquivos. Os textos e as notas offline dessa conta saem do lumi."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "Exportar %lld textos de %@ para Documentos? Quem usa este computador poderá ler os arquivos. Os textos e as notas offline dessa conta saem do lumi."
+                }
+              }
+            }
           }
         }
       }
@@ -771,6 +848,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "para exportar"
+          }
+        }
+      }
+    },
+    "sync.list.draft" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "draft"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "rascunho"
           }
         }
       }
@@ -907,6 +1001,23 @@
         }
       }
     },
+    "sync.list.note_no_book" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Edited offline. Its book left this device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Editada offline. O livro dela saiu deste aparelho."
+          }
+        }
+      }
+    },
     "sync.list.note_waits" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -937,6 +1048,53 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "abrir"
+          }
+        }
+      }
+    },
+    "sync.list.other_drafts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld comment draft stays on this device, in a local book or from an account that left."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld comment drafts stay on this device, in local books or from accounts that left."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rascunho de comentário fica neste aparelho, em um livro local ou de uma conta que saiu."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rascunhos de comentários ficam neste aparelho, em livros locais ou de contas que saíram."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld rascunhos de comentários ficam neste aparelho, em livros locais ou de contas que saíram."
+                }
+              }
+            }
           }
         }
       }
@@ -1548,6 +1706,23 @@
         }
       }
     },
+    "sync.purge.left_behind" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A book of %@ left this device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Um livro de %@ saiu deste aparelho."
+          }
+        }
+      }
+    },
     "sync.purge.session_ended" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1605,6 +1780,53 @@
                 "stringUnit" : {
                   "state" : "translated",
                   "value" : "%lld textos nunca foram enviados ao servidor."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "sync.purge.waits" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The session of %2$@ ended in the Terminal. %1$lld unsent text stays on this device and goes when you sign in again."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The session of %2$@ ended in the Terminal. %1$lld unsent texts stay on this device and go when you sign in again."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A sessão de %2$@ terminou no Terminal. %1$lld texto não enviado fica neste aparelho e vai quando você entrar de novo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A sessão de %2$@ terminou no Terminal. %1$lld textos não enviados ficam neste aparelho e vão quando você entrar de novo."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "A sessão de %2$@ terminou no Terminal. %1$lld textos não enviados ficam neste aparelho e vão quando você entrar de novo."
                 }
               }
             }
@@ -2016,6 +2238,40 @@
         }
       }
     },
+    "sync.recovery.may_have_arrived" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This text may have reached the server already. Check before sending it again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este texto pode já ter chegado ao servidor. Confira antes de enviar de novo."
+          }
+        }
+      }
+    },
+    "sync.recovery.some_may_have_arrived" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Some of them may have reached the server already."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Parte deles pode já ter chegado ao servidor."
+          }
+        }
+      }
+    },
     "sync.recovery.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2322,6 +2578,23 @@
         }
       }
     },
+    "sync.unsent.disk" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No room on this device to record the sending, so the text was not sent. Free some space and try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sem espaço neste aparelho para registrar o envio, então o texto não foi enviado. Libere espaço e tente de novo."
+          }
+        }
+      }
+    },
     "sync.unsent.moved" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2424,15 +2697,45 @@
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A text has not gone through for hours: %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld text has not gone through for hours: %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texts have not gone through for hours: %@"
+                }
+              }
+            }
           }
         },
         "pt-BR" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Um texto não consegue ser enviado há horas: %@"
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld texto não consegue ser enviado há horas: %@"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos não conseguem ser enviados há horas: %@"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld textos não conseguem ser enviados há horas: %@"
+                }
+              }
+            }
           }
         }
       }

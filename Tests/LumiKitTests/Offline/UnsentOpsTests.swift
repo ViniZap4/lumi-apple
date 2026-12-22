@@ -157,26 +157,92 @@ struct UnsentOpsTests {
         #expect(QueueServer.asked(host).count == 11, "the server came back")
     }
 
-    @Test("M2: a text that fails for hours is told once, with the last reason; it is told once across restarts")
+    @Test("M2, N4: texts that fail for hours are told once, together, with the last reason; once across restarts")
     func stuck() async throws {
         var t = Date()
+        func hours(_ h: Double, _ c: UnsentCenter) async {
+            for _ in 0..<Int(h * 2) { t += 1800; await c.send(ana) }
+        }
         QueueServer.answer(host) { _ in .success((503, #"{"error":"crdt_unavailable"}"#)) }
-        var told: [String?] = []
+        var told: [[String?]] = []
         let c = center(now: { t })
-        c.onStuck = { told.append($0.trouble?.reason) }
-        try c.add(comment("um"))
+        c.onStuck = { told.append($0.map { $0.trouble?.reason }) }
+        for b in ["um", "dois", "tres"] { try c.add(comment(b)) }
         await c.send(ana)
-        t += 5 * 3600
-        await c.send(ana)
+        await hours(5, c)
         #expect(told.isEmpty)
         QueueServer.answer(host) { _ in .success((403, #"{"error":"mfa_enrolment_required"}"#)) }
-        t += 2 * 3600
+        await hours(2, c)
+        #expect(told.count == 1 && told.first?.count == 3)
+        #expect(told.first?.first == WriteAnswerReason.of(status: 403, code: "mfa_enrolment_required"))
+        let again = center(now: { t })
+        again.onStuck = { told.append($0.map { $0.trouble?.reason }) }
+        await hours(8, again)
+        #expect(told.count == 1 && again.items.allSatisfy { $0.trouble?.told == true })
+    }
+
+    @Test("N11: hours without a try are not hours of failing; an answer from the server starts the clock again")
+    func clock() async throws {
+        var t = Date(), told = 0
+        QueueServer.answer(host) { _ in .failure(URLError(.timedOut)) }
+        let c = center(now: { t })
+        c.onStuck = { _ in told += 1 }
+        try c.add(comment("um"))
         await c.send(ana)
-        #expect(told == [WriteAnswerReason.of(status: 403, code: "mfa_enrolment_required")])
-        let again = center(now: { t + 3600 })
-        again.onStuck = { told.append($0.trouble?.reason) }
-        await again.send(ana)
-        #expect(told.count == 1 && again.items.first?.trouble?.told == true)
+        t += 9 * 3600   // the Mac slept
+        await c.send(ana)
+        #expect(told == 0)
+        for _ in 0..<10 { t += 1800; await c.send(ana) }
+        #expect(told == 0 && c.items.first?.trouble != nil)
+        // another text goes through: the server is back
+        QueueServer.answer(host) { $0.body.contains("um") ? .failure(URLError(.timedOut)) : QueueServer.ok() }
+        try c.add(comment("dois"))
+        t += 1800
+        await c.send(ana)
+        #expect(c.items.map(\.text) == ["um"])
+        for _ in 0..<4 { t += 1800; await c.send(ana) }
+        #expect(told == 0)
+        for _ in 0..<10 { t += 1800; await c.send(ana) }
+        #expect(told == 1)
+    }
+
+    @Test("L4: no room to write the attempt down: nothing is sent, the disk is named, and trying again says it again")
+    func diskFull() async throws {
+        QueueServer.answer(host) { _ in QueueServer.ok() }
+        let c = center(), op = comment("um")
+        var told: [String?] = []
+        c.onStuck = { told += $0.map { $0.trouble?.reason } }
+        try c.add(op)
+        try c.add(comment("dois"))
+        let folder = c.store.url(op).deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        guard case let .notWritten(why) = await c.submit(op) else { Issue.record("should name the disk"); return }
+        #expect(why == L("sync.unsent.disk") && QueueServer.asked(host).isEmpty && c.items.count == 2)
+        await c.send(ana)
+        #expect(told.isEmpty, "said already")
+        await c.retry(op.id)
+        #expect(told == [L("sync.unsent.disk")] && QueueServer.asked(host).isEmpty)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
+        await c.send(ana)
+        #expect(c.items.isEmpty && QueueServer.asked(host).count == 2)
+    }
+
+    @Test("L4: a refused one tried again with a full disk stays refused and says why")
+    func retryDiskFull() async throws {
+        QueueServer.answer(host) { _ in .success((403, #"{"error":"forbidden"}"#)) }
+        let c = center(), op = comment("um")
+        try c.add(op)
+        await c.send(ana)
+        let why = c.items.first?.refused
+        var told = 0
+        c.onStuck = { _ in told += 1 }
+        let folder = c.store.url(op).deletingLastPathComponent()
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path) }
+        await c.retry(op.id)
+        await c.retry(op.id)
+        #expect(told == 2 && why != nil && c.items.first?.refused == why && QueueServer.asked(host).count == 1)
     }
 
     enum WriteAnswerReason {
@@ -230,6 +296,38 @@ struct UnsentOpsTests {
         }
         guard case .gone = await c.submit(op) else { Issue.record("should be gone"); return }
         #expect(center().items.isEmpty)
+    }
+
+    @Test("N4: a server that hangs stops the run; the text that hung goes after the others next time")
+    func hangs() async throws {
+        var t = Date()
+        let c = center(now: { t })
+        QueueServer.answer(host) { _ in .failure(URLError(.timedOut)) }
+        for b in ["um", "dois", "tres"] { try c.add(comment(b)) }
+        await c.send(ana)
+        #expect(QueueServer.asked(host).count == 1)
+        QueueServer.answer(host) { $0.body.contains("um") ? .failure(URLError(.timedOut)) : QueueServer.ok() }
+        t += 1
+        await c.send(ana)
+        #expect(c.items.map(\.text) == ["um"], "one that always hangs does not hold the others")
+    }
+
+    @Test("N4: a sent text is answered when it settles, not when the rest of the queue does")
+    func submitReturns() async throws {
+        let gate = DispatchSemaphore(value: 0)
+        QueueServer.answer(host) { q in
+            if q.body.contains("dois") { _ = gate.wait(timeout: .now() + 5) }
+            return QueueServer.ok()
+        }
+        let c = center()
+        let a = comment("um")
+        try c.add(a)
+        try c.add(comment("dois"))
+        guard case .sent = await c.submit(a) else { Issue.record("should be sent"); return }
+        #expect(c.items.map(\.text) == ["dois"])
+        gate.signal()
+        await c.send(ana)
+        #expect(c.items.isEmpty)
     }
 
     @Test("two sends at once make one request")
@@ -376,7 +474,8 @@ struct UnsentOpsTests {
         let c = center()
         try c.add(comment("ok"))
         try c.add(comment("ok"))
-        await c.send(ana)
+        await c.send(ana)   // a hang ends the run,
+        await c.send(ana)   // so each one gets its own
         #expect(c.items.allSatisfy { $0.attemptedAt != nil } && c.items.count == 2)
         let day = center(now: { Date().addingTimeInterval(24 * 3600) })
         note([T(root: C(id: "c1", author: "ana", body: "ok"))])
@@ -397,6 +496,25 @@ struct UnsentOpsTests {
         #expect(c.items.isEmpty)
         try c.add(comment("ok"))
         #expect(c.items.first?.taken == ["c1"])
+    }
+
+    @Test("H1: two equal texts in the same minute: the second one, its answer lost, is not taken for the first")
+    func takenIsNotAccepted() async throws {
+        var t = Date()
+        let c = center(now: { t })
+        QueueServer.answer(host) { _ in QueueServer.ok(#"{"id":"c1"}"#) }
+        try c.add(comment("ok"))
+        await c.send(ana)
+        #expect(c.items.isEmpty)
+        try c.add(comment("ok"))
+        QueueServer.answer(host) { _ in .failure(URLError(.timedOut)) }
+        await c.send(ana)
+        t += 24 * 3600
+        note([T(root: C(id: "c1", author: "ana", body: "ok"))])
+        let before = QueueServer.asked(host).count
+        await c.send(ana)
+        #expect(QueueServer.asked(host).dropFirst(before).map(\.op).filter { !$0.isEmpty } == ["comment.list", "comment.add"])
+        #expect(c.items.isEmpty)
     }
 
     @Test("a text that never left goes at any age, without a question")
@@ -471,6 +589,31 @@ struct UnsentOpsTests {
         #expect(try ReplicaStore.export(kept, to: root.appendingPathComponent("out")).count == 2)
     }
 
+    @Test("L7: a text whose answer was lost says in the export that it may have arrived; one that never left does not")
+    func mayHaveArrived() async throws {
+        QueueServer.answer(host) { $0.body.contains("um") ? .failure(URLError(.timedOut)) : .failure(URLError(.notConnectedToInternet)) }
+        let c = center()
+        try c.add(comment("um"))
+        try c.add(comment("dois"))
+        await c.send(ana)
+        await c.send(ana)
+        c.leave(account: ana, reason: .sessionEnded, drafts: drafts, into: replicas)
+        let kept = replicas.recovered(account: ana)
+        #expect(kept.map { $0.mayHaveArrived == true } == [true, false])
+        let files = try ReplicaStore.export(kept, to: root.appendingPathComponent("out")).map { try String(contentsOf: $0, encoding: .utf8) }
+        #expect(files[0].contains(L("sync.recovery.may_have_arrived")) && files[0].hasSuffix("um") && files[1] == "dois")
+    }
+
+    @Test("L10: a dirty replica whose text cannot be read is kept and counted when texts are offered; it goes with the access")
+    func unreadable() throws {
+        let r = replicas, k = ReplicaKey(account: ana, vaultID: vault, noteID: "n1")
+        try r.save(ReplicaMeta(key: k, title: "T", dirty: true), state: Data([1]))
+        #expect(r.purge(account: ana, reason: .accountRemoved) { _ in nil }.isEmpty)
+        #expect(r.exists(k) && r.pending(account: ana).count == 1)
+        r.purge(account: ana, reason: .accessRevoked, offer: false) { _ in "texto" }
+        #expect(!r.exists(k) && r.recovered().isEmpty)
+    }
+
     @Test("access lost (T24): nothing is offered, and the count says what went")
     func dropped() throws {
         let c = try filled()
@@ -518,6 +661,31 @@ struct UnsentOpsTests {
         #expect(r.loadListing(account: ana, vaultID: vault) == nil)
     }
 
+    @Test("N1: sign-out: the same note id in two books of one account: the unsent one stays")
+    func wipeSentSameID() throws {
+        let r = replicas, sentBook = UUID()
+        let dirty = ReplicaKey(account: ana, vaultID: vault, noteID: "readme"), clean = ReplicaKey(account: ana, vaultID: sentBook, noteID: "readme")
+        for k in [dirty, clean] {
+            try r.save(ReplicaMeta(key: k, title: "T", dirty: k == dirty), state: Data([1]))
+            r.saveListing(BookListingCache(notes: [], capabilities: nil), account: ana, vaultID: k.vaultID)
+        }
+        try r.append(dirty, [.local(Data([2]))])
+        r.wipeSent(account: ana)
+        #expect(r.exists(dirty) && r.load(dirty)?.updates.count == 2, "the only copy of the text")
+        #expect(!r.exists(clean))
+        #expect([vault, sentBook].allSatisfy { r.loadListing(account: ana, vaultID: $0) == nil })
+    }
+
+    @Test("N1: leaving: one that cannot be kept for the export stays; the same note id in another book goes")
+    func purgeSameID() throws {
+        let r = replicas
+        let dirty = ReplicaKey(account: ana, vaultID: vault, noteID: "readme"), clean = ReplicaKey(account: ana, vaultID: UUID(), noteID: "readme")
+        for k in [dirty, clean] { try r.save(ReplicaMeta(key: k, title: "T", dirty: k == dirty), state: Data([1])) }
+        try Data().write(to: root.appendingPathComponent("replicas/recovered"))
+        r.purge(account: ana, reason: .accountRemoved) { _ in "texto" }
+        #expect(r.exists(dirty) && !r.exists(clean))
+    }
+
     // MARK: the list
 
     @Test("the list shows texts only of signed-in accounts; the others are a count")
@@ -534,17 +702,17 @@ struct UnsentOpsTests {
         #expect(!"\(l)".contains("segredo") && !"\(l)".contains("de bia"))
     }
 
-    @Test("its keys: move, retry, discard asks twice, close")
+    @Test("its keys: move, retry, discard and export of an account ask, close")
     func listKeys() {
         var log: [String] = []
         let m = UnsentListModel(actions: .init(retry: { log.append("retry " + $0.text) }, discard: { log.append("discard " + $0.id.prefix(3)) },
                                                export: { log.append("export " + $0.text) }, open: { _ in log.append("open") },
-                                               erase: { log.append("erase " + $0.username) }, close: { log.append("close") }))
+                                               erase: { log.append("erase " + $0.username) }, exportAll: { log.append("export all " + $0.username) }, close: { log.append("close") }))
         let copy = RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: "n"), title: "t", path: nil, text: "cópia", reason: .noteDeleted, uploadable: false)
         m.show(UnsentList(ops: [comment("um"), comment("de bia", by: bia)], copies: [copy], notes: [], signedIn: [ana], books: []))
         #expect(m.ids.count == 3 && m.selection == m.ids[0])
-        for k in ["r", "d", "j", "r", "e", "d", "d", "Enter", "j", "d", "Escape", "d", "y", "q"] { #expect(m.key(k), "\(k)") }
-        #expect(log == ["retry um", "export cópia", "discard cop", "erase bia", "close"])
+        for k in ["r", "d", "j", "r", "e", "d", "y", "Enter", "j", "d", "Escape", "d", "y", "e", "n", "e", "y", "q"] { #expect(m.key(k), "\(k)") }
+        #expect(log == ["retry um", "export cópia", "discard cop", "erase bia", "export all bia", "close"])
         #expect(!m.key(":"))
     }
 

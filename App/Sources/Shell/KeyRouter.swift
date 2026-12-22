@@ -160,7 +160,8 @@ final class KeyRouter {
             return event
         }
 
-        guard let stroke = KeyStroke(event: event) else { return event }
+        guard var stroke = KeyStroke(event: event) else { return event }
+        stroke.isRepeat = event.isARepeat
         return appState.handleShellKey(stroke) ? nil : event
     }
 }

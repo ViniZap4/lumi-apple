@@ -176,11 +176,11 @@ public final class AccountsStore {
     /// it, they were not removed. They are written as soon as it can be.
     private func withUnwritten(_ rows: [Account], writable: Bool) -> [Account] {
         let have = Set(rows.map(\.key))
+        // one that is in the file now was written: leaving it later is news
+        let still = unwritten.subtracting(rows.map(\.key.keychainAccount))
+        if still != unwritten { unwritten = still }
         let missing = unwritten.sorted().compactMap(Self.key(fromKeychainAccount:)).filter { !have.contains($0) }
-        guard !missing.isEmpty else {
-            if !unwritten.isEmpty { unwritten = [] }
-            return rows
-        }
+        guard !missing.isEmpty else { return rows }
         let mine = missing.map { account($0) ?? Account(serverURL: $0.serverURL, username: $0.username, userID: "", displayName: "", addedAt: signedInAt($0) ?? now()) }
         if writable { for acc in mine { persistUpsert(acc) } }
         return AccountsFile.canonicalOrder(rows + mine)
@@ -414,26 +414,32 @@ public final class AccountsStore {
     /// "Sair neste Mac": end this session and every session linked to it
     /// (`logout {scope: device}`), drop the token, and stamp
     /// `signed_out_at` so the TUI drops its own token even when the two
-    /// sessions were never linked (§8.5).
-    public func signOutEverywhereOnThisMac(_ key: AccountKey) async {
+    /// sessions were never linked (§8.5). False: the stamp could not be
+    /// written, so the TUI is not told (`readOnlyReason`).
+    @discardableResult
+    public func signOutEverywhereOnThisMac(_ key: AccountKey) async -> Bool {
         await revokeDevice(key)
         let stamp = now()
-        persist { list in
+        let saved = persist { list in
             if let i = list.firstIndex(where: { $0.key == key }) { list[i].signedOutAt = stamp }
         }
         if let i = accounts.firstIndex(where: { $0.key == key }) { accounts[i].signedOutAt = stamp }
         lastFingerprint = registry.read().fingerprint
+        return saved
     }
 
     /// "Remover conta": token, shared row and linked sessions gone (LGPD).
-    public func remove(_ key: AccountKey) async {
+    /// False: the row could not leave the file.
+    @discardableResult
+    public func remove(_ key: AccountKey) async -> Bool {
         await revokeDevice(key)
         setLinkOptOut(key, false)
         unwritten.remove(key.keychainAccount)
-        persist { list in list.removeAll { $0.key == key } }
+        let saved = persist { list in list.removeAll { $0.key == key } }
         accounts.removeAll { $0.key == key }
         authState[key] = nil
         lastFingerprint = registry.read().fingerprint
+        return saved
     }
 
     private func revokeDevice(_ key: AccountKey) async {
@@ -583,7 +589,9 @@ public final class AccountsStore {
                 list.append(acc)
             }
         }
-        if saved { unwritten.remove(acc.key.keychainAccount) } else { unwritten.insert(acc.key.keychainAccount) }
+        let name = acc.key.keychainAccount
+        // Only a row the file lacks waits to be written.
+        if saved || registry.read().document?.accounts.contains(where: { $0.key == acc.key }) == true { unwritten.remove(name) } else { unwritten.insert(name) }
     }
 
     @discardableResult
@@ -591,6 +599,7 @@ public final class AccountsStore {
         do {
             try registry.mutate(seed: accounts, body)
             lastFingerprint = registry.read().fingerprint
+            readOnlyReason = nil
             return true
         } catch {
             if case let AccountsRegistryFile.Failure.readOnly(why) = error { readOnlyReason = why } else { readOnlyReason = "accounts.yaml not saved: \(error)" }

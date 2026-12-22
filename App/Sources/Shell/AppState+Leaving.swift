@@ -23,9 +23,10 @@ extension AppState {
             (AppWindows.shared.front ?? self).showToast(L("sync.unsent.settled_refused", self.unsent.items.count { $0.refused != nil }), tone: .warning,
                                                                action: self.unsentListAction)
         }
-        unsent.onStuck = { [weak self] op in
-            guard let self else { return }
-            (AppWindows.shared.front ?? self).showToast(L("sync.unsent.stuck", op.trouble?.reason ?? ""), tone: .warning, action: self.unsentListAction)
+        unsent.onStuck = { [weak self] ops in
+            guard let self, let t = ops.last?.trouble else { return }
+            (AppWindows.shared.front ?? self).showToast(t.disk == true ? t.reason : L("sync.unsent.stuck", ops.count, t.reason), tone: .warning,
+                                                               action: self.unsentListAction)
         }
         unsentTicker?.cancel()
         unsentTicker = Task { @MainActor [weak self] in
@@ -81,6 +82,8 @@ extension AppState {
         guard !ids.isEmpty else { return }
         deviceTraces.forget(ids)
         for w in AppWindows.shared.all {
+            // a text that could not be written anywhere is only on that screen
+            if w.p2Models.values.contains(where: { $0.heldStuck && !$0.held.isEmpty }) { continue }
             for id in ids { w.dropNavHistory(book: id) }
             w.closeIfOpen(ids, removed: removed)
             w.closeCrossBookPanes(of: ids)
@@ -119,6 +122,19 @@ extension AppState {
     func sweepTraces() {
         guard books.isWhole, accounts.isWhole else { return }
         deviceTraces.sweep(listed: Set(books.books.filter { b in b.accountKey.map { accounts.account($0) != nil } ?? true }.map(\.id)))
+        // Books that left while their texts did not (the app quit in between).
+        let store = remoteVaultsStore.replicaStore ?? .shared
+        let left = LeftBehind.places(replicas: store.summaries().map(\.key), ops: unsent.items, drafts: drafts(), books: books.books)
+        for p in left {
+            purgeOffline(account: p.account, vaultID: p.vaultID, reason: .accessRevoked, why: L("sync.purge.left_behind", accountDisplay(p.account)))
+        }
+    }
+
+    /// Comments being written, of every account this device knows.
+    func drafts() -> [(AccountKey, NoteStateStore.Draft)] {
+        let store = remoteVaultsStore.replicaStore ?? .shared
+        let known = Set(accounts.accounts.map(\.key) + unsent.items.map(\.account) + store.summaries().map(\.key.account) + store.recovered().map(\.account))
+        return known.sorted { $0.description < $1.description }.flatMap { a in NoteStateStore.shared.drafts(account: a).map { (a, $0) } }
     }
 
     // MARK: Leaving
@@ -143,13 +159,11 @@ extension AppState {
         for w in AppWindows.shared.all {
             // a draft typed a moment ago counts too
             for c in w.allConversations where c.key?.account == key && (vault == nil || c.key?.book == vault) { c.flush() }
-            if let s = w.remoteVaultsStore.openSession, s.hasPendingLocalChanges, w.remoteVaultsStore.replicaAccount == key,
-               vaultID == nil || s.vaultID == vaultID {
-                notes.insert(ReplicaKey(account: key, vaultID: s.vaultID, noteID: s.noteID))
-            }
+            for s in [w.remoteVaultsStore] + Array(w.foreignStores.values) { notes.formUnion(s.unsentSessions(account: key, vaultID: vaultID)) }
         }
         return notes.count + (remoteVaultsStore.replicaStore?.recovered(account: key, vaultID: vaultID).count ?? 0)
             + unsent.unsentCount(account: key, vault: vaultID, drafts: .shared)
+            + heldViews(key, vaultID: vaultID).reduce(0) { $0 + $1.held.count }
     }
 
     /// "Tirar da lista" (and a book deleted on the server): the row first,
