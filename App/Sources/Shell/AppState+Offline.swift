@@ -10,7 +10,22 @@ struct AccountActionPrompt: Identifiable, Equatable {
     let key: AccountKey
     /// Texts of the account the server does not have: notes, comments,
     /// drafts, issues and recovered copies.
-    let pending: Int
+    let pending: UnsentCount
+}
+
+/// Leaving with an export, and offline notes that cannot be read.
+struct UnreadPrompt: Identifiable, Equatable {
+    let id = UUID()
+    let kind: AccountActionPrompt.Kind
+    let key: AccountKey
+    let notes: [UnreadReplica]
+    /// Titles only of an account that is signed in.
+    let showsTitles: Bool
+
+    var message: String {
+        let names = showsTitles ? " " + notes.map(\.displayTitle).prefix(5).joined(separator: ", ") + "." : ""
+        return L("account.unread.message", notes.count) + names + " " + L("account.unread.stay")
+    }
 }
 
 /// Offline editing of server books: replica lifecycle (LGPD wipes),
@@ -85,10 +100,11 @@ extension AppState {
                 self.purgeOffline(account: key, vaultID: nil, reason: .accountRemoved,
                                   why: L("sync.purge.session_ended", key.description))
             } else {
-                let n = self.unsentTexts(key)
+                let n = self.unsentCounts(key)
                 self.keepUnsent(key)
-                if n > 0 {
-                    (AppWindows.shared.front ?? self).showToast(L("sync.purge.waits", n, self.accountDisplay(key)), tone: .warning, action: self.unsentListAction)
+                if n.total > 0 {
+                    (AppWindows.shared.front ?? self).showToast(L("sync.purge.waits", n.total, self.accountDisplay(key)) + " " + n.message,
+                                                                tone: .warning, action: self.unsentListAction)
                 }
             }
             self.accountTraces(key)
@@ -104,17 +120,18 @@ extension AppState {
     /// Delete replicas + listing caches; unsent texts (notes, comments,
     /// drafts, issues) become export-only records and the user is asked to
     /// export or discard them. Without an export (T24) they go too, and
-    /// the user is told how many.
+    /// the user is told how many. `atStart`: found when the app opened.
     func purgeOffline(account: AccountKey, vaultID: UUID?, reason: RecoveredNote.Reason, why: String,
-                      offerExport: Bool = true) {
+                      offerExport: Bool = true, atStart: Bool = false) {
         let store = replicas ?? .shared
-        let held = keepHeld(account, vaultID: vaultID, reason: reason, offer: offerExport, into: store)
+        let held = Departure.rescue(heldViews(account, vaultID: vaultID), reason: reason, offer: offerExport, save: store.saveRecovered)
         letGo(account: account, vaultID: vaultID)
         var dropped = held.dropped + (offerExport ? 0 : store.pending(account: account, vaultID: vaultID).count)
         let left = unsent.leave(account: account, vault: vaultID, reason: reason, offerExport: offerExport, drafts: .shared, into: store)
         dropped += left.dropped
         remoteVaultsStore.purgeReplicas(account: account, vaultID: vaultID, reason: reason, offerExport: offerExport)
-        let kept = held.kept + left.kept + (offerExport ? store.pending(account: account, vaultID: vaultID).count : 0)
+        let unread = offerExport ? store.unread(account: account, vaultID: vaultID) : []
+        let kept = held.kept + left.kept + (offerExport ? store.pending(account: account, vaultID: vaultID).count - unread.count { $0.isPending } : 0)
         // LGPD: cached attachment bytes and temp media copies go too.
         AttachmentCenter.shared.purge()
         FaviconCenter.shared.purge()
@@ -123,36 +140,17 @@ extension AppState {
         let window = AppWindows.shared.front ?? self
         if dropped > 0 { window.showToast(why + " " + L("sync.purge.dropped", dropped), tone: .warning) }
         if kept > 0 { window.showToast(L("sync.purge.kept", kept), tone: .error) }
+        // said once, not at every reconnect
+        if !Set(unread.map(\.id)).subtracting(AppWindows.shared.toldUnread).isEmpty {
+            AppWindows.shared.toldUnread.formUnion(unread.map(\.id))
+            window.showToast(L("sync.purge.unread", unread.count), tone: .warning, action: unsentListAction)
+        }
         let stranded = store.recovered(account: account).filter {
             !$0.uploadable && (vaultID == nil || $0.vaultID == vaultID)
         }
         guard offerExport, !stranded.isEmpty else { return }
-        var message = why + " " + L("sync.purge.stranded", stranded.count)
-        if stranded.contains(where: { $0.mayHaveArrived == true }) { message += " " + L("sync.recovery.some_may_have_arrived") }
-        window.recovery.offer(RecoveryPrompt(notes: stranded, message: message))
-    }
-
-    /// Lines and bodies typed in a project and never saved live only in
-    /// its view: they become recovered texts, or go with the access.
-    private func keepHeld(_ account: AccountKey, vaultID: UUID?, reason: RecoveredNote.Reason, offer: Bool, into store: ReplicaStore) -> UnsentLeaving {
-        var out = UnsentLeaving()
-        for m in heldViews(account, vaultID: vaultID) {
-            guard let vault = m.unsentScope?.vault else { continue }
-            var failed = 0
-            for h in m.held {
-                if !offer {
-                    out.dropped += 1
-                } else if (try? store.saveRecovered(RecoveredNote(h, account: account, vaultID: vault, reason: reason))) != nil {
-                    out.offered += 1
-                } else {
-                    failed += 1
-                }
-            }
-            out.kept += failed
-            m.heldStuck = failed > 0
-            if failed == 0 { m.dropHeld() }
-        }
-        return out
+        window.recovery.offer(RecoveryPrompt(notes: stranded, why: why, isHidden: atStart && !accounts.state(account).isSignedIn),
+                              besides: AppWindows.shared.askedTexts)
     }
 
     func heldViews(_ account: AccountKey, vaultID: UUID?) -> [P2ViewModel] {
@@ -160,18 +158,68 @@ extension AppState {
             .filter { m in m.unsentScope.map { $0.account == account && (vaultID == nil || $0.vault == vaultID) } ?? false }
     }
 
-    /// Sign-out: unsent texts stay for the same account, as its unsent
-    /// notes do; read markers and everything the server has go.
-    /// False: a text typed in a view could not be written, so it stays there.
-    @discardableResult
-    private func keepUnsent(_ key: AccountKey) -> Bool {
-        let stuck = keepHeld(key, vaultID: nil, reason: .sessionEnded, offer: true, into: replicas ?? .shared).kept
-        if stuck > 0 { (AppWindows.shared.front ?? self).showToast(L("sync.purge.kept", stuck), tone: .error) }
-        letGo(account: key, vaultID: nil)
-        NoteStateStore.shared.keepDrafts(account: key)
-        (replicas ?? .shared).wipeSent(account: key)
+    private func departure(_ key: AccountKey) -> Departure {
+        Departure(account: key, views: heldViews(key, vaultID: nil), unsent: unsent, drafts: .shared, replicas: replicas ?? .shared,
+                  saveLive: { AppWindows.shared.all.reduce(0) { $0 + $1.saveLive(key) } },
+                  letGo: { [self] in letGo(account: key, vaultID: nil) })
+    }
+
+    /// Live notes and drafts of this window, written to this device: how
+    /// many could not be.
+    private func saveLive(_ key: AccountKey) -> Int {
+        allConversations.count { $0.key?.account == key && !$0.saved() }
+            + ([remoteVaultsStore] + Array(foreignStores.values)).reduce(0) { $0 + $1.saveUnsentSessions(account: key) }
+    }
+
+    /// The session is over: unsent texts stay for the same account, as its
+    /// unsent notes do; read markers and everything the server has go.
+    private func keepUnsent(_ key: AccountKey) {
+        if case let .stuck(n) = departure(key).keep(ended: true) {
+            (AppWindows.shared.front ?? self).showToast(L("sync.purge.stuck", n), tone: .error)
+        }
         AttachmentCenter.shared.purge()
-        return stuck == 0
+    }
+
+    /// The unsent texts before the account goes: kept, exported or erased.
+    /// False: something could not be done, nothing was closed or erased,
+    /// and the account stays.
+    private func leaveTexts(_ key: AccountKey, kind: AccountActionPrompt.Kind, texts: SignOutTexts, withoutUnread: Bool) -> Bool {
+        let d = departure(key)
+        let how: Departure.Outcome
+        switch texts {
+        case .keep: how = d.keep()
+        case .export: how = d.export(reason: kind == .remove ? .accountRemoved : .sessionEnded, withoutUnread: withoutUnread) { try self.writeToDocuments($0) }
+        case .erase:
+            d.erase()
+            how = .gone
+        }
+        textsChanged()
+        let stays = " " + L(kind == .remove ? "account.remove.stopped" : "account.sign_out.stopped", accountDisplay(key))
+        switch how {
+        case .gone:
+            AttachmentCenter.shared.purge()
+            return true
+        case let .stuck(n): showToast(L("sync.purge.stuck", n) + stays, tone: .error)
+        case let .notExported(why): showToast(L("sync.recovery.export_failed", why) + stays, tone: .error)
+        case let .unread(notes):
+            let prompt = UnreadPrompt(kind: kind, key: key, notes: notes, showsTitles: accounts.state(key).isSignedIn)
+            // once the question before it is off the screen
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(400))
+                self?.unreadPrompt = prompt
+            }
+        }
+        return false
+    }
+
+    /// Everything of an account that is not signed in, from the list.
+    func eraseTexts(_ key: AccountKey) {
+        departure(key).erase()
+        textsChanged()
+    }
+
+    private func textsChanged() {
+        for w in AppWindows.shared.all { w.remoteVaultsStore.reloadRecovered(); w.refreshPendingReplicas() }
     }
 
     /// Write recovered texts as `.md` files under Documents/lumi recovered
@@ -179,21 +227,39 @@ extension AppState {
     @discardableResult
     func exportRecovered(_ notes: [RecoveredNote]) -> URL? {
         guard !notes.isEmpty else { return nil }
+        do {
+            let dir = try writeToDocuments(notes)
+            remoteVaultsStore.deleteRecovered(notes.map(\.id))
+            return dir
+        } catch {
+            showToast(L("sync.recovery.export_failed", error.localizedDescription), tone: .error)
+            return nil
+        }
+    }
+
+    /// The texts of an account that is not signed in, written to Documents.
+    /// They stay here: whoever is at the screen may not be their author.
+    func exportUnsent(_ key: AccountKey) {
+        let copies = unsent.copies(account: key, drafts: .shared, replicas: replicas ?? .shared)
+        do {
+            if !copies.notes.isEmpty { try writeToDocuments(copies.notes) }
+            if !copies.unread.isEmpty { showToast(L("sync.purge.unread", copies.unread.count), tone: .warning) }
+        } catch {
+            showToast(L("sync.recovery.export_failed", error.localizedDescription), tone: .error)
+        }
+    }
+
+    @discardableResult
+    private func writeToDocuments(_ notes: [RecoveredNote]) throws -> URL {
         let docs = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask).first
             ?? FileManager.default.temporaryDirectory
         let stamp = Date().formatted(.iso8601.year().month().day().time(includingFractionalSeconds: false))
             .replacingOccurrences(of: ":", with: "")
         let dir = docs.appendingPathComponent("lumi recovered", isDirectory: true)
             .appendingPathComponent(stamp, isDirectory: true)
-        do {
-            let urls = try ReplicaStore.export(notes, to: dir)
-            remoteVaultsStore.deleteRecovered(notes.map(\.id))
-            showToast(L("sync.recovery.exported", urls.count, dir.path), tone: .success)
-            return dir
-        } catch {
-            showToast(L("sync.recovery.export_failed", error.localizedDescription), tone: .error)
-            return nil
-        }
+        let urls = try ReplicaStore.export(notes, to: dir)
+        showToast(L("sync.recovery.exported", urls.count, dir.path), tone: .success)
+        return dir
     }
 
     func discardRecovered(_ notes: [RecoveredNote]) {
@@ -209,8 +275,8 @@ extension AppState {
     }
 
     func requestSignOut(_ key: AccountKey) {
-        let n = unsentTexts(key)
-        if n > 0 {
+        let n = unsentCounts(key)
+        if n.total > 0 {
             accountActionPrompt = AccountActionPrompt(kind: .signOut, key: key, pending: n)
         } else {
             Task { await performSignOut(key) }
@@ -218,8 +284,8 @@ extension AppState {
     }
 
     func requestRemoveAccount(_ key: AccountKey) {
-        let n = unsentTexts(key)
-        if n > 0 {
+        let n = unsentCounts(key)
+        if n.total > 0 {
             accountActionPrompt = AccountActionPrompt(kind: .remove, key: key, pending: n)
         } else {
             Task { await performRemoveAccount(key, export: false) }
@@ -233,10 +299,8 @@ extension AppState {
     /// signing in again as the same account. Everything the server already
     /// has leaves, with titles, recents and read markers (LGPD).
     /// `everywhere`: the Terminal's session ends too ("neste Mac").
-    func performSignOut(_ key: AccountKey, everywhere: Bool = false, texts: SignOutTexts = .keep) async {
-        if texts == .keep {
-            guard keepUnsent(key) else { reopen(key); return }
-        } else if !emptyTexts(key, reason: .sessionEnded, export: texts == .export) { return }
+    func performSignOut(_ key: AccountKey, everywhere: Bool = false, texts: SignOutTexts = .keep, withoutUnread: Bool = false) async {
+        guard leaveTexts(key, kind: everywhere ? .signOutEverywhere : .signOut, texts: texts, withoutUnread: withoutUnread) else { return }
         // Its notes close first: the server may take a minute to answer.
         accountTraces(key)
         var told = true
@@ -251,38 +315,9 @@ extension AppState {
         reloadInicio()
     }
 
-    /// Every text and copy of the account leaves this device, exported
-    /// first when asked. False: not all of it could be exported, so the
-    /// rest stays and the account must stay too.
-    func emptyTexts(_ key: AccountKey, reason: RecoveredNote.Reason, export: Bool) -> Bool {
-        let store = replicas ?? .shared
-        let held = keepHeld(key, vaultID: nil, reason: reason, offer: export, into: store)
-        letGo(account: key, vaultID: nil)
-        let left = unsent.leave(account: key, reason: reason, offerExport: export, drafts: .shared, into: store)
-        remoteVaultsStore.purgeReplicas(account: key, reason: reason, offerExport: export)
-        let recovered = store.recovered(account: key)
-        defer { for w in AppWindows.shared.all { w.remoteVaultsStore.reloadRecovered(); w.refreshPendingReplicas() } }
-        guard export else { discardRecovered(recovered); return true }
-        let kept = held.kept + left.kept + store.pending(account: key).count
-        if kept > 0 { showToast(L("sync.purge.kept", kept), tone: .error) }
-        if kept == 0, recovered.isEmpty || exportRecovered(recovered) != nil { return true }
-        reopen(key)
-        return false
-    }
-
-    /// The account stayed after its live sessions were let go: windows on
-    /// its books open them again.
-    private func reopen(_ key: AccountKey) {
-        let ids = bookIDs(of: key)
-        for w in AppWindows.shared.all {
-            w.closeCrossBookPanes(of: ids)
-            if let book = w.openBook, ids.contains(book.id) { Task { await w.selectBook(book, markOpened: false, explore: false) } }
-        }
-    }
-
     /// Account removal wipes everything of the account on this device
     /// (LGPD); `export` first writes unsent texts to Documents.
-    func performRemoveAccount(_ key: AccountKey, export: Bool) async {
+    func performRemoveAccount(_ key: AccountKey, export: Bool, withoutUnread: Bool = false) async {
         // as it is on disk now, not after an earlier failure
         accounts.reload(force: true)
         // The row could not leave the shared file: nothing is wiped, and
@@ -291,7 +326,7 @@ extension AppState {
             showToast(why + " " + L("account.remove.blocked", accountDisplay(key)), tone: .error)
             return
         }
-        guard emptyTexts(key, reason: .accountRemoved, export: export) else { return }
+        guard leaveTexts(key, kind: .remove, texts: export ? .export : .erase, withoutUnread: withoutUnread) else { return }
         let ids = bookIDs(of: key), who = accountDisplay(key)
         inicioRecents.clear(account: key.description)
         forgetTraces(ids)

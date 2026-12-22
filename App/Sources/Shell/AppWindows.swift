@@ -44,6 +44,10 @@ final class AppWindows {
     private var states: [WeakState] = []
     /// What the next window to appear starts as.
     var pendingSeed: WindowSeed?
+    /// Offline notes that cannot be read, said once.
+    var toldUnread: Set<String> = []
+    /// Recovered texts put off in any window, closed ones included.
+    var putOffTexts: Set<UUID> = []
     /// Set by the root scene: `openWindow(id:)`.
     var opener: (() -> Void)?
     #if canImport(AppKit)
@@ -53,6 +57,9 @@ final class AppWindows {
     private struct WeakState { weak var state: AppState? }
 
     var all: [AppState] { states.compactMap(\.state) }
+
+    /// Recovered texts asked about already: never twice in a session.
+    var askedTexts: Set<UUID> { all.reduce(putOffTexts) { $0.union($1.recovery.asked) } }
 
     /// The window the person is looking at (a prompt goes there).
     var front: AppState? {

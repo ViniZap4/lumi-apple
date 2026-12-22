@@ -206,6 +206,21 @@ struct UnsentOpsTests {
         #expect(told == 1)
     }
 
+    @Test("F5: a text that hangs again after others went through is failing on its own: it is reported")
+    func hangsAlone() async throws {
+        var t = Date(), told = 0
+        QueueServer.answer(host) { $0.body.contains("um") ? .failure(URLError(.timedOut)) : QueueServer.ok() }
+        let c = center(now: { t })
+        c.onStuck = { _ in told += 1 }
+        try c.add(comment("um"))
+        for i in 0..<24 {
+            try c.add(comment("outro \(i)"))
+            await c.send(ana)
+            t += 1800
+        }
+        #expect(c.items.map(\.text) == ["um"] && told == 1)
+    }
+
     @Test("L4: no room to write the attempt down: nothing is sent, the disk is named, and trying again says it again")
     func diskFull() async throws {
         QueueServer.answer(host) { _ in QueueServer.ok() }
@@ -612,6 +627,20 @@ struct UnsentOpsTests {
         #expect(r.exists(k) && r.pending(account: ana).count == 1)
         r.purge(account: ana, reason: .accessRevoked, offer: false) { _ in "texto" }
         #expect(!r.exists(k) && r.recovered().isEmpty)
+    }
+
+    @Test("F4: a replica whose header cannot be read (a newer lumi wrote it) stays when texts are offered; it goes with the access")
+    func newerHeader() throws {
+        let r = replicas, k = ReplicaKey(account: ana, vaultID: vault, noteID: "n1"), sent = ReplicaKey(account: ana, vaultID: vault, noteID: "n2")
+        for x in [k, sent] { try r.save(ReplicaMeta(key: x, title: "T", dirty: x == k), state: Data([1])) }
+        var meta = ReplicaMeta(key: k, title: "T", dirty: true)
+        meta.version = 9
+        try r.save(meta, state: Data([1]))
+        try Data([1, 0, 0, 0, 1, 7]).write(to: r.logURL(k))
+        #expect(r.purge(account: ana, reason: .accountRemoved) { _ in "texto" }.isEmpty)
+        #expect(r.exists(k) && !r.exists(sent) && FileManager.default.fileExists(atPath: r.logURL(k).path))
+        r.purge(account: ana, reason: .accessRevoked, offer: false) { _ in "texto" }
+        #expect(!r.exists(k))
     }
 
     @Test("access lost (T24): nothing is offered, and the count says what went")

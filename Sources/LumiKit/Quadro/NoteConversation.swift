@@ -510,6 +510,13 @@ public final class NoteConversation {
         persist()
     }
 
+    /// Write the draft now. False: it is only here.
+    public func saved() -> Bool {
+        flush()
+        guard let key, let store, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return true }
+        return store.load(key).draft == draft
+    }
+
     func persist() {
         guard let key, let store else { return }
         let d = draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? "" : draft

@@ -510,9 +510,9 @@ private struct OfflinePrompts: ViewModifier {
             } message: { prompt in
                 switch prompt.kind {
                 case .signOut, .signOutEverywhere:
-                    Text(L("account.sign_out.pending", prompt.pending, appState.accountDisplay(prompt.key)))
+                    Text(L("account.sign_out.pending", prompt.pending.total, appState.accountDisplay(prompt.key)) + " " + prompt.pending.message)
                 case .remove:
-                    Text(L("account.remove.pending", prompt.pending))
+                    Text(L("account.remove.pending", prompt.pending.total))
                 }
             }
             .sheet(item: Binding(get: { appState.linksPrompt }, set: { appState.linksPrompt = $0 })) { prompt in
@@ -530,11 +530,35 @@ private struct OfflinePrompts: ViewModifier {
                 titleVisibility: .visible,
                 presenting: appState.recovery.current
             ) { prompt in
-                Button(L("sync.recovery.export")) { appState.exportRecovered(prompt.notes) }
-                Button(L("sync.recovery.discard"), role: .destructive) { appState.discardRecovered(prompt.notes) }
+                if prompt.isHidden {
+                    Button(L("sync.recovery.see_list")) { appState.openUnsentList() }
+                } else {
+                    Button(L("sync.recovery.export")) { appState.exportRecovered(prompt.notes) }
+                    Button(L("sync.recovery.discard"), role: .destructive) { appState.discardRecovered(prompt.notes) }
+                }
                 Button(L("sync.recovery.later"), role: .cancel) {}
             } message: { prompt in
-                Text(prompt.message + " " + prompt.notes.map(\.conflictTitle).prefix(5).joined(separator: ", "))
+                Text(prompt.message)
+            }
+            .confirmationDialog(
+                L("account.unread.title"),
+                isPresented: Binding(get: { appState.unreadPrompt != nil }, set: { if !$0 { appState.unreadPrompt = nil } }),
+                titleVisibility: .visible,
+                presenting: appState.unreadPrompt
+            ) { prompt in
+                Button(L("account.unread.go_on")) {
+                    Task {
+                        if prompt.kind == .remove {
+                            await appState.performRemoveAccount(prompt.key, export: true, withoutUnread: true)
+                        } else {
+                            await appState.performSignOut(prompt.key, everywhere: prompt.kind == .signOutEverywhere, texts: .export, withoutUnread: true)
+                        }
+                    }
+                }
+                Button(L("sync.recovery.see_list")) { appState.openUnsentList() }
+                Button(L("books.common.cancel"), role: .cancel) {}
+            } message: { prompt in
+                Text(prompt.message)
             }
     }
 
@@ -546,6 +570,7 @@ private struct OfflinePrompts: ViewModifier {
             try? await Task.sleep(for: .milliseconds(400))
             let store = appState.remoteVaultsStore.replicaStore ?? .shared
             appState.recovery.next { store.hasRecovered($0) }
+            AppWindows.shared.putOffTexts.formUnion(appState.recovery.putOff)
             swapping = false
         }
     }

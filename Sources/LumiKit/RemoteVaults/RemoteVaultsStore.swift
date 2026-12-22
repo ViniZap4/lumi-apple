@@ -36,6 +36,7 @@ public final class UnavailableNoteSession: CollaborativeDocument {
     public func breakUndoGroup() {}
     public func initialiseFromFile(_ body: String) -> Bool { false }
     public func destroy() {}
+    public func saveUnsent() -> Bool { true }
     private init() {}
 }
 #endif
@@ -596,13 +597,22 @@ public final class RemoteVaultsStore {
     /// Live notes of `account` with edits the server does not have, in any
     /// pane of this window; the last ones may not be on disk yet.
     public func unsentSessions(account: AccountKey, vaultID: UUID? = nil) -> Set<ReplicaKey> {
+        Set(liveUnsent(account, vaultID).map { ReplicaKey(account: account, vaultID: $0.vaultID, noteID: $0.noteID) })
+    }
+
+    /// Write them to this device; how many could not be.
+    public func saveUnsentSessions(account: AccountKey, vaultID: UUID? = nil) -> Int {
+        liveUnsent(account, vaultID).count { !$0.saveUnsent() }
+    }
+
+    private func liveUnsent(_ account: AccountKey, _ vaultID: UUID?) -> [OpenNoteSession] {
         guard replicaAccount == account else { return [] }
         var live = openSession.map { [$0] } ?? []
         #if canImport(YSwift)
         live += sessionPool.keys.compactMap { sessionPool.peek($0) }
         #endif
-        return Set(live.filter { $0.hasPendingLocalChanges && (vaultID == nil || $0.vaultID == vaultID) }
-            .map { ReplicaKey(account: account, vaultID: $0.vaultID, noteID: $0.noteID) })
+        var seen = Set<ObjectIdentifier>()
+        return live.filter { $0.hasPendingLocalChanges && (vaultID == nil || $0.vaultID == vaultID) && seen.insert(ObjectIdentifier($0)).inserted }
     }
 
     /// The shared session of a note, if a pane holds one.

@@ -46,7 +46,8 @@ struct UnsentListTests {
         for lang in [ResolvedLanguage.ptBR, .en] {
             L10n.$override.withValue(lang) {
                 let erase = L("sync.list.confirm_account", 2, "@bia"), out = L("sync.list.confirm_export", 2, "@bia")
-                #expect([erase, out].allSatisfy { $0.contains("2 ") && $0.contains("@bia") && $0.contains("offline") })
+                #expect([erase, out].allSatisfy { $0.contains("2 ") && $0.contains("@bia") } && erase.contains("offline"))
+                #expect(out.contains(lang == .en ? "stay here" : "continuam aqui"), "exporting keeps them")
                 #expect(erase.contains(lang == .en ? "cannot be undone" : "Não dá para desfazer"))
                 #expect(L("sync.list.confirm").contains(lang == .en ? "cannot be undone" : "Não dá para desfazer"))
             }
@@ -81,7 +82,7 @@ struct UnsentListTests {
     @Test("L3: prompts of two accounts wait for each other; one whose texts are gone is skipped")
     func queue() {
         func p(_ t: String) -> RecoveryPrompt {
-            RecoveryPrompt(notes: [RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: nil, text: t, reason: .sessionEnded, uploadable: false)], message: t)
+            RecoveryPrompt(notes: [RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: nil, text: t, reason: .sessionEnded, uploadable: false)], why: t)
         }
         let a = p("a"), b = p("b"), c = p("c")
         var q = RecoveryQueue()
@@ -91,6 +92,26 @@ struct UnsentListTests {
         #expect(q.current == c)
         q.next { _ in true }
         #expect(q.current == nil)
+    }
+
+    @Test("F2: the same texts offered again, at every reconnect, ask once; what got `Depois` is not asked again")
+    func offeredTwice() {
+        func n(_ t: String) -> RecoveredNote { RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: nil, text: t, reason: .accessRevoked, uploadable: false) }
+        let a = n("a"), b = n("b"), c = n("c")
+        var q = RecoveryQueue()
+        q.offer(RecoveryPrompt(notes: [a], why: "x"))
+        q.offer(RecoveryPrompt(notes: [a], why: "x"))
+        q.offer(RecoveryPrompt(notes: [a, b], why: "x"))
+        q.offer(RecoveryPrompt(notes: [b], why: "x"))
+        #expect(q.current?.notes == [a])
+        q.next { _ in true }
+        #expect(q.current?.notes == [b])
+        q.next { _ in true }
+        #expect(q.current == nil)
+        q.offer(RecoveryPrompt(notes: [a, b], why: "x"))
+        #expect(q.current == nil)
+        q.offer(RecoveryPrompt(notes: [a, c], why: "x"))
+        #expect(q.current?.notes == [c])
     }
 
     @Test("L8: books with texts here and no row are found; one that passed to another account is not")

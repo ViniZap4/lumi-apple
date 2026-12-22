@@ -1969,6 +1969,23 @@
         }
       }
     },
+    "account.remove.stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The account %@ was not removed."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A conta %@ não foi removida."
+          }
+        }
+      }
+    },
     "account.remove.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2131,13 +2148,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld text was not sent yet. If kept, it stays on this device, where anyone using this system account can read it, and goes when you sign in again as %@."
+                  "value" : "%lld text of %@ was not sent yet. If kept, it stays on this device, where anyone using this system account can read it."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld texts were not sent yet. If kept, they stay on this device, where anyone using this system account can read them, and go when you sign in again as %@."
+                  "value" : "%lld texts of %@ were not sent yet. If kept, they stay on this device, where anyone using this system account can read them."
                 }
               }
             }
@@ -2149,22 +2166,39 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld texto ainda não foi enviado. Se ficar, continua neste aparelho, onde outra pessoa que use esta conta do sistema pode ler, e vai quando você entrar de novo como %@."
+                  "value" : "%lld texto de %@ ainda não foi enviado. Se ficar, continua neste aparelho, onde outra pessoa que use esta conta do sistema pode ler."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld textos ainda não foram enviados. Se ficarem, continuam neste aparelho, onde outra pessoa que use esta conta do sistema pode ler, e vão quando você entrar de novo como %@."
+                  "value" : "%lld textos de %@ ainda não foram enviados. Se ficarem, continuam neste aparelho, onde outra pessoa que use esta conta do sistema pode ler."
                 }
               },
               "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld textos ainda não foram enviados. Se ficarem, continuam neste aparelho, onde outra pessoa que use esta conta do sistema pode ler, e vão quando você entrar de novo como %@."
+                  "value" : "%lld textos de %@ ainda não foram enviados. Se ficarem, continuam neste aparelho, onde outra pessoa que use esta conta do sistema pode ler."
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "account.sign_out.stopped" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You are still signed in to %@."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você continua na conta %@."
           }
         }
       }
@@ -2403,6 +2437,104 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Entrar"
+          }
+        }
+      }
+    },
+    "account.unread.go_on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export the rest and go on"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar o resto e continuar"
+          }
+        }
+      }
+    },
+    "account.unread.message" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld offline note could not be read."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld offline notes could not be read."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld nota offline não pôde ser lida."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas offline não puderam ser lidas."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld notas offline não puderam ser lidas."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "account.unread.stay" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The other texts can be exported. What does not open stays on this device, in “Unsent texts”, until you discard it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Os outros textos podem ser exportados. O que não abre continua neste aparelho, em “Textos não enviados”, até você descartar."
+          }
+        }
+      }
+    },
+    "account.unread.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notes that do not open"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notas que não abrem"
           }
         }
       }

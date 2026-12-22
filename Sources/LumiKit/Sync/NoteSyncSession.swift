@@ -177,7 +177,12 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         do {
             for u in stored.updates { try crdt.applyRemote(update: u) }
         } catch {
-            replica?.discard()
+            // Half a state is no state: start over from the server's.
+            let fresh = LumiCRDT()
+            crdt = fresh
+            replica?.stateProvider = { fresh.encodeStateAsUpdate() }
+            // An unsent edit may be in there.
+            if stored.meta.dirty { replica?.setAside() } else { replica?.discard() }
             return
         }
         hasSynced = true
@@ -232,6 +237,12 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     }
 
     public var isDestroyed: Bool { destroyed }
+
+    /// Write unsent edits to this device now. False: they are only here.
+    public func saveUnsent() -> Bool {
+        guard hasPendingLocalChanges, !destroyed, replicaConflict == nil else { return true }
+        return replica?.checkpoint() ?? true
+    }
 
     // MARK: - RemoteCursorSource
 
@@ -605,7 +616,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         guard !destroyed, termination != .accessLost else { return }
         // A reconnect scheduled by an earlier drop must not dial again.
         connectTask?.cancel()
-        replica?.discard()
+        replica?.discard(andAside: true)
         hasPendingLocalChanges = false
         localSeq = 0
         ackedSeq = 0

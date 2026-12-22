@@ -23,12 +23,12 @@ extension AppState {
             open: { [weak self] e in self?.openUnsent(e) },
             erase: { [weak self] key in
                 guard let self else { return }
-                _ = self.emptyTexts(key, reason: .sessionEnded, export: false)
+                self.eraseTexts(key)
                 self.reloadUnsentList()
             },
             exportAll: { [weak self] key in
                 guard let self else { return }
-                _ = self.emptyTexts(key, reason: .sessionEnded, export: true)
+                self.exportUnsent(key)
                 self.reloadUnsentList()
             },
             close: { [weak self] in self?.closeUnsentList() }))
@@ -43,6 +43,7 @@ extension AppState {
         for w in AppWindows.shared.all { for c in w.allConversations { c.flush() } }
         let store = remoteVaultsStore.replicaStore ?? .shared
         m.show(UnsentList(ops: unsent.items, copies: store.recovered(), notes: store.pending(), drafts: drafts(), draftsOnDisk: NoteStateStore.shared.draftCount(),
+                          unread: knownAccounts().flatMap { store.unread(account: $0) },
                           signedIn: Set(accounts.accounts.map(\.key).filter { accounts.state($0).isSignedIn }), books: books.books))
     }
 
@@ -72,6 +73,7 @@ extension AppState {
                 for c in w.allConversations where c.key?.account == account && c.key?.book == vault && c.key?.note == d.state.path { c.discardDraft() }
             }
             NoteStateStore.shared.remove(d)
+        case let .unread(u): (remoteVaultsStore.replicaStore ?? .shared).discard(u)
         case let .note(k, _): (remoteVaultsStore.replicaStore ?? .shared).delete(k)
         }
         recoveredChanged()

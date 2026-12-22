@@ -132,6 +132,9 @@ public struct UnsentOp: Codable, Equatable, Sendable, Identifiable {
     public var refused: String?
     /// It keeps failing for a reason that is not about the text.
     public var trouble: Trouble?
+    /// It got no answer, and then the server took another text: when it
+    /// gets none again, that is about this one.
+    var hung: Bool?
 
     public struct Trouble: Codable, Equatable, Sendable {
         public var since: Date
@@ -388,7 +391,7 @@ public final class UnsentCenter {
         if now().timeIntervalSince(t.last ?? t.since) > Self.gap { t.since = now() }
         t.reason = reason
         t.last = now()
-        t.noAnswer = noAnswer ? true : nil
+        t.noAnswer = noAnswer && op.hung != true ? true : nil
         t.disk = nil
         op.trouble = t
         keep(op)
@@ -414,10 +417,12 @@ public final class UnsentCenter {
         onStuck?(stuck)
     }
 
-    /// The server answers again: texts that only waited for it start over.
+    /// The server answers again: texts that only waited for it start over,
+    /// once.
     private func answersAgain(_ account: AccountKey) {
         for var op in items where op.account == account && op.trouble?.noAnswer == true {
             op.trouble = nil
+            op.hung = true
             keep(op)
         }
     }
@@ -638,6 +643,19 @@ extension UnsentCenter {
     /// Texts nobody sent yet: the queue and the comment drafts.
     public func unsentCount(account: AccountKey, vault: UUID? = nil, drafts: NoteStateStore) -> Int {
         items(account, vault: vault).count + drafts.drafts(account: account, vault: vault).count
+    }
+
+    /// Every unsent text of an account, to write elsewhere. Nothing leaves
+    /// the stores. `unread`: offline notes that cannot be read.
+    public func copies(account: AccountKey, reason: RecoveredNote.Reason = .sessionEnded, drafts: NoteStateStore, replicas: ReplicaStore,
+                       materialize: ([Data]) -> String? = ReplicaText.materialize) -> (notes: [RecoveredNote], unread: [UnreadReplica]) {
+        var out = replicas.recovered(account: account) + items(account).map { RecoveredNote($0, reason: reason) }
+            + drafts.drafts(account: account).map { RecoveredNote($0, account: account, reason: reason) }
+        for s in replicas.pending(account: account) {
+            guard let text = replicas.load(s.key).flatMap({ materialize($0.updates) }) else { continue }
+            out.append(RecoveredNote(key: s.key, title: s.meta.title, path: s.meta.path, text: text, reason: reason, uploadable: false))
+        }
+        return (out, replicas.unread(account: account, materialize: materialize))
     }
 
     /// The account or book leaves: each text becomes a recovered text

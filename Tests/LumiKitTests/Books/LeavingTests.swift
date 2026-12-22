@@ -136,15 +136,12 @@ struct LeavingTests {
         let traces = try #require(remove.range(of: "forgetTraces(ids)")), gone = try #require(remove.range(of: "accounts.remove(key)"))
         #expect(traces.lowerBound < gone.lowerBound)
         #expect(try Self.function("wireOfflineHooks(", in: off).contains("sync.purge.waits"))
-        let count = try Self.function("unsentTexts(", in: "Shell/AppState+Leaving.swift")
+        let count = try Self.function("unsentCounts(", in: "Shell/AppState+Leaving.swift")
         #expect(count.contains("foreignStores.values") && count.contains("heldViews("))
-        for f in ["purgeOffline(", "keepUnsent(", "emptyTexts("] {
-            let body = try Self.function(f, in: off)
-            let keep = try #require(body.range(of: "keepHeld("), "\(f)")
-            #expect(body.range(of: "letGo(").map { keep.lowerBound < $0.lowerBound } == true, "\(f)")
-        }
-        #expect(out.contains("guard keepUnsent(key) else") && remove.contains("guard emptyTexts("))
-        #expect(try Self.function("forgetTraces(", in: "Shell/AppState+Leaving.swift").contains("$0.heldStuck"))
+        let purge = try Self.function("purgeOffline(", in: off), keep = try #require(purge.range(of: "Departure.rescue("))
+        #expect(purge.range(of: "letGo(").map { keep.lowerBound < $0.lowerBound } == true)
+        #expect(out.contains("guard leaveTexts(key") && remove.contains("guard leaveTexts(key"))
+        #expect(try Self.function("forgetTraces(", in: "Shell/AppState+Leaving.swift").contains("if w.holdsStuckText { continue }"))
         #expect(try Self.function("sweepTraces(", in: "Shell/AppState+Leaving.swift").contains("LeftBehind.places("))
         #expect(try BookSettingsFileTests.appSource("RootView.swift").contains(".onAppear { appState.reloadUnsentList() }"))
         #expect(try BookSettingsFileTests.appSource("Shell/KeyRouter.swift").contains("stroke.isRepeat = event.isARepeat"))
@@ -206,10 +203,10 @@ struct LeavingTests {
         #expect(try Self.function("switchServer(", in: "Shell/AppState+Leaving.swift").contains("closeCrossBookPanes(of: [bookID])"))
         let out = try Self.function("performSignOut(", in: "Shell/AppState+Offline.swift")
         #expect(out.contains("texts: SignOutTexts = .keep"))
-        let keep = try #require(out.range(of: "keepUnsent(key)")), leave = try #require(out.range(of: "accounts.signOut(key)"))
+        let keep = try #require(out.range(of: "guard leaveTexts(key")), leave = try #require(out.range(of: "accounts.signOut(key)"))
         #expect(keep.lowerBound < leave.lowerBound)
-        for f in ["requestSignOut(", "requestRemoveAccount("] { #expect(try Self.function(f, in: "Shell/AppState+Offline.swift").contains("unsentTexts(key)"), "\(f)") }
-        #expect(try Self.function("requestSignOutEverywhere(", in: "Shell/AppState+SharedLogin.swift").contains("unsentTexts(key)"))
+        for f in ["requestSignOut(", "requestRemoveAccount("] { #expect(try Self.function(f, in: "Shell/AppState+Offline.swift").contains("unsentCounts(key)"), "\(f)") }
+        #expect(try Self.function("requestSignOutEverywhere(", in: "Shell/AppState+SharedLogin.swift").contains("unsentCounts(key)"))
     }
 
     @Test("signed out or removed in the Terminal: the app is told, so it can clean up")

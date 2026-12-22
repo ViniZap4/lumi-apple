@@ -207,13 +207,13 @@ extension AppState {
                 self?.pruneCrossBookPanes()
             }
         }
-        dropUnneededBooks(keep: still.intersection(need))
+        if !holdsStuckText { dropUnneededBooks(keep: still.intersection(need)) }
     }
 
     /// Close cross-book panes whose book left the device / account signed
     /// out, or whose note is gone from that book's (loaded) list.
     func pruneCrossBookPanes() {
-        guard !noteLayout.foreignBooks.isEmpty else { return }
+        guard !noteLayout.foreignBooks.isEmpty, !holdsStuckText else { return }
         let gone = noteLayout.pruneForeign { [self] b, path in
             guard let book = books.book(b) else { return false }
             if let key = book.accountKey, !accounts.state(key).isSignedIn || sync.revoked.contains(b) { return false }

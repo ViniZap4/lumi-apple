@@ -129,6 +129,7 @@ public struct UnsentListView: View {
         case let .copy(c): c.title
         case let .note(_, title): title
         case .draft: L("sync.recovery.comment_in", stem(e.path))
+        case let .unread(u): u.displayTitle
         }
     }
 
@@ -139,7 +140,7 @@ public struct UnsentListView: View {
         case let .op(op): op.text
         case let .copy(c): c.text
         case let .draft(d, _): d.state.draft
-        case .note: nil
+        case .note, .unread: nil
         }
     }
 
@@ -148,6 +149,7 @@ public struct UnsentListView: View {
         case let .op(op): op.refused ?? op.trouble.map { $0.disk == true ? $0.reason : L("sync.list.last_try", $0.reason) }
         case let .copy(c): c.refused ?? (c.mayHaveArrived == true ? L("sync.recovery.may_have_arrived") : nil)
         case .draft: nil
+        case .unread: L("sync.list.unread_why")
         case .note: e.bookID == nil ? L("sync.list.note_no_book") : L("sync.list.note_waits")
         }
     }
@@ -156,6 +158,7 @@ public struct UnsentListView: View {
     private func status(_ e: UnsentEntry) -> some View {
         switch e.item {
         case let .op(op) where op.refused != nil: Text(L("note.sheet.refused")).foregroundStyle(theme.toneText("warning"))
+        case .unread: Text(L("sync.list.unread")).foregroundStyle(theme.toneText("warning"))
         case .draft: Text(L("sync.list.draft")).foregroundStyle(theme.ramp.ink3)
         case _ where isWaiting(e): Text(L("note.sheet.waiting")).foregroundStyle(theme.ramp.ink3)
         default: Text(L("sync.list.copy")).foregroundStyle(theme.toneText("warning"))

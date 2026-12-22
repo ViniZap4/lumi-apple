@@ -10,6 +10,8 @@ public struct UnsentEntry: Identifiable, Equatable, Sendable {
         case note(ReplicaKey, title: String)
         /// A comment being written.
         case draft(NoteStateStore.Draft, AccountKey)
+        /// An offline note that cannot be read.
+        case unread(UnreadReplica)
     }
 
     public var item: Item
@@ -25,6 +27,7 @@ public struct UnsentEntry: Identifiable, Equatable, Sendable {
         case let .copy(c): "copy." + c.id.uuidString.lowercased()
         case let .note(k, _): "note.\(k)"
         case let .draft(d, a): "draft.\(a)/\(d.vaultID.uuidString.lowercased())/\(d.id)"
+        case let .unread(u): "unread." + u.id
         }
     }
 
@@ -34,6 +37,7 @@ public struct UnsentEntry: Identifiable, Equatable, Sendable {
         case let .copy(c): c.account
         case let .note(k, _): k.account
         case let .draft(_, a): a
+        case let .unread(u): u.account
         }
     }
 
@@ -42,7 +46,7 @@ public struct UnsentEntry: Identifiable, Equatable, Sendable {
     /// book left.
     public var canDiscard: Bool { if case .note = item { bookID == nil } else { true } }
     public var canExport: Bool { if case .copy = item { true } else { false } }
-    public var canOpen: Bool { bookID != nil }
+    public var canOpen: Bool { if case .unread = item { false } else { bookID != nil } }
 }
 
 /// Every unsent text of this device, for the person at the screen: texts
@@ -63,16 +67,18 @@ public struct UnsentList: Equatable, Sendable {
     public init() {}
 
     public init(ops: [UnsentOp], copies: [RecoveredNote], notes: [ReplicaSummary], drafts: [(AccountKey, NoteStateStore.Draft)] = [], draftsOnDisk: Int = 0,
-                signedIn: Set<AccountKey>, books: [Book]) {
+                unread: [UnreadReplica] = [], signedIn: Set<AccountKey>, books: [Book]) {
         func entry(_ item: UnsentEntry.Item, _ account: AccountKey, _ vault: UUID, _ path: String?) -> UnsentEntry {
             let b = books.first { $0.vaultID == vault.uuidString.lowercased() && $0.accountKey == account }
             return UnsentEntry(item: item, bookID: b?.id, bookName: b?.name, path: path)
         }
         // the ones that need a decision first, then the oldest
         let queue = ops.enumerated().sorted { ($0.element.refused == nil ? 1 : 0, $0.offset) < ($1.element.refused == nil ? 1 : 0, $1.offset) }.map(\.element)
+        let dark = Set(unread.compactMap(\.replicaKey))
         let all = queue.map { entry(.op($0), $0.account, $0.vaultID, $0.path) }
             + copies.map { entry(.copy($0), $0.account, $0.vaultID, $0.path) }
-            + notes.map { entry(.note($0.key, title: $0.meta.title ?? $0.meta.path ?? $0.key.noteID), $0.key.account, $0.key.vaultID, $0.meta.path) }
+            + unread.map { entry(.unread($0), $0.account, $0.vaultID, $0.path) }
+            + notes.filter { !dark.contains($0.key) }.map { entry(.note($0.key, title: $0.meta.title ?? $0.meta.path ?? $0.key.noteID), $0.key.account, $0.key.vaultID, $0.meta.path) }
             + drafts.map { entry(.draft($0.1, $0.0), $0.0, $0.1.vaultID, $0.1.state.path) }
         otherDrafts = max(0, draftsOnDisk - drafts.count)
         entries = all.filter { signedIn.contains($0.account) }
@@ -91,8 +97,8 @@ public final class UnsentListModel {
         public var discard: (UnsentEntry) -> Void
         public var export: (RecoveredNote) -> Void
         public var open: (UnsentEntry) -> Void
-        /// Erase, or write to Documents and erase, everything of an
-        /// account that is not signed in.
+        /// Erase everything of an account that is not signed in, or write
+        /// its texts to Documents and keep them here.
         public var erase: (AccountKey) -> Void
         public var exportAll: (AccountKey) -> Void
         public var close: () -> Void
@@ -194,24 +200,47 @@ public final class UnsentListModel {
 public struct RecoveryPrompt: Identifiable, Equatable, Sendable {
     public let id = UUID()
     public var notes: [RecoveredNote]
-    public var message: String
-    public init(notes: [RecoveredNote], message: String) { (self.notes, self.message) = (notes, message) }
+    /// What ended.
+    public var why: String
+    /// Their account is not signed in: someone else may be at the screen,
+    /// so there is a count and the way to the list, no title and nothing
+    /// to erase.
+    public var isHidden: Bool
+    public init(notes: [RecoveredNote], why: String, isHidden: Bool = false) { (self.notes, self.why, self.isHidden) = (notes, why, isHidden) }
+
+    public var message: String {
+        var out = [why, L("sync.purge.stranded", notes.count)]
+        if isHidden { return (out + [L("sync.recovery.in_list")]).joined(separator: " ") }
+        if notes.contains(where: { $0.mayHaveArrived == true }) { out.append(L("sync.recovery.some_may_have_arrived")) }
+        return (out + [notes.map(\.conflictTitle).prefix(5).joined(separator: ", ")]).joined(separator: " ")
+    }
 }
 
 /// Prompts one after another: two accounts (or books) that leave together
-/// each get their own.
+/// each get their own. A text is asked about once in a session.
 public struct RecoveryQueue: Equatable, Sendable {
     public private(set) var current: RecoveryPrompt?
     private var later: [RecoveryPrompt] = []
+    /// Texts whose author said "Depois": the list has them.
+    public private(set) var putOff: Set<UUID> = []
     public init() {}
 
-    public mutating func offer(_ p: RecoveryPrompt) {
+    /// Every text asked about, or about to be.
+    public var asked: Set<UUID> { putOff.union(((current.map { [$0] } ?? []) + later).flatMap { $0.notes.map(\.id) }) }
+
+    /// `besides`: asked about in another window.
+    public mutating func offer(_ p: RecoveryPrompt, besides: Set<UUID> = []) {
+        var p = p
+        let known = asked.union(besides)
+        p.notes.removeAll { known.contains($0.id) }
+        guard !p.notes.isEmpty else { return }
         if current == nil { current = p } else { later.append(p) }
     }
 
-    /// The current one was answered. Texts gone meanwhile are not asked
-    /// about again.
+    /// The current one was answered: what is still there was put off.
+    /// Texts gone meanwhile are not asked about again.
     public mutating func next(exists: (UUID) -> Bool) {
+        putOff.formUnion((current?.notes ?? []).map(\.id).filter(exists))
         current = nil
         while current == nil, !later.isEmpty {
             var p = later.removeFirst()

@@ -44,8 +44,8 @@ extension AppState {
     /// "Sair de @user neste Mac": this session and every session linked to it end;
     /// the TUI drops its own token too.
     func requestSignOutEverywhere(_ key: AccountKey) {
-        let n = unsentTexts(key)
-        if n > 0 {
+        let n = unsentCounts(key)
+        if n.total > 0 {
             (AppWindows.shared.front ?? self).accountActionPrompt = AccountActionPrompt(kind: .signOutEverywhere, key: key, pending: n)
         } else {
             Task { await performSignOut(key, everywhere: true) }

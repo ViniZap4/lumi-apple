@@ -147,6 +147,9 @@ struct UnsentComposerTests {
         #expect(vm.held == [.init(text: "Linha aberta"), .init(text: "Linha que voltou"), .init(path: "Issues/LUMI-2.md", text: "Corpo que voltou")])
         let kept = vm.held.map { RecoveredNote($0, account: ana, vaultID: vault, reason: .sessionEnded) }
         #expect(kept.map(\.kind) == [.issue, .issue, nil] && kept[2].title == "LUMI-2" && kept.allSatisfy { !$0.uploadable })
+        vm.drop(vm.held[2])
+        vm.drop(vm.held[0])
+        #expect(vm.held.map(\.text) == ["Linha que voltou"] && vm.mode == .normal, "each leaves alone")
         vm.dropHeld()
         #expect(vm.held.isEmpty && vm.capture.isEmpty && vm.mode == .normal)
     }

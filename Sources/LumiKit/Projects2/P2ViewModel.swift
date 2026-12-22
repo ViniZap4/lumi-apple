@@ -1288,7 +1288,18 @@ public final class P2ViewModel {
     /// They could not be written anywhere: the view must stay open.
     @ObservationIgnored public var heldStuck = false
 
-    /// They are kept elsewhere now, or go with the access.
+    /// This one is kept elsewhere now, or goes with the access.
+    public func drop(_ h: Held) {
+        if let p = h.path {
+            if panelPath == p, bodyDraft == h.text { cancelBodyEdit() } else if heldBody[p] == h.text { heldBody[p] = nil }
+        } else if case .capture = mode, capture == h.text {
+            mode = .normal
+            capture = ""
+        } else if heldCapture == h.text {
+            heldCapture = ""
+        }
+    }
+
     public func dropHeld() {
         if case .capture = mode { mode = .normal }
         capture = ""

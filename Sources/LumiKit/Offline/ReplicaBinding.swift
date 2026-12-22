@@ -77,8 +77,10 @@ public final class ReplicaBinding {
     // MARK: Writing
 
     /// Write a compacted snapshot now (first sync, close, big log).
-    public func checkpoint() {
-        guard !closed, let state = stateProvider?() else { return }
+    /// False: it could not be written, so the edits are only in memory.
+    @discardableResult
+    public func checkpoint() -> Bool {
+        guard !closed, let state = stateProvider?() else { return true }
         flushTask?.cancel()
         flushTask = nil
         buffer.removeAll()
@@ -86,9 +88,11 @@ public final class ReplicaBinding {
         do {
             try store.save(meta, state: state)
             persisted = true
+            return true
         } catch {
             // Disk full / protected data unavailable: keep running in
             // memory; the next checkpoint retries.
+            return false
         }
     }
 
@@ -115,13 +119,22 @@ public final class ReplicaBinding {
     }
 
     /// Drop the replica from disk (lineage changed, note deleted, purge).
-    public func discard() {
+    /// `andAside`: with the access, so nothing of the note stays.
+    public func discard(andAside: Bool = false) {
         flushTask?.cancel()
         flushTask = nil
         buffer.removeAll()
-        store.delete(key)
+        store.delete(key, andAside: andAside)
         persisted = false
         closed = true
+    }
+
+    /// What was on disk does not decode: its files stay apart, and this
+    /// binding starts over from the server's copy.
+    func setAside() {
+        store.setAside(key)
+        meta = ReplicaMeta(key: key, title: meta.title, path: meta.path)
+        persisted = false
     }
 
     private func enqueue(_ r: ReplicaLogRecord) {

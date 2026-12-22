@@ -82,8 +82,7 @@ extension AppState {
         guard !ids.isEmpty else { return }
         deviceTraces.forget(ids)
         for w in AppWindows.shared.all {
-            // a text that could not be written anywhere is only on that screen
-            if w.p2Models.values.contains(where: { $0.heldStuck && !$0.held.isEmpty }) { continue }
+            if w.holdsStuckText { continue }
             for id in ids { w.dropNavHistory(book: id) }
             w.closeIfOpen(ids, removed: removed)
             w.closeCrossBookPanes(of: ids)
@@ -99,6 +98,10 @@ extension AppState {
         Task { await FaviconStore.shared.clear() }
         AppWindows.shared.primary?.reminders.replanSoon()
     }
+
+    /// A text that could not be written anywhere is only on this window's
+    /// screen: nothing closes it.
+    var holdsStuckText: Bool { p2Models.values.contains { $0.heldStuck && !$0.held.isEmpty } }
 
     /// The window shows one of these books: its notes leave the screen and
     /// the book says why it cannot be opened.
@@ -124,17 +127,24 @@ extension AppState {
         deviceTraces.sweep(listed: Set(books.books.filter { b in b.accountKey.map { accounts.account($0) != nil } ?? true }.map(\.id)))
         // Books that left while their texts did not (the app quit in between).
         let store = remoteVaultsStore.replicaStore ?? .shared
-        let left = LeftBehind.places(replicas: store.summaries().map(\.key), ops: unsent.items, drafts: drafts(), books: books.books)
+        // One that cannot be read has nothing to offer: the list has it.
+        let dark = Set(knownAccounts().flatMap { store.unread(account: $0) }.compactMap(\.replicaKey))
+        let left = LeftBehind.places(replicas: store.summaries().map(\.key).filter { !dark.contains($0) }, ops: unsent.items, drafts: drafts(), books: books.books)
         for p in left {
-            purgeOffline(account: p.account, vaultID: p.vaultID, reason: .accessRevoked, why: L("sync.purge.left_behind", accountDisplay(p.account)))
+            purgeOffline(account: p.account, vaultID: p.vaultID, reason: .accessRevoked, why: L("sync.purge.left_behind", accountDisplay(p.account)), atStart: true)
         }
+    }
+
+    /// Accounts listed here, and those that left texts behind.
+    func knownAccounts() -> [AccountKey] {
+        let store = remoteVaultsStore.replicaStore ?? .shared
+        return Set(accounts.accounts.map(\.key) + unsent.items.map(\.account) + store.recovered().map(\.account)).union(store.owners())
+            .sorted { $0.description < $1.description }
     }
 
     /// Comments being written, of every account this device knows.
     func drafts() -> [(AccountKey, NoteStateStore.Draft)] {
-        let store = remoteVaultsStore.replicaStore ?? .shared
-        let known = Set(accounts.accounts.map(\.key) + unsent.items.map(\.account) + store.summaries().map(\.key.account) + store.recovered().map(\.account))
-        return known.sorted { $0.description < $1.description }.flatMap { a in NoteStateStore.shared.drafts(account: a).map { (a, $0) } }
+        knownAccounts().flatMap { a in NoteStateStore.shared.drafts(account: a).map { (a, $0) } }
     }
 
     // MARK: Leaving
@@ -153,7 +163,9 @@ extension AppState {
     }
 
     /// Texts of the account (or of one book) the server does not have.
-    func unsentTexts(_ key: AccountKey, vaultID: UUID? = nil) -> Int {
+    func unsentTexts(_ key: AccountKey, vaultID: UUID? = nil) -> Int { unsentCounts(key, vaultID: vaultID).total }
+
+    func unsentCounts(_ key: AccountKey, vaultID: UUID? = nil) -> UnsentCount {
         let vault = vaultID?.uuidString.lowercased()
         var notes = Set((remoteVaultsStore.replicaStore?.pending(account: key, vaultID: vaultID) ?? []).map(\.key))
         for w in AppWindows.shared.all {
@@ -161,9 +173,10 @@ extension AppState {
             for c in w.allConversations where c.key?.account == key && (vault == nil || c.key?.book == vault) { c.flush() }
             for s in [w.remoteVaultsStore] + Array(w.foreignStores.values) { notes.formUnion(s.unsentSessions(account: key, vaultID: vaultID)) }
         }
-        return notes.count + (remoteVaultsStore.replicaStore?.recovered(account: key, vaultID: vaultID).count ?? 0)
-            + unsent.unsentCount(account: key, vault: vaultID, drafts: .shared)
-            + heldViews(key, vaultID: vaultID).reduce(0) { $0 + $1.held.count }
+        let store = remoteVaultsStore.replicaStore
+        return UnsentCount(notes: notes.count, ops: unsent.items(key, vault: vaultID), copies: store?.recovered(account: key, vaultID: vaultID) ?? [],
+                           others: NoteStateStore.shared.drafts(account: key, vault: vaultID).count + (store?.strangers(account: key, vaultID: vaultID).count ?? 0)
+                               + heldViews(key, vaultID: vaultID).reduce(0) { $0 + $1.held.count })
     }
 
     /// "Tirar da lista" (and a book deleted on the server): the row first,
