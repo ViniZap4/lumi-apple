@@ -270,9 +270,10 @@ struct CommandPalette: View {
 
     private var themeItems: [PaletteItem] {
         let current = appState.theme.id
-        return ThemeCatalog.grouped().flatMap { g in
+        let library = ThemeCenter.shared.library, all = library.themes, names = library.names
+        return ThemeCatalog.grouped(all).flatMap { g in
             g.themes.map { t in
-                PaletteItem(id: "t:" + t.id, kind: .theme, title: L("palette.theme_named", t.name()),
+                PaletteItem(id: "t:" + t.id, kind: .theme, title: L("palette.theme_named", ThemeFiles.label(t, among: names)),
                             subtitle: t.id == current ? L("palette.current") : g.family.name(),
                             aliases: "colorscheme tema theme " + t.searchText, swatch: t) {
                     appState.pickTheme(t)
@@ -284,9 +285,10 @@ struct CommandPalette: View {
     /// "Tema…": only the themes, by family; typing filters them.
     private func themeResults(_ q: String) -> [PaletteItem] {
         let current = appState.theme.id
-        return ThemeCatalog.grouped(ThemeCatalog.all.filter { $0.matches(q) }).flatMap { g in
+        let library = ThemeCenter.shared.library, all = library.themes, names = library.names
+        return ThemeCatalog.grouped(all.filter { $0.matches(q) }).flatMap { g in
             g.themes.map { t in
-                PaletteItem(id: "t:" + t.id, kind: .theme, title: t.name(), subtitle: t.id == current ? L("palette.current") : "",
+                PaletteItem(id: "t:" + t.id, kind: .theme, title: ThemeFiles.label(t, among: names), subtitle: t.id == current ? L("palette.current") : "",
                             swatch: t, section: g.family.name()) { appState.pickTheme(t) }
             }
         }
@@ -498,6 +500,9 @@ struct CommandPalette: View {
             appState.showAddServer = true
         }
         cmd("theme", L("palette.cmd.theme"), aliases: "colorscheme appearance") { appState.query(paletteFor: .themes) }
+        cmd("theme-add", L("settings.theme.add"), aliases: "import theme file colorscheme iterm alacritty base16 vs code importar tema arquivo") {
+            appState.showThemeImporter = true
+        }
         cmd("settings", L("palette.cmd.settings"), "⌘,", aliases: "preferences vim escape vimrc :settings") { appState.showSettings = true }
         for e in appState.settingPaletteEntries() {
             cmd("setting:" + e.id, e.title, e.value, aliases: e.aliases) { e.run() }

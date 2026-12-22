@@ -1,7 +1,4 @@
 import Foundation
-#if os(macOS)
-import CoreServices
-#endif
 
 /// Watches a local (folder) book for changes made outside the app — the
 /// TUI, `$EDITOR`, a file sync — with FSEvents (recursive, file-level,
@@ -19,9 +16,7 @@ public final class BookFolderWatcher: @unchecked Sendable {
     private let lock = NSLock()
     private var pending: Set<String> = []
     private var flush: DispatchWorkItem?
-    #if os(macOS)
-    private var stream: FSEventStreamRef?
-    #endif
+    private var events: FileEvents?
 
     public init(root: URL, debounce: TimeInterval = 0.4, onChange: @escaping @MainActor @Sendable (Set<String>) -> Void) {
         self.root = root.standardizedFileURL.resolvingSymlinksInPath()
@@ -34,42 +29,13 @@ public final class BookFolderWatcher: @unchecked Sendable {
     /// False when the stream could not start (the folder is gone).
     @discardableResult
     public func start() -> Bool {
-        #if os(macOS)
         stop()
-        var ctx = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(),
-                                       retain: nil, release: nil, copyDescription: nil)
-        let callback: FSEventStreamCallback = { _, info, count, paths, _, _ in
-            guard let info else { return }
-            let me = Unmanaged<BookFolderWatcher>.fromOpaque(info).takeUnretainedValue()
-            let list = unsafeBitCast(paths, to: NSArray.self) as? [String] ?? []
-            me.received(Array(list.prefix(count)))
-        }
-        let flags = FSEventStreamCreateFlags(kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes
-                                             | kFSEventStreamCreateFlagNoDefer)
-        guard let s = FSEventStreamCreate(kCFAllocatorDefault, callback, &ctx, [root.path] as CFArray,
-                                          FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.15, flags) else { return false }
-        FSEventStreamSetDispatchQueue(s, queue)
-        guard FSEventStreamStart(s) else {
-            FSEventStreamInvalidate(s)
-            FSEventStreamRelease(s)
-            return false
-        }
-        stream = s
-        return true
-        #else
-        return false
-        #endif
+        events = FileEvents(paths: [root.path], queue: queue) { [weak self] in self?.received($0) }
+        return events != nil
     }
 
     public func stop() {
-        #if os(macOS)
-        if let s = stream {
-            FSEventStreamStop(s)
-            FSEventStreamInvalidate(s)
-            FSEventStreamRelease(s)
-            stream = nil
-        }
-        #endif
+        events = nil
         lock.lock()
         flush?.cancel()
         flush = nil

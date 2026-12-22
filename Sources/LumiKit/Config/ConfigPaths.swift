@@ -18,7 +18,7 @@ import Foundation
 ///   ~/.config/lumi/accounts.yaml — shared account registry v3, no secrets
 ///                                  (Apple + TUI; SPEC-LIVROS §8.3)
 ///   ~/.config/lumi/link/         — device-link drop box (SPEC-LIVROS §8.4)
-///   ~/.config/lumi/themes/       — TUI custom themes (future Apple use)
+///   ~/.config/lumi/themes/       — the person's themes (Apple + TUI; SPEC-THEMES §8.3)
 ///
 /// Callers should never hard-code these paths; they go through this type so a
 /// future migration (e.g. `XDG_CONFIG_HOME` honoring) lands in one place.
@@ -54,6 +54,12 @@ public enum ConfigPaths {
     /// Device-link drop box shared with the TUI (SPEC-LIVROS §8.4).
     public static var link: URL {
         directory.appendingPathComponent("link", isDirectory: true)
+    }
+
+    /// The person's own themes, shared with the TUI (SPEC-THEMES §8.3).
+    /// Created only when a theme is added.
+    public static var themes: URL {
+        directory.appendingPathComponent("themes", isDirectory: true)
     }
 
     public static var vaults: URL {

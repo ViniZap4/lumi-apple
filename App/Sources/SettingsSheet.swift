@@ -646,12 +646,13 @@ private struct ThemeSlotRow: View {
 
     var body: some View {
         let lang = L10n.current.rawValue
-        let picked = appState.preferences.themeChoice.theme(appearance)
+        let picked = ThemeCenter.shared.picked(appState.preferences.themeChoice, appearance)
+        let library = ThemeCenter.shared.library
         SettingsRowLayout {
             VStack(alignment: .leading, spacing: 4) {
                 SettingsRowLabel(title: Text(row.label[lang] ?? row.id), help: row.help[lang] ?? "", badge: nil)
                 if let id = picked.missing {
-                    Text(L("settings.theme.missing", id)).font(.system(size: 11)).foregroundStyle(theme.toneText("warning"))
+                    Text(L("settings.theme.missing", ThemeFiles.shown(id: id))).font(.system(size: 11)).foregroundStyle(theme.toneText("warning"))
                 }
             }
         } control: {
@@ -663,7 +664,8 @@ private struct ThemeSlotRow: View {
                 }
             }
             .popover(isPresented: $open, arrowEdge: .bottom) {
-                ThemeListView(themes: ThemeCatalog.all.filter { $0.appearance == appearance }, current: picked.theme.id) { t in
+                ThemeListView(themes: library.themes.filter { $0.appearance == appearance }, current: picked.theme.id, files: library.entries,
+                              names: library.names, onAdd: { open = false; appState.showThemeImporter = true }) { t in
                     appState.setTheme(t, for: appearance)
                     open = false
                 }

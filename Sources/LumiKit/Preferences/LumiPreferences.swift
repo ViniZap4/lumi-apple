@@ -312,7 +312,7 @@ public final class LumiPreferences {
     private func storeTheme(_ id: String, _ v: String?) {
         // Only an explicit act writes the row: adopting what the file says
         // must not write it back (SPEC-THEMES §8.0).
-        guard Self.storedTheme(store, id) != v else { return }
+        guard Self.storedTheme(store, id).map(ExactText.init) != v.map(ExactText.init) else { return }
         let saved = if let v { store.settings.set(id, .string(v)) } else { store.settings.unset(id) }
         if !saved { themeSaveFailed = true }
     }
@@ -328,6 +328,15 @@ public final class LumiPreferences {
     private static func storedTheme(_ store: PreferencesStore, _ id: String) -> String? {
         guard store.settings.isSet(id), let v = store.settings.value(id).stringValue, !v.isEmpty else { return nil }
         return v
+    }
+
+    /// The ids the two theme settings name, in use and as saved (another
+    /// app may just have written the file). A theme being added never gets
+    /// one of them (SPEC-THEMES §8.1).
+    public var namedThemes: Set<String> {
+        let rows = [Keys.themeDarkID, Keys.themeLightID]
+        let saved = SettingsStore.read(store.settings.fileURL, .shared).file.settings
+        return Set(([themeDark, themeLight] + rows.map { Self.storedTheme(store, $0) } + rows.map { saved[$0]?.stringValue }).compactMap(\.self))
     }
 
     /// The three theme settings as one choice.

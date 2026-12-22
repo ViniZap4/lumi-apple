@@ -21,7 +21,11 @@ public final class ThemeCenter {
     #endif
     @ObservationIgnored private var cache: [String: LumiTheme] = [:]
 
-    public init() {
+    /// The themes to choose from: the person's and lumi's.
+    public let library: ThemeLibrary
+
+    public init(library: ThemeLibrary = .shared) {
+        self.library = library
         #if canImport(AppKit)
         // The first frame, before the app object exists.
         systemIsDark = UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
@@ -50,9 +54,15 @@ public final class ThemeCenter {
     static func isDark(_ a: NSAppearance) -> Bool { a.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua }
     #endif
 
+    /// The theme one setting names, or its default with the id that is
+    /// `missing` on this device.
+    public func picked(_ choice: ThemeChoice, _ a: ThemeInfo.Appearance) -> (theme: ThemeInfo, missing: String?) {
+        choice.theme(a, lookup: library.theme)
+    }
+
     public func theme(_ choice: ThemeChoice) -> LumiTheme {
-        let info = choice.theme(choice.active(systemIsDark: systemIsDark)).theme
-        if let hit = cache[info.id], hit.info == info { return hit }
+        let info = picked(choice, choice.active(systemIsDark: systemIsDark)).theme
+        if let hit = cache[info.id], hit.info == info, ThemeFiles.same(hit.info.id, info.id) { return hit }
         let t = LumiTheme(info)
         cache[info.id] = t
         return t

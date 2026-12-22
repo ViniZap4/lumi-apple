@@ -30,8 +30,9 @@ public struct ThemeChoice: Equatable, Sendable {
     /// The theme one setting names (docs/SPEC-THEMES.md §8.2): as named,
     /// else the default of the same setting, never the other appearance's.
     /// `missing` is the id this device does not have.
-    public func theme(_ a: Appearance, lookup: (String) -> ThemeInfo? = ThemeCatalog.theme) -> (theme: ThemeInfo, missing: String?) {
-        let fallback = { ThemeCatalog.theme(ThemeCatalog.defaultID(a))! }
+    public func theme(_ a: Appearance, default fallbackID: String? = nil,
+                      lookup: (String) -> ThemeInfo? = ThemeCatalog.theme) -> (theme: ThemeInfo, missing: String?) {
+        let fallback = { ThemeCatalog.theme(fallbackID ?? ThemeCatalog.defaultID(a))! }
         guard let id = id(a), !id.isEmpty else { return (fallback(), nil) }
         if let t = lookup(id) { return (t, nil) }
         return (fallback(), id)
@@ -51,7 +52,7 @@ public extension ThemeInfo {
     func matches(_ query: String) -> Bool {
         let words = Self.fold(query).split(whereSeparator: \.isWhitespace)
         guard !words.isEmpty else { return true }
-        let fam = ThemeCatalog.families.first { $0.id == family }
+        let fam = isPersonal ? .personal : ThemeCatalog.families.first { $0.id == family }
         let hay = Self.fold(([searchText] + ResolvedLanguage.allCases.compactMap { fam?.name($0) }).joined(separator: " "))
         return words.allSatisfy { hay.contains($0) }
     }

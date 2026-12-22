@@ -561,6 +561,10 @@ final class AppState {
     var bookLeavePrompt: BookLeavePrompt?
     /// The theme credits in Sobre are open.
     var showThemeCredits = false
+    /// "Adicionar tema…": choosing the file, then what it holds, shown
+    /// before anything is saved.
+    var showThemeImporter = false
+    var themeDraft: ThemeDraft?
     /// "Textos não enviados" over the panes (nil: closed).
     var unsentList: UnsentListModel?
     /// The link converter / note.move preview (CONTRACT links §3, §4).
@@ -612,7 +616,11 @@ final class AppState {
         BeepSilencer.install()
         AppWindows.shared.installKeyRouter()
         #endif
-        if parent == nil { startSettingsWatcher() }
+        if parent == nil {
+            startSettingsWatcher()
+            // Before the first frame, which draws with the person's theme.
+            ThemeCenter.shared.library.start(using: Set([preferences.themeDark, preferences.themeLight].compactMap(\.self)))
+        }
         tellTextsSetAside(by: remoteVaultsStore)
         hidesWaiting(in: remoteVaultsStore)
         explorer.onRecovery = { [weak self] back, stuck in

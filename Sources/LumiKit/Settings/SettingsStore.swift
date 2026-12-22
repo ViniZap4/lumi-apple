@@ -95,7 +95,7 @@ public final class SettingsStore: @unchecked Sendable {
             _warning = nil
             if empty && !existedBefore && !createIfEmpty { file = next; return }
             let text = try SettingsFileCodec.serialize(next, registry: registry)
-            if existedBefore, let cur = try? String(contentsOf: fileURL, encoding: .utf8), cur == text { file = next; return }
+            if existedBefore, let cur = try? String(contentsOf: fileURL, encoding: .utf8), cur.utf8.elementsEqual(text.utf8) { file = next; return }
             try Self.writeAtomically(text, to: fileURL)
             file = next
         }

@@ -22,6 +22,32 @@ public struct ThemeInfo: Hashable, Sendable, Identifiable {
     public var credit: String = ""
     public var license: String = ""
 
+    /// One of the person's own files: its text, not lumi's, names it.
+    init(file f: ThemeFile, appearance: Appearance, colors: ThemeColors) {
+        self.init(id: f.id, names: [.ptBR: f.name, .en: f.name], descriptions: [:], family: ThemeFamily.personal.id, appearance: appearance,
+                  pair: f.pair, colors: colors, credit: f.author ?? "")
+    }
+
+    init(id: String, aliases: [String] = [], names: [ResolvedLanguage: String], descriptions: [ResolvedLanguage: String], family: String,
+         appearance: Appearance, pair: String? = nil, search: [String] = [], colors: ThemeColors, flag: [ThemeColor] = [], credit: String = "",
+         license: String = "") {
+        self.id = id
+        self.aliases = aliases
+        self.names = names
+        self.descriptions = descriptions
+        self.family = family
+        self.appearance = appearance
+        self.pair = pair
+        self.search = search
+        self.colors = colors
+        self.flag = flag
+        self.credit = credit
+        self.license = license
+    }
+
+    /// From the person's folder, not from lumi's catalogue.
+    public var isPersonal: Bool { family == ThemeFamily.personal.id }
+
     public func name(_ lang: ResolvedLanguage = L10n.current) -> String { names[lang] ?? names[.ptBR] ?? id }
     public func summary(_ lang: ResolvedLanguage = L10n.current) -> String { descriptions[lang] ?? "" }
 
@@ -33,6 +59,11 @@ public struct ThemeFamily: Hashable, Sendable, Identifiable {
     public let id: String
     let names: [ResolvedLanguage: String]
     public func name(_ lang: ResolvedLanguage = L10n.current) -> String { names[lang] ?? id }
+
+    /// The themes a person added; never a family of the catalogue.
+    public static let personal = ThemeFamily(id: "_personal", names: Dictionary(uniqueKeysWithValues: ResolvedLanguage.allCases.map {
+        ($0, L10n.tr("settings.theme.personal", language: $0))
+    }))
 }
 
 /// The built-in themes (spec/themes/catalog.json), in picker order. Read
@@ -96,7 +127,7 @@ public enum ThemeCatalog {
 
     /// The themes of each family, in picker order.
     public static func grouped(_ themes: [ThemeInfo] = all) -> [(family: ThemeFamily, themes: [ThemeInfo])] {
-        families.compactMap { f in
+        ([.personal] + families).compactMap { f in
             let l = themes.filter { $0.family == f.id }
             return l.isEmpty ? nil : (f, l)
         }

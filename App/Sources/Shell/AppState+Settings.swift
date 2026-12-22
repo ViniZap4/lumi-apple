@@ -69,6 +69,27 @@ extension AppState {
         }
     }
 
+    /// Saves the themes of a file. Using them is another choice.
+    func addThemes(_ draft: ThemeDraft) async {
+        do throws(ThemeLibrary.AddError) {
+            let added = try await ThemeCenter.shared.library.add(draft, named: preferences.namedThemes)
+            guard let first = added.first else { return }
+            if added.count > 1 {
+                showToast(L("settings.theme.add.done_many", added.count), tone: .success)
+            } else {
+                showToast(L("settings.theme.add.done", first.name()), tone: .success,
+                          action: ShellToast.Action(title: L("settings.theme.add.use")) { [weak self] in self?.pickTheme(first) })
+            }
+        } catch {
+            let text = switch error {
+            case .full: L("settings.theme.add.full", ThemeFiles.maxFiles)
+            case .tooLarge: L("settings.theme.add.too_large")
+            case .failed: L("settings.theme.add.failed")
+            }
+            showToast(text, tone: .error)
+        }
+    }
+
     /// The theme of one appearance, from its settings row: the mode stays.
     func setTheme(_ t: ThemeInfo, for a: ThemeInfo.Appearance) {
         _ = preferences.takeThemeSaveFailed()
@@ -173,7 +194,7 @@ extension AppState {
             case "enum": value = SettingsLabels.label(row, v)
             case "int", "float": value = SettingsLabels.number(row, v.doubleValue ?? 0)
             case "string" where Self.themeRows.contains(row.id):
-                value = preferences.themeChoice.theme(row.id == "appearance.theme-dark" ? .dark : .light).theme.name()
+                value = ThemeCenter.shared.picked(preferences.themeChoice, row.id == "appearance.theme-dark" ? .dark : .light).theme.name()
             case "string": value = v.stringValue ?? ""
             default: value = ""
             }

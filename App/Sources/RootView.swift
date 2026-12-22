@@ -70,6 +70,7 @@ struct RootView: View {
                 if appState.isPrimaryWindow {
                     appState.books.reload()
                     appState.accounts.reload()
+                    ThemeCenter.shared.library.refresh()
                 }
                 if appState.inicioVisible { appState.reloadInicio() }
             } else {
@@ -85,6 +86,7 @@ struct RootView: View {
             if appState.isPrimaryWindow { Task { await appState.sharedAccountsChanged() } } else { appState.syncCrossBookPanes() }
         }
         .modifier(DeviceLinkPrompts())
+        .background(ThemeAdding())
         .onChange(of: appState.preferences.explorerShowProjectFolders) { _, _ in appState.syncExplorerProjectFolders() }
         .onChange(of: appState.preferences.ctrlHJKLPanes) { _, on in
             appState.activeEditor?.paneKeys.ctrlHJKL = on
