@@ -418,12 +418,21 @@ public final class AccountsStore {
     /// written, so the TUI is not told (`readOnlyReason`).
     @discardableResult
     public func signOutEverywhereOnThisMac(_ key: AccountKey) async -> Bool {
+        let session = signedInAt(key)
         await revokeDevice(key)
-        let stamp = now()
-        let saved = persist { list in
-            if let i = list.firstIndex(where: { $0.key == key }) { list[i].signedOutAt = stamp }
+        // News to the other client, whose session may carry a time ahead of
+        // this clock: later than the last sign-out, and not before the session.
+        func stamp(_ row: inout Account) {
+            row.signedOutAt = max(Self.after(row.signedOutAt, now()), session ?? .distantPast)
         }
-        if let i = accounts.firstIndex(where: { $0.key == key }) { accounts[i].signedOutAt = stamp }
+        let saved = persist { list in
+            if let i = list.firstIndex(where: { $0.key == key }) { stamp(&list[i]) }
+        }
+        if let i = accounts.firstIndex(where: { $0.key == key }) {
+            if let row = registry.read().document?.accounts.first(where: { $0.key == key }), saved {
+                accounts[i].signedOutAt = row.signedOutAt
+            } else { stamp(&accounts[i]) }
+        }
         lastFingerprint = registry.read().fingerprint
         return saved
     }
@@ -500,9 +509,19 @@ public final class AccountsStore {
         set { defaults.set(newValue, forKey: Self.signedInAtKey) }
     }
 
+    /// `time`, or one second after `stamp` when that is later: the file has
+    /// whole seconds, and a clock that was ahead leaves stamps in the future.
+    private static func after(_ stamp: Date?, _ time: Date) -> Date {
+        guard let stamp else { return time }
+        return max(time, Date(timeIntervalSince1970: floor(stamp.timeIntervalSince1970) + 1))
+    }
+
+    /// A session is over when `signed_out_at` is its second or later (§8.5),
+    /// so a new one is kept after it.
     private func markSignedIn(_ key: AccountKey) {
+        let row = registry.read().document?.accounts.first { $0.key == key }
         var m = signedInMap
-        m[key.keychainAccount] = now()
+        m[key.keychainAccount] = Self.after(row?.signedOutAt, Self.after(account(key)?.signedOutAt, now()))
         signedInMap = m
         setLinkOptOut(key, false)
     }

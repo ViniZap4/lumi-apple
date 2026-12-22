@@ -142,6 +142,33 @@ struct SharedAccountsTests {
         #expect(!store.isLinkOptedOut(key), "the app may link again once the TUI signs in")
     }
 
+    @Test("a sign-out one hour ahead: a new sign-in holds, and the next sign-out here is later than both")
+    func clockWasAhead() async throws {
+        let rec = Recorder(), host = routedHost(rec)
+        let url = tempAccountsURL(), server = "https://\(host)", ahead = ts("2026-11-24T13:00:00Z")
+        try tuiWrite(url) { $0.append(Account(serverURL: server, username: "alice", userID: "", displayName: "",
+                                              addedAt: ts("2026-11-01T00:00:00Z"), signedOutAt: ahead)) }
+        let store = AccountsStore(fileURL: url, defaults: freshDefaults(), tokens: InMemoryTokenStore(),
+                                  urlSession: HostRoutedURLProtocol.session, now: { ts("2026-11-24T12:00:00Z") })
+        store.load()
+        let key = AccountKey(serverURL: server, username: "alice")
+        func stamp() -> Date? { AccountsRegistryFile(fileURL: url).read().document?.accounts.first?.signedOutAt }
+        try await store.signIn(serverURL: server, username: "alice", password: "pw")
+        store.reload(force: true)
+        #expect(store.state(key).isSignedIn && store.signedInAt(key) == ahead.addingTimeInterval(1) && stamp() == ahead)
+        #expect(await store.signOutEverywhereOnThisMac(key))
+        #expect(stamp() == ahead.addingTimeInterval(1), "the second of the session: equal counts as signed out")
+        #expect(store.accounts.first?.signedOutAt == stamp())
+
+        // Again with no session: each sign-out is later than the last.
+        #expect(await store.signOutEverywhereOnThisMac(key))
+        #expect(stamp() == ahead.addingTimeInterval(2))
+        try await store.signIn(serverURL: server, username: "alice", password: "pw")
+        #expect(store.signedInAt(key) == ahead.addingTimeInterval(3))
+        #expect(await store.signOutEverywhereOnThisMac(key))
+        #expect(stamp() == ahead.addingTimeInterval(3))
+    }
+
     @Test("sign out of this app only: no scope, row kept, link opt-out set; sign-in clears it")
     func signOutAppOnly() async throws {
         let rec = Recorder(), host = routedHost(rec)
