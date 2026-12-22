@@ -77,6 +77,31 @@ struct QuietNoteRenderTests {
         return center
     }
 
+    @Test("the list of unsent texts: refused first, a copy to export, an offline note, another account's count", arguments: [LumiTheme.tokyoNight, .tokyoDay])
+    func unsentList(theme: LumiTheme) throws {
+        try L10n.$override.withValue(.ptBR) {
+            let me = AccountKey(serverURL: "https://notes.example", username: "vinizap"), other = AccountKey(serverURL: "https://notes.example", username: "bia"), vault = UUID()
+            let book = Book(id: "b", name: "Projeto", kind: .bound, serverURL: me.serverURL, account: "vinizap", vaultID: vault.uuidString.lowercased(), path: nil, sort: 1, addedAt: Date(), lastOpenedAt: nil)
+            func op(_ kind: UnsentOp.Kind, _ who: AccountKey, _ text: String, _ path: String?) -> UnsentOp {
+                UnsentOp(kind: kind, account: who, vaultID: vault, note: "n", path: path, op: "x", args: .emptyObj(), text: text)
+            }
+            var bad = op(.issue, me, "Nova tela >LUMI-0", nil), slow = op(.comment, me, "Escrito sem conexão, vai quando o servidor voltar.", "Issues/LUMI-222.md")
+            bad.refused = "A issue LUMI-0 não existe."
+            slow.trouble = UnsentOp.Trouble(since: Date(), reason: "O servidor teve um problema.")
+            let copy = RecoveredNote(key: ReplicaKey(account: me, vaultID: vault, noteID: "a"), title: "Ata de reunião", path: "Ata.md", text: "Decidimos adiar a entrega para quinta.", reason: .noteDeleted, uploadable: false)
+            let note = ReplicaSummary(key: ReplicaKey(account: me, vaultID: vault, noteID: "r"), meta: ReplicaMeta(key: ReplicaKey(account: me, vaultID: vault, noteID: "r"), title: "Rascunho do roteiro", dirty: true), byteSize: 1)
+            let m = UnsentListModel(actions: .init(retry: { _ in }, discard: { _ in }, export: { _ in }, open: { _ in }, erase: { _ in }, close: {}))
+            m.show(UnsentList(ops: [slow, bad, op(.comment, other, "não mostrar", nil)], copies: [copy], notes: [note], signedIn: [me], books: [book]))
+            #expect(m.ids.count == 5)
+            for (name, width, confirm) in [("wide", 1000.0, false), ("narrow", 380.0, true)] {
+                if confirm { m.askDiscard(m.ids[0]) }
+                let h = StructuredRenderTests.host(UnsentListView(model: m), theme: theme, size: NSSize(width: width, height: 560))
+                StructuredRenderTests.settle(h)
+                try StructuredRenderTests.png(h, "unsent-list-\(name)-\(theme.tokens.isDark ? "dark" : "light")")
+            }
+        }
+    }
+
     @Test("texts not sent yet: waiting, refused with its reason, refused on another note; captured issues", arguments: [LumiTheme.tokyoNight, .tokyoDay])
     func unsentTexts(theme: LumiTheme) async throws {
         try await L10n.$override.withValue(.ptBR) { @MainActor in

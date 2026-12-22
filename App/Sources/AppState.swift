@@ -553,6 +553,8 @@ final class AppState {
     /// Offline texts that could not be synced (access ended, upload failed):
     /// export or discard.
     var recoveryPrompt: RecoveryPrompt?
+    /// "Textos não enviados" over the panes (nil: closed).
+    var unsentList: UnsentListModel?
     /// The link converter / note.move preview (CONTRACT links §3, §4).
     var linksPrompt: LinksPrompt?
 

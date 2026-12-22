@@ -582,6 +582,7 @@ extension AppState {
         case "vagenda": openDates(.agenda, split: true)
         case "hoje", "today": openDaily(arg.isEmpty ? nil : arg)
         case "inicio": showInicio()
+        case "pendentes", "unsent": openUnsentList()
         case "projeto": _ = performProjectEx(arg.isEmpty ? "projeto" : arg)
         case "backlog", "sprint", "roadmap", "issues", "relatorios", "relatórios", "reports", "project", "plan", "planejar":
             _ = performProjectEx(arg.isEmpty ? name : name + " " + arg)

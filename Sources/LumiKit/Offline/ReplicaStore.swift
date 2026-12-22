@@ -120,6 +120,8 @@ public struct ReplicaSummary: Sendable, Equatable {
     public var key: ReplicaKey
     public var meta: ReplicaMeta
     public var byteSize: Int
+
+    public init(key: ReplicaKey, meta: ReplicaMeta, byteSize: Int) { (self.key, self.meta, self.byteSize) = (key, meta, byteSize) }
 }
 
 /// Text salvaged from a replica that could not be merged: lineage changed,
@@ -364,6 +366,21 @@ public final class ReplicaStore: Sendable {
                 evicted.append(s.key)
             }
             return evicted
+        }
+    }
+
+    /// Sign-out: only what the server does not have stays. Replicas
+    /// without pending edits and the listing caches go; one this version
+    /// cannot read may hold a text, so it stays.
+    public func wipeSent(account: AccountKey) {
+        locked {
+            let dir = accountDir(account)
+            let sent = Set(summariesLocked().filter { $0.key.account == account && !$0.meta.dirty }
+                .flatMap { [replicaURL($0.key).lastPathComponent, logURL($0.key).lastPathComponent] })
+            guard let walker = FileManager.default.enumerator(at: dir, includingPropertiesForKeys: nil) else { return }
+            for case let u as URL in walker where sent.contains(u.lastPathComponent) || u.lastPathComponent == "listing.json" {
+                try? FileManager.default.removeItem(at: u)
+            }
         }
     }
 

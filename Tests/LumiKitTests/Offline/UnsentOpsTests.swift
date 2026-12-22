@@ -121,7 +121,7 @@ struct UnsentOpsTests {
         #expect(QueueServer.asked(host).map(\.key) == [a.key, a.key, b.key])
     }
 
-    @Test("401, 429, 5xx and a proxy's page stop the run and keep everything", arguments: [401, 429, 502, 403])
+    @Test("401 and 429 stop the run and keep everything", arguments: [401, 429])
     func stops(_ status: Int) async throws {
         QueueServer.answer(host) { _ in .success((status, "<html></html>")) }
         let c = center()
@@ -133,6 +133,56 @@ struct UnsentOpsTests {
         QueueServer.answer(host) { _ in QueueServer.ok() }
         await c.send(ana)
         #expect(c.items.isEmpty)
+    }
+
+    @Test("M2: a server error on one text does not hold the others, and each failing one waits longer")
+    func troubleGoesOn() async throws {
+        var t = Date()
+        let c = center(now: { t })
+        QueueServer.answer(host) { $0.body.contains("ruim") ? .success((500, #"{"error":"internal"}"#)) : QueueServer.ok() }
+        for b in ["ruim 1", "ruim 2", "bom", "ruim 3", "bom 2"] { try c.add(comment(b)) }
+        await c.send(ana)
+        #expect(c.items.map(\.text) == ["ruim 1", "ruim 2", "ruim 3"])
+        #expect(c.items.allSatisfy { $0.refused == nil && $0.trouble?.reason.isEmpty == false })
+        #expect(QueueServer.asked(host).count == 5)
+        await c.send(ana)
+        #expect(QueueServer.asked(host).count == 5, "they wait before the next try")
+        t += 31
+        await c.send(ana)
+        #expect(QueueServer.asked(host).count == 8)
+        t += 31
+        await c.send(ana)
+        #expect(QueueServer.asked(host).count == 8, "twice as long now")
+        await c.send(ana, fresh: true)
+        #expect(QueueServer.asked(host).count == 11, "the server came back")
+    }
+
+    @Test("M2: a text that fails for hours is told once, with the last reason; it is told once across restarts")
+    func stuck() async throws {
+        var t = Date()
+        QueueServer.answer(host) { _ in .success((503, #"{"error":"crdt_unavailable"}"#)) }
+        var told: [String?] = []
+        let c = center(now: { t })
+        c.onStuck = { told.append($0.trouble?.reason) }
+        try c.add(comment("um"))
+        await c.send(ana)
+        t += 5 * 3600
+        await c.send(ana)
+        #expect(told.isEmpty)
+        QueueServer.answer(host) { _ in .success((403, #"{"error":"mfa_enrolment_required"}"#)) }
+        t += 2 * 3600
+        await c.send(ana)
+        #expect(told == [WriteAnswerReason.of(status: 403, code: "mfa_enrolment_required")])
+        let again = center(now: { t + 3600 })
+        again.onStuck = { told.append($0.trouble?.reason) }
+        await again.send(ana)
+        #expect(told.count == 1 && again.items.first?.trouble?.told == true)
+    }
+
+    enum WriteAnswerReason {
+        static func of(status: Int, code: String) -> String? {
+            OpsExecutorClient.decode(RawJSONResponse(status: status, body: Data(#"{"error":"\#(code)"}"#.utf8), headers: [:])).firstError?.localizedMessage
+        }
     }
 
     @Test("a refused one stays with its reason, the next one goes; try again is a new request")
@@ -214,29 +264,167 @@ struct UnsentOpsTests {
         #expect(QueueServer.asked(host).map(\.key) == [op.key, op.key] && c.items.isEmpty)
     }
 
-    nonisolated static func list(_ body: String, author: String = "ana") -> String {
-        let f = DateFormatter()
-        f.locale = Locale(identifier: "en_US_POSIX")
-        f.dateFormat = "yyyy-MM-dd HH:mm"
-        return #"{"open":1,"threads":[{"resolved":false,"root":{"id":"c1","author":"\#(author)","agent":false,"at":"\#(f.string(from: Date()))","body":"\#(body)"},"replies":[]}]}"#
+    struct C { var id, author, body: String; var minutes = 0.0; var edited = false }
+    struct T { var root: C?; var rootID = ""; var replies: [C] = [] }
+
+    /// The note's comments, their times in the book's zone (Tokyo, so a
+    /// device zone would not match).
+    nonisolated static let tokyo = TimeZone(identifier: "Asia/Tokyo")!
+    nonisolated static func list(_ threads: [T], zone: TimeZone = tokyo) -> String {
+        func c(_ c: C) -> [String: Any] {
+            ["id": c.id, "author": c.author, "agent": false, "at": NoteStateStore.minute(Date().addingTimeInterval(c.minutes * 60), tz: zone), "body": c.body, "edited": c.edited]
+        }
+        let out = threads.map { t -> [String: Any] in
+            var o: [String: Any] = ["resolved": false, "replies": t.replies.map(c)]
+            if let r = t.root { o["root"] = c(r) } else { o["root"] = NSNull(); o["root_id"] = t.rootID }
+            return o
+        }
+        return String(decoding: try! JSONSerialization.data(withJSONObject: ["open": 1, "threads": out]), as: UTF8.self)
     }
+
+    /// The server a day later: the note has these comments.
+    func note(_ threads: [T], timezone: String = "Asia/Tokyo") {
+        let l = Self.list(threads)
+        QueueServer.answer(host) { q in
+            if q.path.hasSuffix("/settings") { return .success((200, #"{"timezone":"\#(timezone)"}"#)) }
+            return QueueServer.ok(q.op == "comment.list" ? l : #"{"id":"c99"}"#)
+        }
+    }
+
+    /// What was asked after the first, lost, request.
+    func later(_ c: UnsentCenter) async -> [String] {
+        await c.send(ana)
+        return QueueServer.asked(host).dropFirst().map(\.op).filter { !$0.isEmpty }
+    }
+
+    func asks(_ c: UnsentCenter) -> Bool { c.items.count == 1 && c.items.first?.refused == L("sync.unsent.unsure") }
 
     @Test("after 23 h: it is on the note already, so it is not sent again")
     func arrived() async throws {
         let c = try await lost(comment("um"), hours: 24)
-        QueueServer.answer(host) { _ in QueueServer.ok(Self.list("um")) }
-        await c.send(ana)
-        #expect(QueueServer.asked(host).map(\.op) == ["comment.add", "comment.list"] && c.items.isEmpty)
+        note([T(root: C(id: "c1", author: "ana", body: "um"))])
+        #expect(await later(c) == ["comment.list"] && c.items.isEmpty)
     }
 
     @Test("after 23 h: it is not there (or it is someone else's), so it goes with a new key")
     func notArrived() async throws {
         let op = comment("um")
         let c = try await lost(op, hours: 24)
-        QueueServer.answer(host) { _ in QueueServer.ok(Self.list("um", author: "bia")) }
-        await c.send(ana)
-        #expect(QueueServer.asked(host).map(\.op) == ["comment.add", "comment.list", "comment.add"])
+        note([T(root: C(id: "c1", author: "bia", body: "um"))])
+        #expect(await later(c) == ["comment.list", "comment.add"])
         #expect(QueueServer.asked(host).last?.key != op.key && c.items.isEmpty)
+    }
+
+    @Test("H1: the same text in another thread is another comment: this one goes")
+    func otherThread() async throws {
+        let c = try await lost(comment("ok", re: "c1"), hours: 24)
+        note([T(root: C(id: "c1", author: "bia", body: "a", minutes: -60)), T(root: C(id: "c2", author: "bia", body: "b", minutes: -60), replies: [C(id: "c3", author: "ana", body: "ok")])])
+        #expect(await later(c) == ["comment.list", "comment.reply"] && c.items.isEmpty)
+    }
+
+    @Test("H1: two matches: it asks")
+    func twoMatches() async throws {
+        let c = try await lost(comment("ok"), hours: 24)
+        note([T(root: C(id: "c1", author: "ana", body: "ok")), T(root: C(id: "c2", author: "ana", body: "ok", minutes: 1))])
+        #expect(await later(c) == ["comment.list"] && asks(c))
+    }
+
+    @Test("H1: the same text hours before or after is no proof: it asks", arguments: [-300.0, 300.0, 4.0])
+    func hoursApart(_ minutes: Double) async throws {
+        let c = try await lost(comment("ok"), hours: 24)
+        note([T(root: C(id: "c1", author: "ana", body: "ok", minutes: minutes))])
+        #expect(await later(c) == ["comment.list"] && asks(c))
+    }
+
+    @Test("H1: a reply to a reply is looked for in its root's thread, `^` or not", arguments: ["c2", "^c2", "c1", "^c1"])
+    func replyToReply(_ re: String) async throws {
+        let c = try await lost(comment("ok", re: re), hours: 24)
+        note([T(root: C(id: "c1", author: "bia", body: "a", minutes: -60), replies: [C(id: "c2", author: "bia", body: "b", minutes: -50), C(id: "c3", author: "ana", body: "ok")])])
+        #expect(await later(c) == ["comment.list"] && c.items.isEmpty)
+    }
+
+    @Test("H1: a thread whose root was deleted is still found by `root_id`")
+    func deletedRoot() async throws {
+        let c = try await lost(comment("ok", re: "c1"), hours: 24)
+        note([T(rootID: "c1", replies: [C(id: "c2", author: "bia", body: "b", minutes: -50), C(id: "c3", author: "ana", body: "ok")])])
+        #expect(await later(c) == ["comment.list"] && c.items.isEmpty)
+    }
+
+    @Test("H1: a book zone this device does not know: it asks")
+    func unknownZone() async throws {
+        let c = try await lost(comment("ok"), hours: 24)
+        note([], timezone: "Marte/Olympus")
+        #expect(await later(c) == ["comment.list"] && asks(c))
+    }
+
+    @Test("a comment of ours that was edited, or one that is gone, may be this one: it asks")
+    func editedOrGone() async throws {
+        let c = try await lost(comment("ok"), hours: 24)
+        note([T(root: C(id: "c1", author: "ana", body: "ok, mas outro texto", edited: true))])
+        #expect(await later(c) == ["comment.list"] && asks(c))
+        await c.retry(try #require(c.items.first).id)
+        #expect(c.items.isEmpty, "asked once: its author said to send it")
+        let op = comment("ok")
+        let look = { (l: String) in UnsentCenter.look(for: op, in: try! JV.parse(data: Data(l.utf8)), since: Date(), zone: Self.tokyo, hasTwin: false) }
+        #expect(look(Self.list([T(root: C(id: "c1", author: "bia", body: "x")), T(root: C(id: "c3", author: "bia", body: "y"))])) == .ask)
+        #expect(look(Self.list([T(root: C(id: "c1", author: "bia", body: "x")), T(root: C(id: "c2", author: "bia", body: "y"))])) == .absent)
+    }
+
+    @Test("H1: one listed comment never answers for two equal texts")
+    func oneIDOneText() async throws {
+        QueueServer.answer(host) { _ in .failure(URLError(.timedOut)) }
+        let c = center()
+        try c.add(comment("ok"))
+        try c.add(comment("ok"))
+        await c.send(ana)
+        #expect(c.items.allSatisfy { $0.attemptedAt != nil } && c.items.count == 2)
+        let day = center(now: { Date().addingTimeInterval(24 * 3600) })
+        note([T(root: C(id: "c1", author: "ana", body: "ok"))])
+        #expect(await later(day).filter { $0 == "comment.add" }.count == 1, "the second first request; nothing a day later")
+        #expect(day.items.count == 2 && day.items.allSatisfy { $0.refused == L("sync.unsent.unsure") })
+    }
+
+    @Test("H1: the id that answered for one text is not taken by the next equal one")
+    func idIsTaken() async throws {
+        var t = Date()
+        let c = center(now: { t })
+        QueueServer.answer(host) { _ in .failure(URLError(.timedOut)) }
+        try c.add(comment("ok"))
+        await c.send(ana)
+        t += 24 * 3600
+        note([T(root: C(id: "c1", author: "ana", body: "ok"))])
+        await c.send(ana)
+        #expect(c.items.isEmpty)
+        try c.add(comment("ok"))
+        #expect(c.items.first?.taken == ["c1"])
+    }
+
+    @Test("a text that never left goes at any age, without a question")
+    func neverLeft() async throws {
+        let c = center()
+        try c.add(comment("ok"))
+        await c.send(ana)
+        #expect(c.items.first?.attemptedAt == nil)
+        let old = center(now: { Date().addingTimeInterval(40 * 24 * 3600) })
+        note([T(root: C(id: "c1", author: "ana", body: "ok", minutes: -600))])
+        #expect(await later(old) == ["comment.add"] && old.items.isEmpty)
+    }
+
+    @Test("a lost answer, then a refusal inside the same try: it may have arrived, so trying again looks first")
+    func lostThenRefused() async throws {
+        let c = center()
+        c.executor = { OpsExecutorClient(client: QueueServer.client($0), maxAttempts: 2, retryDelay: .zero) }
+        let h = host
+        QueueServer.answer(host) { _ in
+            QueueServer.asked(h).count == 1 ? .success((502, "bad gateway")) : .success((403, #"{"error":"forbidden"}"#))
+        }
+        try c.add(comment("ok"))
+        await c.send(ana)
+        #expect(QueueServer.asked(host).count == 2)
+        #expect(c.items.first?.refused != nil && c.items.first?.attemptedAt != nil)
+        note([T(root: C(id: "c1", author: "ana", body: "ok"))])
+        await c.retry(try #require(c.items.first).id)
+        #expect(QueueServer.asked(host).dropFirst(2).map(\.op).filter { !$0.isEmpty } == ["comment.list"] && c.items.isEmpty)
     }
 
     @Test("after 23 h: the list cannot be read, so nothing is sent")
@@ -316,6 +504,48 @@ struct UnsentOpsTests {
         try Data().write(to: root.appendingPathComponent("replicas/recovered"))
         #expect(r.purge(account: ana, reason: .accountRemoved) { _ in "texto" }.isEmpty)
         #expect(r.exists(dirty) && !r.exists(clean))
+    }
+
+    @Test("sign-out: what the server already has leaves; an unsent note and another account's stay")
+    func wipeSent() throws {
+        let r = replicas
+        let dirty = ReplicaKey(account: ana, vaultID: vault, noteID: "n1"), clean = ReplicaKey(account: ana, vaultID: vault, noteID: "n2")
+        let other = ReplicaKey(account: bia, vaultID: vault, noteID: "n2")
+        for k in [dirty, clean, other] { try r.save(ReplicaMeta(key: k, title: "T", dirty: k == dirty), state: Data([1])) }
+        r.saveListing(BookListingCache(notes: [], capabilities: nil), account: ana, vaultID: vault)
+        r.wipeSent(account: ana)
+        #expect(r.exists(dirty) && !r.exists(clean) && r.exists(other))
+        #expect(r.loadListing(account: ana, vaultID: vault) == nil)
+    }
+
+    // MARK: the list
+
+    @Test("the list shows texts only of signed-in accounts; the others are a count")
+    func listing() throws {
+        let vid = vault.uuidString.lowercased()
+        let book = Book(id: "b1", name: "Livro", kind: .bound, serverURL: ana.serverURL, account: "ana", vaultID: vid, path: nil, sort: 10, addedAt: Date(), lastOpenedAt: nil)
+        var bad = comment("ruim")
+        bad.refused = "não"
+        let copy = RecoveredNote(key: ReplicaKey(account: bia, vaultID: vault, noteID: "n"), title: "segredo", path: nil, text: "segredo", reason: .sessionEnded, uploadable: false)
+        let l = UnsentList(ops: [comment("um"), bad, comment("de bia", by: bia)], copies: [copy], notes: [], signedIn: [ana], books: [book])
+        #expect(l.entries.compactMap { if case let .op(o) = $0.item { o.text } else { nil } } == ["ruim", "um"])
+        #expect(l.entries.allSatisfy { $0.bookID == "b1" })
+        #expect(l.hidden == [UnsentList.Hidden(account: bia, count: 2)])
+        #expect(!"\(l)".contains("segredo") && !"\(l)".contains("de bia"))
+    }
+
+    @Test("its keys: move, retry, discard asks twice, close")
+    func listKeys() {
+        var log: [String] = []
+        let m = UnsentListModel(actions: .init(retry: { log.append("retry " + $0.text) }, discard: { log.append("discard " + $0.id.prefix(3)) },
+                                               export: { log.append("export " + $0.text) }, open: { _ in log.append("open") },
+                                               erase: { log.append("erase " + $0.username) }, close: { log.append("close") }))
+        let copy = RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: "n"), title: "t", path: nil, text: "cópia", reason: .noteDeleted, uploadable: false)
+        m.show(UnsentList(ops: [comment("um"), comment("de bia", by: bia)], copies: [copy], notes: [], signedIn: [ana], books: []))
+        #expect(m.ids.count == 3 && m.selection == m.ids[0])
+        for k in ["r", "d", "j", "r", "e", "d", "d", "Enter", "j", "d", "Escape", "d", "y", "q"] { #expect(m.key(k), "\(k)") }
+        #expect(log == ["retry um", "export cópia", "discard cop", "erase bia", "close"])
+        #expect(!m.key(":"))
     }
 
     // MARK: conflict copies

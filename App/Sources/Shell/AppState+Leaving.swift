@@ -20,7 +20,12 @@ extension AppState {
         }
         unsent.onSettled = { [weak self] _, how in
             guard let self, case .refused = how else { return }
-            (AppWindows.shared.front ?? self).showToast(L("sync.unsent.settled_refused", self.unsent.items.count { $0.refused != nil }), tone: .warning)
+            (AppWindows.shared.front ?? self).showToast(L("sync.unsent.settled_refused", self.unsent.items.count { $0.refused != nil }), tone: .warning,
+                                                               action: self.unsentListAction)
+        }
+        unsent.onStuck = { [weak self] op in
+            guard let self else { return }
+            (AppWindows.shared.front ?? self).showToast(L("sync.unsent.stuck", op.trouble?.reason ?? ""), tone: .warning, action: self.unsentListAction)
         }
         unsentTicker?.cancel()
         unsentTicker = Task { @MainActor [weak self] in
@@ -31,10 +36,11 @@ extension AppState {
         }
     }
 
-    /// Send what waits (of one account, or of all).
-    func sendUnsent(_ key: AccountKey? = nil) {
+    /// Send what waits (of one account, or of all). `fresh`: its server is
+    /// back, so nothing waits out an earlier failure.
+    func sendUnsent(_ key: AccountKey? = nil, fresh: Bool = false) {
         for a in unsent.waitingAccounts where (key == nil || a == key) && accounts.state(a).isSignedIn {
-            Task { await unsent.send(a) }
+            Task { await unsent.send(a, fresh: fresh) }
         }
     }
 
@@ -77,6 +83,7 @@ extension AppState {
         for w in AppWindows.shared.all {
             for id in ids { w.dropNavHistory(book: id) }
             w.closeIfOpen(ids, removed: removed)
+            w.closeCrossBookPanes(of: ids)
             w.syncCrossBookPanes()
             let cache = w.inicio.cache
             Task { for id in ids { await cache.invalidate(id) } }
@@ -173,6 +180,10 @@ extension AppState {
             purgeOffline(account: key, vaultID: vault, reason: .accessRevoked, why: L("books.manage.unlinked_why", book.name))
         }
         sync.forgetBook(book.id)
+        let showing = AppWindows.shared.all.filter { $0.selectedRemoteVaultID != nil && $0.selectedRemoteVaultID == book.vaultUUID }
+        forgetTraces([book.id], removed: book.vaultUUID)
+        // the folder opens again, as the local book it is now
+        if let local = books.book(book.id) { for w in showing { Task { await w.selectBook(local, markOpened: false) } } }
         return true
     }
 
@@ -189,6 +200,10 @@ extension AppState {
             return
         }
         await sync.switchServer(bookID, to: key)
+        for w in AppWindows.shared.all {
+            w.closeCrossBookPanes(of: [bookID])
+            w.syncCrossBookPanes()
+        }
         for w in AppWindows.shared.all where w.openBook?.id == bookID {
             if let book = books.book(bookID) { await w.selectBook(book, markOpened: false, explore: false) }
         }

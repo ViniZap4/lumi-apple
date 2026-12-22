@@ -268,6 +268,9 @@ public final class BooksSyncEngine {
             markRevoked(b.id, reason: reason)
             onAccessRevoked?(b, reason)
         case .sessionEnded:
+            // Our own sign-out may be answered here before its request is:
+            // what was promised to stay must stay.
+            guard !accounts.isLeaving(key) else { return }
             accounts.markNeedsSignIn(key, reason: L("sync.reason.session_ended"))
             onSessionEnded?(key)
         case .aiConfirm(let ev):

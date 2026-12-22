@@ -1078,13 +1078,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Offline copies…"
+            "value" : "Unsent texts"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Cópias offline…"
+            "value" : "Textos não enviados"
           }
         }
       }

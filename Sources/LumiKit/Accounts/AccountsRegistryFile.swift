@@ -55,7 +55,10 @@ public struct AccountsRegistryFile: Sendable {
         // A blank file is a write that never finished, not "no accounts".
         if text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) { return Snapshot(document: nil, readOnlyReason: nil, fingerprint: fp) }
         do {
-            return Snapshot(document: try AccountsFile.decode(text), readOnlyReason: nil, fingerprint: fp)
+            let doc = try AccountsFile.decode(text)
+            // Writing would drop the rows we could not read, and their
+            // accounts would then look removed: show the rest, never write.
+            return Snapshot(document: doc, readOnlyReason: doc.unreadRows > 0 ? L("account.registry.unread_rows", doc.unreadRows) : nil, fingerprint: fp)
         } catch .unsupportedVersion(let v) {
             // Show the rows, refuse to write.
             let lenient = text.replacingOccurrences(of: "version: \(v)", with: "version: \(AccountsFile.currentVersion)")

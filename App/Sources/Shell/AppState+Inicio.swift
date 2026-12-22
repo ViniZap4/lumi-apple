@@ -58,6 +58,7 @@ extension AppState {
     }
 
     func hideInicio() {
+        unsentList = nil
         guard inicio.shown else { return }
         withMotion(.standard) { inicio.shown = false }
     }

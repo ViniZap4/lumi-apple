@@ -22,6 +22,8 @@ public final class AccountsStore {
     public static let legacySessionKey = "lumi.auth.session.v1"
     /// `[keychainAccount: Date]` — when this app obtained its session.
     public static let signedInAtKey = "lumi.accounts.signedInAt.v1"
+    /// Accounts signed in here whose row is not in the file yet.
+    static let unwrittenKey = "lumi.accounts.unwritten.v1"
     /// Accounts the user signed out of in this app only: never auto-link.
     public static let linkOptOutKey = "lumi.accounts.linkOptOut.v1"
 
@@ -41,6 +43,10 @@ public final class AccountsStore {
     /// An account left this app because another program changed the shared
     /// file: signed out there, or its row removed (`true`).
     @ObservationIgnored public var onLeft: ((AccountKey, Bool) -> Void)?
+    /// Accounts leaving through this app (signed out or removed here), until
+    /// they sign in again: the server's `session.ended` for them is the
+    /// answer to our own request, not news.
+    @ObservationIgnored private var leaving: Set<AccountKey> = []
     @ObservationIgnored public let registry: AccountsRegistryFile
     @ObservationIgnored private var clients: [AccountKey: LumiAPIClient] = [:]
     @ObservationIgnored private let defaults: UserDefaults
@@ -132,7 +138,7 @@ public final class AccountsStore {
             if snap.readOnlyReason == nil && snap.fingerprint == nil && accounts.isEmpty { refreshStates() }
             return
         }
-        let fresh = doc.accounts
+        let fresh = withUnwritten(doc.accounts, writable: snap.readOnlyReason == nil)
         var left: [(AccountKey, Bool)] = []
         let freshKeys = Set(fresh.map(\.key))
         var signedIn = signedInMap
@@ -165,6 +171,28 @@ public final class AccountsStore {
         refreshStates()
         for (key, removed) in left { onLeft?(key, removed) }
     }
+
+    /// Accounts signed in while the file could not be written: missing from
+    /// it, they were not removed. They are written as soon as it can be.
+    private func withUnwritten(_ rows: [Account], writable: Bool) -> [Account] {
+        let have = Set(rows.map(\.key))
+        let missing = unwritten.sorted().compactMap(Self.key(fromKeychainAccount:)).filter { !have.contains($0) }
+        guard !missing.isEmpty else {
+            if !unwritten.isEmpty { unwritten = [] }
+            return rows
+        }
+        let mine = missing.map { account($0) ?? Account(serverURL: $0.serverURL, username: $0.username, userID: "", displayName: "", addedAt: signedInAt($0) ?? now()) }
+        if writable { for acc in mine { persistUpsert(acc) } }
+        return AccountsFile.canonicalOrder(rows + mine)
+    }
+
+    private var unwritten: Set<String> {
+        get { Set(defaults.stringArray(forKey: Self.unwrittenKey) ?? []) }
+        set { defaults.set(newValue.sorted(), forKey: Self.unwrittenKey) }
+    }
+
+    /// Whether this app is ending (or ended) the account's session itself.
+    public func isLeaving(_ key: AccountKey) -> Bool { leaving.contains(key) }
 
     private func refreshStates() {
         for acc in accounts {
@@ -371,6 +399,7 @@ public final class AccountsStore {
     /// drop the token, keep the shared row. The TUI stays signed in, and
     /// the app won't ask it for a link again until the user signs in here.
     public func signOut(_ key: AccountKey) async {
+        leaving.insert(key)
         if let client = clients[key] ?? (token(for: key) != nil ? client(for: key) : nil) {
             try? await client.logout()
         }
@@ -400,6 +429,7 @@ public final class AccountsStore {
     public func remove(_ key: AccountKey) async {
         await revokeDevice(key)
         setLinkOptOut(key, false)
+        unwritten.remove(key.keychainAccount)
         persist { list in list.removeAll { $0.key == key } }
         accounts.removeAll { $0.key == key }
         authState[key] = nil
@@ -407,6 +437,7 @@ public final class AccountsStore {
     }
 
     private func revokeDevice(_ key: AccountKey) async {
+        leaving.insert(key)
         if let client = clients[key] ?? (token(for: key) != nil ? client(for: key) : nil) {
             try? await client.logout(scope: .device)
         }
@@ -519,6 +550,7 @@ public final class AccountsStore {
         } catch {
             throw .network(message: "keychain write failed: \(error)")
         }
+        leaving.remove(key)
         markSignedIn(key)
         var acc = account(key) ?? Account(
             serverURL: serverURL, username: key.username, userID: response.user.id,
@@ -540,7 +572,7 @@ public final class AccountsStore {
     /// Upsert a row in the shared file, keeping fields another client set
     /// (added_at, web_origin, signed_out_at).
     private func persistUpsert(_ acc: Account) {
-        persist { list in
+        let saved = persist { list in
             if let i = list.firstIndex(where: { $0.key == acc.key }) {
                 var row = list[i]
                 if !acc.userID.isEmpty { row.userID = acc.userID }
@@ -551,14 +583,18 @@ public final class AccountsStore {
                 list.append(acc)
             }
         }
+        if saved { unwritten.remove(acc.key.keychainAccount) } else { unwritten.insert(acc.key.keychainAccount) }
     }
 
-    private func persist(_ body: (inout [Account]) -> Void) {
+    @discardableResult
+    private func persist(_ body: (inout [Account]) -> Void) -> Bool {
         do {
             try registry.mutate(seed: accounts, body)
             lastFingerprint = registry.read().fingerprint
+            return true
         } catch {
-            readOnlyReason = "accounts.yaml not saved: \(error)"
+            if case let AccountsRegistryFile.Failure.readOnly(why) = error { readOnlyReason = why } else { readOnlyReason = "accounts.yaml not saved: \(error)" }
+            return false
         }
     }
 

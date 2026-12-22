@@ -224,6 +224,16 @@ extension AppState {
         if let id = openBook?.id { layoutStore.save(noteLayout, forBook: id) }
     }
 
+    /// Close the panes other books lend this window: their sessions ended,
+    /// and the book may still be in the list (now local, or on another server).
+    func closeCrossBookPanes(of ids: Set<String>) {
+        let mine = ids.filter { $0 != openBook?.id }
+        let gone = noteLayout.pruneForeign { b, _ in !mine.contains(b) }
+        for id in gone { forgetCrossBookPane(id) }
+        if !gone.isEmpty, let id = openBook?.id { layoutStore.save(noteLayout, forBook: id) }
+        dropUnneededBooks(keep: Set(noteLayout.foreignBooks).subtracting(mine))
+    }
+
     private func dropUnneededBooks(keep: Set<String>) {
         foreignNotes.retain(keep)
         for (b, s) in foreignStores where !keep.contains(b) {

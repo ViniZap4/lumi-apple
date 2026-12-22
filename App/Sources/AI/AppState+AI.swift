@@ -20,7 +20,7 @@ extension AppState {
             self.aiAttention()
         }
         sync.onFeedHello = { [weak self] key in
-            AppWindows.shared.primary?.sendUnsent(key)
+            AppWindows.shared.primary?.sendUnsent(key, fresh: true)
             Task { [weak self] in await self?.refreshPendingAIConfirmations(key) }
         }
         sync.onAIChangeset = { [weak self] key, event in

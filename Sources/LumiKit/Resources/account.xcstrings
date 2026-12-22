@@ -1837,6 +1837,53 @@
         }
       }
     },
+    "account.registry.unread_rows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "accounts.yaml has %lld account that could not be read; fix the file so it can be saved"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "accounts.yaml has %lld accounts that could not be read; fix the file so it can be saved"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "accounts.yaml tem %lld conta que não deu para ler; corrija o arquivo para poder gravar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "accounts.yaml tem %lld contas que não deu para ler; corrija o arquivo para poder gravar"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "accounts.yaml tem %lld contas que não deu para ler; corrija o arquivo para poder gravar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "account.registry.unreadable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2020,19 +2067,53 @@
         }
       }
     },
-    "account.sign_out.confirm" : {
+    "account.sign_out.erase" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sign out of %@"
+            "value" : "Erase without exporting"
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sair de %@"
+            "value" : "Apagar sem exportar"
+          }
+        }
+      }
+    },
+    "account.sign_out.export" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Export and erase from here"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exportar e apagar daqui"
+          }
+        }
+      }
+    },
+    "account.sign_out.keep" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign out and keep the texts"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sair e guardar os textos"
           }
         }
       }
@@ -2046,13 +2127,13 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld text was not sent yet. It stays on this device and goes when you sign in again as %@."
+                  "value" : "%lld text was not sent yet. If kept, it stays on this device, where anyone using this system account can read it, and goes when you sign in again as %@."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld texts were not sent yet. They stay on this device and go when you sign in again as %@."
+                  "value" : "%lld texts were not sent yet. If kept, they stay on this device, where anyone using this system account can read them, and go when you sign in again as %@."
                 }
               }
             }
@@ -2064,19 +2145,19 @@
               "one" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld texto ainda não foi enviado. Ele fica neste aparelho e vai quando você entrar de novo como %@."
+                  "value" : "%lld texto ainda não foi enviado. Se ficar, continua neste aparelho, onde outra pessoa que use esta conta do sistema pode ler, e vai quando você entrar de novo como %@."
                 }
               },
               "other" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld textos ainda não foram enviados. Eles ficam neste aparelho e vão quando você entrar de novo como %@."
+                  "value" : "%lld textos ainda não foram enviados. Se ficarem, continuam neste aparelho, onde outra pessoa que use esta conta do sistema pode ler, e vão quando você entrar de novo como %@."
                 }
               },
               "zero" : {
                 "stringUnit" : {
                   "state" : "translated",
-                  "value" : "%lld textos ainda não foram enviados. Eles ficam neste aparelho e vão quando você entrar de novo como %@."
+                  "value" : "%lld textos ainda não foram enviados. Se ficarem, continuam neste aparelho, onde outra pessoa que use esta conta do sistema pode ler, e vão quando você entrar de novo como %@."
                 }
               }
             }

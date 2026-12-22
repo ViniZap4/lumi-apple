@@ -130,6 +130,8 @@ extension AppState {
         if bookSwitcher != nil {
             // The switcher is modal: its rows and footer actions only.
             targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("switcher.") })
+        } else if unsentList != nil {
+            targets = hintRegistry.onScreen(hintRegistry.targets.values.filter { $0.id.hasPrefix("unsent.") })
         } else if inicioVisible, !dates.isOpen {
             // Início covers the panes: only its own rows, actions and links
             // (a reader behind it must not lend stale targets).

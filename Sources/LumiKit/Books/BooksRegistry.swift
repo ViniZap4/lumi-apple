@@ -63,10 +63,11 @@ public final class BooksRegistry {
         if text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) { readOnlyReason = nil; return }
         do {
             let doc = try BooksFile.decode(text)
-            isWhole = true
+            isWhole = doc.unreadRows == 0
             books = doc.books
             tuiActive = doc.active
-            readOnlyReason = nil
+            // Writing would drop the rows we could not read.
+            readOnlyReason = isWhole ? nil : L("books.registry.unread_rows", doc.unreadRows)
             lastWrittenText = text
         } catch .unsupportedVersion(let v) {
             readOnlyReason = L("books.registry.newer", v)

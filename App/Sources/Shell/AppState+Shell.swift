@@ -322,6 +322,7 @@ extension AppState {
             showHelp = false
             return true
         }
+        if unsentList != nil { return handleUnsentListKey(k) }
         if explorer.pendingDelete != nil { return handleDeleteConfirm(k) }
         if explorer.prompt != nil { return false }
         if inicioVisible, !dates.isOpen { return handleInicioKey(k) }

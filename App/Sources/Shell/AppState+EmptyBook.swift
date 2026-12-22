@@ -22,7 +22,7 @@ extension AppState {
             loading: bookLoading != nil && bookLoading == openBook?.id,
             explorerShown: showFloatingExplorer,
             modal: showPalette || showHelp || templatePicker != nil || projectSheet != nil || projectPicker != nil
-                || hintSession != nil || showSettings || showBookSettings || showAddServer || showNewBook
+                || hintSession != nil || showSettings || unsentList != nil || showBookSettings || showAddServer || showNewBook
                 || showManageBooks || showLinkFolder || linkServerBook != nil
         )
     }

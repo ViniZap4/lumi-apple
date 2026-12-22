@@ -93,6 +93,7 @@ extension AppState {
     /// there is no such note.
     @discardableResult
     func openNote(atPath path: String, edit: Bool? = nil) -> Bool {
+        unsentList = nil
         // The note replaces the agenda / calendar the primary pane showed
         // (not the book reopening its last note under a restored one).
         if paneSurfaces[primaryLeaf] != nil {

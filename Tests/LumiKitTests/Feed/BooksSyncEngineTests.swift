@@ -39,6 +39,38 @@ struct BooksSyncEngineTests {
         return (engine, acc.key, host)
     }
 
+    @Test("H2: session.ended before the answer of our own sign-out wipes nothing; after signing in again it counts", arguments: ["app", "everywhere", "remove"])
+    func ownSignOut(_ how: String) async throws {
+        let (engine, key, host) = try setup(feed: [])
+        var ended = 0
+        engine.onSessionEnded = { _ in ended += 1 }
+        let accounts = engine.accounts
+        // The server ends the session and says so on the feed first.
+        HostRoutedURLProtocol.route(host: host) { req in
+            if req.url?.path.hasSuffix("/logout") == true {
+                let done = DispatchSemaphore(value: 0)
+                Task { @MainActor in
+                    await engine.handle(.event(.sessionEnded(reason: "logout")), from: key)
+                    done.signal()
+                }
+                done.wait()
+            }
+            return (204, Data())
+        }
+        switch how {
+        case "app": await accounts.signOut(key)
+        case "everywhere": await accounts.signOutEverywhereOnThisMac(key)
+        default: await accounts.remove(key)
+        }
+        #expect(ended == 0)
+        await engine.handle(.event(.sessionEnded(reason: "logout")), from: key)
+        #expect(ended == 0, "late events too")
+        _ = try accounts.adoptLinkedSession(key, response: SessionResponse(token: "n", expiresAt: Date().addingTimeInterval(9999),
+                                                                          user: UserDTO(id: "1", username: "alice", displayName: "A")))
+        await engine.handle(.event(.sessionEnded(reason: "revoked")), from: key)
+        #expect(ended == 1)
+    }
+
     private func waitUntil(_ cond: () -> Bool) async {
         for _ in 0..<200 where !cond() { try? await Task.sleep(for: .milliseconds(10)) }
     }

@@ -8,6 +8,9 @@ public struct BooksDocument: Sendable, Equatable {
     /// verbatim when it rewrites the file.
     public var active: String?
     public var books: [Book]
+    /// Rows without an id: they are not in `books`, and a rewrite would
+    /// drop them.
+    public var unreadRows = 0
 
     public init(version: Int = BooksFile.currentVersion, active: String? = nil, books: [Book] = []) {
         self.version = version
@@ -207,7 +210,7 @@ public enum BooksFile {
         if !sawVersion { doc.version = currentVersion }
 
         for (i, row) in rows.enumerated() {
-            guard let idRaw = row["id"] ?? nil, !idRaw.isEmpty else { continue }
+            guard let idRaw = row["id"] ?? nil, !idRaw.isEmpty else { doc.unreadRows += 1; continue }
             let serverURL = (row["server_url"] ?? nil).map(ServerURL.normalizedOrRaw)
             let kind: Book.Kind
             if let k = row["kind"] ?? nil, let parsed = Book.Kind(rawValue: k) {

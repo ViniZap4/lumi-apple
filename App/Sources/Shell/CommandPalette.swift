@@ -515,8 +515,8 @@ struct CommandPalette: View {
                 appState.openDeviceApproval()
             }
         }
-        cmd("offline-copies", L("palette.cmd.offline_copies"), aliases: "recover conflict pending export offline") {
-            appState.showRecoveredNotes()
+        cmd("offline-copies", L("palette.cmd.offline_copies"), aliases: "recover conflict pending export offline unsent :pendentes") {
+            appState.openUnsentList()
         }
         // Sign-out wording (SPEC-LIVROS §8.1, owner decision 2026-12-11):
         // "Sair de @user", the scope only when it goes beyond this app.

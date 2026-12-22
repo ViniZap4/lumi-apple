@@ -173,6 +173,15 @@ struct ShellStatusLine: View {
                         .lineLimit(1)
                         .fixedSize()
                 }
+                let left = appState.unsentShown
+                if left.count > 0 {
+                    Button { appState.openUnsentList() } label: {
+                        Text(L("sync.list.status", left.count)).font(ShellFont.small)
+                            .foregroundStyle(left.refused ? theme.toneText("warning") : theme.textDim).fixedSize()
+                    }
+                    .buttonStyle(.plain)
+                    .help(L("sync.list.title"))
+                }
                 if let book = appState.openBook {
                     let status = appState.sync.status(for: book)
                     HStack(spacing: 4) {

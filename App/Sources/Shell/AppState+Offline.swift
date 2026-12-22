@@ -135,20 +135,12 @@ extension AppState {
     }
 
     /// Sign-out: unsent texts stay for the same account, as its unsent
-    /// notes do; read markers go.
+    /// notes do; read markers and everything the server has go.
     private func keepUnsent(_ key: AccountKey) {
         letGo(account: key, vaultID: nil)
         NoteStateStore.shared.keepDrafts(account: key)
-    }
-
-    /// Palette: every recovered text not uploaded yet.
-    func showRecoveredNotes() {
-        let all = replicas?.recovered() ?? []
-        guard !all.isEmpty else {
-            showToast(L("sync.recovery.none"))
-            return
-        }
-        recoveryPrompt = RecoveryPrompt(notes: all, message: L("sync.recovery.count", all.count))
+        (replicas ?? .shared).wipeSent(account: key)
+        AttachmentCenter.shared.purge()
     }
 
     /// Write recovered texts as `.md` files under Documents/lumi recovered
@@ -203,34 +195,59 @@ extension AppState {
         }
     }
 
-    /// Sign-out keeps the unsent texts: they go after signing in again as
-    /// the same account. Titles, recents and read markers leave (LGPD).
+    /// What a sign-out does with texts the server does not have.
+    enum SignOutTexts { case keep, export, erase }
+
+    /// Sign-out keeps the unsent texts unless told otherwise: they go after
+    /// signing in again as the same account. Everything the server already
+    /// has leaves, with titles, recents and read markers (LGPD).
     /// `everywhere`: the Terminal's session ends too ("neste Mac").
-    func performSignOut(_ key: AccountKey, everywhere: Bool = false) async {
-        keepUnsent(key)
+    func performSignOut(_ key: AccountKey, everywhere: Bool = false, texts: SignOutTexts = .keep) async {
+        if texts == .keep { keepUnsent(key) } else if !emptyTexts(key, reason: .sessionEnded, export: texts == .export) { return }
         if everywhere { await accounts.signOutEverywhereOnThisMac(key) } else { await accounts.signOut(key) }
         accountTraces(key)
+        // a window may have opened a note again while the server answered
+        keepUnsent(key)
         await accountsChanged()
         if everywhere { showToast(L("account.signed_out_mac", accountDisplay(key)), tone: .info) }
         reloadInicio()
     }
 
+    /// Every text and copy of the account leaves this device, exported
+    /// first when asked. False: not all of it could be exported, so the
+    /// rest stays and the account must stay too.
+    func emptyTexts(_ key: AccountKey, reason: RecoveredNote.Reason, export: Bool) -> Bool {
+        let store = replicas ?? .shared
+        letGo(account: key, vaultID: nil)
+        let left = unsent.leave(account: key, reason: reason, offerExport: export, drafts: .shared, into: store)
+        remoteVaultsStore.purgeReplicas(account: key, reason: reason, offerExport: export)
+        let recovered = store.recovered(account: key)
+        defer { for w in AppWindows.shared.all { w.remoteVaultsStore.reloadRecovered(); w.refreshPendingReplicas() } }
+        guard export else { discardRecovered(recovered); return true }
+        let kept = left.kept + store.pending(account: key).count
+        if kept > 0 { showToast(L("sync.purge.kept", kept), tone: .error) }
+        if kept == 0, recovered.isEmpty || exportRecovered(recovered) != nil { return true }
+        reopen(key)
+        return false
+    }
+
+    /// The account stayed after its live sessions were let go: windows on
+    /// its books open them again.
+    private func reopen(_ key: AccountKey) {
+        let ids = bookIDs(of: key)
+        for w in AppWindows.shared.all {
+            w.closeCrossBookPanes(of: ids)
+            if let book = w.openBook, ids.contains(book.id) { Task { await w.selectBook(book, markOpened: false, explore: false) } }
+        }
+    }
+
     /// Account removal wipes everything of the account on this device
     /// (LGPD); `export` first writes unsent texts to Documents.
     func performRemoveAccount(_ key: AccountKey, export: Bool) async {
-        let store = replicas ?? .shared
-        letGo(account: key, vaultID: nil)
-        let left = unsent.leave(account: key, reason: .accountRemoved, offerExport: export, drafts: .shared, into: store)
-        remoteVaultsStore.purgeReplicas(account: key, reason: .accountRemoved, offerExport: export)
-        let recovered = store.recovered(account: key)
-        if export {
-            // Not all of it is safe yet: the account stays, nothing else goes.
-            let kept = left.kept + store.pending(account: key).count
-            if kept > 0 { showToast(L("sync.purge.kept", kept), tone: .error); return }
-            if !recovered.isEmpty, exportRecovered(recovered) == nil { return }
-        } else {
-            discardRecovered(recovered)
-        }
+        accounts.reload()
+        // The row could not leave the shared file: nothing is wiped.
+        if let why = accounts.readOnlyReason { showToast(why, tone: .error); return }
+        guard emptyTexts(key, reason: .accountRemoved, export: export) else { return }
         let ids = bookIDs(of: key)
         inicioRecents.clear(account: key.description)
         await accounts.remove(key)

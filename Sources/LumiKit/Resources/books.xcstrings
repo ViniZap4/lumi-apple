@@ -4490,6 +4490,53 @@
         }
       }
     },
+    "books.registry.unread_rows" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "books.yaml has %lld book without an id; fix the file so it can be saved"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "books.yaml has %lld books without an id; fix the file so it can be saved"
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "books.yaml tem %lld livro sem id; corrija o arquivo para poder gravar"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "books.yaml tem %lld livros sem id; corrija o arquivo para poder gravar"
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "books.yaml tem %lld livros sem id; corrija o arquivo para poder gravar"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "books.registry.unreadable" : {
       "extractionState" : "manual",
       "localizations" : {

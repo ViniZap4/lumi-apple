@@ -208,6 +208,15 @@ struct ShellMain: View {
                     }
                 }
                 .animation(appState.animation(.standard), value: appState.showSettings)
+                .overlay {
+                    if let m = appState.unsentList, !appState.showSettings {
+                        UnsentListView(model: m)
+                            .transition(appState.transition(.opacity))
+                            .onChange(of: appState.unsent.items) { _, _ in appState.reloadUnsentList() }
+                            // an account that signs out hides its texts at once
+                            .onChange(of: appState.accounts.authState) { _, _ in appState.reloadUnsentList() }
+                    }
+                }
             // One bottom bar: the command legend on the left, the
             // essential status compact on the right.
             ShellStatusLine().zenHidden()
@@ -475,11 +484,15 @@ private struct OfflinePrompts: ViewModifier {
                 presenting: appState.accountActionPrompt
             ) { prompt in
                 switch prompt.kind {
-                case .signOut:
-                    Button(L("account.sign_out.confirm", appState.accountDisplay(prompt.key))) { Task { await appState.performSignOut(prompt.key) } }
-                case .signOutEverywhere:
-                    Button(L("account.sign_out.confirm", appState.accountDisplay(prompt.key))) {
-                        Task { await appState.performSignOut(prompt.key, everywhere: true) }
+                case .signOut, .signOutEverywhere:
+                    // Someone else may use this device: what stays is said,
+                    // and it can leave with the session.
+                    let everywhere = prompt.kind == .signOutEverywhere
+                    Button(L("account.sign_out.keep")) { Task { await appState.performSignOut(prompt.key, everywhere: everywhere) } }
+                        .keyboardShortcut(.defaultAction)
+                    Button(L("account.sign_out.export")) { Task { await appState.performSignOut(prompt.key, everywhere: everywhere, texts: .export) } }
+                    Button(L("account.sign_out.erase"), role: .destructive) {
+                        Task { await appState.performSignOut(prompt.key, everywhere: everywhere, texts: .erase) }
                     }
                 case .remove:
                     Button(L("account.remove.export")) {

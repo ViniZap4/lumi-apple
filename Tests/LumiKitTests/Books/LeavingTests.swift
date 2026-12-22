@@ -51,6 +51,95 @@ struct LeavingTests {
         #expect(store.registry.read().document?.accounts.map(\.username) == ["ana", "bia"])
     }
 
+    @Test("M1: with a row that cannot be read nothing is written, so that account is not lost when another one signs in")
+    func unreadRowIsKept() throws {
+        let (store, tokens, url) = try signedIn()
+        let whole = try String(contentsOf: url, encoding: .utf8)
+        // bia's row lost its username; ana's is fine
+        let hurt = whole.replacingOccurrences(of: "bia", with: "")
+        #expect(hurt != whole)
+        try hurt.write(to: url, atomically: true, encoding: .utf8)
+        store.reload(force: true)
+        #expect(!store.isWhole && store.readOnlyReason != nil)
+        #expect(throws: AccountsRegistryFile.Failure.self) { try store.registry.mutate { $0.append(self.ana) } }
+        let key = AccountKey(serverURL: "https://b.test", username: "caio")
+        _ = try store.adoptLinkedSession(key, response: SessionResponse(token: "c", expiresAt: at("2027-01-01T00:00:00Z"),
+                                                                        user: UserDTO(id: "3", username: "caio", displayName: "Caio")))
+        #expect(try String(contentsOf: url, encoding: .utf8) == hurt)
+        var left = 0
+        store.onLeft = { _, _ in left += 1 }
+        store.reload(force: true)
+        #expect(store.account(key) != nil, "signed in, although the file could not take it")
+        // the file is fixed: caio was never removed, and is written now
+        try whole.write(to: url, atomically: true, encoding: .utf8)
+        store.reload(force: true)
+        #expect(left == 0 && store.readOnlyReason == nil)
+        #expect(["t1", "t2"] == ["ana", "bia"].map { tokens.token(account: "https://a.test#" + $0) } && tokens.token(account: key.keychainAccount) == "c")
+        #expect(Set(store.registry.read().document?.accounts.map(\.username) ?? []) == ["ana", "bia", "caio"])
+        store.reload(force: true)
+        #expect(left == 0 && store.accounts.count == 3)
+    }
+
+    @Test("L11: a books file with a row without an id is shown and never written over")
+    func bookWithoutID() throws {
+        let url = dir.appendingPathComponent("books.yaml")
+        let reg = BooksRegistry(fileURL: url, defaults: freshDefaults(), bookmarks: InMemoryBookmarkStore())
+        #expect(reg.addLocal(name: "A", path: "/tmp/a", bookmark: nil) != nil)
+        let hurt = try String(contentsOf: url, encoding: .utf8) + "  - name: \"Sem id\"\n    kind: local\n    path: \"/tmp/c\"\n"
+        try hurt.write(to: url, atomically: true, encoding: .utf8)
+        reg.reload()
+        #expect(reg.books.map(\.name) == ["A"] && !reg.isWhole && reg.readOnlyReason != nil)
+        #expect(reg.addLocal(name: "B", path: "/tmp/b", bookmark: nil) == nil)
+        #expect(try String(contentsOf: url, encoding: .utf8) == hurt)
+    }
+
+    // MARK: call sites
+
+    /// Every Swift file of the app target, by its path under App/Sources.
+    static func appSources() throws -> [String: String] {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .deletingLastPathComponent().appendingPathComponent("App/Sources")
+        var out: [String: String] = [:]
+        for case let u as URL in FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil)! where u.pathExtension == "swift" {
+            out[String(u.path.dropFirst(root.path.count + 1))] = try String(contentsOf: u, encoding: .utf8)
+        }
+        return out
+    }
+
+    @Test("the app leaves an account or a book only through the functions that keep or offer its texts", arguments: [
+        ("books.remove(", ["Shell/AppState+Leaving.swift"]), ("books.unlink(", ["Shell/AppState+Leaving.swift"]),
+        ("sync.switchServer(", ["Shell/AppState+Leaving.swift"]), ("accounts.signOut(", ["Shell/AppState+Offline.swift"]),
+        ("accounts.signOutEverywhereOnThisMac(", ["Shell/AppState+Offline.swift"]), ("accounts.remove(", ["Shell/AppState+Offline.swift"]),
+        ("sync.onSessionEnded = ", ["Shell/AppState+Offline.swift"]), ("sync.onAccessRevoked = ", ["Shell/AppState+Offline.swift"]),
+        ("accounts.onLeft = ", ["Shell/AppState+Offline.swift"]), ("unsent.executor = ", ["Shell/AppState+Leaving.swift"]),
+        (".purgeReplicas(", ["Shell/AppState+Offline.swift"]),
+    ])
+    func callSites(_ call: String, _ allowed: [String]) throws {
+        let files = try Self.appSources()
+        #expect(files.count > 50)
+        #expect(files.filter { $0.value.replacingOccurrences(of: "draft.books.", with: "").contains(call) }.keys.sorted() == allowed)
+    }
+
+    /// The body of one function of the app.
+    static func function(_ name: String, in file: String) throws -> String {
+        let s = try BookSettingsFileTests.appSource(file)
+        let start = try #require(s.range(of: "func " + name)), rest = s[start.lowerBound...]
+        return String(rest[..<(rest.range(of: "\n    }\n")?.upperBound ?? rest.endIndex)])
+    }
+
+    @Test("M4: a book removed or unlinked leaves no title and no pane; signing out keeps first and asks before erasing")
+    func leavingOrder() throws {
+        for f in ["removeBook(", "unlinkBook("] { #expect(try Self.function(f, in: "Shell/AppState+Leaving.swift").contains("forgetTraces([book.id], removed: book.vaultUUID)"), "\(f)") }
+        #expect(try Self.function("forgetTraces(", in: "Shell/AppState+Leaving.swift").contains("closeCrossBookPanes(of: ids)"))
+        #expect(try Self.function("switchServer(", in: "Shell/AppState+Leaving.swift").contains("closeCrossBookPanes(of: [bookID])"))
+        let out = try Self.function("performSignOut(", in: "Shell/AppState+Offline.swift")
+        #expect(out.contains("texts: SignOutTexts = .keep"))
+        let keep = try #require(out.range(of: "keepUnsent(key)")), leave = try #require(out.range(of: "accounts.signOut(key)"))
+        #expect(keep.lowerBound < leave.lowerBound)
+        for f in ["requestSignOut(", "requestRemoveAccount("] { #expect(try Self.function(f, in: "Shell/AppState+Offline.swift").contains("unsentTexts(key)"), "\(f)") }
+        #expect(try Self.function("requestSignOutEverywhere(", in: "Shell/AppState+SharedLogin.swift").contains("unsentTexts(key)"))
+    }
+
     @Test("signed out or removed in the Terminal: the app is told, so it can clean up")
     func left() async throws {
         let (store, _, _) = try signedIn()

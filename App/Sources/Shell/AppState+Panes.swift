@@ -211,7 +211,7 @@ extension AppState {
 
     /// An overlay floats over the panes (explorer, palette, help, hints).
     var overlayCovering: Bool {
-        showFloatingExplorer || bookSwitcher != nil || showPalette || showHelp || hintSession != nil
+        showFloatingExplorer || bookSwitcher != nil || showPalette || showHelp || hintSession != nil || unsentList != nil
     }
 
     func adoptSplit(_ split: SplitScrollSync) {

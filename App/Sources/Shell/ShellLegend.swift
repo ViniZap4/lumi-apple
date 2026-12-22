@@ -41,6 +41,7 @@ extension AppState {
             return m.legendKeys.map { LegendItem($0.key, L("settings.legend." + $0.action)) }
                 + [LegendItem("Esc q", L("settings.legend.close"))]
         }
+        if unsentList != nil, !showPalette, !showHelp { return Self.unsentLegend }
         let ctx = legendContext
         if ctx == .books, inicioVisible, !showFloatingExplorer, bookSwitcher == nil, inicio.menu != nil { return Self.inicioMenuLegendItems }
         if ctx == .books, inicioVisible, !showFloatingExplorer, bookSwitcher == nil, shellPending.isEmpty { return Self.inicioLegendItems }
