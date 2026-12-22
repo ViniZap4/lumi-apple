@@ -237,6 +237,10 @@ struct BookDetailsPanel: View {
             if let files = appState.sync.folderLeft[book.id], !files.isEmpty {
                 FolderLeftList(bookID: book.id, files: files)
             }
+            if let paths = appState.sync.folderHeld[book.id], !paths.isEmpty {
+                Divider()
+                FolderPaths(text: L("sync.mirror.holding", paths.count), paths: paths)
+            }
             if let files = appState.sync.folderDiffers[book.id], !files.isEmpty {
                 ForEach(FolderMirrorCache.HeaderFault.allCases, id: \.self) { why in
                     let some = files.filter { $0.why == why }.map(\.path)

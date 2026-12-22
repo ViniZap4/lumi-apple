@@ -97,6 +97,7 @@ extension AppState {
             tell("sync.mirror.ageless", st.agelessTemps)
             listLeft(bookID, st.left)
             sync.folderDiffers[bookID] = st.differs.isEmpty ? nil : st.differs
+            sync.folderHeld[bookID] = st.holding.isEmpty ? nil : st.holding
         case .failure(.unauthorized):
             break // the feed already asks to sign in
         case let .failure(error):

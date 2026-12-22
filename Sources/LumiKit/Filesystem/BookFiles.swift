@@ -250,12 +250,30 @@ struct BookFiles: Sendable {
             }
         }
         go(root, "")
-        guard !found.isEmpty else { return [] }
+        let probes = (try? FileManager.default.contentsOfDirectory(atPath: root.path))?.filter(Self.isProbe) ?? []
+        guard !found.isEmpty || !probes.isEmpty else { return [] }
         let now = self.now.map { $0() } ?? diskTime()
+        if let now { for p in probes { dropProbe(p, now: now) } }
         return found.sorted { $0.temp < $1.temp }.map { f in
             let age = now.map { $0 - f.changed } ?? -1
             return Leftover(temp: f.temp, place: f.place, age: age < 0 ? .unknown : age < Self.tempAge ? .young : .old)
         }
+    }
+
+    /// `.lumi-<8 hex>.tmp`: what `diskTime` makes, and says no place.
+    private static func isProbe(_ name: String) -> Bool {
+        let hex = name.dropFirst(6).dropLast(4)
+        return name.hasPrefix(".lumi-") && name.hasSuffix(".tmp") && name.utf8.count == 18 && hex.allSatisfy(\.isHexDigit)
+    }
+
+    /// One that an app which stopped halfway left: old, and with nothing in it.
+    private func dropProbe(_ name: String, now: Int) {
+        guard let dir = try? folder(of: name, hidden: true) else { return }
+        defer { close(dir.fd) }
+        var s = stat()
+        guard fstatat(dir.fd, dir.name, &s, AT_SYMLINK_NOFOLLOW) == 0, s.st_mode & S_IFMT == S_IFREG, s.st_size == 0,
+              now - s.st_ctimespec.tv_sec >= Self.tempAge else { return }
+        unlinkat(dir.fd, dir.name, 0)
     }
 
     /// The time where the files are, which on a shared disk is not this

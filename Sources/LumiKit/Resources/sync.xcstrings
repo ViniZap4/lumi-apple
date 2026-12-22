@@ -1982,6 +1982,53 @@
         }
       }
     },
+    "sync.mirror.holding" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file was not sent: a conflict, a refusal by the server, a copy, or a text kept apart. It stays in the folder, and is sent when you change it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files were not sent: a conflict, a refusal by the server, a copy, or a text kept apart. They stay in the folder, and each is sent when you change it."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo não foi enviado: conflito, recusa do servidor, uma cópia ou um texto guardado à parte. Ele fica na pasta e é enviado quando você mudar o arquivo."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos não foram enviados: conflito, recusa do servidor, uma cópia ou um texto guardado à parte. Eles ficam na pasta e são enviados quando você mudar cada um."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos não foram enviados: conflito, recusa do servidor, uma cópia ou um texto guardado à parte. Eles ficam na pasta e são enviados quando você mudar cada um."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.mirror.not_sent" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -25,6 +25,8 @@ public final class BooksSyncEngine {
     public var folderLeft: [String: [FolderLeft]] = [:]
     /// Files in a book's folder with properties that are not the server's.
     public var folderDiffers: [String: [FolderDiffers]] = [:]
+    /// Files in a book's folder that the server did not take.
+    public var folderHeld: [String: [String]] = [:]
     /// Books whose folder waits because the server asked for time.
     public var folderPauses: [String: Date] = [:]
     /// Federation notices not yet acknowledged by the user.
@@ -164,7 +166,7 @@ public final class BooksSyncEngine {
         setCursor(bookID, 0)
         oweNothing(bookID)
         (folderLeft[bookID], folderPauses[bookID]) = (nil, nil)
-        folderDiffers[bookID] = nil
+        (folderDiffers[bookID], folderHeld[bookID]) = (nil, nil)
         catchUp[bookID] = nil
         revoked.remove(bookID)
         remote[bookID] = nil
@@ -178,7 +180,7 @@ public final class BooksSyncEngine {
         remote[bookID] = nil
         oweNothing(bookID)
         (folderLeft[bookID], folderPauses[bookID]) = (nil, nil)
-        folderDiffers[bookID] = nil
+        (folderDiffers[bookID], folderHeld[bookID]) = (nil, nil)
         setCursor(bookID, nil)
     }
 

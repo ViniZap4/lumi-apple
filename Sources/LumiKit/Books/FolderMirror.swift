@@ -202,9 +202,11 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
     /// Leftovers under a temporary name whose text the server has, by path →
     /// sha256: they go once they are old enough.
     public var spent: [String: String]?
+    /// Temporary names whose age could not be known: told once each.
+    public var ageless: Set<String>?
 
     enum CodingKeys: String, CodingKey {
-        case vaultID = "vault_id", serverURL = "server_url", cursor, lastSyncedAt = "last_synced_at", notes, stuck, held, undeleted, unsure, refusals, left, replaced, spent
+        case vaultID = "vault_id", serverURL = "server_url", cursor, lastSyncedAt = "last_synced_at", notes, stuck, held, undeleted, unsure, refusals, left, replaced, spent, ageless
     }
 
     public init(vaultID: String, serverURL: String) {
@@ -231,6 +233,7 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
             fresh.left = disk.left
             fresh.replaced = disk.replaced
             fresh.spent = disk.spent
+            fresh.ageless = disk.ageless
             return fresh
         }
         return disk
@@ -306,8 +309,11 @@ public struct FolderMirrorStats: Sendable, Equatable {
     public var differs: [FolderDiffers] = []
     /// Temporary names too young to touch: another pass once they are not.
     public var hasYoungTemps = false
-    /// Temporary names whose age cannot be known: left alone.
+    /// Temporary names whose age cannot be known, not told before: left
+    /// alone.
     public var agelessTemps = 0
+    /// Every file that is held now, whichever pass found it.
+    public var holding: [String] = []
 
     public init() {}
 
@@ -396,6 +402,7 @@ public final class FolderMirror {
         st.held += kept
         if sendNew { try await sendNewFiles(&st) } else { reportLeft(&st) }
         listDiffers(&st)
+        listHeld(&st)
         cache.lastSyncedAt = Date()
         return st
     }
@@ -405,11 +412,16 @@ public final class FolderMirror {
     /// Before anything changes the records: what the server has goes, or is
     /// written down as such while it is too young to touch.
     private func dropLeftovers(_ st: inout FolderMirrorStats) {
-        let before = cache.spent ?? [:]
+        let before = cache.spent ?? [:], told = cache.ageless ?? []
+        var ageless = Set<String>()
         cache.spent = nil
+        defer { cache.ageless = ageless.isEmpty ? nil : ageless }
         for l in files.leftovers() {
             if l.age == .young { st.hasYoungTemps = true }
-            if l.age == .unknown { st.agelessTemps += 1 }
+            if l.age == .unknown {
+                ageless.insert(l.temp)
+                if !told.contains(l.temp) { st.agelessTemps += 1 }
+            }
             guard let data = try? files.read(l.temp, hidden: true) else { continue }
             if before[l.temp] == Self.sha256Hex(data) || isRecorded(data, l) { spend(l, data) } else { leftovers.append(l) }
         }
@@ -935,6 +947,15 @@ public final class FolderMirror {
         cache.notes[id] = .init(path: rel, hash: Self.bodyHash(Self.body(of: text, rel: rel)), head: why == nil ? Self.headHash(text, rel: rel) : "", why: why,
                                 seen: why == nil ? nil : Self.headHash(text, rel: rel))
         cache.replaced?[id] = nil
+    }
+
+    /// Files that were not taken and have not changed since, on every pass.
+    /// Those of a note that left are listed with it.
+    private func listHeld(_ st: inout FolderMirrorStats) {
+        let left = Set(st.left.map(\.path))
+        st.holding = (cache.held ?? [:]).filter { path, sha in
+            !left.contains(path) && read(path).map(Self.sha256Hex) == sha
+        }.map(\.key).sorted()
     }
 
     /// Files whose properties are not the server's, on every pass. When they

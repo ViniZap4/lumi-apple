@@ -302,7 +302,10 @@ struct FolderLeaveTests {
         writeFile(a.root, "copia.md", "texto\n")
         a.hub.sendAgain("b", files: listed); await a.hub.idle()
         #expect(try a.left().map(\.path) == ["copia.md"])
-        for _ in 0..<2 { await a.pass() }
+        for _ in 0..<2 {
+            await a.pass()
+            #expect(try a.hub.lastResult["b"]?.get().holding == ["copia.md"], "still listed, in the details")
+        }
         #expect(await a.s.realImports.flatMap(\.notes).map(\.path) == ["g.md"])
     }
 
@@ -403,6 +406,7 @@ struct FolderLeaveTests {
         mirror.files.now = { Int(Date().timeIntervalSince1970) - 700 }
         let odd = try await mirror.run()
         #expect(odd.agelessTemps == 4 && odd.held.isEmpty && !odd.hasYoungTemps)
+        #expect(try await mirror.run().agelessTemps == 0, "told once for each file")
         #expect(try temps().count == 5)
         mirror.files.now = { Int(Date().timeIntervalSince1970) + 700 }
         let st = try await mirror.run()
@@ -432,6 +436,15 @@ struct FolderLeaveTests {
         }
         files.now = { nil }
         #expect(files.leftovers().map(\.age) == [.unknown])
+        // Its own files from a pass that stopped go once old, and only those.
+        for (name, text) in [(".lumi-0123abcd.tmp", ""), (".lumi-0123abce.tmp", "x"), (".lumi-outro.tmp", "")] { writeFile(root, name, text) }
+        func names() throws -> [String] { try FileManager.default.contentsOfDirectory(atPath: root.path).sorted() }
+        files.now = { Int(Date().timeIntervalSince1970) + 300 }
+        _ = files.leftovers()
+        #expect(try names().count == 4)
+        files.now = { Int(Date().timeIntervalSince1970) + 700 }
+        _ = files.leftovers()
+        #expect(try names() == [".lumi-0123abce.tmp", ".lumi-a.md.0123abcd.tmp", ".lumi-outro.tmp"])
     }
 
     @Test("a name too long for a temporary one is shortened, and the text comes back under that")
