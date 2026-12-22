@@ -134,8 +134,11 @@ struct FolderLeftList: View {
     let files: [FolderLeft]
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
-    /// Nobody knows why these left: sending them is asked once more.
-    @State private var asking = false
+    /// Nobody knows why these left: sending them is asked once more. Kept by
+    /// the panel, which may lay this out in more than one way.
+    @Binding var asking: Bool
+    /// The question's row, to bring it into view.
+    static let question = "sync.mirror.confirm"
 
     private static let order: [FolderMirrorCache.Left.Reason] = [.deleted, .unknown, .hidden, .rekeyed]
 
@@ -164,8 +167,7 @@ struct FolderLeftList: View {
             .buttonStyle(.bordered)
             .controlSize(.small)
             .font(.system(.caption, design: .monospaced))
-            // Another list is another question.
-            .onChange(of: some) { asking = false }
+            .id(reason == .unknown ? Self.question : "\(reason)")
         }
     }
 
@@ -179,10 +181,31 @@ struct FolderLeftList: View {
     }
 }
 
+/// Its first view as tall as the second, up to a limit. The second is a
+/// hidden copy of what scrolls in the first, measured at the real width: a
+/// scroll view does not say how tall its content is, and `ViewThatFits`
+/// measures a sentence as one line.
+private struct HeightLimit: Layout {
+    let max: CGFloat
+    /// What scroll bars that are always shown take from the width.
+    private static let bar: CGFloat = 17
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let copy = subviews.last else { return .zero }
+        let size = copy.sizeThatFits(ProposedViewSize(width: proposal.width.map { $0 - Self.bar }, height: nil))
+        return CGSize(width: proposal.width ?? size.width, height: min(size.height, max))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for v in subviews { v.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
 /// Details popover: server, account, role, state, last sync, cursor/head,
 /// alternates, last 5 errors, actions.
 struct BookDetailsPanel: View {
     let book: Book
+    @State private var asking = false
     @Environment(\.dismiss) private var dismiss
     @Environment(AppState.self) private var appState
     @Environment(\.theme) private var theme
@@ -210,6 +233,49 @@ struct BookDetailsPanel: View {
                     .foregroundStyle(theme.textDim)
             }
 
+            // What to know about the book: as tall as it is, up to a limit,
+            // and then it scrolls. The actions stay in sight.
+            if hasNotices {
+                HeightLimit(max: 340) {
+                    scrolling
+                    notices.hidden().accessibilityHidden(true)
+                }
+            }
+
+            Divider()
+            actions(status)
+        }
+        .padding(14)
+        // A popover takes the ideal width: a sentence's would be one long line.
+        .frame(minWidth: 340, idealWidth: 380, alignment: .leading)
+        .background(theme.background)
+        // Another list is another question.
+        .onChange(of: appState.sync.folderLeft[book.id]) { asking = false }
+    }
+
+    /// The question may be asked below what is in sight, or be what makes
+    /// the panel scroll: either way it comes into view.
+    private var scrolling: some View {
+        ScrollViewReader { scroll in
+            ScrollView { notices }
+                .scrollBounceBehavior(.basedOnSize)
+                .onChange(of: asking) {
+                    guard asking else { return }
+                    // After the layout that has the row.
+                    Task { @MainActor in scroll.scrollTo(FolderLeftList.question) }
+                }
+        }
+    }
+
+    private var hasNotices: Bool {
+        let s = appState.sync, id = book.id
+        func any<T>(_ list: [T]?) -> Bool { list?.isEmpty == false }
+        return any(s.alternates[id]) || any(s.recentErrors[id]) || s.folderPauses[id] != nil
+            || any(s.folderLeft[id]) || any(s.folderHeld[id]) || any(s.folderDiffers[id])
+    }
+
+    private var notices: some View {
+        VStack(alignment: .leading, spacing: 10) {
             if let alts = appState.sync.alternates[book.id], !alts.isEmpty {
                 Divider()
                 Text(L("sync.details.also_on")).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.textDim)
@@ -235,7 +301,7 @@ struct BookDetailsPanel: View {
             }
 
             if let files = appState.sync.folderLeft[book.id], !files.isEmpty {
-                FolderLeftList(bookID: book.id, files: files)
+                FolderLeftList(bookID: book.id, files: files, asking: $asking)
             }
             if let paths = appState.sync.folderHeld[book.id], !paths.isEmpty {
                 Divider()
@@ -250,13 +316,8 @@ struct BookDetailsPanel: View {
                     }
                 }
             }
-
-            Divider()
-            actions(status)
         }
-        .padding(14)
-        .frame(minWidth: 340, alignment: .leading)
-        .background(theme.background)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private static func text(_ why: FolderMirrorCache.HeaderFault, _ n: Int) -> String {
