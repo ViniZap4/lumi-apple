@@ -40,8 +40,7 @@ struct SignInSheet: View {
     /// From the click to the answer: nothing can be changed or sent again.
     @State private var submitting = false
     @State private var submission: Task<Void, Never>?
-    @FocusState private var passwordFocus: Bool
-    @FocusState private var serverFocus: Bool
+    @FocusState private var focus: AccountField?
 
     // Invite-accept-only state.
     @State private var inviteToken: String = ""
@@ -102,7 +101,7 @@ struct SignInSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .textContentType(.URL)
                         .autocorrectionDisabled()
-                        .focused($serverFocus)
+                        .focused($focus, equals: .server)
                         #if os(iOS) || os(visionOS)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
@@ -136,6 +135,7 @@ struct SignInSheet: View {
                     fieldLabel(L("account.field.invite"))
                     TextField(L("account.field.invite_placeholder"), text: $inviteToken)
                         .textFieldStyle(.roundedBorder)
+                        .focused($focus, equals: .invite)
                         .autocorrectionDisabled()
                         #if os(iOS) || os(visionOS)
                         .textInputAutocapitalization(.never)
@@ -169,6 +169,7 @@ struct SignInSheet: View {
                     fieldLabel(L("account.field.username"))
                     TextField("alice", text: $username)
                         .textFieldStyle(.roundedBorder)
+                        .focused($focus, equals: .username)
                         .textContentType(.username)
                         .autocorrectionDisabled()
                         #if os(iOS) || os(visionOS)
@@ -179,7 +180,7 @@ struct SignInSheet: View {
                     SecureField("•••••••••", text: $password)
                         .textFieldStyle(.roundedBorder)
                         .textContentType(mode == .signIn ? .password : .newPassword)
-                        .focused($passwordFocus)
+                        .focused($focus, equals: .password)
                     if mode == .signIn, !ssoProviders.isEmpty {
                         ssoButtons
                     }
@@ -190,6 +191,7 @@ struct SignInSheet: View {
                         fieldLabel(L("account.field.username_new"))
                         TextField("alice", text: $username)
                             .textFieldStyle(.roundedBorder)
+                            .focused($focus, equals: .username)
                             .autocorrectionDisabled()
                             #if os(iOS) || os(visionOS)
                             .textInputAutocapitalization(.never)
@@ -199,11 +201,13 @@ struct SignInSheet: View {
                         SecureField("•••••••••", text: $password)
                             .textFieldStyle(.roundedBorder)
                             .textContentType(.newPassword)
+                            .focused($focus, equals: .password)
                     }
 
                     fieldLabel(L("account.field.display_name"))
                     TextField("Alice", text: $displayName)
                         .textFieldStyle(.roundedBorder)
+                        .focused($focus, equals: .displayName)
 
                     DisclosureGroup(L("account.consent.title")) {
                         VStack(alignment: .leading, spacing: 8) {
@@ -213,6 +217,7 @@ struct SignInSheet: View {
                             fieldLabel(L("account.consent.tos_version"))
                             TextField("v1", text: $tosVersion)
                                 .textFieldStyle(.roundedBorder)
+                                .focused($focus, equals: .tosVersion)
                                 .autocorrectionDisabled()
                                 #if os(iOS) || os(visionOS)
                                 .textInputAutocapitalization(.never)
@@ -220,6 +225,7 @@ struct SignInSheet: View {
                             fieldLabel(L("account.consent.privacy_version"))
                             TextField("v1", text: $privacyVersion)
                                 .textFieldStyle(.roundedBorder)
+                                .focused($focus, equals: .privacyVersion)
                                 .autocorrectionDisabled()
                                 #if os(iOS) || os(visionOS)
                                 .textInputAutocapitalization(.never)
@@ -269,7 +275,11 @@ struct SignInSheet: View {
         .background(theme.background)
         // Learned quietly once the address is written, never half-typed: no
         // note, no error.
-        .onChange(of: serverFocus) { _, on in if !on { Task { await gate.ask(serverURL) } } }
+        .onChange(of: focus) { from, to in
+            if AccountField.addressIsWritten(from, to) { Task { await gate.ask(serverURL) } }
+        }
+        // Closed another way than Cancel.
+        .onDisappear { submission?.cancel() }
         .onAppear {
             if let prefill = appState.signInPrefill {
                 serverURL = prefill.serverURL
@@ -529,7 +539,7 @@ struct SignInSheet: View {
             // The name stays; that password was for an account not created.
             if asked == .register, SignupGate.isClosed(error) {
                 password = ""
-                passwordFocus = true
+                focus = .password
             }
         } catch {
             errorMessage = error.localizedDescription

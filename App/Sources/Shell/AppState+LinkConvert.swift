@@ -247,12 +247,13 @@ extension AppState {
 
     /// Undo a local book-wide rewrite: each note still holding what we
     /// wrote gets its inverse (minimal edits, like the forward ones).
-    func undoLocalLinkEdits(_ notes: [LinkPlan.NoteEdits]) {
+    func undoLocalLinkEdits(_ notes: [LinkPlan.NoteEdits], quiet: Bool = false) {
         var restored = 0
         for n in notes {
             let path = n.moveTo ?? n.path
             if let cur = liveNoteText(path), cur == n.after, applyNoteEdits(path, n.inverse, before: n.after) { restored += 1 }
         }
+        if quiet { return }
         showToast(restored == notes.count ? L("shell.undone") : L("shell.undone_partial"), tone: .info)
     }
 

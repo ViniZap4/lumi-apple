@@ -5,55 +5,62 @@ import LumiKit
 //
 // The explorer's `r` and drag-to-folder move the file AND every link
 // that pointed at it (markdown paths recomputed, wikilinks that would
-// now resolve elsewhere rewritten, embeds, canvas file nodes, the moved
-// note's own relative links). A preview says "Atualizar N links em M
-// notas" (on by default, a checkbox skips it). Server books run
-// `note.move` on the executor (one changeset, "Desfazer" reverts move +
-// rewrites); local books apply the same planner to the files.
+// now resolve elsewhere rewritten, embeds, canvas file nodes). A preview
+// says "Atualizar N links em M notas": it is about OTHER notes, and on by
+// default. The moved note's own links and images are kept working with the
+// box on or off (`relink`, SPEC-OPS §7.8). Server books run `note.move` on
+// the executor (one changeset, "Desfazer" reverts move + rewrites); local
+// books apply the same planner to the files.
 
 extension AppState {
-    /// Move / rename note `from` to book path `to`. `plain` is the old
-    /// operation without rewriting (the checkbox off, a server without
-    /// `note.move`, nothing links to the note).
-    func moveNoteRewritingLinks(from: String, to: String, verb: String, then: (@MainActor () async -> Void)? = nil,
+    /// Move / rename note `from` to book path `to`. `title`: a local
+    /// rename sets it too. `plain` only changes the path: no link follows,
+    /// so it is for a note with none, or a server without `note.move`.
+    func moveNoteRewritingLinks(from: String, to: String, verb: String, title: String? = nil, then: (@MainActor () async -> Void)? = nil,
                                 plain: @escaping @MainActor () async -> Void) {
         let from = NoteTree.normalizePath(from), to = NoteTree.normalizePath(to)
         guard from != to else { return }
         switch explorer.source {
         case let .local(root):
             flushLocalDocs()
-            guard let plan = try? localMovePlan(root: root, from: from, to: to), plan.rewrittenLinks > 0 else {
+            guard let own = try? localMovePlan(root: root, from: from, to: to, relink: .own), own.leftLinks + own.rewrittenLinks > 0 else {
                 Task { await plain() }
                 return
             }
-            linksPrompt = movePrompt(verb: verb, from: from, to: to, links: plan.rewrittenLinks, notes: plan.rewrittenNotes) {
-                [weak self] update in
-                if update {
-                    self?.applyLocalMove(root: root, from: from, to: to)
-                    if let then { Task { await then() } }
-                } else { Task { await plain() } }
+            let move = { @MainActor [weak self] (relink: LinkOps.Relink) -> Void in
+                self?.applyLocalMove(root: root, from: from, to: to, relink: relink, title: title)
+                if let then { Task { await then() } }
             }
+            guard own.leftLinks > 0 else { return move(.all) }
+            linksPrompt = movePrompt(verb: verb, from: from, to: to, links: own.leftLinks, notes: own.leftNotes) { move($0 ? .all : .own) }
         case let .remote(vault):
-            let call = OpCall(op: "note.move", args: .obj(["path": .str(GS(from)), "to": .str(GS(to))]))
             let executor = opsExecutor
             Task { @MainActor [weak self] in
-                // The dry run is the preview; a server without note.move
-                // (or any refusal) keeps the old PATCH.
-                guard let dry = try? await executor.run(vaultID: vault, ops: [call], dryRun: true), dry.firstError == nil,
-                      let r = dry.results.first?.result else {
+                let probe: NoteMoveProbe?
+                do {
+                    probe = try await NoteMoveProbe.ask(from, to: to) { try await executor.run(vaultID: vault, ops: [$0], dryRun: true) }
+                } catch {
+                    self?.showToast(Self.opsTransportMessage(error), tone: .warning)
+                    return
+                }
+                guard let probe else {
                     await plain()
                     return
                 }
                 guard let self else { return }
-                let rw = r["rewritten"]?.arr ?? []
-                let links = rw.reduce(0) { $0 + Int($1["count"]?.n ?? 0) }
-                guard links > 0 else {
-                    self.runRemoteMove(vaultID: vault, call, from: from, to: to, then: then)
-                    return
+                let move = { @MainActor [weak self] (relink: LinkOps.Relink) -> Void in
+                    self?.runRemoteMove(vaultID: vault, LinkOps.moveCall(from, to: to, relink: relink), from: from, to: to, then: then)
                 }
-                self.linksPrompt = self.movePrompt(verb: verb, from: from, to: to, links: links, notes: rw.count) {
-                    [weak self] update in
-                    if update { self?.runRemoteMove(vaultID: vault, call, from: from, to: to, then: then) } else { Task { await plain() } }
+                guard probe.links > 0 else { return move(.all) }
+                self.linksPrompt = self.movePrompt(verb: verb, from: from, to: to, links: probe.links, notes: probe.notes) { [weak self] update in
+                    if update { return move(.all) }
+                    switch probe.leaving {
+                    case .own: move(.own)
+                    case .plain: Task { await plain() }
+                    case .impossible:
+                        self?.linksPrompt = LinksPrompt(title: L("links.move.title", verb, NoteTree.stem(from)), summary: L("links.move.own_unsupported"),
+                                                        confirm: L("links.move.update_all")) { _ in move(.all) }
+                    }
                 }
             }
         case .none:
@@ -69,36 +76,94 @@ extension AppState {
                     confirm: verb, run: run)
     }
 
-    private func localMovePlan(root: URL, from: String, to: String) throws -> LinkPlan {
+    private func localMovePlan(root: URL, from: String, to: String, relink: LinkOps.Relink) throws -> LinkPlan {
         let scan = LinkOps.scanLocalBook(root: root)
         var texts = scan.texts
         for p in texts.keys { if let live = liveNoteText(p) { texts[p] = live } }
-        return try LinkOps.move(from, to: to, texts: texts.mapValues { ($0, nil) }, paths: scan.paths, inline: true)
+        return try LinkOps.move(from, to: to, relink: relink, texts: texts.mapValues { ($0, nil) }, paths: scan.paths, inline: true)
     }
 
     /// Rewrite the links (the moved note's own at its old path), then move
     /// the file. "Desfazer" moves it back and restores the texts.
-    private func applyLocalMove(root: URL, from: String, to: String) {
+    private func applyLocalMove(root: URL, from: String, to: String, relink: LinkOps.Relink, title: String?) {
         flushLocalDocs()
-        let plan: LinkPlan
-        do { plan = try localMovePlan(root: root, from: from, to: to) } catch {
+        var plan: LinkPlan
+        do { plan = try localMovePlan(root: root, from: from, to: to, relink: relink) } catch {
             showToast((error as? OpError)?.localizedMessage ?? L("links.move.failed"), tone: .warning)
             return
         }
+        let count = plan.rewrittenLinks
+        if let title, let i = plan.notes.firstIndex(where: { $0.moveTo != nil }) { plan.notes[i].retitle(title) }
         var done: [LinkPlan.NoteEdits] = []
         for n in plan.changed where applyNoteEdits(n.path, n.edits, before: n.before) { done.append(n) }
         flushLocalDocs()
         guard moveLocalFile(root: root, from: from, to: to) else {
             // The file stayed: put the texts back.
-            undoLocalLinkEdits(done.map { var x = $0; x.moveTo = nil; return x })
+            undoLocalLinkEdits(done.map { var x = $0; x.moveTo = nil; return x }, quiet: true)
             return
         }
-        let links = done.reduce(0) { $0 + $1.edits.count }
-        showToast(L("links.move.done_local", NoteTree.stem(to), NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/", Self.linkCount(links)),
+        let dir = NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/"
+        showToast(count > 0 ? L("links.move.done_local", NoteTree.stem(to), dir, Self.linkCount(count)) : L("editor.toast.moved", NoteTree.stem(to), dir),
                   tone: .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
                       guard let self, self.moveLocalFile(root: root, from: to, to: from) else { return }
                       self.undoLocalLinkEdits(done.map { var x = $0; x.moveTo = nil; return x })
                   })
+    }
+
+    /// Rename or move a local folder. Everything in it goes along, and the
+    /// links into and out of it follow; "Desfazer" puts all of it back.
+    func moveLocalFolder(from: String, to: String) async {
+        guard case let .local(root) = explorer.source, from != to else { return }
+        flushLocalDocs()
+        // Text on disk is what the open notes hold now. One that changes
+        // meanwhile fails its edit and is counted.
+        let planned = await Task.detached(priority: .userInitiated) {
+            let scan = LinkOps.scanLocalBook(root: root)
+            return Result { try LinkOps.moveFolder(from, to: to, texts: scan.texts.mapValues { ($0, nil) }, paths: scan.paths) }
+        }.value
+        guard case .local(root) = explorer.source else { return }
+        let plan: LinkPlan
+        do { plan = try planned.get() } catch {
+            let taken = (error as? OpError)?.code == "conflict"
+            showToast(taken ? L("links.move.exists", to) : (error as? OpError)?.localizedMessage ?? L("links.move.failed"), tone: .warning)
+            return
+        }
+        var done: [LinkPlan.NoteEdits] = []
+        for var n in plan.changed where applyNoteEdits(n.path, n.edits, before: n.before) {
+            n.moveTo = nil
+            done.append(n)
+        }
+        flushLocalDocs()
+        guard relocateFolder(root: root, from: from, to: to) else {
+            undoLocalLinkEdits(done, quiet: true)
+            return
+        }
+        let missed = plan.changed.count - done.count
+        guard !plan.changed.isEmpty else { return }
+        let links = done.reduce(0) { $0 + $1.edits.count }
+        showToast(L("links.move.done_local", NoteTree.baseName(to), NoteTree.dirOf(to).isEmpty ? "/" : NoteTree.dirOf(to) + "/", Self.linkCount(links))
+                    + (missed > 0 ? " " + L("links.convert.missed", missed) : ""),
+                  tone: missed > 0 ? .warning : .success, action: ShellToast.Action(title: L("shell.undo")) { [weak self] in
+                      guard let self, self.relocateFolder(root: root, from: to, to: from) else { return }
+                      self.undoLocalLinkEdits(done)
+                  })
+    }
+
+    /// The folder on disk; its styles, the explorer and the panes follow.
+    private func relocateFolder(root: URL, from: String, to: String) -> Bool {
+        // A note open in it would be saved where the folder was.
+        if selectedEntry?.relativePath.hasPrefix(from + "/") == true { closePrimaryNoteForRemoval() }
+        do {
+            try FileOperations.moveFolder(at: root.appendingPathComponent(from), to: root.appendingPathComponent(to))
+        } catch {
+            showToast(describe(error), tone: .error)
+            return false
+        }
+        // The folder's styles follow it (SPEC-CORES-TIPOS §7.4).
+        followFolderMove(from: from, to: to)
+        explorer.rescanLocal(reveal: to)
+        pruneDeletedPanes()
+        return true
     }
 
     /// Move a local note file (folders created); the explorer follows.

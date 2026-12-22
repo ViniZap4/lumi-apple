@@ -283,19 +283,31 @@ extension Ops {
 
     static func markdownDest(_ from: GS, _ target: GS, _ frag: GS, _ hasFrag: Bool) -> GS {
         var d = escapeDestPath(relLinkPath(from, target), false)
-        if hasFrag { d += "#" + frag }
+        if hasFrag { d += "#" + escapeFragTicks(frag) }
         return wrapDest(d)
     }
 
+    /// A backtick of a fragment as `%60` (a heading may hold code). `%` is
+    /// escaped with it unless the fragment is encoded already.
+    static func escapeFragTicks(_ f: GS) -> GS {
+        if !GoStr.contains(f, "`") { return f }
+        return GoStr.replaceAll(decodePercent(f).1 ? f : GoStr.replaceAll(f, "%", "%25"), "`", "%60")
+    }
+
+    /// `./` before a relative path whose first segment reads as a URL scheme
+    /// (`foto:1.png`). `%3A` would not do: readers look after decoding too.
+    static func notScheme(_ p: GS) -> GS { reLinkScheme.matches(p) ? "./" + p : p }
+
     /// A path safe to write as a destination that is otherwise not encoded
-    /// (SPEC-OPS §7.8 "Escaping"): a `#` or `?` would cut it and a `%XX`
-    /// would be decoded, so when it holds one, or the destination it
-    /// replaces was encoded, every `%`, `#` and `?` is.
+    /// (SPEC-OPS §7.8 "Escaping"): a `#` or `?` would cut it, a `%XX` would
+    /// be decoded and a backtick can open a code span, so when it holds one,
+    /// or the destination it replaces was encoded, every `%`, `#`, `?` and
+    /// backtick is.
     static func escapeDestPath(_ p: GS, _ wasEncoded: Bool) -> GS {
         let b = Array(p.b)
         func isHex(_ i: Int) -> Bool { i < b.count && (0x30...0x39 ~= b[i] || 0x41...0x46 ~= b[i] & 0xDF) }
-        let cut = GoStr.containsAny(p, "#?") || b.indices.contains { b[$0] == ch("%") && isHex($0 + 1) && isHex($0 + 2) }
-        return wasEncoded || cut ? GoStr.replacer([("%", "%25"), ("#", "%23"), ("?", "%3F")], p) : p
+        let cut = GoStr.containsAny(p, "#?`") || b.indices.contains { b[$0] == ch("%") && isHex($0 + 1) && isHex($0 + 2) }
+        return notScheme(wasEncoded || cut ? GoStr.replacer([("%", "%25"), ("#", "%23"), ("?", "%3F"), ("`", "%60")], p) : p)
     }
 
     static func wrapDest(_ d: GS) -> GS {
@@ -306,7 +318,7 @@ extension Ops {
     }
 
     static func markdownLabel(_ s: GS) -> GS {
-        GoStr.replacer([("\\", "\\\\"), ("[", "\\["), ("]", "\\]"), ("\r", " "), ("\n", " ")], s)
+        GoStr.replacer([("\\", "\\\\"), ("[", "\\["), ("]", "\\]"), ("`", "\\`"), ("\r", " "), ("\n", " ")], s)
     }
 
     static func markdownLink(_ from: GS, _ target: GS, _ label: GS, _ frag: GS, _ hasFrag: Bool) -> GS {

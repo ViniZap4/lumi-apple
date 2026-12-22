@@ -43,6 +43,149 @@ struct LinkOpsTests {
         #expect(home.after == "[x](<Arquivo/Velho/Blocos.md#H>) e [[Blocos]]\n") // `<…>` as written
     }
 
+    static let book: [String: (text: String, meta: JV?)] = [
+        "Início.md": ("[p](Notas/Plano.md) ![](<Notas/img/a b.png>) [[Plano]] [fora](./Outra.md) [x](https://x.test)\n", nil),
+        "Outra.md": ("nada\n", nil),
+        "Notas/Plano.md": ("---\ntitle: Plano\n---\n![](<img/a b.png>) ![](../capa.png) [o](./Ata.md) [i](../Início.md)\n", nil),
+        "Notas/Ata.md": ("[p](Plano.md#Fim) ![](../capa.png)\n", nil),
+        "Notas/q.canvas": ("{\"nodes\":[{\"file\":\"Notas/Plano.md\"},{\"file\":\"capa.png\"}]}", nil),
+        "fora.canvas": ("{\"nodes\":[{\"file\":\"Notas/img/a b.png\"}]}", nil),
+    ]
+    static let bookPaths = book.keys.sorted() + ["Notas/img/a b.png", "capa.png"]
+
+    @Test("move with the box unticked: the note's own images and links keep working, other notes stay as written and are counted")
+    func moveOwn() throws {
+        let plan = try LinkOps.move("Notas/Plano.md", to: "Arquivo/Velho/Plano.md", relink: .own, texts: Self.book, paths: Self.bookPaths, inline: true)
+        #expect(plan.notes.map(\.path) == ["Notas/Plano.md"])
+        #expect(plan.notes[0].after == "---\ntitle: Plano\n---\n![](<../../Notas/img/a b.png>) ![](../../capa.png) [o](../../Notas/Ata.md) [i](../../Início.md)\n")
+        #expect(plan.leftNotes == 3 && plan.leftLinks == 3, "Início.md, Ata.md and the canvas")
+        let all = try LinkOps.move("Notas/Plano.md", to: "Arquivo/Velho/Plano.md", texts: Self.book, paths: Self.bookPaths, inline: true)
+        #expect(all.leftNotes == 0 && all.notes.count == 4 && all.notes[0].after == plan.notes[0].after)
+    }
+
+    @Test("a rename that sets the title too is one edit and one undo")
+    func retitle() throws {
+        var n = try #require(LinkOps.move("Notas/Plano.md", to: "Notas/x/Novo.md", relink: .own, texts: Self.book, paths: Self.bookPaths, inline: true).notes.first)
+        n.retitle("Novo: \"plano\"")
+        #expect(n.after.contains("title: \"Novo") && n.after.contains("![](<../img/a b.png>)"))
+        #expect(TextEdit.apply(n.edits, to: n.before) == n.after && TextEdit.apply(n.inverse, to: n.after) == n.before)
+    }
+
+    /// Each text where the plan leaves it.
+    func after(_ plan: LinkPlan, _ from: String, _ to: String) -> [String: String] {
+        var out: [String: String] = [:]
+        for (p, n) in Self.book { out[p.hasPrefix(from + "/") ? to + p.dropFirst(from.count) : p] = n.text }
+        for n in plan.notes { out[n.moveTo ?? n.path] = n.after }
+        return out
+    }
+
+    @Test("a local folder's rename: images in it, above it and shown from outside all keep working; links that still read right are not touched")
+    func folder() throws {
+        let plan = try LinkOps.moveFolder("Notas", to: "Arquivo/Notas 2026", texts: Self.book, paths: Self.bookPaths)
+        let t = after(plan, "Notas", "Arquivo/Notas 2026")
+        #expect(t["Início.md"] == "[p](<Arquivo/Notas 2026/Plano.md>) ![](<Arquivo/Notas 2026/img/a b.png>) [[Plano]] [fora](./Outra.md) [x](https://x.test)\n")
+        #expect(t["Arquivo/Notas 2026/Plano.md"] == "---\ntitle: Plano\n---\n![](<img/a b.png>) ![](../../capa.png) [o](./Ata.md) [i](../../Início.md)\n")
+        #expect(t["Arquivo/Notas 2026/Ata.md"] == "[p](Plano.md#Fim) ![](../../capa.png)\n")
+        #expect(t["Arquivo/Notas 2026/q.canvas"]?.contains("Arquivo/Notas 2026/Plano.md") == true && t["Arquivo/Notas 2026/q.canvas"]?.contains("\"capa.png\"") == true)
+        #expect(t["fora.canvas"]?.contains("Arquivo/Notas 2026/img/a b.png") == true)
+        #expect(!plan.changed.contains { $0.path == "Outra.md" })
+        for n in plan.changed { #expect(TextEdit.apply(n.inverse, to: n.after) == n.before) }
+        // the same name, the same depth: only what is outside changes
+        let same = try LinkOps.moveFolder("Notas", to: "Textos", texts: Self.book, paths: Self.bookPaths)
+        #expect(same.changed.map(\.path) == ["Início.md", "Notas/q.canvas", "fora.canvas"])
+        #expect(throws: OpError.self) { try LinkOps.moveFolder("Notas", to: "Notas/x", texts: Self.book, paths: Self.bookPaths) }
+        #expect(throws: OpError.self) { try LinkOps.moveFolder("Notas", to: "capa.png", texts: Self.book, paths: Self.bookPaths) }
+    }
+
+    @Test("a folder in one pass writes what one note.move per note would", arguments: ["Textos", "A/B/Notas", "Z"])
+    func folderLikeMoves(_ to: String) throws {
+        // no attachments: note.move leaves those where they are
+        let start = Self.book.mapValues { (text: $0.text.replacingOccurrences(of: "./Ata.md", with: "Ata.md"), meta: $0.meta) }.filter { $0.key != "fora.canvas" }
+        let files = start.keys.sorted() + ["capa.png"]
+        var texts = start, paths = files
+        for p in files where p.hasPrefix("Notas/") {
+            let np = to + p.dropFirst(5)
+            let plan = try LinkOps.move(p, to: np, texts: texts, paths: paths, inline: true)
+            for n in plan.notes {
+                texts[n.path] = nil
+                texts[n.moveTo ?? n.path] = (n.after, nil)
+            }
+            paths = paths.map { $0 == p ? np : $0 }
+        }
+        let plan = try LinkOps.moveFolder("Notas", to: to, texts: start, paths: files)
+        var once: [String: String] = [:]
+        for (p, n) in start { once[p.hasPrefix("Notas/") ? to + p.dropFirst(5) : p] = n.text }
+        for n in plan.notes { once[n.moveTo ?? n.path] = n.after }
+        #expect(once == texts.mapValues(\.text))
+    }
+
+    @Test("a folder on disk: never over another, never into itself; its parent is made")
+    func folderOnDisk() throws {
+        let fm = FileManager.default, root = fm.temporaryDirectory.appendingPathComponent("lumi-folder-\(UUID().uuidString)")
+        defer { try? fm.removeItem(at: root) }
+        let a = root.appendingPathComponent("A"), b = root.appendingPathComponent("B")
+        for d in [a, b] { try fm.createDirectory(at: d, withIntermediateDirectories: true) }
+        try Data("x".utf8).write(to: a.appendingPathComponent("n.md"))
+        #expect(throws: FileOperations.Error.self) { try FileOperations.moveFolder(at: a, to: b) }
+        #expect(throws: FileOperations.Error.self) { try FileOperations.moveFolder(at: a, to: a.appendingPathComponent("C")) }
+        let far = root.appendingPathComponent("X/Y/A")
+        try FileOperations.moveFolder(at: a, to: far)
+        #expect(!fm.fileExists(atPath: a.path) && fm.fileExists(atPath: far.appendingPathComponent("n.md").path))
+    }
+
+    // MARK: a server book
+
+    func answer(_ json: String, _ status: Int = 200) -> OpsResponse { OpsExecutorClient.decode(RawJSONResponse(status: status, body: Data(json.utf8), headers: [:])) }
+
+    /// A server before 1.14.0: it refuses the argument it does not know.
+    @MainActor func old(_ rewritten: String, _ asked: @escaping @MainActor (String?) -> Void) -> @MainActor (OpCall) async throws -> OpsResponse {
+        { [self] call in
+            asked(call.args["relink"]?.s.str)
+            if call.args["relink"] != nil {
+                return answer(#"{"error":"invalid_args","details":{"op_index":0,"errors":["relink: unknown argument"]},"results":[]}"#, 422)
+            }
+            return answer(#"{"dry_run":true,"results":[{"ok":true,"op":"note.move","result":{"from":"a.md","to":"d/a.md","rewritten":\#(rewritten)}}]}"#)
+        }
+    }
+
+    @Test("a server with relink: other notes' links are what the box offers, and the box off moves with own")
+    @MainActor func probeNew() async throws {
+        var asked: [String?] = []
+        let p = try await NoteMoveProbe.ask("a.md", to: "d/a.md") { c in
+            asked.append(c.args["relink"]?.s.str)
+            return self.answer(#"{"results":[{"ok":true,"op":"note.move","result":{"from":"a.md","to":"d/a.md","rewritten":[{"note":"d/a.md","count":4}],"left":[{"note":"b.md","count":2},{"note":"c.md","count":1}]}}]}"#)
+        }
+        #expect(p == NoteMoveProbe(links: 3, notes: 2, leaving: .own) && asked == ["own"])
+        #expect(LinkOps.moveCall("a", to: "b").args["relink"] == nil, "an older server never sees it unless it is needed")
+    }
+
+    @Test("an older server: the path alone moves only a note with nothing of its own to break; otherwise the person decides")
+    @MainActor func probeOld() async throws {
+        var asked: [String?] = []
+        let free = try await NoteMoveProbe.ask("a.md", to: "d/a.md", dryRun: old(#"[{"note":"b.md","count":2}]"#) { asked.append($0) })
+        #expect(free == NoteMoveProbe(links: 2, notes: 1, leaving: .plain) && asked == ["own", nil])
+        let held = try await NoteMoveProbe.ask("a.md", to: "d/a.md", dryRun: old(#"[{"note":"d/a.md","count":1},{"note":"b.md","count":2}]"#) { _ in })
+        #expect(held == NoteMoveProbe(links: 2, notes: 1, leaving: .impossible))
+    }
+
+    @Test("no note.move on the server: nil; a server that did not answer: thrown, never a move that breaks images")
+    @MainActor func probeNone() async throws {
+        #expect(try await NoteMoveProbe.ask("a", to: "b") { _ in throw LumiAPIError.server(status: 404, code: "not_found", detail: nil) } == nil)
+        var asked = 0
+        #expect(try await NoteMoveProbe.ask("a", to: "b") { _ in asked += 1; return self.answer(#"{"error":"unknown_op"}"#, 422) } == nil)
+        #expect(asked == 1)
+        await #expect(throws: LumiAPIError.self) { try await NoteMoveProbe.ask("a", to: "b") { _ in throw LumiAPIError.network(message: "x") } }
+    }
+
+    @Test("the sheet: the box off never means a plain path change, except where the probe says nothing breaks")
+    @MainActor func boxOff() throws {
+        let f = try LeavingTests.function("moveNoteRewritingLinks(", in: "Shell/AppState+LinkMove.swift")
+        #expect(f.contains("{ move($0 ? .all : .own) }") && f.contains("case .own: move(.own)") && f.contains("case .plain: Task { await plain() }"))
+        #expect(f.contains("L(\"links.move.own_unsupported\")") && f.components(separatedBy: "await plain()").count == 4)
+        let folder = try LeavingTests.function("moveLocalFolder(", in: "Shell/AppState+LinkMove.swift")
+        #expect(folder.contains("relocateFolder(root: root, from: to, to: from)") && folder.contains("undoLocalLinkEdits(done)"), "one undo")
+    }
+
     @Test("single-link convert writes the picked note even when the name is ambiguous")
     func picked() {
         let text = "a [[Texto e citações|veja]] b [[Texto e citações#Seção]] c ![[Texto e citações]]"

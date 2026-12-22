@@ -56,10 +56,64 @@ public struct LinkPlan: @unchecked Sendable {
     /// note's own relative links included).
     public var rewrittenLinks = 0
     public var rewrittenNotes = 0
+    /// note.move with `relink: own`: links of other notes that stay as
+    /// written, and the notes holding them.
+    public var leftLinks = 0
+    public var leftNotes = 0
     public var result: JV?
 
     /// Notes whose text changes.
     public var changed: [NoteEdits] { notes.filter { !$0.edits.isEmpty } }
+}
+
+extension LinkPlan.NoteEdits {
+    /// The note's title changes in the same edit and the same undo.
+    public mutating func retitle(_ title: String) {
+        let next = FileOperations.retitled(after, title)
+        guard let on = TextDiff.edit(from: after, to: next), let back = TextDiff.edit(from: next, to: after) else { return }
+        edits.append(on)
+        inverse.insert(back, at: 0)
+        after = next
+    }
+}
+
+/// What moving one note does on a server book, from dry runs only.
+public struct NoteMoveProbe: Equatable, Sendable {
+    /// Links in OTHER notes that would follow it.
+    public var links: Int, notes: Int
+    /// How to move it and leave those links as written.
+    public var leaving: Leaving
+
+    /// `plain`: a server before 1.14.0, and the note has no link of its own
+    /// to break, so the path alone can change. `impossible`: it has.
+    public enum Leaving: Sendable { case own, plain, impossible }
+
+    /// nil: the server has no `note.move` for this caller. Throws when it
+    /// could not be asked. The refusal of `relink` is never answered by
+    /// moving without it.
+    @MainActor
+    public static func ask(_ path: String, to: String, dryRun: @MainActor (OpCall) async throws -> OpsResponse) async throws -> NoteMoveProbe? {
+        @MainActor func run(_ relink: LinkOps.Relink) async throws -> (JV?, OpError?) {
+            do {
+                let r = try await dryRun(LinkOps.moveCall(path, to: to, relink: relink))
+                return (r.firstError == nil ? r.results.first?.result : nil, r.firstError)
+            } catch let e as LumiAPIError where e.isEndpointMissing { return (nil, nil) }
+        }
+        let (own, refusal) = try await run(.own)
+        if let own {
+            let left = own["left"]?.arr ?? []
+            return .init(links: LinkOps.links(left), notes: left.count, leaving: .own)
+        }
+        guard let refusal, refusesRelink(refusal), let all = try await run(.all).0 else { return nil }
+        let rewritten = all["rewritten"]?.arr ?? []
+        let others = rewritten.filter { $0["note"]?.s != all["to"]?.s }
+        return .init(links: LinkOps.links(others), notes: others.count, leaving: others.count == rewritten.count ? .plain : .impossible)
+    }
+
+    /// `422 invalid_args` whose `details.errors` names `relink`.
+    static func refusesRelink(_ e: OpError) -> Bool {
+        e.code == "invalid_args" && e.details?["errors"].map { "\($0)".contains("relink") } == true
+    }
 }
 
 public enum LinkOps {
@@ -102,10 +156,14 @@ public enum LinkOps {
             }
             let rw = r["rewritten"]?.arr ?? []
             plan.rewrittenNotes = rw.count
-            plan.rewrittenLinks = rw.reduce(0) { $0 + Int($1["count"]?.n ?? 0) }
+            plan.rewrittenLinks = links(rw)
+            let left = r["left"]?.arr ?? []
+            (plan.leftLinks, plan.leftNotes) = (links(left), left.count)
         }
         return plan
     }
+
+    static func links(_ counts: [JV]) -> Int { counts.reduce(0) { $0 + Int($1["count"]?.n ?? 0) } }
 
     /// `links.convert` over `texts` (path → text, and meta in external
     /// mode). `note` nil = the whole book. Throws `OpError`.
@@ -121,12 +179,33 @@ public enum LinkOps {
         return try plan(out, texts: texts)
     }
 
-    /// `note.move {path, to}` over the book: the move plus every inbound
-    /// link rewrite (and the moved note's own relative links).
-    public static func move(_ path: String, to: String, texts: [String: (text: String, meta: JV?)], paths: [String],
-                            inline: Bool) throws -> LinkPlan {
-        let out = try Ops.runMulti("note.move", input(texts: texts, paths: paths),
-                                   .obj(["path": .str(GS(path)), "to": .str(GS(to))]), ctx(inline: inline, linkStyle: .markdown))
+    /// Which links follow a moved note (SPEC-OPS §7.8). Its own relative
+    /// links and images always do.
+    public enum Relink: String, Sendable { case all, own }
+
+    /// The executor's `note.move`. `relink` is sent only when it is `own`:
+    /// a server before 1.14.0 refuses it.
+    public static func moveCall(_ path: String, to: String, relink: Relink = .all) -> OpCall {
+        let args = JV.obj(["path": .str(GS(path)), "to": .str(GS(to))])
+        if relink == .own { args.set("relink", .str("own")) }
+        return OpCall(op: "note.move", args: args)
+    }
+
+    /// `note.move {path, to, relink}` over the book: the move plus the link
+    /// rewrites. `paths` lists the attachments too, or images break.
+    public static func move(_ path: String, to: String, relink: Relink = .all, texts: [String: (text: String, meta: JV?)],
+                            paths: [String], inline: Bool) throws -> LinkPlan {
+        let out = try Ops.runMulti("note.move", input(texts: texts, paths: paths), moveCall(path, to: to, relink: relink).args,
+                                   ctx(inline: inline, linkStyle: .markdown))
+        return try plan(out, texts: texts)
+    }
+
+    /// The link rewrites of a local folder's rename or move: its notes and
+    /// attachments go with it, and links into and out of it follow.
+    public static func moveFolder(_ from: String, to: String, texts: [String: (text: String, meta: JV?)], paths: [String]) throws -> LinkPlan {
+        let out = try Ops.runMulti(input(texts: texts, paths: paths), nil, ctx(inline: true, linkStyle: .markdown)) { i, _, c in
+            try Ops.planFolderMove(i, GS(from), GS(to), c)
+        }
         return try plan(out, texts: texts)
     }
 

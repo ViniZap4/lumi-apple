@@ -234,16 +234,21 @@ extension Ops {
 
     /// Frontmatter references of one note keep pointing where they pointed
     /// across a move (SPEC-OPS §7.8).
-    static func moveRefRewrites(_ meta: JV?, _ oldPath: GS, _ newPath: GS, _ moved: GS, _ mapPath: (GS) -> GS,
-                                _ oldIx: (GS) -> LinkIndex, _ newIx: (GS) -> LinkIndex) -> [RefChange] {
+    static func moveRefRewrites(_ meta: JV?, _ oldPath: GS, _ newPath: GS, _ views: [MoveView],
+                                _ newIx: (GS) -> LinkIndex, _ follows: (GS) -> Bool) -> [RefChange] {
         var out: [RefChange] = []
         for k in refKeys {
             let (vals, list) = refValues(meta?[k])
             if vals.isEmpty { continue }
             let kind = refKeyKind[k]!
             for (i, raw) in vals.enumerated() where !raw.isEmpty {
-                guard let (before, amb) = refStage1(oldIx(kind), oldPath, raw), !amb, oldPath == moved || before == moved else { continue }
-                let want = mapPath(before)
+                var hit: (before: GS, want: GS)?
+                for v in views {
+                    guard let (p, amb) = refStage1(v.kind(kind), oldPath, raw), !amb else { continue }
+                    hit = (p, v.mapPath(p))
+                    break
+                }
+                guard let (before, want) = hit, follows(before) else { continue }
                 if let (after, amb2) = refStage1(newIx(kind), newPath, raw), !amb2, after == want { continue }
                 out.append(RefChange(key: k, idx: list ? i : -1, from: raw, to: refPath(want)))
             }

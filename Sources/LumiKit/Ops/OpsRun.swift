@@ -144,6 +144,10 @@ extension Ops {
     /// Plan a multi-note op.
     public static func runMulti(_ name: String, _ input: MultiIn, _ args: JV?, _ ctxIn: OpCtx) throws -> MultiOutput {
         guard let p = p2Planner(name, ctxIn) ?? multiPlanners[name] else { throw errf(errUnknownOp, "unknown op \"\(name)\"") }
+        return try runMulti(input, args, ctxIn, p)
+    }
+
+    static func runMulti(_ input: MultiIn, _ args: JV?, _ ctxIn: OpCtx, _ p: (MultiIn, JV?, OpCtx) throws -> ([RawStep], JV?)) throws -> MultiOutput {
         let ctx = ctxIn.copy()
         if ctx.frontmatter.isEmpty { ctx.frontmatter = frontmatterExternal }
         try checkLinkStyle(ctx)

@@ -68,6 +68,7 @@ extension AppState {
     /// A note changed id and an unsent text could not go with it: no longer
     /// "Pendente", but counted and listed in every window, and said once.
     func tellTextsSetAside(by store: RemoteVaultsStore) {
+        store.onReplicasMoved = { for w in AppWindows.shared.all { w.refreshPendingReplicas() } }
         store.onTextsSetAside = { [weak self] _ in
             for w in AppWindows.shared.all {
                 w.remoteVaultsStore.reloadRecovered()

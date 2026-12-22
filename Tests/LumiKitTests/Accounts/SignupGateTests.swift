@@ -121,9 +121,22 @@ struct SignupGateTests {
         #expect(send.range(of: read, options: .regularExpression) == nil && submit.range(of: read, options: .regularExpression) != nil)
         let s = try BookSettingsFileTests.appSource("ServerMenu.swift")
         #expect(s.components(separatedBy: ".disabled(submitting)").count == 3 && s.contains("guard !submitting, !appState.accounts.isBusy"))
-        #expect(s.contains(".onChange(of: serverFocus)") && !s.contains(".task(id: SignupGate"), "L3: never a half-typed address")
+        #expect(s.contains("if AccountField.addressIsWritten(from, to) { Task { await gate.ask(serverURL) } }") && !s.contains(".task(id: SignupGate"), "L3: never a half-typed address")
         let closed = try #require(s.range(of: ".onChange(of: signupClosed)"))
         #expect(s[closed.upperBound...].prefix(400).contains(#"password = """#), "L4")
+    }
+
+    @Test("c6c0c38 L-A: the quiet read runs only when the focus goes to another field: not when the window loses it, on Cancel or on closing")
+    func quietRead() throws {
+        for to in [AccountField.invite, .username, .password, .displayName, .tosVersion, .privacyVersion] {
+            #expect(AccountField.addressIsWritten(.server, to))
+            #expect(!AccountField.addressIsWritten(to, .server) && !AccountField.addressIsWritten(nil, to))
+        }
+        // a window without focus, a button and a closing sheet have no field
+        #expect(!AccountField.addressIsWritten(.server, nil) && !AccountField.addressIsWritten(.server, .server))
+        let s = try BookSettingsFileTests.appSource("ServerMenu.swift")
+        #expect(s.components(separatedBy: "await gate.ask(").count == 5, "the other three: the prefilled address, Check and the known server")
+        #expect(s.contains(".onDisappear { submission?.cancel() }"), "L-C")
     }
 
     @Test("eb8598e L2: the policy is read again before anything is sent")

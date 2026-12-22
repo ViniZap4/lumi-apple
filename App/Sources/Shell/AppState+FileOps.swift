@@ -236,13 +236,19 @@ extension AppState {
     // MARK: Rename
 
     /// `r`: a note whose file path changes goes through `note.move` with
-    /// the link preview (CONTRACT links §4); folders and title-only
-    /// renames keep the plain path.
+    /// the link preview (CONTRACT links §4); a local folder takes the links
+    /// along; title-only renames keep the plain path.
     private func rename(_ entry: ExplorerEntry, to input: String) async {
         let name = input.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard entry.kind == .note, !name.isEmpty else { await plainRename(entry, to: input); return }
         let dir = NoteTree.dirOf(entry.path)
+        if entry.kind == .folder, explorer.isLocal {
+            let to = NoteTree.normalizePath(dir.isEmpty ? name : dir + "/" + name)
+            if !name.isEmpty, !to.isEmpty { await moveLocalFolder(from: entry.path, to: to) }
+            return
+        }
+        guard entry.kind == .note, !name.isEmpty else { await plainRename(entry, to: input); return }
         var target: String?
+        var title: String?
         var then: (@MainActor () async -> Void)?
         switch explorer.source {
         case .local:
@@ -252,6 +258,7 @@ extension AppState {
                 file = FileOperations.canvasFileName(name)
             } else if lower.hasSuffix(".md") {
                 file = FileOperations.slugify(name) + ".md"
+                title = name
             } else {
                 file = name
             }
@@ -279,7 +286,7 @@ extension AppState {
             return
         }
         let verb = NoteTree.dirOf(target) == dir ? L("links.move.rename") : L("links.move.move")
-        moveNoteRewritingLinks(from: entry.path, to: target, verb: verb, then: then) { [weak self] in
+        moveNoteRewritingLinks(from: entry.path, to: target, verb: verb, title: title, then: then) { [weak self] in
             await self?.plainRename(entry, to: input)
         }
     }
@@ -293,8 +300,6 @@ extension AppState {
                 let dir = NoteTree.dirOf(entry.path)
                 let newRel = (dir.isEmpty ? "" : dir + "/") + newURL.lastPathComponent
                 if selectedEntry?.relativePath == entry.path { closePrimaryNoteForRemoval() }
-                // The folder's styles follow it (SPEC-CORES-TIPOS §7.4).
-                if entry.kind == .folder { followFolderMove(from: entry.path, to: newRel) }
                 explorer.rescanLocal(reveal: newRel)
                 pruneDeletedPanes()
             } catch {

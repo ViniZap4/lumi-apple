@@ -17,6 +17,18 @@ public struct AccountForm: Equatable, Sendable {
     }
 }
 
+/// The text fields of the sign-in sheet.
+public enum AccountField: Hashable, Sendable {
+    case server, invite, username, password, displayName, tosVersion, privacyVersion
+
+    /// Focus went from the address to another field: it is written, so the
+    /// server can be asked quietly. Not when it went nowhere (the window lost
+    /// it, the sheet is closing) or to a button such as Cancel.
+    public static func addressIsWritten(_ from: AccountField?, _ to: AccountField?) -> Bool {
+        from == .server && to != nil && to != .server
+    }
+}
+
 /// Does the server the person typed take new accounts? (`registration` of
 /// `GET /api/info`, SPEC-ADMIN.) It only counts while the field still names
 /// that server; no answer means unknown, and nothing is hidden. An invite

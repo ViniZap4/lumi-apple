@@ -382,7 +382,11 @@ extension AppState {
         }
         // note.move with the link preview (CONTRACT links §4); the plain
         // move when nothing links here or the rewrite is skipped.
-        let file = NoteTree.baseName(path)
+        var file = NoteTree.baseName(path)
+        // A taken name gets a number, and the links go to that one.
+        if explorer.isLocal, let dir = explorer.localDirURL(folder) {
+            file = FileOperations.uniqueURL(dir.appendingPathComponent(file)).lastPathComponent
+        }
         moveNoteRewritingLinks(from: path, to: folder.isEmpty ? file : folder + "/" + file, verb: L("editor.verb.move")) { [weak self] in
             self?.plainMoveNote(path: path, toFolder: folder)
         }

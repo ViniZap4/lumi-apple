@@ -1345,6 +1345,23 @@
         }
       }
     },
+    "links.move.own_unsupported" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server cannot keep the note's own images and links when the links in other notes stay as they are. Update every link, or cancel."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor não consegue manter as imagens e os links da própria nota quando os links das outras notas ficam como estão. Atualize todos os links ou cancele."
+          }
+        }
+      }
+    },
     "links.move.rename" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1392,6 +1409,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Atualizar %1$@ em %2$@"
+          }
+        }
+      }
+    },
+    "links.move.update_all" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Update every link"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Atualizar todos os links"
           }
         }
       }

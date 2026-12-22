@@ -109,6 +109,10 @@ public final class OpCtx: @unchecked Sendable {
     /// The book's daily-note setting (daily.open, agenda.read;
     /// SPEC-DATES §5). nil = `DailyConfig.default`.
     public var daily: DailyConfig?
+    /// The `note.move` calls with `relink: own` that already ran in the same
+    /// request, in order (SPEC-OPS §7.8). Whoever plans several in a row sets
+    /// it; it never comes from args.
+    public var moved: [(from: GS, to: GS)] = []
     /// The wall clock in the book's zone, `YYYY-MM-DDTHH:MM[:SS]` (a zone
     /// suffix is ignored): {{time}} in templates. "" = no clock.
     public var now: GS = ""
@@ -164,6 +168,7 @@ public final class OpCtx: @unchecked Sendable {
         let c = OpCtx(kind: kind, frontmatter: frontmatter, meta: meta, today: today, seed: seed, stamp: stamp, path: path,
                       linkStyle: linkStyle)
         c.daily = daily
+        c.moved = moved
         c.now = now
         c.book = book
         c.templates = templates
@@ -196,6 +201,7 @@ public final class OpCtx: @unchecked Sendable {
         c.path = v["path"]?.strOr("") ?? ""
         c.linkStyle = v["link_style"]?.strOr("") ?? ""
         if let d = v["daily"], d.isObj { c.daily = DailyConfig.from(d) }
+        c.moved = (v["moved"]?.arr ?? []).map { ($0["from"]?.strOr("") ?? "", $0["to"]?.strOr("") ?? "") }
         c.now = v["now"]?.strOr("") ?? ""
         c.book = v["book"]?.strOr("") ?? ""
         c.templates = TemplatesConfig.from(v["templates"])

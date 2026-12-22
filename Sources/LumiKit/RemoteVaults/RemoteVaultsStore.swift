@@ -54,7 +54,7 @@ public final class UnavailableNoteSession: CollaborativeDocument {
 @MainActor
 public final class RemoteVaultsStore {
     public private(set) var vaults: [RemoteVault] = []
-    public private(set) var selectedVaultID: UUID?
+    public internal(set) var selectedVaultID: UUID?
     public private(set) var members: [RemoteMember] = []
     public private(set) var roles: [RemoteRole] = []
     public private(set) var invites: [VaultInvite] = []
@@ -168,6 +168,8 @@ public final class RemoteVaultsStore {
     /// Transient message for the host (toast): conflict copy saved, etc.
     public var offlineNotice: String?
     @ObservationIgnored private var flushingPending = false
+    /// A replica took a new id during the flush: one more round.
+    @ObservationIgnored private var flushAgain = false
 
     /// The cached row for the currently-selected vault, if any. Derived so
     /// it stays consistent with `vaults` after a transfer-ownership or
@@ -275,9 +277,14 @@ public final class RemoteVaultsStore {
     public func applyAccessChanges(_ outcome: CatchUpOutcome?, account: AccountKey?, vaultID: UUID) -> Set<String> {
         guard let outcome else { return [] }
         let account = account ?? replicaAccount
-        var lost = Set<String>(), aside = false
+        var lost = Set<String>(), went: [ReplicaStore.Move] = []
         var visible: Set<String>?
         if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)) }
+        // An old id still held by a session goes with its new one: the list
+        // no longer names it, and its unsent edits are not lost for that.
+        for d in outcome.accessChanges.reversed() {
+            if case let .rekeyed(newID) = d.goneReason, visible?.contains(newID) == true { visible?.insert(d.id) }
+        }
         for d in outcome.accessChanges {
             switch d.goneReason {
             case .rekeyed(let newID):
@@ -285,7 +292,7 @@ public final class RemoteVaultsStore {
                 // closes it (4404 → `/changes` → rekeyed).
                 if let store = replicaStore, let account, pooledSession(vaultID: vaultID, noteID: d.id) == nil,
                    openSession.map({ $0.vaultID != vaultID || $0.noteID != d.id }) ?? true {
-                    if store.rekey(ReplicaKey(account: account, vaultID: vaultID, noteID: d.id), to: newID) == .aside { aside = true }
+                    went.append(store.rekey(ReplicaKey(account: account, vaultID: vaultID, noteID: d.id), to: newID))
                 }
             case .deleted:
                 break
@@ -310,7 +317,7 @@ public final class RemoteVaultsStore {
                 for key in store.dropReplicas(account: account, vaultID: vaultID, keeping: visible) { lost.insert(key.noteID) }
             }
             if !lost.isEmpty { store.dropReplicas(account: account, vaultID: vaultID, noteIDs: lost) }
-            if aside { textsSetAside(account) }
+            replicasMoved(went, account)
         }
         if selectedVaultID == vaultID, !lost.isEmpty {
             if let open = openNoteSnapshot, lost.contains(open.id) { openNoteSnapshot = nil }
@@ -650,7 +657,7 @@ public final class RemoteVaultsStore {
         }
         let session = NoteSyncSession(vaultID: vaultID, noteID: noteID, connector: makeConnector(client),
                                       user: user, replica: binding, mode: mode)
-        if let account = binding?.key.account { session.onSetAside = { [weak self] in self?.textsSetAside(account) } }
+        if let account = binding?.key.account { session.onReplicaMoved = { [weak self] in self?.replicasMoved([$0], account) } }
         return session
     }
 
@@ -683,6 +690,23 @@ public final class RemoteVaultsStore {
     /// Unsent texts of an account were set aside: the host says so and
     /// counts them. They are in the list already.
     @ObservationIgnored public var onTextsSetAside: ((AccountKey) -> Void)?
+
+    /// Replicas moved to their note's new id: the host counts them again.
+    @ObservationIgnored public var onReplicasMoved: (() -> Void)?
+
+    private func replicasMoved(_ went: [ReplicaStore.Move], _ account: AccountKey) {
+        if went.contains(.moved) {
+            onReplicasMoved?()
+            // An edit that joined another replica has no session to send it.
+            if flushingPending { flushAgain = true } else {
+                Task { [weak self] in
+                    await self?.flushPendingReplicas()
+                    self?.onReplicasMoved?()
+                }
+            }
+        }
+        if went.contains(.aside) { textsSetAside(account) }
+    }
 
     private func textsSetAside(_ account: AccountKey) {
         // those that read become recovered texts
@@ -754,21 +778,24 @@ public final class RemoteVaultsStore {
               let vault = selectedVaultID else { return }
         flushingPending = true
         defer { flushingPending = false }
-        for summary in store.pending(account: account, vaultID: vault) {
-            guard selectedVaultID == vault, replicaAccount == account, !isOffline else { return }
-            if let open = openSession, open.noteID == summary.key.noteID, open.vaultID == vault { continue }
-            if sessionPool.peek(Self.poolKey(vault, summary.key.noteID)) != nil { continue }
-            let session = makeSession(vaultID: vault, noteID: summary.key.noteID, user: nil)
-            session.onReplicaConflict = { [weak self] conflict in self?.recordConflict(conflict) }
-            session.start()
-            let deadline = Date().addingTimeInterval(timeout)
-            while Date() < deadline {
-                if session.termination != nil { break }
-                if session.phase == .live, !session.hasPendingLocalChanges { break }
-                try? await Task.sleep(nanoseconds: 50_000_000)
+        repeat {
+            flushAgain = false
+            for summary in store.pending(account: account, vaultID: vault) {
+                guard selectedVaultID == vault, replicaAccount == account, !isOffline else { return }
+                if let open = openSession, open.noteID == summary.key.noteID, open.vaultID == vault { continue }
+                if sessionPool.peek(Self.poolKey(vault, summary.key.noteID)) != nil { continue }
+                let session = makeSession(vaultID: vault, noteID: summary.key.noteID, user: nil)
+                session.onReplicaConflict = { [weak self] conflict in self?.recordConflict(conflict) }
+                session.start()
+                let deadline = Date().addingTimeInterval(timeout)
+                while Date() < deadline {
+                    if session.termination != nil { break }
+                    if session.phase == .live, !session.hasPendingLocalChanges { break }
+                    try? await Task.sleep(nanoseconds: 50_000_000)
+                }
+                session.destroy()
             }
-            session.destroy()
-        }
+        } while flushAgain
         #endif
     }
 

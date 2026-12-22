@@ -602,11 +602,13 @@ public final class ReplicaStore: Sendable {
     /// state and meta, new key. One with unsent edits that cannot take the
     /// new id (it does not decode, or a replica it cannot join is already
     /// there) is set aside under it, so it lives and goes with the note.
+    /// One a session holds stays: it may be sending it, and moves it on its
+    /// own 404.
     @discardableResult
     public func rekey(_ key: ReplicaKey, to newNoteID: String) -> Move {
         locked {
             guard newNoteID != key.noteID else { return .nothing }
-            guard let stored = loadLocked(key) else {
+            guard held.withLock({ $0[key] == nil }), let stored = loadLocked(key) else {
                 moveAsideLocked(key, to: newNoteID)
                 return .nothing
             }
@@ -664,6 +666,7 @@ public final class ReplicaStore: Sendable {
         // First: read over the joined state, it would say it was sent. What
         // it holds is in `joined`, and the server has it.
         try? FileManager.default.removeItem(at: logURL(key))
+        guard !FileManager.default.fileExists(atPath: logURL(key).path) else { return false }
         return (try? writeAtomically(Self.file(meta, joined), to: replicaURL(key))) != nil
     }
 

@@ -205,6 +205,20 @@ public enum FileOperations {
 
     // MARK: - Delete / Duplicate
 
+    /// A folder goes to another path, with everything in it. Never over
+    /// something that is there.
+    public static func moveFolder(at oldURL: URL, to newURL: URL) throws {
+        let old = oldURL.standardizedFileURL.path, new = newURL.standardizedFileURL.path
+        guard new != old, !new.hasPrefix(old + "/") else { throw Error.rejected(L("explorer.error.into_itself")) }
+        guard !FileManager.default.fileExists(atPath: new) else { throw Error.alreadyExists(newURL) }
+        do {
+            try FileManager.default.createDirectory(at: newURL.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: oldURL, to: newURL)
+        } catch {
+            throw Error.underlying(error)
+        }
+    }
+
     /// Moves the item at `url` to the trash. Returns the trash URL.
     @discardableResult
     public static func delete(at url: URL) throws -> URL {
@@ -282,7 +296,7 @@ public enum FileOperations {
         }
     }
 
-    private static func uniqueURL(_ url: URL) -> URL {
+    public static func uniqueURL(_ url: URL) -> URL {
         guard FileManager.default.fileExists(atPath: url.path) else { return url }
         let parent = url.deletingLastPathComponent()
         let ext = url.pathExtension
@@ -353,7 +367,11 @@ public enum FileOperations {
 
     private static func updateFrontmatterTitle(at url: URL, newTitle: String) throws {
         guard let raw = try? String(contentsOf: url, encoding: .utf8) else { return }
-        let updated = bumpFrontmatterValue(raw, key: "title", to: yamlString(newTitle))
-        try? updated.write(to: url, atomically: true, encoding: .utf8)
+        try? retitled(raw, newTitle).write(to: url, atomically: true, encoding: .utf8)
+    }
+
+    /// The note's text with another frontmatter title; as it is when it has none.
+    static func retitled(_ text: String, _ title: String) -> String {
+        bumpFrontmatterValue(text, key: "title", to: yamlString(title))
     }
 }

@@ -574,6 +574,76 @@ extension YrsSerial {
             #expect(r.load(new).flatMap { LumiCRDT.materializeText($0.updates) } == "outro plano")
         }
 
+        @Test("c6c0c38 M-A: a note a session holds under its old id is left to it: the edit is neither copied nor told unsent")
+        func rekeyHeld() async throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), (old, new) = try pair(r, epochs: ("e1", "e2"))
+            let store = RemoteVaultsStore(client: LumiAPIClient())
+            store.replicaStore = r
+            store.setClient(store.apiClient, account: accountA)
+            var told = 0
+            store.onTextsSetAside = { _ in told += 1 }
+            // another window's store, or a flush, has it open
+            var b: ReplicaBinding? = ReplicaBinding(store: r, key: old)
+            #expect(r.rekey(old, to: "novo") == .nothing)
+            var gone = CatchUpOutcome(deleted: ["velho"], newCursor: 9, accessChanges: [.init(id: "velho", seq: 9, reason: "rekeyed", newID: "novo")])
+            store.applyAccessChanges(gone, account: accountA, vaultID: old.vaultID)
+            // the full list has only the new id: the old one is not "hidden"
+            gone.fullList = [RemoteNote(id: "novo", vaultID: old.vaultID, path: "n.md", title: "Ata", createdAt: .now, updatedAt: .now)]
+            gone.foldersChanged = true
+            #expect(store.applyAccessChanges(gone, account: accountA, vaultID: old.vaultID).isEmpty)
+            #expect(r.pending().map(\.key) == [old] && r.recovered().isEmpty && told == 0)
+            #expect(r.load(old).flatMap { LumiCRDT.materializeText($0.updates) } == "meu plano")
+            #expect(b?.meta.dirty == true)
+            b?.close()
+            b = nil
+            // nobody holds it now
+            #expect(r.rekey(old, to: "novo") == .aside && !r.exists(old) && r.exists(new))
+        }
+
+        @Test("c6c0c38 M-A: what was set aside before still follows the note while a session holds it")
+        func heldAside() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            try r.save(ReplicaMeta(key: k, dirty: true), state: Replica.server("antes").encodeStateAsUpdate())
+            r.setAside(k)
+            let b = ReplicaBinding(store: r, key: k)
+            #expect(r.rekey(k, to: "n2") == .nothing)
+            r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: ["n2"])
+            #expect(texts(r) == ["antes"])
+            b.close()
+        }
+
+        @Test("c6c0c38 L-B: a log that cannot be removed: nothing is joined, or the edit would read as sent")
+        func joinStuckLog() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), (old, new) = try pair(r)
+            // a folder with something in it, named like the log, stays there
+            let fm = FileManager.default
+            let log = r.logURL(new)
+            try fm.createDirectory(at: log, withIntermediateDirectories: true)
+            try Data([1]).write(to: log.appendingPathComponent("x"))
+            try fm.setAttributes([.posixPermissions: 0o500], ofItemAtPath: log.path)
+            defer { try? fm.setAttributes([.posixPermissions: 0o700], ofItemAtPath: log.path) }
+            #expect(r.rekey(old, to: "novo") == .aside)
+            #expect(r.unread(account: accountA).isEmpty && r.recovered().map(\.text) == ["meu plano"])
+        }
+
+        @Test("c6c0c38 L-D: an edit that joined the copy under the new id is counted there and goes out at once")
+        func joinedGoesOut() async throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), (old, new) = try pair(r)
+            let connector = FakeConnector(room: FakeRoom(text: "plano"))
+            var asked: [String] = []
+            let store = RemoteVaultsStore(client: LumiAPIClient())
+            store.makeConnector = { _ in connector }
+            store.replicaStore = r
+            store.setClient(store.apiClient, account: accountA)
+            store.selectedVaultID = old.vaultID
+            store.onReplicasMoved = { asked.append(r.pending().map(\.key.noteID).joined()) }
+            store.applyAccessChanges(CatchUpOutcome(deleted: ["velho"], newCursor: 9, accessChanges: [.init(id: "velho", seq: 9, reason: "rekeyed", newID: "novo")]),
+                                     account: accountA, vaultID: old.vaultID)
+            #expect(asked == ["novo"])
+            #expect(await eventually { !connector.transports.isEmpty })
+            #expect(r.pending().allSatisfy { $0.key == new })
+        }
+
         @Test("eb8598e M2: a text set aside by a new id is counted and said at once, closed or open", arguments: [true, false])
         func rekeyTold(_ open: Bool) async throws {
             let r = ReplicaStore(root: tempReplicaRoot()), (old, _) = try pair(r, epochs: ("e1", "e2"))

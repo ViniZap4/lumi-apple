@@ -208,8 +208,13 @@ extension Ops {
     // MARK: note.move
 
     static func planNoteMove(_ input: MultiIn, _ raw: JV?, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
-        let a = try OpArgs(raw, ["path", "to"])
+        let a = try OpArgs(raw, ["path", "to", "relink"])
         let apath = try a.str("path"), ato = try a.str("to")
+        var own = false
+        if let v = raw?["relink"] { // null, "" and unknown values are refused, not defaulted
+            guard v.isStr, v.s == "all" || v.s == "own" else { throw errf(errInvalidArgs, "relink must be all or own") }
+            own = v.s == "own"
+        }
         var from = try cleanPath(apath, "")
         var ok = input.notes[from] != nil
         if !ok && pathExt(from).isEmpty {
@@ -234,6 +239,14 @@ extension Ops {
         let oldIx = LinkIndex(files)
         let newIx = LinkIndex(files.map { $0 == from ? to : $0 })
         let mapPath: (GS) -> GS = { $0 == from ? to : $0 }
+        // Notes that moved earlier in the request with relink "own": the links
+        // between them and this one still name the paths before the request.
+        var before: [GS: GS] = [:] // path now → path before the request
+        for p in ctx.moved.isEmpty ? [] : files {
+            var o = p
+            for m in ctx.moved.reversed() where o == m.to { o = m.from }
+            if o != p { before[p] = o }
+        }
         let notes = input.notes.keys.sorted { x, y in
             if (x == from) != (y == from) { return x == from }
             return x < y
@@ -248,8 +261,27 @@ extension Ops {
             if after { newKind[kind] = ix } else { oldKind[kind] = ix }
             return ix
         }
+        let views = [MoveView(ix: oldIx, kind: { kindIx($0, false) }, mapPath: mapPath)]
+        var ownViews = views
+        var canvasFrom = [from: to] // canvas file nodes of the moved note
+        if !before.isEmpty, before[from] == nil {
+            // The moved note's text was written before the request: read its
+            // links against the paths of that time first.
+            var now: [GS: GS] = [:]
+            for (p, o) in before {
+                now[o] = p
+                if o != from { canvasFrom[o] = p }
+            }
+            var origKind: [GS: LinkIndex] = [:]
+            ownViews.insert(MoveView(ix: LinkIndex(files.map { before[$0] ?? $0 }), kind: { kind in
+                if let ix = origKind[kind] { return ix }
+                let ix = LinkIndex(kindPaths(input, ctx, kind).map { before[$0] ?? $0 })
+                origKind[kind] = ix
+                return ix
+            }, mapPath: { mapPath(now[$0] ?? $0) }), at: 0)
+        }
         var steps: [RawStep] = []
-        var rewritten: [JV] = []
+        var rewritten: [JV] = [], left: [JV] = []
         for np in notes {
             guard let n = input.notes[np] else { continue }
             var es: [OpEdit] = []
@@ -257,11 +289,12 @@ extension Ops {
             var cur: JV?
             var refs = 0
             if GoStr.hasSuffix(GoStr.toLower(np), ".canvas") {
-                es = canvasFileRewrites(n.text, from, to)
+                es = canvasFileRewrites(n.text, np == from ? canvasFrom : [from: to])
             } else if isMarkdownNote(np) {
-                es = moveRewrites(n.text, linkBodyStart(n.text, ctx), np, mapPath(np), from, oldIx, newIx, mapPath)
+                let vs = np == from ? ownViews : views
+                es = moveRewrites(n.text, linkBodyStart(n.text, ctx), np, mapPath(np), vs, newIx) { b, _, _ in np == from || b == from }
                 cur = noteMeta(n, ctx)
-                let chs = moveRefRewrites(cur, np, mapPath(np), from, mapPath, { kindIx($0, false) }, { kindIx($0, true) })
+                let chs = moveRefRewrites(cur, np, mapPath(np), vs, { kindIx($0, true) }) { np == from || $0 == from }
                 if !chs.isEmpty {
                     let (fe, p) = planRefChanges(n.text, ctx.inline, cur, chs)
                     es = fe + es
@@ -270,29 +303,94 @@ extension Ops {
                 }
             }
             if mp == nil { cur = nil }
+            var c = es.count // inline: frontmatter values are hunks too
+            if mp != nil { c += refs } // external: one meta value each
+            if own, np != from, before[np] == nil {
+                if c > 0 { left.append(.obj(pairs: [("note", .str(np)), ("count", .num(Double(c)))])) }
+                continue
+            }
             if np == from {
                 steps.append(RawStep(note: from, kind: kindOfPath(from, n.text), text: n.text, edits: es, meta: mp, cur: cur, moveTo: to))
             } else if !es.isEmpty || mp != nil {
                 steps.append(RawStep(note: np, text: n.text, edits: es, meta: mp, cur: cur))
             }
-            var c = es.count // inline: frontmatter values are hunks too
-            if mp != nil { c += refs } // external: one meta value each
             if c > 0 {
                 rewritten.append(.obj(pairs: [("note", .str(mapPath(np))), ("count", .num(Double(c)))]))
             }
         }
+        var res: [(GS, JV)] = [("from", .str(from)), ("rewritten", .arr(rewritten)), ("to", .str(to))]
+        if own { res.insert(("left", .arr(left)), at: 1) }
+        return (steps, .obj(pairs: res))
+    }
+
+    // MARK: a local folder's rename (not an op)
+
+    /// A folder of a local book goes from `from` to `to` with everything in
+    /// it, attachments too. Every link keeps pointing where it pointed: what
+    /// one `note.move` per note would write (§7.8 "Folders"), in one pass
+    /// over the book, plus the links to the attachments that move along.
+    static func planFolderMove(_ input: MultiIn, _ from: GS, _ to: GS, _ ctx: OpCtx) throws -> ([RawStep], JV?) {
+        if to == from || GoStr.hasPrefix(to, from + "/") { throw errf(errInvalidArgs, "a folder cannot move into itself") }
+        let files = linkFiles(input)
+        let map: (GS) -> GS = { GoStr.hasPrefix($0, from + "/") ? to + $0.from(from.count) : $0 }
+        if files.contains(where: { $0 == to || GoStr.hasPrefix($0, to + "/") }) { throw errf(errConflict, "\(to) exists") }
+        let newIx = LinkIndex(files.map(map))
+        var kinds: [GS: (old: LinkIndex, new: LinkIndex)] = [:]
+        func kindIx(_ kind: GS) -> (old: LinkIndex, new: LinkIndex) {
+            if let ix = kinds[kind] { return ix }
+            let ps = kindPaths(input, ctx, kind)
+            let ix = (LinkIndex(ps), LinkIndex(ps.map(map)))
+            kinds[kind] = ix
+            return ix
+        }
+        let views = [MoveView(ix: LinkIndex(files), kind: { kindIx($0).old }, mapPath: map)]
+        let nodes = Dictionary(uniqueKeysWithValues: files.filter { map($0) != $0 }.map { ($0, map($0)) })
+        var steps: [RawStep] = [], rewritten: [JV] = []
+        for p in input.notes.keys.sorted() {
+            guard let n = input.notes[p] else { continue }
+            let np = map(p)
+            var es: [OpEdit] = [], mp: MetaPatch?, cur: JV?, refs = 0
+            if GoStr.hasSuffix(GoStr.toLower(p), ".canvas") {
+                es = canvasFileRewrites(n.text, nodes)
+            } else if isMarkdownNote(p) {
+                // A link between two that move together reads the same.
+                es = moveRewrites(n.text, linkBodyStart(n.text, ctx), p, np, views, newIx) { before, want, dest in
+                    (before != want) != (p != np) || newIx.resolveMarkdown(np, dest) != want
+                }
+                cur = noteMeta(n, ctx)
+                let chs = moveRefRewrites(cur, p, np, views, { kindIx($0).new }) { _ in true }
+                if !chs.isEmpty {
+                    let (fe, patch) = planRefChanges(n.text, ctx.inline, cur, chs)
+                    es = fe + es
+                    (mp, refs) = (patch, chs.count)
+                }
+            }
+            let c = es.count + (mp == nil ? 0 : refs)
+            if c == 0 && p == np { continue }
+            steps.append(RawStep(note: p, kind: kindOfPath(p, n.text), text: n.text, edits: es, meta: mp, cur: mp == nil ? nil : cur, moveTo: p == np ? "" : np))
+            if c > 0 { rewritten.append(.obj(pairs: [("note", .str(np)), ("count", .num(Double(c)))])) }
+        }
         return (steps, .obj(pairs: [("from", .str(from)), ("rewritten", .arr(rewritten)), ("to", .str(to))]))
     }
 
-    /// Every link of one note keeps pointing where it pointed before the move.
-    static func moveRewrites(_ text: GS, _ start: Int, _ oldPath: GS, _ newPath: GS, _ moved: GS,
-                             _ oldIx: LinkIndex, _ newIx: LinkIndex, _ mapPath: (GS) -> GS) -> [OpEdit] {
+    /// One state of the book a note's links are read against: its paths, and
+    /// where each of them ends up. The first view that resolves a link wins.
+    struct MoveView {
+        let ix: LinkIndex
+        let kind: (GS) -> LinkIndex
+        let mapPath: (GS) -> GS
+    }
+
+    /// Every link of one note keeps pointing where it pointed before the
+    /// move. `follows(before, want, dest)`: is this markdown link rewritten?
+    static func moveRewrites(_ text: GS, _ start: Int, _ oldPath: GS, _ newPath: GS, _ views: [MoveView],
+                             _ newIx: LinkIndex, _ follows: (GS, GS, GS) -> Bool) -> [OpEdit] {
         var es: [OpEdit] = []
         for l in scanLinks(text, start) {
             if l.wiki {
                 if l.target.isEmpty { continue }
-                guard let (before, _) = oldIx.resolve(oldPath, l.target, nil) else { continue }
-                let want = mapPath(before)
+                guard let want = views.lazy.compactMap({ v in v.ix.resolve(oldPath, l.target, nil).map { v.mapPath($0.0) } }).first
+                else { continue }
                 if let (after, _) = newIx.resolve(newPath, l.target, nil), after == want { continue }
                 let t = l.embed ? newIx.fullWikiTarget(newPath, want) : newIx.shortestWikiTarget(newPath, want)
                 guard let t else { continue }
@@ -300,8 +398,8 @@ extension Ops {
                 continue
             }
             if !isInternalDest(l.dest) { continue }
-            guard let before = oldIx.resolveMarkdown(oldPath, l.dest), oldPath == moved || before == moved else { continue }
-            let want = mapPath(before)
+            guard let (before, want) = views.lazy.compactMap({ v in v.ix.resolveMarkdown(oldPath, l.dest).map { ($0, v.mapPath($0)) } }).first,
+                  follows(before, want, l.dest) else { continue }
             let (p, rawFrag, hasFrag) = mdDestParts(l.dest)
             let np: GS = GoStr.hasPrefix(GoStr.trimSpace(unescapeMD(p)), "/") ? "/" + want : relLinkPath(newPath, want)
             let (_, encoded) = decodePercent(unescapeMD(p))
@@ -311,7 +409,7 @@ extension Ops {
                 if hasFrag { d += "#" + rawFrag }
                 d = "<" + GoStr.replacer([("\\", "\\\\"), ("<", "\\<"), (">", "\\>")], d) + ">"
             } else if encoded {
-                d = encodeDestPath(np)
+                d = notScheme(encodeDestPath(np))
                 if hasFrag { d += "#" + rawFrag }
             } else {
                 d = escapeDestPath(np, false)
@@ -328,7 +426,7 @@ extension Ops {
         let hex = Array("0123456789ABCDEF".utf8)
         var out = GS()
         for c in p.b {
-            if c <= 0x20 || c >= 0x7f || "()%<>#?\\".utf8.contains(c) {
+            if c <= 0x20 || c >= 0x7f || "()%<>#?\\`".utf8.contains(c) {
                 out.append(byte: ch("%"))
                 out.append(byte: hex[Int(c >> 4)])
                 out.append(byte: hex[Int(c & 15)])
@@ -339,8 +437,8 @@ extension Ops {
         return out
     }
 
-    /// A canvas's `"file": "<from>"` strings become `"<to>"`.
-    static func canvasFileRewrites(_ text: GS, _ from: GS, _ to: GS) -> [OpEdit] {
+    /// A canvas's `"file": "<path>"` strings become `"<nodes[path]>"`.
+    static func canvasFileRewrites(_ text: GS, _ nodes: [GS: GS]) -> [OpEdit] {
         var es: [OpEdit] = []
         func isWS(_ c: UInt8) -> Bool { c == ch(" ") || c == ch("\t") || c == ch("\r") || c == ch("\n") }
         var i = 0
@@ -365,7 +463,7 @@ extension Ops {
                 e += 1
             }
             if e >= text.count { break }
-            if let v = try? JSONText.parse(text.s(j, e + 1)), v.isStr, v.s == from,
+            if let v = try? JSONText.parse(text.s(j, e + 1)), v.isStr, let to = nodes[v.s],
                let ed = linkDiffEdit(text, j, e + 1, JSONText.jsQuote(to)) {
                 es.append(ed)
             }
