@@ -2254,6 +2254,23 @@
         }
       }
     },
+    "account.signup_closed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this server, accounts are created by invite."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Neste servidor, contas são criadas por convite."
+          }
+        }
+      }
+    },
     "account.sso.error" : {
       "extractionState" : "manual",
       "localizations" : {

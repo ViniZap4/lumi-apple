@@ -370,6 +370,10 @@ public enum SuggestProviders {
     static func wikiEmbed(_ inp: SuggestInput, _ idx: SuggestIndexView) -> SuggestResult? {
         guard let m = match(embedRE, inp.before), let q = m[1] else { return nil }
         let close = closeWiki(inp.after)
+        // A file is written as a markdown image over the whole `![[…`
+        // (LUMI-337); with fields after the caret only its name changes.
+        let whole = !inp.after.hasPrefix("|")
+        let wholeFrom = inp.pos - u16(m[0] ?? ""), wholeTo = inp.after.hasPrefix("]]") ? inp.pos + 2 : inp.pos
         struct Cand { var item: SuggestItem; var keys: [String] }
         var cands: [Cand] = []
         for n in byRecent(idx.notes) where !idx.isSelf(n) && !n.bookPath.lowercased().hasSuffix(".canvas") {
@@ -380,8 +384,10 @@ public enum SuggestProviders {
         }
         for p in idx.index.media {
             let base = (p as NSString).lastPathComponent
-            cands.append(Cand(item: SuggestItem(kind: .media, label: base, detail: SuggestIndex.fileKind(p), insert: p + close),
-                              keys: [base, p]))
+            var item = SuggestItem(kind: .media, label: base, detail: SuggestIndex.fileKind(p),
+                                   insert: whole ? LinkWriter.attachment(p, from: idx.selfPath) : p + close)
+            if whole { (item.spanFrom, item.spanTo) = (wholeFrom, wholeTo) }
+            cands.append(Cand(item: item, keys: [base, p]))
         }
         let items = rank(cands, q) { $0.keys }.map(\.item)
         return items.isEmpty ? nil : SuggestResult(from: inp.pos - u16(q), to: inp.pos, items: items)

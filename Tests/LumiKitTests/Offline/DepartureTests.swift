@@ -226,6 +226,21 @@ struct DepartureTests {
         #expect(r.load(k) == nil && !r.exists(k) && r.strangers(account: ana).isEmpty)
     }
 
+    @Test("5178e03 L8: a log whose note never followed it aside (the app died in between) is listed as an unreadable note")
+    func orphanLog() throws {
+        let r = replicas, k = key("n1")
+        try damaged(r, k)
+        #expect(r.setAside(k))
+        let all = FileManager.default.enumerator(at: r.root, includingPropertiesForKeys: nil)?.compactMap { $0 as? URL } ?? []
+        try FileManager.default.removeItem(at: #require(all.first { $0.pathExtension == "unread" }))
+        let left = r.unread(account: ana)
+        #expect(left.count == 1 && left.first?.isAside == true && r.owners() == [ana])
+        r.dropReplicas(account: ana, vaultID: vault, keeping: ["n1"])
+        #expect(r.strangers(account: ana).count == 1)
+        for u in left { #expect(r.discard(u)) }
+        #expect(r.strangers(account: ana).isEmpty && r.owners().isEmpty && files(r).isEmpty)
+    }
+
     @Test("L2: when the last copy of an account is gone, by any way, its name and its folders are gone", arguments: ["discard", "delete", "visible", "ids", "purge", "read"])
     func nothingLeft(_ way: String) throws {
         let r = replicas, k = key("n1")
@@ -396,6 +411,100 @@ extension YrsSerial {
             #expect(r.unread(account: accountA).isEmpty)
             #expect(r.recovered().map(\.text) == ["texto escrito offline"] && r.recovered()[0].title == "Ata")
             #expect(r.strangers(account: accountA).isEmpty)
+        }
+
+        // MARK: the review of 5178e03
+
+        func texts(_ r: ReplicaStore) -> [String] {
+            _ = r.unread(account: accountA)
+            return (r.recovered().map(\.text) + r.pending().compactMap { r.load($0.key).flatMap { LumiCRDT.materializeText($0.updates) } }).sorted()
+        }
+
+        @Test("5178e03 L1: an unsent note that cannot take its new id is kept apart under that id, not deleted as absent", arguments: [true, false])
+        func rekeyStuck(_ decodes: Bool) throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), vault = UUID()
+            let old = ReplicaKey(account: accountA, vaultID: vault, noteID: "velho"), new = ReplicaKey(account: accountA, vaultID: vault, noteID: "novo")
+            try r.save(ReplicaMeta(key: old, title: "Ata", dirty: true),
+                       state: decodes ? Replica.server("offline").encodeStateAsUpdate() : Data([0xff, 0xff, 0xff]))
+            if decodes { try r.save(ReplicaMeta(key: new), state: Replica.server("do servidor").encodeStateAsUpdate()) }
+            r.rekey(old, to: "novo")
+            #expect(!r.exists(old))
+            r.dropReplicas(account: accountA, vaultID: vault, keeping: ["novo"])
+            if decodes {
+                #expect(texts(r) == ["offline"] && r.recovered().map(\.noteID) == ["novo"])
+                #expect(r.load(new).flatMap { LumiCRDT.materializeText($0.updates) } == "do servidor", "the one there is as it was")
+            } else {
+                #expect(r.unread(account: accountA).map(\.displayTitle) == ["Ata"])
+            }
+            r.dropReplicas(account: accountA, vaultID: vault, noteIDs: ["novo"])
+            #expect(texts(r).isEmpty && r.unread(account: accountA).isEmpty, "hidden later: it goes with the note")
+        }
+
+        @Test("5178e03 L1: a sent note that finds a copy under its new id just goes")
+        func rekeySent() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), vault = UUID()
+            let old = ReplicaKey(account: accountA, vaultID: vault, noteID: "velho"), new = ReplicaKey(account: accountA, vaultID: vault, noteID: "novo")
+            try r.save(ReplicaMeta(key: old), state: Replica.server("a").encodeStateAsUpdate())
+            try r.save(ReplicaMeta(key: new, dirty: true), state: Replica.server("b").encodeStateAsUpdate())
+            r.rekey(old, to: "novo")
+            #expect(!r.exists(old) && texts(r) == ["b"] && r.strangers(account: accountA).isEmpty)
+        }
+
+        @Test("5178e03 L2: an open note that changes id never writes over an unsent note already there: both stay")
+        func sessionFindsOne() async throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), vault = UUID()
+            let old = ReplicaKey(account: accountA, vaultID: vault, noteID: "velho"), new = ReplicaKey(account: accountA, vaultID: vault, noteID: "novo")
+            try r.save(ReplicaMeta(key: old, dirty: true), state: Replica.server("da sessão").encodeStateAsUpdate())
+            try r.save(ReplicaMeta(key: new, dirty: true), state: Replica.server("de antes").encodeStateAsUpdate())
+            let connector = FakeConnector(room: FakeRoom(text: "x"))
+            connector.goneReason = .rekeyed(newID: "novo")
+            connector.modes = [.closeBeforeOpen(4404)]
+            let b = ReplicaBinding(store: r, key: old)
+            let s = NoteSyncSession(vaultID: vault, noteID: "velho", connector: connector, user: nil, replica: b)
+            s.start()
+            #expect(await eventually { s.termination == .notFound })
+            #expect(s.movedToNoteID == "novo" && s.saveUnsent() && !r.exists(old))
+            r.dropReplicas(account: accountA, vaultID: vault, keeping: ["novo"])
+            #expect(texts(r) == ["da sessão", "de antes"])
+            s.destroy()
+            #expect(texts(r) == ["da sessão", "de antes"])
+        }
+
+        @Test("5178e03 L3: the recovered text of a note set aside goes when the note is hidden, and follows its new id", arguments: ["ids", "visible", "delete", "rekeyed"])
+        func recoveredThenHidden(_ way: String) throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            try r.save(ReplicaMeta(key: k, title: "Salários", dirty: true), state: Replica.server("segredo").encodeStateAsUpdate())
+            r.setAside(k)
+            // a conflict copy was offered before access went: not one of these
+            try r.saveRecovered(RecoveredNote(key: k, title: "C", path: nil, text: "conflito", reason: .noteDeleted, uploadable: true))
+            #expect(texts(r) == ["conflito", "segredo"])
+            r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: ["n1"])
+            r.dropReplicas(account: accountA, vaultID: k.vaultID, noteIDs: ["outra"])
+            #expect(texts(r) == ["conflito", "segredo"])
+            switch way {
+            case "ids": r.dropReplicas(account: accountA, vaultID: k.vaultID, noteIDs: ["n1"])
+            case "visible": r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: [])
+            case "delete": r.delete(k, andAside: true)
+            default:
+                r.rekey(k, to: "n2")
+                r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: ["n2"])
+                #expect(texts(r) == ["conflito", "segredo"] && r.recovered().first { $0.text == "segredo" }?.noteID == "n2")
+                r.dropReplicas(account: accountA, vaultID: k.vaultID, noteIDs: ["n2"])
+            }
+            #expect(texts(r) == ["conflito"], "\(way)")
+        }
+
+        @Test("5178e03 L3: set aside, then the note changes id, then it reads again: the text has the id of now")
+        func movedThenRead() throws {
+            let r = ReplicaStore(root: tempReplicaRoot()), k = ReplicaKey(account: accountA, vaultID: UUID(), noteID: "n1")
+            try r.save(ReplicaMeta(key: k, dirty: true), state: Replica.server("t").encodeStateAsUpdate())
+            r.setAside(k)
+            r.moveAside(k, to: "n2")
+            #expect(texts(r) == ["t"] && r.recovered().map(\.noteID) == ["n2"])
+            r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: ["n2"])
+            #expect(texts(r) == ["t"])
+            r.dropReplicas(account: accountA, vaultID: k.vaultID, keeping: ["n1"])
+            #expect(texts(r).isEmpty)
         }
     }
 }

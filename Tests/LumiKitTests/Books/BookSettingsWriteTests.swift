@@ -130,6 +130,51 @@ struct BookSettingsWriteTests {
         return out
     }
 
+    @Test("5178e03 L4: a name that changes only from decomposed to composed letters is a change, and is written")
+    func composed() throws {
+        let two = "Cafe\u{301}", one = "Caf\u{e9}"
+        try put("a: \(two)\n")
+        let r = try BookSettingsFile.change(root: root) { _ in "a: \(one)\n" }
+        #expect(try r.changed && Data(contentsOf: file) == Data("a: \(one)\n".utf8))
+        for entry in ["- {path: \"\(two)\", tone: info}", "- path: \"\(two)\"\n      tone: info"] {
+            let y = "explorer:\n  folders:\n    \(entry)\n"
+            #expect(Array(try FolderStyles.writingYAML(y, .follow(from: two, to: one)).utf8) == Array(y.replacingOccurrences(of: two, with: one, options: .literal).utf8))
+        }
+    }
+
+    @Test("5178e03 L6: an entry with an alias or a merge key may be about any folder: the edit is refused", arguments: [
+        "- *base", "- {<<: *base, tone: info}", "- <<: *base\n      tone: info", "- path: *p\n      tone: info", "- {path: *p, tone: info}",
+    ])
+    func alias(_ entry: String) throws {
+        let y = "explorer:\n  folders:\n    \(entry)\n"
+        for e in [FolderStyleEdit.set(path: "A", tone: "info", icon: nil, inherit: false), .follow(from: "A", to: "B"), .clear(path: "A")] {
+            #expect(throws: BookSettingsFileError.self) { try FolderStyles.writingYAML(y, e) }
+        }
+        // with an entry of its own that reads, there is nothing to guess
+        let own = y + "    - {path: A, tone: info}\n"
+        #expect(try FolderStyles.writingYAML(own, .clear(path: "A")) == y)
+    }
+
+    @Test("5178e03 L6: a star or `<<` in quotes, or inside a name, is text")
+    func notAlias() throws {
+        let y = "explorer:\n  folders:\n    - {path: \"*x\", tone: info}\n    - {path: 'a << b', tone: info}\n    - {path: Notas *y, tone: info}\n"
+        #expect(try FolderStyles.writingYAML(y, .set(path: "A", tone: "info", icon: nil, inherit: false)).hasPrefix(y))
+    }
+
+    @Test("5178e03 L7: lines between two edits keep the line ending each one had")
+    func mixedEndings() {
+        let t = "a\r\nb\nc\r\nd\ne\r\nf"
+        #expect(TextLines(t).text(with: ["a", "B", "c", "d", "E", "f"]) == "a\r\nB\r\nc\r\nd\nE\r\nf")
+        #expect(TextLines(t).text(with: ["a", "c", "d", "new", "f"]) == "a\r\nc\r\nd\nnew\r\nf")
+        #expect(TextLines(t).text(with: TextLines(t).lines) == t)
+    }
+
+    @Test("5178e03 L5: two quick folder moves follow one after the other")
+    @MainActor func chained() throws {
+        let f = try LeavingTests.function("followFolderMove(", in: "Shell/AppState+FolderStyles.swift")
+        #expect(f.contains("let before = folderFollow") && f.contains("await before?.value") && f.contains("folderFollow = Task"))
+    }
+
     @Test("L-c: the key on the dash goes and another comes: the new one stands inside the item")
     func dashMoves() throws {
         let y = "explorer:\n  folders:\n    - tone: info\n      path: A\n    - path: B\n      tone: danger\n"

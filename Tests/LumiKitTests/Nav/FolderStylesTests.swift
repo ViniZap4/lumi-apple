@@ -103,7 +103,7 @@ struct FolderStylesTests {
 
     @Test("entries with a tone, an icon or a key lumi does not know are kept as written")
     func unknownEntriesStay() throws {
-        let y = """
+        var y = """
         explorer:
           folders:
             - {path: Neon, tone: neon}   # a later version
@@ -118,9 +118,16 @@ struct FolderStylesTests {
         """ + "\n"
         let set = try FolderStyles.writingYAML(y, .set(path: "A", tone: "danger", icon: "folder.star", inherit: true))
         #expect(set == y.replacingOccurrences(of: "{path: A, tone: info,", with: "{path: A, tone: danger,"))
+        #expect(try FolderStyles.writingYAML(y, .clear(path: "A")) == y.replacingOccurrences(of: "    - {path: A, tone: info, icon: folder.star}   # mine\n", with: ""))
+        // An alias may stand for any folder without an entry of its own:
+        // there the edit is refused (BookSettingsWriteTests).
+        let shared = "    - *shared\n"
+        #expect(throws: BookSettingsFileError.unsupported("explorer.folders")) {
+            try FolderStyles.writingYAML(y, .set(path: "B", tone: "info", icon: nil, inherit: true))
+        }
+        y = y.replacingOccurrences(of: shared, with: "")
         let added = try FolderStyles.writingYAML(y, .set(path: "B", tone: "info", icon: nil, inherit: true))
         #expect(added == y + "    - {path: \"B\", tone: info}\n")
-        #expect(try FolderStyles.writingYAML(y, .clear(path: "A")) == y.replacingOccurrences(of: "    - {path: A, tone: info, icon: folder.star}   # mine\n", with: ""))
         // A move follows for the unknown ones too, and changes the path only.
         let moved = try FolderStyles.writingYAML(y, .follow(from: "Foguete", to: "X/Foguete"))
         #expect(moved == y.replacingOccurrences(of: "path: Foguete", with: "path: \"X/Foguete\""))

@@ -340,6 +340,15 @@ public final class LumiPreferences {
         }
     }
 
+    /// "Desfazer" after a theme was chosen: back to `before`, "never chose"
+    /// included. False: another one was chosen meanwhile, so it stays.
+    @discardableResult
+    public func undoTheme(from now: ThemeChoice, to before: ThemeChoice) -> Bool {
+        guard themeChoice == now else { return false }
+        themeChoice = before
+        return true
+    }
+
     public enum ThemeMode: String, CaseIterable, Identifiable, Sendable {
         case auto, dark, light
         public var id: String { rawValue }

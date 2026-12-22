@@ -68,6 +68,7 @@ struct AttachmentRenderTests {
     @Test("paste of an image: placeholder, then one ranged insert; one undo step")
     func pasteUploads() async throws {
         let (view, c, _) = EditorSuggestTests.make("antes  depois")
+        c.setFileName("Projetos/lumi/nota.md")
         var uploaded: [String] = []
         view.attachmentUploader = EditorAttachmentUploader { name, data in
             uploaded.append(name)
@@ -85,17 +86,44 @@ struct AttachmentRenderTests {
         // pumping) and this wait measured over 20 s: a bound past the
         // whole run, left as soon as the embed lands.
         let deadline = Date().addingTimeInterval(180)
-        while view.uploadPlaceholders.count > 0 || !c.buffer.text.contains("![[") {
+        while view.uploadPlaceholders.count > 0 || !c.buffer.text.contains("![") {
             guard Date() < deadline else { break }
             try await Task.sleep(nanoseconds: 20_000_000)
         }
         let name = try #require(uploaded.first)
         #expect(name.hasPrefix("colado-") && name.hasSuffix(".png"))
-        #expect(c.buffer.text == "antes ![[attachments/\(name)]] depois")
+        // LUMI-337: a markdown image relative to the note, never `![[…]]`.
+        #expect(c.buffer.text == "antes ![\(name)](../../attachments/\(name)) depois")
         #expect(view.uploadPlaceholders.isEmpty)
         EditorSuggestTests.type(c, view, "u")
         #expect(c.buffer.text == "antes  depois")
         pb.releaseGlobally()
+    }
+
+    @Test("LUMI-337: two files at one spot stay apart, and an old ![[…]] in the note is left as it was")
+    func pasteKeepsOldEmbeds() async throws {
+        let (view, c, _) = EditorSuggestTests.make("![[antiga.png|400]]\nver")
+        c.setFileName("nota.md")
+        view.attachmentUploader = EditorAttachmentUploader { name, _ in "attachments/" + name }
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lumi-337-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let files = ["a.png", "b c.pdf"].map { dir.appendingPathComponent($0) }
+        for f in files { try Data([1]).write(to: f) }
+        let pb = NSPasteboard(name: NSPasteboard.Name("lumi-test-\(UUID().uuidString)"))
+        defer { pb.releaseGlobally() }
+        pb.clearContents()
+        pb.writeObjects(files as [NSURL])
+        #expect(view.handleAttachmentTransfer(pb, at: (c.buffer.text as NSString).length))
+        let deadline = Date().addingTimeInterval(180)
+        while !(c.buffer.text.contains("a.png)") && c.buffer.text.contains("b c.pdf>)")), !view.uploadPlaceholders.isEmpty, Date() < deadline {
+            try await Task.sleep(nanoseconds: 20_000_000)
+        }
+        let text = c.buffer.text
+        #expect(text.hasPrefix("![[antiga.png|400]]\nver "))
+        let rest = text.dropFirst("![[antiga.png|400]]\nver ".count)
+        let a = "![a.png](attachments/a.png)", b = "![b c.pdf](<attachments/b c.pdf>)"
+        #expect(rest == a + " " + b || rest == b + " " + a, "\(rest)")
     }
 
     @Test("a text paste is not an attachment")

@@ -11,7 +11,7 @@ import AppKit
 // Reading: the open book's attachment source — files on disk for a local
 // book, the files API with this account's token (ETag cache, memory only)
 // for a server book. Writing: paste / drop into the editor uploads to
-// `attachments/<name>` and inserts `![[attachments/<name>]]` as one
+// `attachments/<name>` and inserts `![name](<path to it>)` as one
 // ranged insert.
 
 /// Local file lists, cached briefly per folder (a walk per image would be

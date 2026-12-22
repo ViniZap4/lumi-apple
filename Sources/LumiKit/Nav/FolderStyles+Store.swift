@@ -223,12 +223,25 @@ extension FolderStyles {
             s.precomposedStringWithCanonicalMapping.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         }
         let name = plain(path)
-        for w in node.entries where w.isOpaque || (w.map["path"] != nil && !(w.map["path"] is String)) {
+        for w in node.entries {
+            let own = w.isOpaque ? nil : w.map["path"] as? String
+            // What stands behind an alias or a merge key may name any folder.
+            if own.map({ $0.hasPrefix("*") }) ?? true, holdsAlias(w.source) { throw BookSettingsFileError.unsupported("explorer.folders") }
+            guard w.isOpaque || (w.map["path"] != nil && own == nil) else { continue }
             // An escape may spell the name in another way.
             if w.source.contains("\\") || plain(w.source).contains(name) || w.source.contains(name.replacingOccurrences(of: "'", with: "''")) {
                 throw BookSettingsFileError.unsupported("explorer.folders")
             }
         }
+    }
+
+    private static let quoted = try! NSRegularExpression(pattern: #""(?:[^"\\]|\\.)*"|'(?:[^']|'')*'"#)
+    private static let alias = try! NSRegularExpression(pattern: #"(?:^|[\s,\[{])(?:\*[^\s,\]}]|<<\s*:)"#)
+
+    /// `*name` or `<<:` outside quotes.
+    private static func holdsAlias(_ source: String) -> Bool {
+        let bare = quoted.stringByReplacingMatches(in: source, range: NSRange(source.startIndex..., in: source), withTemplate: "\"\"")
+        return alias.firstMatch(in: bare, range: NSRange(bare.startIndex..., in: bare)) != nil
     }
 
     /// One entry as it is written.

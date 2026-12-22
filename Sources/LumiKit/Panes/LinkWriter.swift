@@ -10,6 +10,8 @@ import Foundation
 //     kept, wrapped in `<…>` when it holds spaces or parens, else bare.
 //   wiki: `[[shortest/unambiguous#Fragment|alias]]` (Obsidian style).
 //   transclusion: always `![[full/path#Fragment]]` (no markdown form).
+//   attachment: always `![name](<relative/file.png>)`, whatever the link
+//     format (LUMI-337); an `![[file.png]]` already in a note is read.
 
 /// "Formato dos links" (`link_format` in the shared config).
 public enum LinkFormat: String, CaseIterable, Identifiable, Sendable, Codable {
@@ -159,6 +161,17 @@ public enum LinkWriter {
         let stem = clean.lowercased().hasSuffix(".md") ? String(clean.dropLast(3)) : clean
         let frag = fragment.map(wikiFragment).flatMap { $0.isEmpty ? nil : "#" + $0 } ?? ""
         return "![[" + stem + frag + "]]"
+    }
+
+    /// `![name](<../attachments/file.png>)`: the file at book path `path`,
+    /// written in note `from` (nil: rooted at the book).
+    public static func attachment(_ path: String, from: String?) -> String {
+        var dest = relativePath(from: from, to: path)
+        // These would end the path, or read as an escape.
+        for (c, e) in [("%", "%25"), ("#", "%23"), ("?", "%3F")] { dest = dest.replacingOccurrences(of: c, with: e) }
+        // `|` in the text starts the size and alignment.
+        let name = (path as NSString).lastPathComponent.replacingOccurrences(of: "|", with: " ")
+        return "![\(escapeLabel(name))](\(destination(dest)))"
     }
 
     /// The link to note `path` in `format`, written in note `from` (nil:

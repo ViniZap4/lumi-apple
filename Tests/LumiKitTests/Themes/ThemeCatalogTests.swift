@@ -203,6 +203,31 @@ struct ThemeChoiceTests {
         #expect(p.themeChoice.theme(.dark).theme.id == dark)
     }
 
+    @Test("undoing a theme puts back what was there, \"never chose\" included; not over a later choice")
+    func undo() throws {
+        let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }
+        let apple = dir.appendingPathComponent("apple.yaml"), settings = dir.appendingPathComponent("settings.yaml")
+        let p = LumiPreferences(store: PreferencesStore(fileURL: apple)), never = p.themeChoice
+        func pick(_ id: String) throws -> ThemeChoice {
+            var c = p.themeChoice
+            c.pick(try #require(ThemeCatalog.theme(id)))
+            p.themeChoice = c
+            return c
+        }
+        let first = try pick("lumi-farol")
+        #expect(p.undoTheme(from: first, to: never) && p.themeChoice == never)
+        #expect((try? String(contentsOf: settings, encoding: .utf8))?.contains("theme-dark") != true, "the row is out of the file again")
+        #expect(!p.undoTheme(from: first, to: never), "once")
+        // a pinned mode follows the pick, and comes back with it
+        p.themeMode = .dark
+        let before = p.themeChoice, light = try pick("gruvbox-light")
+        #expect(light.mode == .light && p.undoTheme(from: light, to: before))
+        #expect(LumiPreferences(store: PreferencesStore(fileURL: apple)).themeChoice == before && before.mode == .dark)
+        // an older toast, after another pick
+        let one = try pick("lumi-farol"), two = try pick("gruvbox-light")
+        #expect(!p.undoTheme(from: one, to: before) && p.themeChoice == two)
+    }
+
     @Test("a theme row is written only by a pick or a reset; a reset takes it out")
     func explicitOnly() throws {
         let dir = tmp(); defer { try? FileManager.default.removeItem(at: dir) }

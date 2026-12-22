@@ -278,7 +278,7 @@ extension BookYAML {
         var anchor = fields.last { known.contains($0.key) }?.line
         var gone = Set<Int>()
         var added: [String] = []
-        for (o, n) in zip(old, new) where o.text != n.text {
+        for (o, n) in zip(old, new) where !o.text.utf8.elementsEqual(n.text.utf8) {
             if let f = fields.last(where: { $0.key == n.key }) {
                 if n.isAbsent { gone.insert(f.line) } else { out[f.line] = replacingValue(lines[f.line], with: n.raw) }
             } else if !n.isAbsent {

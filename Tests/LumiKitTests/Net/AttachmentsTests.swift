@@ -115,14 +115,33 @@ struct AttachmentsTests {
         #expect(AttachmentNaming.pastedName(now: d, timeZone: TimeZone(identifier: "UTC")!) == "colado-20261202-120000.png")
         #expect(AttachmentNaming.sanitize("../a/b\\c.png") == "-a-b-c.png")
         #expect(AttachmentNaming.sanitize(".hidden.png") == "hidden.png")
+        #expect(AttachmentNaming.sanitize("a [1]|b #2^.png") == "a 1 b 2 .png")
         #expect(AttachmentNaming.deduped("foto.png", 3) == "foto 3.png")
         #expect(AttachmentNaming.deduped("LEIAME", 2) == "LEIAME 2")
-        #expect(AttachmentNaming.embed("attachments/foto 2.png") == "![[attachments/foto 2.png]]")
     }
 }
 
 @Suite("Attachment references")
 struct AttachmentRefTests {
+    @Test("LUMI-337: what is written reads back to the same file, in a local and in a server book", arguments: [
+        "attachments/foto.png", "attachments/foto 2.png", "attachments/a (1).png", "attachments/100%.png", "attachments/a%20b.png",
+        "attachments/n#1.png", "attachments/o quê?.png", "attachments/a|400.png", "attachments/[x].png", "attachments/água.pdf", "nota/x.mp4",
+    ])
+    func written337(_ file: String) throws {
+        for note in ["n.md", "Projetos/lumi/n.md", "attachments/n.md"] {
+            let text = LinkWriter.attachment(file, from: note)
+            #expect(text.hasPrefix("![") && !text.contains("[["))
+            let root = URL(fileURLWithPath: "/tmp/book", isDirectory: true)
+            for local in [true, false] {
+                let base = local ? root.appendingPathComponent(note).deletingLastPathComponent() : nil
+                guard case let .media(m)? = MarkdownParser.parse(text, baseURL: base).blocks.first else { Issue.record("\(text): no media"); continue }
+                let back = AttachmentRef.written(m.url, root: local ? root : nil, notePath: note)
+                #expect(back.flatMap { AttachmentRef.resolve($0, notePath: note, files: [file, "outra/foto.png"]) } == file, "\(text) in \(note), local \(local)")
+                #expect(m.display == .none)
+            }
+        }
+    }
+
     let files = ["attachments/foto.png", "Formatação/img/capa.png", "x/foto.png"]
 
     @Test("rendered URLs back to the written reference, then shortest-path resolution")

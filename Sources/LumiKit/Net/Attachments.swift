@@ -101,10 +101,12 @@ public enum AttachmentNaming {
     }
 
     /// A dropped file's name made safe for a book path: no slashes,
-    /// backslashes, control characters or leading dots.
+    /// backslashes, control characters or leading dots, and none of the
+    /// signs that end or split a link (the web's rule).
     public static func sanitize(_ name: String) -> String {
         var s = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: "\\", with: "-")
         s = String(s.unicodeScalars.filter { $0.value >= 0x20 && $0.value != 0x7F }.map(Character.init))
+        s = s.map { "[]|#^".contains($0) ? " " : String($0) }.joined().split(separator: " ").joined(separator: " ")
         while s.hasPrefix(".") { s.removeFirst() }
         s = s.trimmingCharacters(in: .whitespaces)
         return s.isEmpty ? "arquivo" : s
@@ -117,9 +119,6 @@ public enum AttachmentNaming {
         let stem = ext.isEmpty ? name : String(name.dropLast(ext.count + 1))
         return ext.isEmpty ? "\(stem) \(n)" : "\(stem) \(n).\(ext)"
     }
-
-    /// The text inserted at the cursor once the upload lands.
-    public static func embed(_ path: String) -> String { "![[\(path)]]" }
 }
 
 /// REST for `/api/vaults/:vault/files`. Raw bytes in and out.
@@ -343,7 +342,13 @@ public enum AttachmentRef {
 
     /// Book path of `written` among the book's files, or nil (missing).
     public static func resolve(_ written: String, notePath: String?, files: [String]) -> String? {
-        LinkRouting.resolveLinkPath(written, from: notePath ?? "", paths: files, extensions: [])
+        // A `#` or `|` left after decoding is part of a file's name.
+        if written.contains(where: { "#|".contains($0) }) {
+            let dir = written.hasPrefix("/") ? "" : notePath.map { NoteTree.dirOf(NoteTree.normalizePath($0)) } ?? ""
+            let want = LinkRouting.nfc(LinkRouting.joinPath(dir, written))
+            if let hit = files.first(where: { LinkRouting.nfc($0) == want }) { return hit }
+        }
+        return LinkRouting.resolveLinkPath(written, from: notePath ?? "", paths: files, extensions: [])
     }
 }
 

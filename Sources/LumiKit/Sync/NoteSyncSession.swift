@@ -642,16 +642,10 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     private func moveReplica(to newID: String) {
         guard let replica else { return }
         var meta = replica.meta
-        meta.noteID = newID
+        meta.dirty = true // only a note with pending edits gets here
         meta.lastAccess = Date()
-        replica.store.moveAside(replica.key, to: newID)
-        if (try? replica.store.save(meta, state: crdt.encodeStateAsUpdate())) != nil {
-            savedAsMoved = true
-            replica.discard()
-        } else {
-            // the old files stay: they are moved the next time
-            replica.close()
-        }
+        replica.close()
+        savedAsMoved = replica.store.move(meta, state: crdt.encodeStateAsUpdate(), from: replica.key, to: newID)
         movedToNoteID = newID
     }
 

@@ -23,6 +23,18 @@ public struct ServerInfo: Codable, Sendable, Equatable {
         self.publicKey = publicKey
         self.registration = registration
     }
+
+    public init(from decoder: any Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        version = try c.decodeIfPresent(String.self, forKey: .version)
+        protocolVersion = try c.decodeIfPresent(Int.self, forKey: .protocolVersion)
+        publicKey = try c.decodeIfPresent(String.self, forKey: .publicKey)
+        // `true` / `false` count too, and a form this version does not know
+        // must not hide the rest.
+        registration = (try? c.decodeIfPresent(String.self, forKey: .registration))
+            ?? (try? c.decodeIfPresent(Bool.self, forKey: .registration)).map { $0 ? "open" : "closed" }
+    }
 }
 
 /// `federation` block on a vault row (SPEC-LIVROS §3.5).

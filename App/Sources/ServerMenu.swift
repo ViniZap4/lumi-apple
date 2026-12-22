@@ -33,6 +33,11 @@ struct SignInSheet: View {
     @State private var privacyVersion: String = ""
     @State private var agreedToTerms: Bool = false
     @State private var errorMessage: String?
+    /// Whether the typed server takes new accounts (LUMI-357).
+    @State private var signup: SignupGate?
+    /// `mode` changes because signup closed: the message stays.
+    @State private var closing = false
+    @FocusState private var passwordFocus: Bool
 
     // Invite-accept-only state.
     @State private var inviteToken: String = ""
@@ -58,14 +63,26 @@ struct SignInSheet: View {
             }
 
             Picker(L("account.mode.picker"), selection: $mode) {
-                ForEach(Mode.allCases) { m in
+                ForEach(modes) { m in
                     Text(m.label).tag(m)
                 }
             }
             .pickerStyle(.segmented)
             .onChange(of: mode) { _, _ in
-                errorMessage = nil
+                if !closing { errorMessage = nil }
+                closing = false
                 invitePreview = nil
+            }
+            // The option goes away with it: back to signing in.
+            .onChange(of: signupClosed) { _, closed in
+                guard closed, mode == .register else { return }
+                closing = true
+                mode = .signIn
+            }
+            if signupClosed, mode != .invite {
+                Text(L("account.signup_closed"))
+                    .font(.caption)
+                    .foregroundStyle(theme.textDim)
             }
 
             VStack(alignment: .leading, spacing: 8) {
@@ -151,6 +168,7 @@ struct SignInSheet: View {
                     SecureField("•••••••••", text: $password)
                         .textFieldStyle(.roundedBorder)
                         .textContentType(mode == .signIn ? .password : .newPassword)
+                        .focused($passwordFocus)
                     if mode == .signIn, !ssoProviders.isEmpty {
                         ssoButtons
                     }
@@ -239,6 +257,12 @@ struct SignInSheet: View {
         .padding(24)
         .frame(minWidth: 380)
         .background(theme.background)
+        // Learned quietly, a moment after the last key: no note, no error.
+        .task(id: SignupGate.server(serverURL)) {
+            try? await Task.sleep(for: .milliseconds(350))
+            guard !Task.isCancelled else { return }
+            await gate.ask(serverURL)
+        }
         .onAppear {
             if let prefill = appState.signInPrefill {
                 serverURL = prefill.serverURL
@@ -247,6 +271,20 @@ struct SignInSheet: View {
             }
         }
     }
+
+    private var gate: SignupGate {
+        if let signup { return signup }
+        let accounts = appState.accounts
+        let g = SignupGate { server in
+            do throws(LumiAPIError) { return .success(try await accounts.serverInfo(serverURL: server)) } catch { return .failure(error) }
+        }
+        signup = g
+        return g
+    }
+
+    private var signupClosed: Bool { signup?.isClosed(serverURL) ?? false }
+
+    private var modes: [Mode] { signupClosed ? [.signIn, .invite] : Mode.allCases }
 
     /// "Entrar com <provedor>" (SPEC-ENTERPRISE §9.2–§9.3).
     private var ssoButtons: some View {
@@ -301,7 +339,7 @@ struct SignInSheet: View {
         defer { isCheckingServer = false }
         do {
             await loadSSOProviders()
-            let info = try await appState.accounts.serverInfo(serverURL: normalized)
+            guard let info = try await gate.ask(normalized)?.get() else { return }
             serverInfo = info
             serverInfoNote = nil
             if let key = info.publicKey {
@@ -424,8 +462,10 @@ struct SignInSheet: View {
 
     private func submit() async {
         errorMessage = nil
+        // What was asked for: the policy may change `mode` below.
+        let asked = mode
         do {
-            switch mode {
+            switch asked {
             case .signIn:
                 let prompt = ssoPrompt
                 let r = try await appState.accounts.signIn(
@@ -440,14 +480,16 @@ struct SignInSheet: View {
                     return
                 }
             case .register:
-                _ = try await appState.accounts.register(
-                    serverURL: serverURL,
-                    username: username,
-                    password: password,
-                    displayName: displayName,
-                    tosVersion: tosVersion,
-                    privacyVersion: privacyVersion
-                )
+                _ = try await gate.signUp(serverURL) { () async throws(LumiAPIError) -> Account in
+                    try await appState.accounts.register(
+                        serverURL: serverURL,
+                        username: username,
+                        password: password,
+                        displayName: displayName,
+                        tosVersion: tosVersion,
+                        privacyVersion: privacyVersion
+                    )
+                }
             case .invite:
                 guard let preview = invitePreview else {
                     errorMessage = L("account.error.preview_first")
@@ -476,6 +518,11 @@ struct SignInSheet: View {
             dismiss()
         } catch let error as LumiAPIError {
             errorMessage = describe(error)
+            // The name stays; that password was for an account not created.
+            if asked == .register, SignupGate.isClosed(error) {
+                password = ""
+                passwordFocus = true
+            }
         } catch {
             errorMessage = error.localizedDescription
         }

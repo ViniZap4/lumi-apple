@@ -51,8 +51,8 @@ public struct TextLines: Sendable, Equatable {
         return best
     }
 
-    /// The file with `new` lines: the unchanged head and tail keep their
-    /// bytes, everything else takes `ending`.
+    /// The file with `new` lines: the unchanged ones keep their ending,
+    /// everything else takes `ending`.
     public func text(with new: [String]) -> String {
         let most = min(lines.count, new.count)
         var head = 0
@@ -60,14 +60,33 @@ public struct TextLines: Sendable, Equatable {
         var tail = 0
         while tail < most - head, lines[lines.count - 1 - tail] == new[new.count - 1 - tail] { tail += 1 }
         let own = ending
+        let kept = middle(new, head: head, tail: tail)
         var out = hasBOM ? "\u{FEFF}" : ""
         for (i, l) in new.enumerated() {
             out += l
             guard i < new.count - 1 else { break }
             var end = own
             if i < head { end = ends[i] } else if i >= new.count - tail { end = ends[lines.count - (new.count - i)] }
+            else if let from = kept[i] { end = ends[from] }
             out += end.isEmpty ? own : end
         }
         return out
+    }
+
+    /// Unchanged lines between the first and the last change: where each
+    /// one was. Only a file with more than one kind of ending needs it.
+    private func middle(_ new: [String], head: Int, tail: Int) -> [Int: Int] {
+        let was = head..<(lines.count - tail), now = head..<(new.count - tail)
+        guard !was.isEmpty, !now.isEmpty, Set(ends[was]).subtracting([""]).count > 1 || ends[was].contains(where: { !$0.isEmpty && $0 != ending }) else { return [:] }
+        let d = Array(new[now]).difference(from: Array(lines[was]))
+        var gone = Set<Int>(), come = Set<Int>()
+        for c in d {
+            switch c {
+            case let .remove(i, _, _): gone.insert(i)
+            case let .insert(i, _, _): come.insert(i)
+            }
+        }
+        let a = was.indices.filter { !gone.contains($0 - head) }, b = now.indices.filter { !come.contains($0 - head) }
+        return Dictionary(uniqueKeysWithValues: zip(b, a))
     }
 }

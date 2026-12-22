@@ -178,7 +178,10 @@ extension AppState {
     func followFolderMove(from: String, to: String?) {
         guard case let .local(root) = explorer.source else { return }
         let bookID = openBook?.id
-        Task { [weak self] in
+        // A move right after another starts from the names that one left.
+        let before = folderFollow
+        folderFollow = Task { [weak self] in
+            await before?.value
             // Another program may hold the file: never wait on the main thread.
             let done = await Task.detached {
                 Result { try FolderStyles.followLocal(root: root, from: from, to: to) ? try BookDateSettings.read(root: root) : nil }

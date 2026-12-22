@@ -137,11 +137,17 @@ struct SuggestTests {
         #expect(try #require(own).items.map(\.label) == ["Top", "Sub"])
     }
 
-    @Test("![[ lists notes and media; accept inserts the target and ]]")
+    @Test("![[ lists notes and media; a file is written as a markdown image (LUMI-337), a note as a transclusion")
     func embed() throws {
         let (r, _) = Self.run("![[cov|")
-        #expect(try #require(r).items.first?.insert == "img/cover.png]]")
         #expect(r?.items.first?.kind == .media)
+        #expect(try #require(Self.accept("ver ![[cov|")).0 == "ver ![cover.png](img/cover.png)")
+        #expect(try #require(Self.accept("ver ![[cov|]] fim")).0 == "ver ![cover.png](img/cover.png) fim")
+        // "Formato dos links: wiki" is about notes: a file has one form.
+        #expect(try #require(Self.accept("![[cov|", format: .wiki)).0 == "![cover.png](img/cover.png)")
+        // Picking another file inside an embed that has its own fields
+        // changes the name only: the rest of what is there stays.
+        #expect(try #require(Self.accept("![[cov||400]]")).0 == "![[img/cover.png|400]]")
         let (n, _) = Self.run("![[inb|")
         #expect(try #require(n).items.first?.insert == "inbox]]")
     }

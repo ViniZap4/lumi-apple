@@ -76,7 +76,8 @@ extension BookSettingsFile {
         let old = try bytes(path)
         guard let before = old.map({ String(validating: $0, as: UTF8.self) }) ?? "" else { throw BookSettingsFileError.unreadable }
         let after = try edit(before)
-        guard after != before else { return (before, false) }
+        // By the bytes: `==` takes a composed and a decomposed "é" as one.
+        guard !after.utf8.elementsEqual(before.utf8) else { return (before, false) }
         var mode: mode_t = 0o644
         if old != nil {
             var st = stat()

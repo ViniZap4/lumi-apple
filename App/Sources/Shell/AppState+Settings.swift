@@ -57,13 +57,15 @@ extension AppState {
         }
     }
 
-    /// "Desfazer" on a theme's toast: what was chosen before, "never chose"
-    /// included, unless another theme was picked meanwhile.
     private func themeUndo(from now: ThemeChoice, to before: ThemeChoice) -> ShellToast.Action {
         ShellToast.Action(title: L("shell.undo")) { [weak self] in
-            guard let self, self.preferences.themeChoice == now else { return }
-            self.preferences.themeChoice = before
+            guard let self else { return }
+            _ = self.preferences.takeThemeSaveFailed()
+            guard self.preferences.undoTheme(from: now, to: before) else { return }
             self.settingsRevision += 1
+            if self.preferences.takeThemeSaveFailed() {
+                self.showToast(L("settings.theme.not_saved", self.theme.name), tone: .warning)
+            }
         }
     }
 

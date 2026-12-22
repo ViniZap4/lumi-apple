@@ -127,7 +127,7 @@ final class UploadPlaceholderView: NSView {
 
 extension VimAppKitTextView {
     /// A paste / drop with files or an image: upload, then ONE ranged
-    /// insert of `![[path]]` per file at the anchor (one undo step each).
+    /// insert of `![name](path)` per file at the anchor (one undo step each).
     /// False → not ours (the normal paste / drop runs).
     func handleAttachmentTransfer(_ pb: NSPasteboard, at offset: Int) -> Bool {
         guard let uploader = attachmentUploader, let controller, controller.isEditable else { return false }
@@ -153,7 +153,11 @@ extension VimAppKitTextView {
                 }
                 guard let path, let controller = self.controller, controller.isEditable else { return }
                 let at = anchor.resolve(in: self.string as NSString)
-                let text = AttachmentNaming.embed(path)
+                let doc = self.string as NSString
+                // Several files at one spot, or a word before: keep them apart.
+                let last = at > 0 ? doc.substring(with: doc.rangeOfComposedCharacterSequence(at: at - 1)) : ""
+                let gap = last.isEmpty || last == "(" || last.allSatisfy(\.isWhitespace) ? "" : " "
+                let text = gap + LinkWriter.attachment(path, from: controller.state.fileName)
                 controller.applyProgrammaticEdit(TextEdit(location: at, length: 0, replacement: text))
             }
         }

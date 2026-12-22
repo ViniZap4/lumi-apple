@@ -448,6 +448,8 @@ final class AppState {
     /// style and why it cannot change.
     var folderPickReadOnly = false
     var folderPickSaving = false
+    /// The last folder move whose styles are following it.
+    @ObservationIgnored var folderFollow: Task<Void, Never>?
     /// The open board / canvas is in Edit (not Reading) — SPEC-PARTE2 §5a.
     var structuredEditing = false
     /// A note row from the explorer is being dragged (its path).
