@@ -17,6 +17,8 @@ public struct LocalBookMove {
         case exists(String)
         case op(String)
         case io(String)
+        /// Only the case changes, and this disk does not do that.
+        case caseOnly(String)
         /// A rename stopped half way: everything is in this hidden item.
         case stranded(String)
 
@@ -31,6 +33,7 @@ public struct LocalBookMove {
             case .intoItself: return L("explorer.error.into_itself")
             case let .exists(p): return L("links.move.exists", p)
             case let .op(m), let .io(m): return m
+            case let .caseOnly(p): return L("links.move.case_only", p)
             case let .stranded(p): return L("links.move.stranded", p)
             }
         }
@@ -52,6 +55,9 @@ public struct LocalBookMove {
         public var links: Int { notes.reduce(0) { $0 + $1.links } }
         /// The title in the note's header is another one now.
         public internal(set) var retitled = false
+        /// The title stays as it was: lumi cannot change a header it does
+        /// not read as YAML.
+        public internal(set) var titleKept = false
         /// Where it was and is on disk.
         public internal(set) var place: FileMove?
     }
@@ -95,9 +101,11 @@ public struct LocalBookMove {
         try check(from, to: to)
         var (plan, unread) = try Self.plan(root: root, from: from, to: to, relink: relink)
         let own = plan.notes.firstIndex { $0.path == from }
+        let titleKept = title.flatMap { t in own.map { FileOperations.keepsTitle(plan.notes[$0].before, t) } } ?? false
         if let title, let own { plan.notes[own].retitle(title) }
         var out = try apply(plan, unread, from, to)
         out.retitled = own.map { plan.notes[$0].hasNewTitle } == true && out.notes.contains { $0.path == to }
+        out.titleKept = titleKept
         return out
     }
 
@@ -292,7 +300,7 @@ public struct LocalBookMove {
                 let mid = a.deletingLastPathComponent().appendingPathComponent(Self.halfway + a.lastPathComponent)
                 // A disk that keeps no marks could not tell it from a name
                 // somebody gave.
-                guard Self.setMark(a, true) else { throw Failure.io(String(cString: strerror(errno))) }
+                guard Self.setMark(a, true) else { throw Failure.caseOnly(b.lastPathComponent) }
                 defer { for u in [a, b] { _ = Self.setMark(u, false) } }
                 try fm.moveItem(at: a, to: mid)
                 do { try fm.moveItem(at: mid, to: b) } catch {

@@ -647,6 +647,9 @@ final class AppState {
         wireAI()
         installGlobalHooks()
         // The feed's catch-up reaches every window (each has its own stores).
+        sync.knownNotes = { bookID in
+            AppWindows.shared.all.reduce(into: []) { $0.formUnion($1.knownNotes(bookID)) }
+        }
         sync.onNotesChanged = { [weak self] bookID, outcome in
             for window in AppWindows.shared.all { window.notesChanged(bookID, outcome) }
             self?.folderMirrors?.trigger(bookID)
@@ -654,6 +657,12 @@ final class AppState {
         startFolderMirrors()
         reminders.start()
         await finishLaunch()
+    }
+
+    /// The notes of a book that this window lists, holds open or keeps offline.
+    func knownNotes(_ bookID: String) -> Set<String> {
+        guard let book = books.book(bookID), let vault = book.vaultUUID else { return [] }
+        return remoteVaultsStore.knownNotes(account: book.accountKey, vaultID: vault)
     }
 
     /// One book's notes changed on the feed: this window's stores follow.
@@ -676,7 +685,9 @@ final class AppState {
         }
         // ...and are simply absent from Início's recents too
         if accessPass {
-            let keeping = outcome?.foldersChanged == true ? outcome?.fullList.map { Set($0.map(\.path)) } : nil
+            let keeping = outcome?.foldersChanged == true ? outcome.flatMap { o in
+                o.fullList.map { Set($0.map(\.path)).union(o.unsure.compactMap { pathsByID[$0] }) }
+            } : nil
             inicioRecents.forgetHidden(book: bookID, paths: Set(lost.compactMap { pathsByID[$0] }), keeping: keeping)
             if inicioVisible { reloadInicio() }
         }

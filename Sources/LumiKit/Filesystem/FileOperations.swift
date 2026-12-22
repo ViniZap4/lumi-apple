@@ -315,6 +315,13 @@ public enum FileOperations {
         _ = NoteFile.replace(raw, with: retitled(raw, newTitle), at: url)
     }
 
+    /// Whether the note stays with another title than `title`, because its
+    /// header is not one lumi can change.
+    static func keepsTitle(_ text: String, _ title: String) -> Bool {
+        let h = NoteHeader.split(text).header
+        return h.isClosed && !h.isValid && FrontmatterParser.parse(h).title != title
+    }
+
     /// The note's text with another frontmatter title; as it is when it has
     /// none, has this one already, however it is written, or its header is
     /// not one lumi can read.

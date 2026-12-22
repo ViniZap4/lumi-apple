@@ -175,7 +175,7 @@ public final class EditorState {
         guard retyped || changed else { return true }
         if retyped {
             if let live {
-                live.apply(Self.inBody(edits, of: before) ?? TextDiff.edit(from: was.body, to: body).map { [$0] } ?? [])
+                live.apply(inBody(edits, of: before) ?? TextDiff.edit(from: was.body, to: body).map { [$0] } ?? [])
             }
             currentText = body
         }
@@ -191,10 +191,11 @@ public final class EditorState {
         return false
     }
 
-    /// The same edits counted from the body; nil when one is in the header.
-    private static func inBody(_ edits: [TextEdit], of before: String) -> [TextEdit]? {
-        let n = NoteHeader.split(before).header.text.utf16.count
-        guard edits.allSatisfy({ $0.location >= n }) else { return nil }
+    /// The same edits counted from the body; nil when one is in the header, or
+    /// when that is still text of the body: a header just typed.
+    private func inBody(_ edits: [TextEdit], of before: String) -> [TextEdit]? {
+        let head = NoteHeader.split(before).header, n = head.text.utf16.count
+        guard header.isClosed || !head.isClosed, edits.allSatisfy({ $0.location >= n }) else { return nil }
         return edits.map { TextEdit(location: $0.location - n, length: $0.length, replacement: $0.replacement) }
     }
 }

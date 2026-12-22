@@ -94,6 +94,70 @@ struct CatchUpTests {
         #expect(paths.firstIndex { !$0.hasSuffix("/changes") && !$0.hasSuffix("/notes") }! < paths.firstIndex { $0.hasSuffix("/notes") }!,
                 "head is read before listing")
     }
+
+    /// A book of `total` listed notes in pages, plus what single notes answer.
+    private static func book(_ total: Int, notes: [String: Int], order: OrderLog) -> LumiAPIClient {
+        let host = "pg-\(UUID().uuidString.prefix(8).lowercased()).test"
+        HostRoutedURLProtocol.route(host: host) { req in
+            let url = URLComponents(url: req.url!, resolvingAgainstBaseURL: false)!
+            func q(_ n: String) -> Int { Int(url.queryItems?.first { $0.name == n }?.value ?? "") ?? 0 }
+            if url.path.hasSuffix("/changes") { return (410, Data(#"{"error":"resync_required","head":99}"#.utf8)) }
+            if url.path.hasSuffix("/notes") {
+                let rows = (q("offset")..<max(q("offset"), min(total, q("offset") + q("limit")))).map { noteJSON("n\($0)") }
+                return (200, Data(#"{"notes":[\#(rows.joined(separator: ","))],"limit":\#(q("limit")),"offset":\#(q("offset"))}"#.utf8))
+            }
+            if url.path.hasSuffix("/vaults") { return (200, Data(#"{"vaults":[]}"#.utf8)) }
+            if url.path.hasSuffix("/members") { return (200, Data(#"{"members":[]}"#.utf8)) }
+            if let r = url.path.range(of: "/notes/") {
+                let id = String(url.path[r.upperBound...])
+                order.append(id)
+                let status = notes[id] ?? 404
+                return (status, Data((status == 200 ? noteJSON(id) : #"{"error":"x"}"#).utf8))
+            }
+            return (200, Data(#"{"id":"\#(vault.uuidString.lowercased())","slug":"w","name":"W","created_by":"\#(UUID().uuidString)","head":99}"#.utf8))
+        }
+        return LumiAPIClient(baseURL: URL(string: "https://\(host)")!, token: "t", session: HostRoutedURLProtocol.session)
+    }
+
+    private static func row(_ id: String) -> RemoteNote {
+        RemoteNote(id: id, vaultID: vault, path: "\(id).md", title: "old", createdAt: nil, updatedAt: nil)
+    }
+
+    @Test("410 in a book of several pages: a known note the list leaves out is asked for once; only a 404 is gone")
+    func resyncAsksForMissing() async throws {
+        let asked = OrderLog()
+        let client = Self.book(250, notes: ["live": 200, "gone": 404, "shut": 403, "broken": 500], order: asked)
+        let out = try await CatchUp.run(client: client, vaultID: vault, cursor: 3, known: { ["n1", "live", "gone", "shut", "broken"] })
+        #expect(asked.items.sorted() == ["broken", "gone", "live", "shut"])
+        #expect(out.fullList?.count == 251)
+        #expect(out.unsure == ["shut", "broken"])
+        let now = CatchUp.apply(out, to: ["n1", "live", "gone", "shut", "broken"].map(Self.row))
+        #expect(Set(now.map(\.id)).isSuperset(of: ["n1", "live", "shut", "broken"]))
+        #expect(!now.contains { $0.id == "gone" } && now.count == 253)
+    }
+
+    @Test("a book of one page is one answer: nothing is asked for")
+    func resyncOnePage() async throws {
+        let asked = OrderLog()
+        let client = Self.book(3, notes: ["live": 200], order: asked)
+        let out = try await CatchUp.run(client: client, vaultID: vault, cursor: 3, known: { ["n1", "live"] })
+        #expect(asked.items.isEmpty && out.fullList?.count == 3 && out.unsure.isEmpty)
+    }
+
+    @Test("the list read again keeps a live note that the pages leave out")
+    @MainActor
+    func relist() async throws {
+        let asked = OrderLog()
+        let store = RemoteVaultsStore(client: Self.book(120, notes: ["live": 200, "shut": 500], order: asked))
+        _ = try await store.loadForPane(vaultID: vault)
+        await store.applyCatchUp(CatchUpOutcome(upserts: ["live", "gone", "shut"].map(Self.row), newCursor: 4), vaultID: vault)
+        await store.applyCatchUp(nil, vaultID: vault)
+        #expect(Set(asked.items) == ["live", "gone", "shut"])
+        #expect(store.notes.contains { $0.id == "live" } && store.notes.contains { $0.id == "shut" })
+        #expect(!store.notes.contains { $0.id == "gone" })
+        let rows = try await store.loadForPane(vaultID: vault)
+        #expect(rows.contains { $0.id == "live" } && rows.contains { $0.id == "shut" })
+    }
 }
 
 final class OrderLog: @unchecked Sendable {

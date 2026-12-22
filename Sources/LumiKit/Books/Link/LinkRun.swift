@@ -454,22 +454,17 @@ public enum LinkReplace {
     /// Returns the backup path, relative to the book.
     @discardableResult
     public static func replaceLocal(root: URL, path: String, with text: String, now: Date = Date()) throws -> String {
-        let src = root.appendingPathComponent(path)
         let f = DateFormatter()
         f.locale = Locale(identifier: "en_US_POSIX")
         f.timeZone = TimeZone(identifier: "UTC")
         f.dateFormat = "yyyyMMdd'T'HHmmss'Z'"
         let rel = ".lumi/replaced/\(f.string(from: now))/\(path)"
-        let backup = root.appendingPathComponent(rel)
-        if let data = try? Data(contentsOf: src) {
-            try FileManager.default.createDirectory(at: backup.deletingLastPathComponent(), withIntermediateDirectories: true,
-                                                    attributes: [.posixPermissions: 0o700])
-            guard FileManager.default.createFile(atPath: backup.path, contents: data, attributes: [.posixPermissions: 0o600]) else {
-                throw LinkJobError.writeFailed
-            }
-        }
-        try FileManager.default.createDirectory(at: src.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try Data(text.utf8).write(to: src, options: .atomic)
+        let files = BookFiles(root: root)
+        let old: Data?
+        do { old = try files.read(path) } catch .missing { old = nil }
+        // No backup, no replacing.
+        if let old { try files.write(old, to: rel, over: nil, mode: 0o600, folders: 0o700, hidden: true) }
+        try files.write(Data(text.utf8), to: path, over: old)
         return rel
     }
 }

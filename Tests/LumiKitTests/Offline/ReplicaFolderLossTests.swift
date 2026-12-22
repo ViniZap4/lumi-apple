@@ -281,6 +281,19 @@ extension YrsSerial {
             #expect(!replicas.exists(ReplicaKey(account: accountA, vaultID: lossVault, noteID: "aberta")))
         }
 
+        @Test("folder change: a note the list leaves out without a clear answer keeps its unsent edits")
+        func folderChangeKeepsUnsure() async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            try await primePending(replicas, FakeRoom(text: "segredo"))
+            let store = makeStore(FakeConnector(room: FakeRoom(text: "x")), replicas)
+            #expect(store.knownNotes(account: accountA, vaultID: lossVault) == ["salarios"])
+            var outcome = CatchUpOutcome(fullList: [note("visivel")], newCursor: 30, foldersChanged: true)
+            outcome.unsure = ["salarios"]
+            #expect(store.applyAccessChanges(outcome, account: accountA, vaultID: lossVault).isEmpty)
+            #expect(replicas.load(key)?.meta.dirty == true)
+        }
+
         @Test("vault.revoked: access lost drops pending replicas with no export; deleted or no reason offers it",
               arguments: [("removed", false), ("severed_unreadable", false), ("hidden", false),
                           ("deleted", true), ("", true)])

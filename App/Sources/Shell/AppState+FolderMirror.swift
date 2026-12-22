@@ -55,7 +55,7 @@ extension AppState {
     private func folderMirrorPassed(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>) {
         switch result {
         case let .success(st):
-            if !st.refused.isEmpty { sync.logMirrorProblem(bookID, "\(st.refused.count) note(s) refused by the server") }
+            if !st.refused.isEmpty { sync.logMirrorProblem(bookID, "\(st.refused.count) note(s) refused by the server, or not reachable here (a linked folder, a file that cannot be written)") }
             if !st.held.isEmpty { sync.logMirrorProblem(bookID, "\(st.held.count) new file(s) not sent (conflict or refused)") }
         case .failure(.unauthorized):
             break // the feed already asks to sign in

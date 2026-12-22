@@ -81,12 +81,7 @@ public final class RemoteVaultsStore {
         }
         if await client.hasFolderRoutes(vaultID: vaultID) {
             try await client.renameFolder(vaultID: vaultID, from: NoteTree.normalizePath(from), to: NoteTree.normalizePath(to))
-            var all: [RemoteNote] = []
-            for _ in 0..<500 {
-                let resp = try await client.listNotes(vaultID: vaultID, limit: notesPageSize, offset: all.count)
-                all.append(contentsOf: resp.notes)
-                if resp.notes.count < notesPageSize { break }
-            }
+            let all = try await everyNote(vaultID)
             guard selectedVaultID == vaultID else { return }
             notes = all
             saveListingCache()
@@ -240,6 +235,36 @@ public final class RemoteVaultsStore {
         return a
     }
 
+    /// The notes this store knows of a book: listed, open, or with an
+    /// offline replica of `account`.
+    public func knownNotes(account: AccountKey?, vaultID: UUID) -> Set<String> {
+        var out = Set(knownRows(vaultID).map(\.id))
+        #if canImport(YSwift)
+        for s in sessionPool.keys.compactMap({ sessionPool.peek($0) }) + [openSession].compactMap({ $0 }) where s.vaultID == vaultID {
+            out.insert(s.noteID)
+        }
+        #endif
+        if let store = replicaStore, let account = account ?? replicaAccount {
+            for s in store.summaries() where s.key.account == account && s.key.vaultID == vaultID { out.insert(s.key.noteID) }
+        }
+        return out
+    }
+
+    /// The rows of a book as last listed.
+    private func knownRows(_ vaultID: UUID) -> [RemoteNote] {
+        let rows = selectedVaultID == vaultID ? notes.filter { $0.vaultID == vaultID } : []
+        guard rows.isEmpty, let store = replicaStore, let account = replicaAccount else { return rows }
+        return store.loadListing(account: account, vaultID: vaultID)?.notes ?? []
+    }
+
+    /// The whole list, read again: a row that the pages leave out stays
+    /// until the server says it is gone.
+    private func everyNote(_ vaultID: UUID) async throws(LumiAPIError) -> [RemoteNote] {
+        let rows = knownRows(vaultID)
+        let r = try await CatchUp.everyNote(client: client, vaultID: vaultID, pageSize: notesPageSize, known: Set(rows.map(\.id)))
+        return r.notes + rows.filter { r.unsure.contains($0.id) }
+    }
+
     /// Merge a feed catch-up into the visible note list (only when that
     /// vault is the selected one). `nil` = server lacks `/changes`, refetch.
     public func applyCatchUp(_ outcome: CatchUpOutcome?, vaultID: UUID) async {
@@ -251,12 +276,7 @@ public final class RemoteVaultsStore {
         }
         guard selectedVaultID == vaultID else { return }
         guard let outcome else {
-            var all: [RemoteNote] = []
-            for _ in 0..<500 {
-                guard let resp = try? await client.listNotes(vaultID: vaultID, limit: notesPageSize, offset: all.count) else { return }
-                all.append(contentsOf: resp.notes)
-                if resp.notes.count < notesPageSize { break }
-            }
+            guard let all = try? await everyNote(vaultID) else { return }
             guard selectedVaultID == vaultID else { return }
             notes = all
             notesHasMore = false
@@ -279,7 +299,7 @@ public final class RemoteVaultsStore {
         let account = account ?? replicaAccount
         var lost = Set<String>(), went: [ReplicaStore.Move] = []
         var visible: Set<String>?
-        if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)) }
+        if outcome.foldersChanged, let full = outcome.fullList { visible = Set(full.map(\.id)).union(outcome.unsure) }
         // An old id still held by a session goes with its new one: the list
         // no longer names it, and its unsent edits are not lost for that.
         for d in outcome.accessChanges.reversed() {
@@ -402,12 +422,7 @@ public final class RemoteVaultsStore {
                 // Every page: the explorer builds the book's tree from this
                 // list, so a first page alone hid whole folders (Projetos,
                 // the root notes) once a book passed 100 notes (LUMI-255).
-                var all: [RemoteNote] = []
-                for _ in 0..<500 {
-                    let resp = try await client.listNotes(vaultID: id, limit: notesPageSize, offset: all.count)
-                    all.append(contentsOf: resp.notes)
-                    if resp.notes.count < notesPageSize { break }
-                }
+                let all = try await everyNote(id)
                 notes = all
                 notesHasMore = false
                 // the locks of restricted folders (§8.9); never fails the book
@@ -451,12 +466,7 @@ public final class RemoteVaultsStore {
             } catch let error where isForbidden(error) {
                 _ = error
             }
-            var all: [RemoteNote] = []
-            for _ in 0..<200 {
-                let resp = try await client.listNotes(vaultID: id, limit: notesPageSize, offset: all.count)
-                all.append(contentsOf: resp.notes)
-                if resp.notes.count < notesPageSize { break }
-            }
+            let all = try await everyNote(id)
             guard selectedVaultID == id else { return all }
             notes = all
             notesHasMore = false

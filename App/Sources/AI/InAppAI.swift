@@ -605,90 +605,40 @@ extension AppState {
 final class LocalBookAIHost: AILocalBookHost {
     weak var app: AppState?
     let root: URL
+    private let notes: AILocalNotes
 
     init?(app: AppState) {
         guard let root = app.session?.rootURL else { return nil }
         self.app = app
         self.root = root.standardizedFileURL
-    }
-
-    /// Book-relative path → URL, refusing anything outside the root.
-    func url(_ rel: String) -> URL? {
-        let clean = NoteTree.normalizePath(rel)
-        guard !clean.isEmpty, !clean.split(separator: "/").contains(where: { $0 == ".." || $0 == "." }) else { return nil }
-        let u = root.appendingPathComponent(clean).standardizedFileURL
-        return u.path.hasPrefix(root.path + "/") ? u : nil
-    }
-
-    func resolve(_ ref: String) -> String? {
-        let r = NoteTree.normalizePath(ref)
-        for cand in [r, r + ".md"] {
-            if let u = url(cand), FileManager.default.fileExists(atPath: u.path) { return cand }
-        }
-        // By file name anywhere in the book.
-        let name = (r as NSString).lastPathComponent.lowercased()
-        return notePaths().first { ($0 as NSString).lastPathComponent.lowercased() == name
-            || (($0 as NSString).lastPathComponent as NSString).deletingPathExtension.lowercased() == name }
+        self.notes = AILocalNotes(root: self.root)
     }
 
     func readNote(_ ref: String) -> (path: String, text: String)? {
-        guard let path = resolve(ref), let u = url(path) else { return nil }
+        // What is not a note of this book is refused before anyone reads it.
+        guard let path = notes.resolve(ref) else { return nil }
         // Open in the app: the text it has now, unsaved included.
-        if let app, app.openLocalRoot == root, let t = app.liveNoteText(path) { return (path, t) }
-        guard let t = try? NoteFile.text(at: u) else { return nil }
-        return (path, t)
+        if let app, app.openLocalRoot == root { return app.liveNoteText(path).map { (path, $0) } }
+        return notes.text(path).map { (path, $0) }
     }
 
     func applyEdits(path: String, _ edits: [TextEdit]) throws {
-        guard let u = url(path) else { throw CocoaError(.fileNoSuchFile) }
-        let text = readNote(path)?.text
-        guard let text else { throw CocoaError(.fileReadUnknown) }
+        guard let (path, text) = readNote(path) else { throw CocoaError(.fileReadUnknown) }
         let done = if let app, app.openLocalRoot == root {
             app.applyNoteEdits(path, edits, before: text, in: app.openProjectBook) { $0.applyAIEdits($1) }
-        } else { NoteFile.replace(text, with: TextEdit.apply(edits, to: text), at: u) }
+        } else { notes.replace(path, text, with: TextEdit.apply(edits, to: text)) }
         guard done else { throw CocoaError(.fileWriteUnknown) }
     }
 
     func createNote(path: String, text: String) throws -> String {
-        guard let u = url(path) else { throw CocoaError(.fileWriteInvalidFileName) }
-        guard !FileManager.default.fileExists(atPath: u.path) else { throw CocoaError(.fileWriteFileExists) }
-        try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-        try text.write(to: u, atomically: true, encoding: .utf8)
+        try notes.create(path, text)
         app?.refreshBook()
         return path
     }
 
-    func notePaths() -> [String] {
-        guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: nil,
-                                                     options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
-        var out: [String] = []
-        for case let u as URL in e {
-            let ext = u.pathExtension.lowercased()
-            guard ext == "md" || ext == "canvas" else { continue }
-            out.append(String(u.standardizedFileURL.path.dropFirst(root.path.count + 1)))
-            if out.count >= 5_000 { break }
-        }
-        return out.sorted()
-    }
+    func notePaths() -> [String] { notes.paths() }
 
-    func search(_ query: String, limit: Int) -> [(path: String, title: String, snippet: String)] {
-        let q = query.trimmingCharacters(in: .whitespaces)
-        guard !q.isEmpty else { return [] }
-        var out: [(String, String, String)] = []
-        for p in notePaths() where p.hasSuffix(".md") {
-            guard let u = url(p), let t = try? String(contentsOf: u, encoding: .utf8) else { continue }
-            let title = ((p as NSString).lastPathComponent as NSString).deletingPathExtension
-            if let r = t.range(of: q, options: [.caseInsensitive, .diacriticInsensitive]) {
-                let lo = t.index(r.lowerBound, offsetBy: -60, limitedBy: t.startIndex) ?? t.startIndex
-                let hi = t.index(r.upperBound, offsetBy: 80, limitedBy: t.endIndex) ?? t.endIndex
-                out.append((p, title, String(t[lo..<hi]).replacingOccurrences(of: "\n", with: " ")))
-            } else if title.localizedCaseInsensitiveContains(q) {
-                out.append((p, title, ""))
-            }
-            if out.count >= limit { break }
-        }
-        return out
-    }
+    func search(_ query: String, limit: Int) -> [(path: String, title: String, snippet: String)] { notes.search(query, limit: limit) }
 }
 
 extension AppState {

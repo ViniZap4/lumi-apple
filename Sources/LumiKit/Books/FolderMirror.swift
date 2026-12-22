@@ -111,6 +111,9 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
         public var path: String
         /// sha256 of the trimmed body (frontmatter excluded).
         public var hash: String
+        /// sha256 of the header, `updated_at` aside, when the server's says
+        /// the same; "" when it does not. nil: from before it was kept.
+        public var head: String?
     }
 
     public struct Stuck: Codable, Sendable, Equatable {
@@ -134,9 +137,15 @@ public struct FolderMirrorCache: Codable, Sendable, Equatable {
     /// sha256 of the bytes then. Reported, never retried in a loop; a
     /// change to the file sends it again (§3.3).
     public var held: [String: String]?
+    /// Notes deleted on the server whose file is still here because it could
+    /// not be deleted: tried again on every pass.
+    public var undeleted: Set<String>?
+    /// Notes a full list left out, with no clear answer about them since:
+    /// asked again on every pass, and left alone until then.
+    public var unsure: Set<String>?
 
     enum CodingKeys: String, CodingKey {
-        case vaultID = "vault_id", serverURL = "server_url", cursor, lastSyncedAt = "last_synced_at", notes, stuck, held
+        case vaultID = "vault_id", serverURL = "server_url", cursor, lastSyncedAt = "last_synced_at", notes, stuck, held, undeleted, unsure
     }
 
     public init(vaultID: String, serverURL: String) {
@@ -190,7 +199,8 @@ public struct FolderMirrorStats: Sendable, Equatable {
     public var adopted = 0
     /// Locally-modified notes left alone (relative paths).
     public var dirty: [String] = []
-    /// Notes the server refused to serve (kept in `stuck`).
+    /// Notes the server refused to serve (kept in `stuck`), and files this
+    /// device cannot touch: a link is on the way, or the disk said no.
     public var refused: [String] = []
     /// New local files the server would not take (kept in `held`).
     public var held: [String] = []
@@ -208,7 +218,9 @@ public struct FolderMirrorStats: Sendable, Equatable {
 ///   `410`). A note is overwritten only when CLEAN: its local body hashes to
 ///   what this client last wrote. A dirty note is left alone; when its body
 ///   already equals the server's, it is adopted as clean. A tombstone removes
-///   only a clean file. A note the server refuses goes to `stuck` and is
+///   only a clean file. Clean is the header too: a property changed only
+///   here stays. A note the server refuses, or one whose path goes through a
+///   link (nothing outside the folder is read or written), goes to `stuck` and is
 ///   retried next pass; it never stops the rest.
 /// - Folder → server: only NEW files (an id the server does not know) go
 ///   through `POST .../import` with `keep_both`, after a dry run; edits to
@@ -218,6 +230,7 @@ public final class FolderMirror {
     public static let pageSize = 500
 
     public let root: URL
+    private let files: BookFiles
     public let api: any FolderMirrorAPI
     public private(set) var cache: FolderMirrorCache
     /// Send new local files (false for read-only access).
@@ -228,6 +241,7 @@ public final class FolderMirror {
 
     public init(root: URL, api: any FolderMirrorAPI, cache: FolderMirrorCache, sendNew: Bool = true) {
         self.root = root.standardizedFileURL
+        self.files = BookFiles(root: self.root)
         self.api = api
         self.cache = cache
         self.sendNew = sendNew
@@ -257,6 +271,7 @@ public final class FolderMirror {
     // MARK: Catch-up
 
     func catchUp(_ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
+        for id in cache.undeleted ?? [] { applyDelete(id, &st) }
         for (id, s) in cache.stuck ?? [:] {
             try await apply(RemoteNote(id: id, vaultID: UUID(), path: s.path, title: s.title ?? "", createdAt: nil, updatedAt: nil, kind: s.kind), &st)
         }
@@ -272,8 +287,10 @@ public final class FolderMirror {
                 let notes = try await api.allNotes()
                 let live = Set(notes.map(\.id))
                 for n in notes { try await apply(n, &st) }
-                for id in (cache.stuck ?? [:]).keys where !live.contains(id) { cache.stuck?[id] = nil }
-                for id in cache.notes.keys where !live.contains(id) { applyDelete(id, &st) }
+                // The list is read in pages, and a live note can fall
+                // between two of them: its absence alone says nothing.
+                let known = Set(cache.notes.keys).union((cache.stuck ?? [:]).keys)
+                try await ask(known.subtracting(live), &st)
                 cache.cursor = head
                 continue
             }
@@ -289,13 +306,47 @@ public final class FolderMirror {
             cache.cursor = next
             if !page.more { break }
         }
+        if resyncs == 0, let unsure = cache.unsure { try await ask(unsure, &st) }
         if cache.stuck?.isEmpty == true { cache.stuck = nil }
+        if cache.unsure?.isEmpty == true { cache.unsure = nil }
+        if cache.undeleted?.isEmpty == true { cache.undeleted = nil }
+    }
+
+    /// One request for each note that a full list left out: gone on 404,
+    /// followed when it is there, left alone on any other answer.
+    private func ask(_ ids: Set<String>, _ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
+        // In no order, so that notes the server cannot answer about never
+        // keep the others waiting behind them.
+        var failed = 0
+        for id in ids.shuffled() {
+            if failed == 3 { cache.unsure = (cache.unsure ?? []).union([id]); continue }
+            let was = cache.stuck?[id]
+            do {
+                let c = try await api.noteContent(id)
+                failed = 0
+                try await apply(RemoteNote(id: id, vaultID: c.vaultID, path: c.path, title: was?.title ?? "",
+                                           createdAt: nil, updatedAt: nil, kind: was?.kind), given: c, &st)
+            } catch {
+                switch error {
+                case .refused(status: 404, _):
+                    cache.stuck?[id] = nil
+                    applyDelete(id, &st)
+                case .unauthorized:
+                    throw error
+                default:
+                    if case .transient = error { failed += 1 }
+                    cache.unsure = (cache.unsure ?? []).union([id])
+                }
+            }
+        }
     }
 
     /// Apply one note; a per-note refusal is recorded as stuck.
-    private func apply(_ n: RemoteNote, _ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
+    private func apply(_ n: RemoteNote, given: RemoteNoteContent? = nil, _ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
         do {
-            try await applyNote(n, &st)
+            cache.undeleted?.remove(n.id)
+            cache.unsure?.remove(n.id)
+            try await applyNote(n, given: given, &st)
             cache.stuck?[n.id] = nil
         } catch {
             guard case let .refused(status, code) = error else { throw error }
@@ -306,63 +357,83 @@ public final class FolderMirror {
         }
     }
 
-    func applyNote(_ rn: RemoteNote, _ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
+    func applyNote(_ rn: RemoteNote, given: RemoteNoteContent? = nil, _ st: inout FolderMirrorStats) async throws(FolderMirrorError) {
         buildIndex()
         guard var dest = Self.safeRel(rn.path) else { throw .refused(status: 400, code: "unsafe_path") }
         let localRel = index?[rn.id]
-        let localText = localRel.flatMap(read)
-        if let lr = localRel, let lt = localText, !isClean(rn.id, text: lt, rel: lr) {
-            let c = try await api.noteContent(rn.id)
-            if Self.bodyHash(c.body) == Self.bodyHash(Self.body(of: lt, rel: lr)) {
-                // Same text with no record: adopt it as clean.
-                record(rn.id, lr, body: c.body)
-            } else {
-                // Local edits (and maybe server edits too): never clobber.
-                // Pushing them is the editor sync's job, not the mirror's.
-                st.dirty.append(lr)
-            }
-            return
-        }
-        let c = try await api.noteContent(rn.id)
-        let text = Self.fileText(c, path: dest, local: localText)
-        if let lr = localRel, localText != nil {
-            if lr != dest {
-                if exists(dest) {
-                    dest = lr // target taken by another file: update in place
-                } else if move(lr, to: dest) {
-                    st.moved += 1
-                } else {
-                    dest = lr
-                }
-            }
-            guard let wrote = writeIfChanged(dest, text) else { throw .refused(status: 0, code: "write_failed") }
-            if wrote { st.written += 1 }
-        } else {
-            if exists(dest) {
-                // An unrelated local file sits at the path: never clobber.
-                st.dirty.append(dest)
+        // Asked before the server is: a path through a link is not the book's.
+        let taken = try check(dest)
+        if let lr = localRel, lr != dest { _ = try check(lr) }
+        let was = localRel.flatMap(read)
+        let c: RemoteNoteContent
+        if let given { c = given } else { c = try await api.noteContent(rn.id) }
+        guard let lr = localRel, let was else {
+            if localRel != nil || taken {
+                // Something else sits at the path: never clobber.
+                st.dirty.append(localRel ?? dest)
                 return
             }
-            guard writeIfChanged(dest, text) != nil else { throw .refused(status: 0, code: "write_failed") }
+            let text = Self.fileText(c, path: dest, local: nil)
+            guard try write(text, to: dest, over: nil) else { st.dirty.append(dest); return }
+            st.written += 1
+            index?[rn.id] = dest
+            record(rn.id, dest, text, asServer: true)
+            return
+        }
+        // Saved while the server answered: the person's.
+        guard let data = read(lr), data == was, let local = String(data: was, encoding: .utf8) else { st.dirty.append(lr); return }
+        let hash = Self.bodyHash(Self.body(of: local, rel: lr)), sameHead = Self.sameHeader(local, c, rel: lr)
+        // With the server's properties, only the body could be lost.
+        guard isClean(rn.id, text: local, rel: lr) || sameHead && cache.notes[rn.id]?.hash == hash else {
+            let sameBody = Self.bodyHash(c.body) == hash
+            // Local edits (and maybe server edits too): never clobber.
+            // Pushing them is the editor sync's job, not the mirror's.
+            if !sameBody || !sameHead && cache.notes[rn.id] != nil { st.dirty.append(lr) }
+            // Same text with no record: adopt it, as clean when the
+            // properties are the same too.
+            if sameBody { record(rn.id, lr, local, asServer: sameHead) }
+            return
+        }
+        if lr != dest {
+            if taken || !move(lr, to: dest, saying: was) {
+                dest = lr // the target is another file's: update in place
+            } else {
+                st.moved += 1
+                index?[rn.id] = dest
+                cache.notes[rn.id]?.path = dest
+            }
+        }
+        let text = Self.fileText(c, path: dest, local: local)
+        if Data(text.utf8) != was {
+            guard try write(text, to: dest, over: was) else { st.dirty.append(dest); return }
             st.written += 1
         }
-        index?[rn.id] = dest
-        record(rn.id, dest, body: c.body)
+        record(rn.id, dest, text, asServer: true)
     }
 
     func applyDelete(_ id: String, _ st: inout FolderMirrorStats) {
         buildIndex()
-        guard let rel = index?[id] else { cache.notes[id] = nil; return }
-        guard let text = read(rel) else { index?[id] = nil; cache.notes[id] = nil; return }
-        if !isClean(id, text: text, rel: rel) {
+        cache.unsure?.remove(id)
+        func forget() { cache.notes[id] = nil; cache.undeleted?.remove(id) }
+        guard let rel = index?[id] else { return forget() }
+        do throws(BookFiles.Problem) {
+            let data = try files.read(rel)
+            guard let text = String(data: data, encoding: .utf8), isClean(id, text: text, rel: rel) else { throw .changed }
+            try files.remove(rel, saying: data)
+            st.deleted += 1
+            index?[id] = nil
+            forget()
+        } catch .missing {
+            index?[id] = nil
+            forget()
+        } catch .changed {
             st.dirty.append(rel) // now a local-only note
-            cache.notes[id] = nil
-            return
+            forget()
+        } catch {
+            // Still here, and still the server's.
+            st.refused.append(rel)
+            cache.undeleted = (cache.undeleted ?? []).union([id])
         }
-        try? FileManager.default.removeItem(at: url(rel))
-        index?[id] = nil
-        cache.notes[id] = nil
-        st.deleted += 1
     }
 
     // MARK: New local files (§3.3)
@@ -380,7 +451,7 @@ public final class FolderMirror {
         for e in manifest.entries where e.isNote && e.state == .pending {
             if knownPaths.contains(e.path) || cache.notes[e.noteID] != nil || stuckIDs.contains(e.noteID) { continue }
             if held[e.path] != nil { continue }
-            guard let text = read(e.path) else { continue }
+            guard let text = read(e.path).flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
             let key = "mirror-" + String(Self.sha256Hex(Data((cache.vaultID + "\n" + e.path + "\n" + e.sha256).utf8)).prefix(40))
             candidates.append((e, LinkImportNote(key: key, path: e.path, content: text, mtime: e.mtime)))
         }
@@ -405,7 +476,14 @@ public final class FolderMirror {
                 if r?.status == "created", r?.conflict == nil, r?.resolution ?? "" == "" {
                     send.append(c)
                 } else if r?.status == "exists", let r, r.path.isEmpty || r.path == c.entry.path {
-                    record(r.noteID.isEmpty ? c.entry.noteID : r.noteID, c.entry.path, body: Self.body(of: c.note.content, rel: c.entry.path))
+                    let id = r.noteID.isEmpty ? c.entry.noteID : r.noteID
+                    // The import compares the text only.
+                    let there: RemoteNoteContent?
+                    do { there = try await api.noteContent(id) } catch {
+                        guard case .refused = error else { throw error }
+                        there = nil
+                    }
+                    record(id, c.entry.path, c.note.content, asServer: there.map { Self.sameHeader(c.note.content, $0, rel: c.entry.path) } ?? false)
                     st.adopted += 1
                 } else {
                     held[c.entry.path] = c.entry.sha256
@@ -434,7 +512,7 @@ public final class FolderMirror {
                 }
                 let id = r.noteID.isEmpty ? c.entry.noteID : r.noteID
                 index?[id] = c.entry.path
-                record(id, c.entry.path, body: Self.body(of: c.note.content, rel: c.entry.path))
+                record(id, c.entry.path, c.note.content, asServer: true)
                 st.sent += 1
             }
         }
@@ -461,12 +539,30 @@ public final class FolderMirror {
     // MARK: Clean / dirty
 
     func isClean(_ id: String, text: String, rel: String) -> Bool {
-        guard let e = cache.notes[id] else { return false }
-        return e.hash == Self.bodyHash(Self.body(of: text, rel: rel))
+        guard let e = cache.notes[id], e.hash == Self.bodyHash(Self.body(of: text, rel: rel)) else { return false }
+        if let head = e.head { return head == Self.headHash(text, rel: rel) }
+        // An older record: of a file as it was at the last pass.
+        guard let last = cache.lastSyncedAt,
+              let at = try? url(rel).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate else { return false }
+        return at <= last.addingTimeInterval(1)
     }
 
-    private func record(_ id: String, _ rel: String, body: String) {
-        cache.notes[id] = .init(path: rel, hash: Self.bodyHash(body))
+    /// `text` is the file's now, and its body the server's; `asServer`: the
+    /// header too.
+    private func record(_ id: String, _ rel: String, _ text: String, asServer: Bool) {
+        cache.notes[id] = .init(path: rel, hash: Self.bodyHash(Self.body(of: text, rel: rel)), head: asServer ? Self.headHash(text, rel: rel) : "")
+    }
+
+    static func headHash(_ text: String, rel: String) -> String {
+        isCanvas(rel) ? "canvas" : sha256Hex(Data(NoteHeader.split(text).header.unstamped.text.utf8))
+    }
+
+    /// Whether the file's properties are the server's, however they are
+    /// written; `updated_at` is no one's edit. A server that sends none has
+    /// nothing against them.
+    static func sameHeader(_ text: String, _ c: RemoteNoteContent, rel: String) -> Bool {
+        guard !isCanvas(rel), case .object(let m)? = c.frontmatter, !m.isEmpty else { return true }
+        return NoteHeader.split(text).header.unstamped.says(NoteHeader.split(LinkServerText.render(c)).header.unstamped)
     }
 
     /// A note's body: the whole text for a canvas, else what follows the
@@ -478,7 +574,7 @@ public final class FolderMirror {
     /// sha256 of the body with surrounding whitespace trimmed, so a hash of
     /// server text matches the same body read back from disk.
     public static func bodyHash(_ body: String) -> String {
-        sha256Hex(Data(body.trimmingCharacters(in: .whitespacesAndNewlines).utf8))
+        sha256Hex(Data(body.trimmingCharacters(in: CharacterSet(charactersIn: " \t\r\n")).utf8))
     }
 
     static func sha256Hex(_ data: Data) -> String {
@@ -531,12 +627,13 @@ public final class FolderMirror {
         guard index == nil else { return }
         var idx: [String: String] = [:]
         var claimed = Set<String>()
-        for (id, e) in cache.notes where exists(e.path) {
+        // Behind a link: still the note's place, where nothing is done.
+        for (id, e) in cache.notes where (try? files.exists(e.path)) != false {
             idx[id] = e.path
             claimed.insert(e.path)
         }
         for rel in walk() where !claimed.contains(rel) {
-            guard let text = read(rel) else { continue }
+            guard let text = read(rel).flatMap({ String(data: $0, encoding: .utf8) }) else { continue }
             let id = LinkScan.noteID(path: rel, content: text)
             if idx[id] == nil { idx[id] = rel }
         }
@@ -563,32 +660,26 @@ public final class FolderMirror {
 
     private func url(_ rel: String) -> URL { root.appendingPathComponent(rel) }
 
-    private func exists(_ rel: String) -> Bool { FileManager.default.fileExists(atPath: url(rel).path) }
+    private func read(_ rel: String) -> Data? { try? files.read(rel) }
 
-    private func read(_ rel: String) -> String? {
-        guard let d = try? Data(contentsOf: url(rel)) else { return nil }
-        return String(data: d, encoding: .utf8)
+    /// Whether the path is taken; refused when a link is on the way.
+    private func check(_ rel: String) throws(FolderMirrorError) -> Bool {
+        do { return try files.exists(rel) } catch { throw Self.refusal(error) }
     }
 
-    private func move(_ from: String, to: String) -> Bool {
-        let dest = url(to)
-        do {
-            try FileManager.default.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try FileManager.default.moveItem(at: url(from), to: dest)
-            return true
-        } catch { return false }
+    private static func refusal(_ p: BookFiles.Problem) -> FolderMirrorError {
+        .refused(status: 0, code: p == .linked ? "linked_path" : p == .misplaced ? "unsafe_path" : "write_failed")
     }
 
-    /// Write when the bytes differ: true written, false already equal, nil
-    /// when the write failed.
-    private func writeIfChanged(_ rel: String, _ text: String) -> Bool? {
-        let u = url(rel)
-        let data = Data(text.utf8)
-        if let cur = try? Data(contentsOf: u), cur == data { return false }
+    private func move(_ from: String, to: String, saying data: Data) -> Bool { (try? files.move(from, to: to, saying: data)) != nil }
+
+    /// False: somebody else wrote there meanwhile, and their text stays.
+    private func write(_ text: String, to rel: String, over old: Data?) throws(FolderMirrorError) -> Bool {
         do {
-            try FileManager.default.createDirectory(at: u.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try data.write(to: u, options: .atomic)
+            try files.write(Data(text.utf8), to: rel, over: old)
             return true
-        } catch { return nil }
+        } catch .changed {
+            return false
+        } catch { throw Self.refusal(error) }
     }
 }

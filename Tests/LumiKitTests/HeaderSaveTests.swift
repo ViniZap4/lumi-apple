@@ -130,6 +130,8 @@ struct HeaderSaveTests {
         (longform, longform.replacingOccurrences(of: "Capítulo 1", with: "Novo")),
         ("longform:\n  title: Romance", "longform:\n  title: Romance"), ("title:   >-\n    um\n\n    dois\n\nid: a", "title:   Novo\n\nid: a"),
         ("\"title\" : 'x'  \nid: a", "\"title\" : Novo\nid: a"), ("title: \"T\nid: a", "title: \"T\nid: a"),
+        ("title: T\u{A0} # x", "title: Novo # x"), ("title: T\u{A0}", "title: Novo"), ("tags: [\n  a\n]\ntitle: T", "tags: [\n  a\n]\ntitle: Novo"),
+        ("\"a\\\"b\": 1\ntitle: T", "\"a\\\"b\": 1\ntitle: Novo"),
     ])
     func retitled(_ yaml: String, _ want: String) {
         for eol in ["\n", "\r\n"] {
@@ -214,6 +216,40 @@ struct HeaderSaveTests {
             #expect(e.file() == "---\nstatus: todo\n---\ncorpo\n" && !e.isDirty && e.status == .conflict)
             #expect(try String(contentsOf: url, encoding: .utf8).contains("fora"))
         }
+    }
+
+    @Test("a header typed in the editor of a plain note: the body's edits are counted from the note, and a failed save gives it all back", arguments: [true, false])
+    func typedHeader(saves: Bool) throws {
+        try Self.opened("corpo\n") { e, url in
+            let was = "---\nstatus: todo\n---\ncorpo\n"
+            var typed = was
+            func live() -> EditorState.Live { .init(text: typed) { typed = TextEdit.apply($0, to: typed) } }
+            if !saves {
+                try Data("de fora\n".utf8).write(to: url)
+                try FileManager.default.setAttributes([.modificationDate: Date().addingTimeInterval(60)], ofItemAtPath: url.path)
+            }
+            let before = e.file(typed), at = (before as NSString).range(of: "corpo").location
+            #expect(before == was)
+            #expect(e.applyFile([TextEdit(location: at, length: 5, replacement: "texto")], before: before, live: live()) == saves)
+            if saves {
+                #expect(typed == "texto\n" && e.currentText == typed && e.header.text.contains("status: todo") && Self.stamps(e.header.text) == 1)
+                #expect(try Self.unstamped(String(contentsOf: url, encoding: .utf8)) == Self.unstamped("---\nstatus: todo\n---\ntexto\n"))
+            } else {
+                #expect(typed == was && e.currentText == was && e.header == NoteHeader() && e.status == .conflict)
+                #expect(try String(contentsOf: url, encoding: .utf8) == "de fora\n")
+            }
+        }
+    }
+
+    @Test("two headers that say the same, however written; a difference in any level is one", arguments: [
+        ("id: a\ntags: [x, y]", "tags:\n  - x\n  - y\nid: \"a\"", true), ("a: 1 # um", "a: 1", true), ("a: 1", "a: 1\nb: 2", false),
+        ("t: |\n  um\n  dois", "t: |\n  um\n  três", false), ("m:\n  a:\n    b: 1", "m:\n  a:\n    b: 2", false), ("m:\n  a: 1", "m:\n    a: 1", true),
+        ("m:\n  a:\n    b: 1", "m:\n  a:\n  b: 1", false), ("t: |\n  um\n    dois", "t: |\n  um\n  dois", false),
+        ("a: x", "a: y", false), ("a: [x]", "a: [x, y]", false),
+    ])
+    func says(_ a: String, _ b: String, _ same: Bool) {
+        func h(_ y: String) -> NoteHeader { NoteHeader.split("---\n" + y + "\n---\n").header }
+        #expect(h(a).says(h(b)) == same && h(b).says(h(a)) == same)
     }
 
     @Test("a board and a canvas are saved as they are")

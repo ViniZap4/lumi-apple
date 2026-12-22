@@ -13,8 +13,23 @@ actor FakeMirrorServer: FolderMirrorAPI {
     var seq: Int64 = 0
     var refuse: Set<String> = []
     var resyncNext = false
+    /// Live notes that the next full list leaves out.
+    var unlisted: Set<String> = []
+    /// What a note answers instead of itself.
+    var answers: [String: FolderMirrorError] = [:]
+    func resync(leavingOut ids: Set<String>) { unlisted = ids; resyncNext = true }
+    func answer(_ id: String, _ e: FolderMirrorError?) { answers[id] = e }
     var imports: [LinkImportRequest] = []
     var contentCalls = 0
+    /// Runs while a note is being served: the person saves meanwhile.
+    var meanwhile: (@Sendable (String) -> Void)?
+    func setMeanwhile(_ f: (@Sendable (String) -> Void)?) { meanwhile = f }
+
+    /// A note with these properties.
+    func put(_ id: String, _ path: String, _ body: String, props: [String: AuditJSONValue]) {
+        seq += 1
+        notes[id] = Note(id: id, path: path, body: body, fm: .object(props.merging(["id": .string(id)]) { $1 }), seq: seq)
+    }
 
     func put(_ id: String, _ path: String, _ body: String, fm: Bool = true) {
         seq += 1
@@ -47,12 +62,14 @@ actor FakeMirrorServer: FolderMirrorAPI {
                                     head: seq, more: false, maxSeq: maxSeq)
     }
 
-    func allNotes() async throws(FolderMirrorError) -> [RemoteNote] { notes.values.map(remote) }
+    func allNotes() async throws(FolderMirrorError) -> [RemoteNote] { notes.values.filter { !unlisted.contains($0.id) }.map(remote) }
 
     func noteContent(_ id: String) async throws(FolderMirrorError) -> RemoteNoteContent {
         contentCalls += 1
+        if let e = answers[id] { throw e }
         if refuse.contains(id) { throw .refused(status: 404, code: "not_found") }
         guard let n = notes[id] else { throw .refused(status: 404, code: "not_found") }
+        meanwhile?(id)
         return RemoteNoteContent(id: n.id, vaultID: UUID(), path: n.path, body: n.body, frontmatter: n.fm)
     }
 
@@ -217,6 +234,76 @@ struct FolderMirrorTests {
         let st = try await Self.pass(root, s, box)
         #expect(st.deleted == 1 && Self.read(root, "b.md") == nil && Self.read(root, "a.md") != nil)
         #expect(box.cache.cursor == (await s.head))
+    }
+
+    @Test("410: a live note the full list leaves out keeps its file, and follows the server")
+    func resyncLeavesOutLive() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        await s.put("b", "b.md", "b\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        await s.put("b", "dir/b.md", "b two\n")
+        await s.resync(leavingOut: ["b"])
+        let calls = await s.contentCalls
+        let st = try await Self.pass(root, s, box)
+        #expect(st.deleted == 0)
+        #expect(Self.read(root, "dir/b.md") == "---\nid: b\n---\n\nb two\n")
+        #expect(box.cache.notes["b"]?.path == "dir/b.md")
+        #expect(await s.contentCalls == calls + 2, "one GET for the missing note")
+        await s.put("b", "dir/b.md", "b three\n")
+        try await Self.pass(root, s, box)
+        #expect(Self.read(root, "dir/b.md") == "---\nid: b\n---\n\nb three\n")
+    }
+
+    @Test("410: no clear answer about a missing note leaves it alone, and it is asked again",
+          arguments: [FolderMirrorError.refused(status: 403, code: "forbidden"), .transient("HTTP 500")])
+    func resyncUnsure(answer: FolderMirrorError) async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        await s.put("b", "b.md", "b\n")
+        let box = Box()
+        try await Self.pass(root, s, box)
+        await s.resync(leavingOut: ["b"])
+        await s.answer("b", answer)
+        for _ in 0..<2 {
+            let st = try await Self.pass(root, s, box)
+            #expect(st.deleted == 0 && st.sent == 0)
+            #expect(Self.read(root, "b.md") != nil)
+            #expect(box.cache.notes["b"] != nil)
+        }
+        #expect(box.cache.cursor == (await s.head), "one note does not hold the others back")
+        // Gone after all: the clean file goes on a later pass.
+        await s.answer("b", .refused(status: 404, code: "not_found"))
+        #expect(try await Self.pass(root, s, box).deleted == 1)
+        #expect(Self.read(root, "b.md") == nil)
+    }
+
+    @Test("410: a refused note the full list leaves out is not forgotten; one that is gone is")
+    func resyncStuck() async throws {
+        let root = makeTempDir("mirror"); defer { try? FileManager.default.removeItem(at: root) }
+        let s = FakeMirrorServer()
+        await s.put("a", "a.md", "a\n")
+        await s.put("b", "b.md", "b\n")
+        await s.answer("b", .refused(status: 403, code: "forbidden"))
+        let box = Box()
+        try await Self.pass(root, s, box)
+        #expect(box.cache.stuck?["b"] != nil)
+        await s.resync(leavingOut: ["b"])
+        try await Self.pass(root, s, box)
+        #expect(box.cache.stuck?["b"] != nil)
+        await s.answer("b", nil)
+        try await Self.pass(root, s, box)
+        #expect(Self.read(root, "b.md") != nil)
+        await s.answer("b", .refused(status: 403, code: "forbidden"))
+        await s.put("b", "b.md", "b two\n")
+        try await Self.pass(root, s, box)
+        await s.answer("b", nil)
+        await s.forget("b")
+        try await Self.pass(root, s, box)
+        #expect(box.cache.stuck == nil && Self.read(root, "b.md") == nil)
     }
 
     @Test("a server note without frontmatter keeps the local head")

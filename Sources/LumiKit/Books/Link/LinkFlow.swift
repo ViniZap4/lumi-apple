@@ -64,10 +64,10 @@ public enum LinkIDWriter {
     public static func write(root: URL, entries: inout [LinkEntry], at todo: [Int]) -> Int {
         var n = 0
         for i in todo {
-            let url = root.appendingPathComponent(entries[i].path)
-            guard let data = try? Data(contentsOf: url), let text = String(data: data, encoding: .utf8) else { continue }
+            let files = BookFiles(root: root)
+            guard let data = try? files.read(entries[i].path), let text = String(data: data, encoding: .utf8) else { continue }
             let out = Data(LinkScan.withID(text, id: entries[i].noteID).utf8)
-            do { try out.write(to: url, options: .atomic) } catch { continue }
+            do { try files.write(out, to: entries[i].path, over: data) } catch { continue }
             entries[i].sha256 = LinkScan.sha256Hex(out)
             entries[i].size = Int64(out.count)
             n += 1

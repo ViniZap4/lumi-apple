@@ -132,15 +132,18 @@ extension AppState {
             text.append(m.links > 0 ? L("links.move.done_local", name, dir, Self.linkCount(m.links)) : L("editor.toast.moved", name, dir))
         } else if m.retitled {
             text.append(L("links.move.retitled", title ?? ""))
+        } else if m.titleKept {
+            return showToast(L("links.move.title_kept"), tone: .warning)
         } else if m.missed.isEmpty {
             // Another way to write the same file name, in a note with no
             // title of its own.
             return showToast(L("links.move.same_name", NoteTree.baseName(m.to)), tone: .info)
         }
+        if m.titleKept { text.append(L("links.move.title_kept")) }
         if !m.missed.isEmpty { text.append(L("links.move.missed", LocalBookMove.list(m.missed))) }
         if !m.unread.isEmpty { text.append(L("links.move.unread", LocalBookMove.list(m.unread))) }
         let undoable = m.from != m.to || !m.notes.isEmpty, book = localBook(at: root)?.name ?? root.lastPathComponent
-        showToast(text.joined(separator: " "), tone: m.missed.isEmpty && m.unread.isEmpty ? .success : .warning, action: !undoable ? nil : ShellToast.Action(title: L("shell.undo")) { [weak self] in
+        showToast(text.joined(separator: " "), tone: m.missed.isEmpty && m.unread.isEmpty && !m.titleKept ? .success : .warning, action: !undoable ? nil : ShellToast.Action(title: L("shell.undo")) { [weak self] in
             guard let self else { return }
             do {
                 let (place, left) = try localMover(root).undo(m, open: openLocalRoot, named: book)

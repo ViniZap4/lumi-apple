@@ -38,6 +38,10 @@ public final class BooksSyncEngine {
     /// Called after a catch-up for a book; `nil` outcome = "refetch the
     /// list" (server without `/changes`).
     @ObservationIgnored public var onNotesChanged: ((String, CatchUpOutcome?) -> Void)?
+    /// The notes this device knows of a book (listed, open, or with an
+    /// offline replica), asked before a full list replaces them: one that
+    /// the list leaves out is looked up before it counts as gone.
+    @ObservationIgnored public var knownNotes: ((String) -> Set<String>)?
     /// Every `hello` (first connect and each reconnect): the host fetches
     /// the pending AI confirmations it may have missed (SPEC-AI §6.3).
     @ObservationIgnored public var onFeedHello: ((AccountKey) -> Void)?
@@ -293,7 +297,7 @@ public final class BooksSyncEngine {
         guard let book = registry.book(bookID), let key = book.accountKey, let vault = book.vaultUUID,
               accounts.state(key).isSignedIn, let client = accounts.client(for: key) else { return }
         do {
-            var outcome = try await CatchUp.fullResync(client: client, vaultID: vault)
+            var outcome = try await CatchUp.fullResync(client: client, vaultID: vault, known: knownNotes?(bookID) ?? [])
             outcome.foldersChanged = true
             setCursor(bookID, outcome.newCursor)
             var cu = catchUp[bookID] ?? CatchUpSnapshot()
@@ -332,7 +336,7 @@ public final class BooksSyncEngine {
         cu.phase = .running
         catchUp[bookID] = cu
         do {
-            let outcome = try await CatchUp.run(client: client, vaultID: vault, cursor: cursor(bookID))
+            let outcome = try await CatchUp.run(client: client, vaultID: vault, cursor: cursor(bookID)) { self.knownNotes?(bookID) ?? [] }
             setCursor(bookID, outcome.newCursor)
             var done = catchUp[bookID] ?? cu
             done.phase = .idle

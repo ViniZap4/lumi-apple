@@ -256,6 +256,13 @@ struct LocalBookMoveTests {
             _ = try await two.moveFolder(a, to: b)
             #expect(try names() == [b, "Início.md", "Outra.md"].sorted())
         }
+        // no mark on this disk: refused in words a person can act on
+        chmod(url("Outra.md").path, 0o444)
+        var stuck = mover
+        stuck.renameItem = { _, _ in false }
+        #expect(throws: LocalBookMove.Failure.caseOnly("OUTRA.md")) { try stuck.moveNote("Outra.md", to: "OUTRA.md") }
+        chmod(url("Outra.md").path, 0o644)
+        #expect(try names().contains("Outra.md"))
         // the crash
         #expect(LocalBookMove.setMark(url("Notas"), true))
         try fm.moveItem(at: url("Notas"), to: url(".lumi-moving-Notas"))
@@ -340,6 +347,15 @@ struct LocalBookMoveTests {
             #expect(!same.retitled && same.notes.isEmpty)
         }
         #expect(snapshot() == before)
+        // a header with an error: the name changes, the title does not, and that is said
+        let broken = "---\ntitle: \"Velho\nid: a\n---\ncorpo\n"
+        try put("Torta.md", broken)
+        for to in ["Torta.md", "Reta.md"] {
+            let kept = try mover.moveNote("Torta.md", to: to, title: "Reta")
+            #expect(kept.titleKept && !kept.retitled && text(to) == broken)
+        }
+        #expect(!m.titleKept)
+        try fm.removeItem(at: url("Reta.md"))
         // the file cannot be written: not changed, and named
         try fm.setAttributes([.immutable: true], ofItemAtPath: url("Notas/Plano.md").path)
         let no = try mover.moveNote("Notas/Plano.md", to: "Notas/Plano.md", title: "Outro")

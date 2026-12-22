@@ -147,37 +147,28 @@ public enum LinkSettle {
     @discardableResult
     public static func keepBoth(root: URL, entry e: LinkEntry,
                                 serverText: @Sendable (String) async -> String?) async -> Bool {
-        guard safe(e.path), safe(e.serverPath), !e.serverID.isEmpty else { return false }
-        let fm = FileManager.default
-        let src = root.appendingPathComponent(e.path)
-        let dest = root.appendingPathComponent(e.serverPath)
-        if (try? dest.checkResourceIsReachable()) == true || (try? fm.destinationOfSymbolicLink(atPath: dest.path)) != nil { return false }
-        guard let data = try? Data(contentsOf: src), var text = String(data: data, encoding: .utf8) else { return false }
-        guard let remote = await serverText(e.serverID) else { return false }
-        if !e.path.lowercased().hasSuffix(".canvas") { text = LinkScan.setID(text, id: e.serverID) }
+        let files = BookFiles(root: root), canvas = e.path.lowercased().hasSuffix(".canvas")
+        guard safe(e.path), safe(e.serverPath), !e.serverID.isEmpty, (try? files.exists(e.serverPath)) == false,
+              let data = try? files.read(e.path), let local = String(data: data, encoding: .utf8),
+              let remote = await serverText(e.serverID) else { return false }
+        let text = Data((canvas ? local : LinkScan.setID(local, id: e.serverID)).utf8)
+        guard FolderMirror.bodyHash(FrontmatterParser.split(local).body) == FolderMirror.bodyHash(FrontmatterParser.split(remote).body) else { return false }
         do {
-            try fm.createDirectory(at: dest.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try Data(text.utf8).write(to: dest, options: .atomic)
+            try files.write(text, to: e.serverPath, over: nil)
         } catch { return false }
-        let mine = FrontmatterParser.split(text).body
-        let theirs = FrontmatterParser.split(remote).body
-        if mine.trimmingCharacters(in: .whitespacesAndNewlines) != theirs.trimmingCharacters(in: .whitespacesAndNewlines) {
-            try? fm.removeItem(at: dest) // the original is untouched
+        // Saved while the server answered, the original stays as it is.
+        do { try files.remove(e.path, saying: data) } catch {
+            try? files.remove(e.serverPath, saying: text)
             return false
         }
-        do { try fm.removeItem(at: src) } catch { try? fm.removeItem(at: dest); return false }
-        if let c = e.conflict, !c.otherNoteID.isEmpty, safe(c.otherPath),
-           let other = await serverText(c.otherNoteID) {
-            let t = root.appendingPathComponent(c.otherPath)
-            if (try? t.checkResourceIsReachable()) != true {
-                try? fm.createDirectory(at: t.deletingLastPathComponent(), withIntermediateDirectories: true)
-                try? Data(other.utf8).write(to: t, options: .atomic)
-            }
+        if let c = e.conflict, !c.otherNoteID.isEmpty, safe(c.otherPath), let other = await serverText(c.otherNoteID) {
+            try? files.write(Data(other.utf8), to: c.otherPath, over: nil)
         }
         return true
     }
 
+    /// A note's place in the book, by its name alone.
     static func safe(_ p: String) -> Bool {
-        !p.isEmpty && !p.hasPrefix("/") && !p.split(separator: "/").contains("..")
+        FolderMirror.safeRel(p) == p
     }
 }

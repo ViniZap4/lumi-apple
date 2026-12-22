@@ -1345,6 +1345,40 @@
         }
       }
     },
+    "links.move.title_kept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The title did not change: this note's header (between the --- lines) has an error."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O título não mudou: o cabeçalho desta nota (entre as linhas ---) tem um erro."
+          }
+        }
+      }
+    },
+    "links.move.case_only" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This disk cannot change only the case of a name. Rename it to something else first, then to “%@”."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este disco não consegue trocar só maiúsculas e minúsculas de um nome. Mude para outro nome primeiro e depois para “%@”."
+          }
+        }
+      }
+    },
     "links.move.invalid_path" : {
       "extractionState" : "manual",
       "localizations" : {

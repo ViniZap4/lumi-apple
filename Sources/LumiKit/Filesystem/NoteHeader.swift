@@ -90,6 +90,9 @@ public struct NoteHeader: Sendable, Equatable {
                 guard YAMLLine.isUnder(l[j].text) else { break }
                 end = j + 1
             }
+            // An open bracket holds the lines up to the one that closes it,
+            // wherever they start.
+            if let n = YAMLLine.closes(k.value, l[(i + 1)..<max(i + 1, l.count - 1)].map(\.text)) { end = max(end, i + 1 + n) }
             out.append(Entry(key: k.key, range: i..<end, value: k.value, more: l[(i + 1)..<end].map(\.text)))
             i = end
         }
@@ -105,14 +108,13 @@ public struct NoteHeader: Sendable, Equatable {
     /// not, any new line may land inside something else: left alone.
     public var isValid: Bool {
         guard isClosed else { return false }
-        let l = lines
-        var after = false
-        for x in l[1..<(l.count - 1)] where !YAMLLine.isSilent(x.text) {
-            if YAMLLine.isUnder(x.text) {
-                if !after, !x.text.trimmingCharacters(in: .whitespaces).hasPrefix("#") { return false }
-            } else if YAMLLine.key(x.text) != nil { after = true } else { return false }
+        let l = lines, all = entries(l)
+        var i = 1
+        for e in all {
+            guard l[i..<e.range.lowerBound].allSatisfy({ YAMLLine.isRemark($0.text) }), YAMLLine.isWhole(e.value, e.more) else { return false }
+            i = e.range.upperBound
         }
-        return entries(l).allSatisfy { YAMLLine.isWhole($0.value, $0.more) }
+        return l[i..<max(i, l.count - 1)].allSatisfy { YAMLLine.isRemark($0.text) }
     }
 
     // MARK: Changes
@@ -146,12 +148,34 @@ public struct NoteHeader: Sendable, Equatable {
         return h
     }
 
-    private var unstamped: NoteHeader {
+    var unstamped: NoteHeader {
         guard let e = entry("updated_at") else { return self }
         var h = self, l = lines
         l.removeSubrange(e.range)
         h.write(l)
         return h
+    }
+
+    /// Whether both have the same keys with the same values, in whatever
+    /// order and however written. In doubt, no.
+    func says(_ o: NoteHeader) -> Bool {
+        if self == o { return true }
+        func keyed(_ h: NoteHeader) -> [String: Entry] { Dictionary(h.entries.map { ($0.key, $0) }) { $1 } }
+        // How far in all of it is means nothing; how far in a line is, does.
+        func raw(_ e: Entry) -> [String] {
+            let n = e.more.filter { !YAMLLine.isSilent($0) }.map { $0.prefix { $0 == " " }.count }.min() ?? 0
+            return [e.value] + e.more.map { String($0.dropFirst(min(n, $0.prefix { $0 == " " }.count))) }
+        }
+        // What has more than one level is only compared line by line.
+        func isSimple(_ e: Entry) -> Bool { !YAMLLine.isBlock(e.value) && !e.more.contains { $0.contains(": ") || $0.hasSuffix(":") } }
+        func value(_ e: Entry) -> JV? { Ops.readFrontmatter(GS("---\n" + (["k: " + e.value] + e.more).joined(separator: "\n") + "\n---\n")) }
+        let a = keyed(self), b = keyed(o)
+        return a.count == b.count && a.allSatisfy { k, x in
+            guard let y = b[k] else { return false }
+            if raw(x) == raw(y) { return true }
+            guard isSimple(x), isSimple(y), let v = value(x), let w = value(y) else { return false }
+            return v.jsonEqual(w)
+        }
     }
 
     // MARK: Edits planned on a file
@@ -181,6 +205,26 @@ public struct NoteHeader: Sendable, Equatable {
 enum YAMLLine {
     private static func isBlank(_ c: UInt8) -> Bool { c == 0x20 || c == 0x09 }
 
+    /// YAML's blanks: any other space is text.
+    static func trim(_ s: some StringProtocol) -> String { s.trimmingCharacters(in: CharacterSet(charactersIn: " \t")) }
+
+    /// Blank, or a comment wherever it starts.
+    static func isRemark(_ s: String) -> Bool { isSilent(s) || trim(s).hasPrefix("#") }
+
+    /// How many of the lines after `value` it takes to close its bracket;
+    /// nil: it has none open, or they never do.
+    static func closes(_ value: String, _ after: [String]) -> Int? {
+        guard value.hasPrefix("[") || value.hasPrefix("{"), closing(Array(value), 0) == nil else { return nil }
+        var text = value
+        for (n, l) in after.enumerated() where !isSilent(l) {
+            // A key of its own: the bracket was never meant to go this far.
+            if !isUnder(l), key(l) != nil { return nil }
+            text += " " + trim(l)
+            if closing(Array(text), 0) != nil { return n + 1 }
+        }
+        return nil
+    }
+
     /// Blank, or a comment at the start of the line.
     static func isSilent(_ s: String) -> Bool { s.utf8.first == 0x23 || s.utf8.allSatisfy { isBlank($0) || $0 == 0x0D } }
 
@@ -195,14 +239,14 @@ enum YAMLLine {
     static func key(_ s: String) -> (key: String, value: String)? {
         let b = Array(s.utf8)
         guard let c = b.first, !isBlank(c), !"#[]{},&*!|>%@`".utf8.contains(c), !isUnder(s) else { return nil }
-        func str(_ r: ArraySlice<UInt8>) -> String { String(decoding: r, as: UTF8.self).trimmingCharacters(in: .whitespaces) }
+        func str(_ r: ArraySlice<UInt8>) -> String { trim(String(decoding: r, as: UTF8.self)) }
         var i = 0
         if c == 0x22 || c == 0x27 {
-            guard let q = b.dropFirst().firstIndex(of: c) else { return nil }
-            i = q + 1
-            while i < b.count, isBlank(b[i]) { i += 1 }
-            guard i < b.count, b[i] == 0x3A, i + 1 == b.count || isBlank(b[i + 1]) else { return nil }
-            return (String(decoding: b[1..<q], as: UTF8.self), str(b[(i + 1)...]))
+            let all = Array(s)
+            guard let q = closing(all, 0) else { return nil }
+            let rest = Array(String(all[(q + 1)...]).utf8.drop(while: isBlank))
+            guard rest.first == 0x3A, rest.count == 1 || isBlank(rest[1]) else { return nil }
+            return (FrontmatterParser.unquote(String(all[...q])), str(rest[1...]))
         }
         guard c != 0x3F || !(b.count == 1 || isBlank(b[1])) else { return nil }
         while i < b.count, !(b[i] == 0x3A && (i + 1 == b.count || isBlank(b[i + 1]))) {
@@ -263,7 +307,7 @@ enum YAMLLine {
         return nil
     }
 
-    private static func isBlock(_ v: String) -> Bool { v.range(of: #"^[|>][-+0-9]*([ \t]+#.*)?$"#, options: .regularExpression) != nil }
+    static func isBlock(_ v: String) -> Bool { v.range(of: #"^[|>][-+0-9]*([ \t]+#.*)?$"#, options: .regularExpression) != nil }
 
     /// Whether a value ends where its lines do, and holds nothing that is
     /// not part of it.
@@ -272,21 +316,21 @@ enum YAMLLine {
         let v = plain(value), under = more.filter { !isSilent($0) }
         guard let c = v.first else { return true }
         if "\"'[{".contains(c) {
-            let all = Array(([value] + under.map { $0.trimmingCharacters(in: .whitespaces) }).joined(separator: " "))
+            let all = Array(([value] + under.map { trim($0) }).joined(separator: " "))
             guard let end = closing(all, 0) else { return false }
             let rest = all[(end + 1)...].drop { $0 == " " || $0 == "\t" }
             return rest.isEmpty || rest.first == "#"
         }
         // `&a` and `!t` name the map or list under them.
         if c == "&" || c == "!" { return true }
-        return !under.contains { l in l.utf8.first == 0x2D || key(l.trimmingCharacters(in: .whitespaces)) != nil }
+        return !under.contains { l in l.utf8.first == 0x2D || key(trim(l)) != nil }
     }
 
     // MARK: Values
 
     /// The text of a scalar over one or more lines, on one.
     static func text(_ value: String, _ more: [String]) -> String {
-        let under = more.filter { !isSilent($0) }.map { $0.trimmingCharacters(in: .whitespaces) }
+        let under = more.filter { !isSilent($0) }.map { trim($0) }
         if isBlock(value) { return oneLine(under.joined(separator: " ")) }
         // A quoted text may hold ` #`, a plain one ends there.
         let quoted = value.hasPrefix("\"") || value.hasPrefix("'") || plain(value).isEmpty && (under.first?.hasPrefix("\"") == true || under.first?.hasPrefix("'") == true)
@@ -298,9 +342,9 @@ enum YAMLLine {
 
     /// A list, however it is written; `a, b` is one too.
     static func list(_ value: String, _ more: [String]) -> [String] {
-        let v = plain(value), under = more.filter { !isSilent($0) }.map { $0.trimmingCharacters(in: .whitespaces) }
+        let v = plain(value), under = more.filter { !isSilent($0) }.map { trim($0) }
         if v.isEmpty {
-            return under.filter { $0.hasPrefix("-") }.map { FrontmatterParser.unquote(plain($0.dropFirst().trimmingCharacters(in: .whitespaces))) }
+            return under.filter { $0.hasPrefix("-") }.map { FrontmatterParser.unquote(plain(trim($0.dropFirst()))) }
         }
         let c = Array(([value] + under).joined(separator: " "))
         let inner = c[0] == "[" ? closing(c, 0).map { Array(c[1..<$0]) } ?? Array(c.dropFirst()) : Array(v)
@@ -311,6 +355,6 @@ enum YAMLLine {
             i += 1
         }
         items.append(String(inner[start...]))
-        return items.map { FrontmatterParser.unquote($0.trimmingCharacters(in: .whitespaces)) }.filter { !$0.isEmpty }
+        return items.map { FrontmatterParser.unquote(trim($0)) }.filter { !$0.isEmpty }
     }
 }
