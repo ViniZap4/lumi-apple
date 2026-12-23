@@ -16,9 +16,13 @@ import QuartzCore
 //   - their selection tinted with `colorLight`;
 //   - a name tag (dark ink on the peer colour) that pops in on bouncy at
 //     every move of the peer, holds 1.5 s and fades; hovering the caret
-//     shows it again. It hangs below the caret on the first visible
-//     line instead of peeking out above the viewport;
-//   - a caret idle for 12 s dims to 45 %.
+//     shows it again. It is always whole inside the pane: above the caret,
+//     or below it on the first visible line and when it would cover the line
+//     being typed on or another tag; with neither side free it hides. A long
+//     name ends in an ellipsis;
+//   - a caret idle for 12 s dims to 45 %;
+//   - the person's own other window is quieter: 70 %, and no tag until its
+//     caret is pointed at, which then says so instead of a name.
 // The caret GLIDES on the named glide spring (≤ 220 ms) only when the
 // peer moved; when it shifts because the local user typed it snaps (the
 // typing path never animates). Reduced motion: no glide, no pop, no fade.
@@ -47,6 +51,7 @@ enum RemoteCaretTiming {
     static let idleHold: TimeInterval = 9.6
     static let idleFade: TimeInterval = 2.4
     static let idleAlpha: CGFloat = 0.45
+    static let ownAlpha: CGFloat = 0.7
     /// Upper bound of a glide (DESIGN-LANGUAGE: ≤ 220 ms near the editor).
     static let maxGlide: CFTimeInterval = 0.22
 }
@@ -123,9 +128,48 @@ final class RemoteCaretView: NSView {
     }
 }
 
+/// Where a name tag goes (the web's `placeTag`, lib/peer-tags.ts).
+struct RemoteTagSpot: Equatable {
+    /// The pill, without its shadow.
+    var box: CGRect
+    var below = false
+    /// Moved sideways to stay in the pane: no corner points at the caret.
+    var aside = false
+
+    /// Free space kept to the pane's sides.
+    static let edge: CGFloat = 4
+    static let maxWidth: CGFloat = 240
+
+    static func width(in pane: CGRect) -> CGFloat { max(0, min(maxWidth, pane.width - 2 * edge)) }
+
+    /// nil: nowhere. `y` grows downwards; `avoid`: what may not be covered.
+    static func place(caret: CGRect, size: CGSize, pane: CGRect, avoid: [CGRect]) -> RemoteTagSpot? {
+        guard caret.maxY > pane.minY, caret.minY < pane.maxY, caret.maxX >= pane.minX, caret.minX <= pane.maxX else { return nil }
+        let x = caret.minX - 2, left = max(pane.minX + edge, min(x, pane.maxX - edge - size.width))
+        for below in [false, true] {
+            let box = CGRect(origin: CGPoint(x: left, y: below ? caret.maxY - 1 : caret.minY + 1 - size.height), size: size)
+            if box.minY >= pane.minY, box.maxY <= pane.maxY, !avoid.contains(where: { $0.intersects(box) }) {
+                return RemoteTagSpot(box: box, below: below, aside: abs(left - x) > 1)
+            }
+        }
+        return nil
+    }
+}
+
 /// The name tag pill.
 final class RemoteNameTagView: NSView {
-    var name: String = "" { didSet { if name != oldValue { needsDisplay = true } } }
+    var name: String = "" {
+        didSet {
+            guard name != oldValue else { return }
+            textWidth = ceil((name as NSString).size(withAttributes: Self.attributes).width)
+            needsDisplay = true
+        }
+    }
+    /// Of the whole name.
+    private var textWidth: CGFloat = 0
+    /// The corner that points at the caret; nil: none does.
+    enum Corner { case bottomLeft, topLeft }
+    var corner: Corner? = .bottomLeft { didSet { if corner != oldValue { needsDisplay = true } } }
     var color: NSColor = .systemBlue { didSet { needsDisplay = true } }
     static let font = NSFont.systemFont(ofSize: 10.5, weight: .semibold)
     static let ink = NSColor(srgbRed: 14 / 255, green: 16 / 255, blue: 26 / 255, alpha: 1)
@@ -136,14 +180,18 @@ final class RemoteNameTagView: NSView {
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
     override func isAccessibilityElement() -> Bool { false }
 
-    static func size(for name: String) -> CGSize {
-        let w = (name as NSString).size(withAttributes: [.font: font]).width
-        return CGSize(width: ceil(w) + 12 + shadowPad * 2, height: height + shadowPad * 2)
-    }
+    private static let attributes: [NSAttributedString.Key: Any] = {
+        let line = NSMutableParagraphStyle()
+        line.lineBreakMode = .byTruncatingTail
+        return [.font: font, .foregroundColor: ink, .kern: 0.1, .paragraphStyle: line]
+    }()
+
+    /// Of the pill, at most `width` wide.
+    func size(upTo width: CGFloat) -> CGSize { CGSize(width: min(textWidth + 12, width), height: Self.height) }
 
     override func draw(_ dirtyRect: NSRect) {
         let pill = bounds.insetBy(dx: Self.shadowPad, dy: Self.shadowPad)
-        let path = Self.pillPath(pill)
+        let path = Self.pillPath(pill, corner: corner)
         NSGraphicsContext.saveGraphicsState()
         let shadow = NSShadow()
         shadow.shadowColor = NSColor.black.withAlphaComponent(0.35)
@@ -153,24 +201,24 @@ final class RemoteNameTagView: NSView {
         color.setFill()
         path.fill()
         NSGraphicsContext.restoreGraphicsState()
-        let attrs: [NSAttributedString.Key: Any] = [.font: Self.font, .foregroundColor: Self.ink, .kern: 0.1]
-        let size = (name as NSString).size(withAttributes: attrs)
-        (name as NSString).draw(at: NSPoint(x: pill.minX + 6, y: pill.midY - size.height / 2), withAttributes: attrs)
+        let height = (name as NSString).size(withAttributes: Self.attributes).height
+        (name as NSString).draw(with: NSRect(x: pill.minX + 6, y: pill.midY - height / 2, width: max(0, pill.width - 12), height: height),
+                                options: [.usesLineFragmentOrigin, .truncatesLastVisibleLine], attributes: Self.attributes)
     }
 
-    /// Rounded 5 px, except a 1 px bottom-left corner pointing at the caret.
-    static func pillPath(_ r: CGRect) -> NSBezierPath {
-        let big: CGFloat = 5, small: CGFloat = 1
+    /// Rounded 5 px, except a 1 px corner pointing at the caret.
+    static func pillPath(_ r: CGRect, corner: Corner?) -> NSBezierPath {
+        let big: CGFloat = 5, bottom: CGFloat = corner == .bottomLeft ? 1 : big, top: CGFloat = corner == .topLeft ? 1 : big
         let p = NSBezierPath()
-        p.move(to: NSPoint(x: r.minX + big, y: r.minY))
+        p.move(to: NSPoint(x: r.minX + top, y: r.minY))
         p.line(to: NSPoint(x: r.maxX - big, y: r.minY))
         p.appendArc(withCenter: NSPoint(x: r.maxX - big, y: r.minY + big), radius: big, startAngle: 270, endAngle: 0)
         p.line(to: NSPoint(x: r.maxX, y: r.maxY - big))
         p.appendArc(withCenter: NSPoint(x: r.maxX - big, y: r.maxY - big), radius: big, startAngle: 0, endAngle: 90)
-        p.line(to: NSPoint(x: r.minX + small, y: r.maxY))
-        p.appendArc(withCenter: NSPoint(x: r.minX + small, y: r.maxY - small), radius: small, startAngle: 90, endAngle: 180)
-        p.line(to: NSPoint(x: r.minX, y: r.minY + big))
-        p.appendArc(withCenter: NSPoint(x: r.minX + big, y: r.minY + big), radius: big, startAngle: 180, endAngle: 270)
+        p.line(to: NSPoint(x: r.minX + bottom, y: r.maxY))
+        p.appendArc(withCenter: NSPoint(x: r.minX + bottom, y: r.maxY - bottom), radius: bottom, startAngle: 90, endAngle: 180)
+        p.line(to: NSPoint(x: r.minX, y: r.minY + top))
+        p.appendArc(withCenter: NSPoint(x: r.minX + top, y: r.minY + top), radius: top, startAngle: 180, endAngle: 270)
         p.close()
         return p
     }
@@ -191,6 +239,8 @@ protocol RemoteCaretGeometry: AnyObject {
     /// Line-fragment rects covering a UTF-16 range (view coordinates).
     func remoteSelectionRects(_ range: NSRange) -> [CGRect]
     var remoteTextLength: Int { get }
+    /// The line this user types on; nil without the keyboard.
+    var remoteLocalLine: CGRect? { get }
 }
 
 /// Owns the peer views inside the text view and keeps them in place.
@@ -203,6 +253,8 @@ final class RemoteCaretsOverlay {
         var tagHide: DispatchWorkItem?
         var idle: DispatchWorkItem?
         var tagVisible = false
+        /// Where its caret is drawn; nil: nowhere.
+        var cell: CGRect?
     }
 
     private weak var host: NSView?
@@ -211,6 +263,9 @@ final class RemoteCaretsOverlay {
     private var peers: [UInt64: Peer] = [:]
     private(set) var update = RemoteCursorUpdate.empty
     private var relayoutScheduled = false
+    private var tagsScheduled = false
+    /// The peer that was pointed at: its tag gets its place first.
+    private var hovered: UInt64?
     /// The editor background (the head dot's ring).
     var ringColor: NSColor = .textBackgroundColor {
         didSet { for p in peers.values { p.caret.ring = ringColor } }
@@ -253,6 +308,7 @@ final class RemoteCaretsOverlay {
             p.tag.removeFromSuperview()
             peers[id] = nil
         }
+        var gliding = Set<UInt64>()
         for c in new.cursors {
             var p = peers[c.clientID] ?? makePeer(c, in: host, below: anchor)
             let fresh = peers[c.clientID] == nil
@@ -260,12 +316,14 @@ final class RemoteCaretsOverlay {
             p.caret.color = remoteColor(c.color)
             p.caret.shape = c.mode.shape
             p.tag.color = remoteColor(c.color)
-            p.tag.name = c.name
+            p.tag.name = Self.label(c)
             peers[c.clientID] = p
             let moved = new.moved.contains(c.clientID)
+            if moved, !fresh { gliding.insert(c.clientID) }
             place(c.clientID, animated: moved && !fresh)
             if moved || fresh { touched(c.clientID, fresh: fresh) }
         }
+        placeTags(gliding: gliding)
         layoutSelections()
     }
 
@@ -283,7 +341,21 @@ final class RemoteCaretsOverlay {
 
     func relayoutNow() {
         for id in peers.keys { place(id, animated: false) }
+        placeTags()
         layoutSelections()
+    }
+
+    /// The local cursor moved, or the pane scrolled: the carets stay where
+    /// they are in the text, but a tag may be in the way now. Nothing to do
+    /// while no tag shows; once per runloop turn.
+    func setTagsNeedPlace() {
+        guard !tagsScheduled, !relayoutScheduled, peers.values.contains(where: { $0.tagVisible }) else { return }
+        tagsScheduled = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.tagsScheduled = false
+            self.placeTags()
+        }
     }
 
     func removeAll() {
@@ -294,13 +366,20 @@ final class RemoteCaretsOverlay {
     // MARK: Hover (web: hovering a caret shows the name again)
 
     func hover(at point: CGPoint) {
-        for (id, p) in peers where !p.caret.isHidden && p.caret.frame.insetBy(dx: -3, dy: 0).contains(point) {
+        let under = peers.filter { !$0.value.caret.isHidden && $0.value.caret.frame.insetBy(dx: -3, dy: 0).contains(point) }.keys.sorted()
+        guard let first = under.first else { return }
+        let isNew = !under.contains { $0 == hovered } || !under.allSatisfy { peers[$0]?.tagVisible == true }
+        if isNew { hovered = first }
+        for id in under {
             showTag(id, pop: false)
             scheduleTagHide(id)
         }
+        if isNew { placeTags() }
     }
 
     // MARK: Internals
+
+    private static func label(_ c: RemoteCursor) -> String { c.isOwn ? L("editor.peer.you") : c.name }
 
     private func makePeer(_ c: RemoteCursor, in host: NSView, below anchor: NSView?) -> Peer {
         let caret = RemoteCaretView()
@@ -309,6 +388,7 @@ final class RemoteCaretsOverlay {
         let tag = RemoteNameTagView()
         tag.wantsLayer = true
         tag.alphaValue = 0
+        tag.isHidden = true
         host.addSubview(caret, positioned: .below, relativeTo: anchor)
         host.addSubview(tag, positioned: .below, relativeTo: anchor)
         return Peer(caret: caret, tag: tag, cursor: c)
@@ -328,35 +408,49 @@ final class RemoteCaretsOverlay {
             cell = c.rect
             glyph = c.glyph
         }
+        peers[id]?.cell = cell
         guard let cell else {
             p.caret.isHidden = true
-            p.tag.isHidden = true
             return
         }
         p.caret.isHidden = false
-        p.tag.isHidden = false
         p.caret.glyph = glyph
-        let caretFrame = RemoteCaretView.frame(for: cell, shape: shape.shape)
-        let tagSize = RemoteNameTagView.size(for: p.cursor.name)
-        let pad = RemoteNameTagView.shadowPad
-        // Above the line (web `top: -1.55em`), or below it when the
-        // caret is on the first VISIBLE line (the clip view would cut
-        // it off, or it would peek out under the chrome above).
-        let visibleTop = host?.visibleRect.minY ?? 0
-        var tagY = cell.minY + 1 - RemoteNameTagView.height - pad
-        if tagY + pad < max(0, visibleTop) { tagY = cell.maxY - 1 - pad }
-        var tagX = cell.minX - 2 - pad
-        if let host, tagX + tagSize.width > host.bounds.maxX { tagX = max(0, host.bounds.maxX - tagSize.width) }
-        let tagFrame = CGRect(origin: CGPoint(x: tagX, y: tagY), size: tagSize)
-        let animate = animated && motionAllowed
-        move(p.caret, to: caretFrame, animate: animate)
-        move(p.tag, to: tagFrame, animate: animate)
+        move(p.caret, to: RemoteCaretView.frame(for: cell, shape: shape.shape), animate: animated && motionAllowed)
+    }
+
+    /// Every tag that shows, in turn: each keeps clear of the line being typed
+    /// on and of the ones before it. One that fades out stays where it is and
+    /// takes no place.
+    private func placeTags(gliding: Set<UInt64> = []) {
+        guard let host else { return }
+        for p in peers.values where !p.tagVisible && p.cell == nil { p.tag.isHidden = true }
+        let shown = peers.filter { $0.value.tagVisible }.keys.sorted { ($0 == hovered ? 0 : 1, $0) < ($1 == hovered ? 0 : 1, $1) }
+        guard !shown.isEmpty else { return }
+        let pane = host.visibleRect, width = RemoteTagSpot.width(in: pane), pad = RemoteNameTagView.shadowPad
+        // Neighbouring lines touch, and a tag reaches a little into its own.
+        var avoid = geometry?.remoteLocalLine.map { [CGRect(x: pane.minX, y: $0.minY + 3, width: pane.width, height: max(0, $0.height - 6))] } ?? []
+        for (n, id) in shown.enumerated() {
+            guard let p = peers[id] else { continue }
+            guard n < PeerText.maxNames, let cell = p.cell,
+                  let spot = RemoteTagSpot.place(caret: cell, size: p.tag.size(upTo: width), pane: pane, avoid: avoid) else {
+                p.tag.isHidden = true
+                continue
+            }
+            avoid.append(spot.box)
+            // From another place, it comes in where it is now.
+            let glides = gliding.contains(id) && !p.tag.isHidden
+            p.tag.isHidden = false
+            p.tag.corner = spot.aside ? nil : spot.below ? .topLeft : .bottomLeft
+            move(p.tag, to: spot.box.insetBy(dx: -pad, dy: -pad), animate: glides && motionAllowed)
+        }
     }
 
     /// Spring glide (glide spring, ≤ 220 ms) from where the view is *now*
     /// on screen (mid-flight included) to its new frame; instant when
     /// not animating.
     private func move(_ view: NSView, to frame: CGRect, animate: Bool) {
+        // On its way there, or there: left alone.
+        if view.frame == frame { return }
         let layer = view.layer
         let from = layer?.presentation()?.position ?? layer?.position
         let wasPlaced = view.frame != .zero
@@ -383,7 +477,8 @@ final class RemoteCaretsOverlay {
         guard var p = peers[id] else { return }
         p.idle?.cancel()
         p.caret.layer?.removeAnimation(forKey: "idle")
-        p.caret.alphaValue = 1
+        let isOwn = p.cursor.isOwn
+        p.caret.alphaValue = isOwn ? RemoteCaretTiming.ownAlpha : 1
         if fresh, motionAllowed, p.caret.window != nil {
             // Arrival: a short grow (web `peer-caret-in`, scaleY .3 → 1).
             let grow = CASpringAnimation(keyPath: "transform.scale.y")
@@ -395,8 +490,10 @@ final class RemoteCaretsOverlay {
             p.caret.layer?.add(grow, forKey: "arrive")
         }
         peers[id] = p
-        showTag(id, pop: true)
-        scheduleTagHide(id)
+        if !isOwn {
+            showTag(id, pop: true)
+            scheduleTagHide(id)
+        }
         guard timersEnabled else { return }
         let work = DispatchWorkItem { [weak self] in
             MainActor.assumeIsolated { self?.dim(id) }
@@ -446,6 +543,9 @@ final class RemoteCaretsOverlay {
         guard var p = peers[id] else { return }
         p.tagVisible = false
         peers[id] = p
+        if hovered == id { hovered = nil }
+        // One that had no room may have it now.
+        setTagsNeedPlace()
         if motionAllowed, p.tag.window != nil {
             NSAnimationContext.runAnimationGroup { ctx in
                 ctx.duration = RemoteCaretTiming.tagFade

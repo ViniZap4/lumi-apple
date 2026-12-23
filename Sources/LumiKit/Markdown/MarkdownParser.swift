@@ -9,23 +9,42 @@ public enum MarkdownParser {
     /// the open book (a cross-book pane, SPEC-PARTE2 §3.1); nil = the
     /// open book's (`OpsLive.activeStatuses`).
     public static func parse(_ source: String, baseURL: URL? = nil, statuses: StatusSet? = nil) -> MarkdownDocument {
-        let normalized = source.contains("\r") ? source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") : source
-        // Footnotes and callout markers are line-level and keep the line
-        // count. Math, footnote refs and `==mark==` are lifted next into
+        // By byte: `\r\n` is one Character, and not equal to `\r`.
+        let normalized = source.utf8.contains(13) ? source.replacingOccurrences(of: "\r\n", with: "\n").replacingOccurrences(of: "\r", with: "\n") : source
+        // Footnote definitions leave the text with their lines; callout
+        // markers are line-level and keep the line count. Math, footnote refs and `==mark==` are lifted next into
         // private-use tokens so swift-markdown's escape handling never
         // touches them (and records which output line came from which
         // source line — `$$ … $$` spans collapse lines). The wikilink
         // pass runs on the tokenised text; tokens are inert there.
         let footnotes = scanFootnotes(normalized)
         let callouts = markCallouts(footnotes.source)
-        let extraction = extractInline(callouts.source, footnoteIDs: Set(footnotes.order))
+        let ids = Set(footnotes.defs.keys)
+        let extraction = extractInline(callouts.source, footnoteIDs: ids)
+        // Numbered as first referred to: in the text, then in the
+        // definitions that are used. The others are dropped.
+        var order: [String] = []
+        for id in extraction.footnoteOrder where !order.contains(id) { order.append(id) }
+        var notes: [MathExtraction] = []
+        while notes.count < order.count {
+            let note = extractInline(footnotes.defs[order[notes.count]]?.text ?? "", footnoteIDs: ids)
+            for id in note.footnoteOrder where !order.contains(id) { order.append(id) }
+            notes.append(note)
+        }
+        let numbers = Dictionary(uniqueKeysWithValues: order.enumerated().map { ($1, $0 + 1) })
+        func sourceLine(_ out: Int) -> Int? {
+            guard extraction.lineMap.indices.contains(out) else { return nil }
+            let l = extraction.lineMap[out]
+            guard let kept = footnotes.kept else { return l }
+            return kept.indices.contains(l) ? kept[l] : nil
+        }
         let withWikilinks = preprocessWikilinks(extraction.transformed)
         let document = Document(parsing: withWikilinks)
         let context = ParseContext(
             math: extraction.expressions,
             baseURL: baseURL,
             footnotes: extraction.footnoteRefs,
-            footnoteNumbers: Dictionary(uniqueKeysWithValues: footnotes.order.enumerated().map { ($1, $0 + 1) }),
+            footnoteNumbers: numbers,
             callouts: callouts.markers,
             lines: withWikilinks.split(separator: "\n", omittingEmptySubsequences: false),
             statuses: statuses
@@ -36,14 +55,15 @@ public enum MarkdownParser {
             guard let block = convertBlock(child, context: context) else { continue }
             blocks.append(liftDisplayMath(in: block))
             let outLine = max(0, (child.range?.lowerBound.line ?? 1) - 1)
-            lines.append(outLine < extraction.lineMap.count ? extraction.lineMap[outLine] : (extraction.lineMap.last ?? 0))
+            lines.append(sourceLine(outLine) ?? sourceLine(extraction.lineMap.count - 1) ?? 0)
         }
+        let taskLines = context.tasks.lines.map { sourceLine($0) ?? -1 }
         let lineCount = normalized.reduce(into: 1) { n, c in if c == "\n" { n += 1 } }
-        if !footnotes.order.isEmpty {
-            let items: [MarkdownFootnote] = footnotes.order.enumerated().compactMap { i, id in
+        if !order.isEmpty {
+            let items: [MarkdownFootnote] = order.enumerated().compactMap { i, id in
                 guard let def = footnotes.defs[id] else { return nil }
                 let inline: [InlineNode]
-                if case let .paragraph(nodes)? = MarkdownParser.parse(def.text, baseURL: baseURL).blocks.first {
+                if case let .paragraph(nodes)? = firstBlock(of: notes[i], numbers: numbers, baseURL: baseURL, statuses: statuses) {
                     inline = nodes
                 } else {
                     inline = [.text(def.text)]
@@ -52,50 +72,56 @@ public enum MarkdownParser {
             }
             if !items.isEmpty {
                 blocks.append(.footnotes(items))
-                let first = footnotes.order.compactMap { footnotes.defs[$0]?.line }.min() ?? 0
+                let first = order.compactMap { footnotes.defs[$0]?.line }.min() ?? 0
                 lines.append(max(first, lines.last ?? 0))
             }
         }
-        return MarkdownDocument(blocks: blocks, baseURL: baseURL, sourceLines: lines, lineCount: lineCount)
+        return MarkdownDocument(blocks: blocks, baseURL: baseURL, sourceLines: lines, lineCount: lineCount,
+                                tasks: MarkdownTasks.drawn(at: taskLines, in: normalized))
     }
 
     // MARK: - Footnotes
 
     struct FootnoteScan {
-        /// Source with definition lines blanked (line count unchanged).
+        /// Source without the definition lines: what is around one stays
+        /// one paragraph, one list.
         var source: String
         var defs: [String: (text: String, line: Int)]
-        /// Referenced ids that have a definition, in first-reference order.
-        var order: [String]
+        /// The source line of each line of `source`; nil when all are there.
+        var kept: [Int]?
+    }
+
+    /// The text of a definition: its first block.
+    private static func firstBlock(of note: MathExtraction, numbers: [String: Int], baseURL: URL?, statuses: StatusSet?) -> MarkdownBlock? {
+        let text = preprocessWikilinks(note.transformed)
+        let context = ParseContext(math: note.expressions, baseURL: baseURL, footnotes: note.footnoteRefs, footnoteNumbers: numbers,
+                                   lines: text.split(separator: "\n", omittingEmptySubsequences: false), statuses: statuses)
+        for child in Document(parsing: text).children {
+            if let block = convertBlock(child, context: context) { return liftDisplayMath(in: block) }
+        }
+        return nil
     }
 
     private static let footnoteDef = try! NSRegularExpression(pattern: "^\\[\\^([^\\]\\s]+)\\]:[ \\t]+(.*)$")
-    private static let footnoteRef = try! NSRegularExpression(pattern: "\\[\\^([^\\]\\s]+)\\](?!:)")
 
     static func scanFootnotes(_ src: String) -> FootnoteScan {
-        guard src.contains("[^") else { return FootnoteScan(source: src, defs: [:], order: []) }
-        var lines = src.components(separatedBy: "\n")
+        guard src.contains("[^") else { return FootnoteScan(source: src, defs: [:]) }
+        let lines = src.components(separatedBy: "\n")
         let code = MarkdownTasks.codeLines(lines)
         var defs: [String: (text: String, line: Int)] = [:]
-        var order: [String] = []
-        for i in lines.indices where !code[i] {
+        var kept: [Int] = []
+        for i in lines.indices {
+            guard !code[i] else { kept.append(i); continue }
             let ns = lines[i] as NSString
             if let m = footnoteDef.firstMatch(in: lines[i], range: NSRange(location: 0, length: ns.length)) {
                 let id = ns.substring(with: m.range(at: 1))
                 if defs[id] == nil { defs[id] = (ns.substring(with: m.range(at: 2)), i) }
-                lines[i] = ""
                 continue
             }
-            for m in footnoteRef.matches(in: lines[i], range: NSRange(location: 0, length: ns.length)) {
-                let id = ns.substring(with: m.range(at: 1))
-                if !order.contains(id) { order.append(id) }
-            }
+            kept.append(i)
         }
-        return FootnoteScan(
-            source: defs.isEmpty ? src : lines.joined(separator: "\n"),
-            defs: defs,
-            order: order.filter { defs[$0] != nil }
-        )
+        if defs.isEmpty { return FootnoteScan(source: src, defs: [:]) }
+        return FootnoteScan(source: kept.map { lines[$0] }.joined(separator: "\n"), defs: defs, kept: kept)
     }
 
     // MARK: - Callouts
@@ -152,6 +178,13 @@ public enum MarkdownParser {
         /// Note transclusions lifted so far (more than
         /// `Transclusion.maxPerNote` stay link chips).
         let transclusions = Counter()
+        let tasks = TaskLines()
+    }
+
+    /// The line (0-based, of the parsed text) of each item drawn with a
+    /// checkbox, in the drawn order.
+    fileprivate final class TaskLines {
+        var lines: [Int] = []
     }
 
     fileprivate final class Counter {
@@ -172,6 +205,8 @@ public enum MarkdownParser {
         let expressions: [String: MathExpression]
         /// Footnote-ref token → id.
         var footnoteRefs: [String: String] = [:]
+        /// The ids referred to, in order, as often as they are.
+        var footnoteOrder: [String] = []
         /// Output line → source line (0-based).
         var lineMap: [Int] = [0]
     }
@@ -191,6 +226,7 @@ public enum MarkdownParser {
         out.reserveCapacity(source.count)
         var expressions: [String: MathExpression] = [:]
         var footnoteRefs: [String: String] = [:]
+        var footnoteOrder: [String] = []
         var lineMap: [Int] = [0]
         var srcLine = 0
         var nextIndex = 0
@@ -293,16 +329,23 @@ public enum MarkdownParser {
                 }
             }
 
-            // Footnote reference `[^id]` (only ids with a definition).
-            if c == "[", !footnoteIDs.isEmpty, i + 2 < chars.count, chars[i + 1] == "^" {
+            // Footnote reference `[^id]` (only ids with a definition). Of
+            // the others, `[^id]:` is text too, never a link's address.
+            if c == "[", i + 2 < chars.count, chars[i + 1] == "^" {
                 var j = i + 2
                 var id = ""
                 while j < chars.count, chars[j] != "]", !chars[j].isWhitespace { id.append(chars[j]); j += 1 }
-                if j < chars.count, chars[j] == "]", !id.isEmpty, footnoteIDs.contains(id),
-                   !(j + 1 < chars.count && chars[j + 1] == ":") {
+                if j < chars.count, chars[j] == "]", !id.isEmpty, !footnoteIDs.contains(id), j + 1 < chars.count, chars[j + 1] == ":" {
+                    out.append("[^\(id)]\(plainColon)")
+                    i = j + 1
+                    atLineStart = false
+                    continue
+                }
+                if j < chars.count, chars[j] == "]", !id.isEmpty, footnoteIDs.contains(id) {
                     let token = "\u{E000}f\(nextIndex)\u{E001}"
                     nextIndex += 1
                     footnoteRefs[token] = id
+                    footnoteOrder.append(id)
                     out.append(token)
                     i = j + 1
                     atLineStart = false
@@ -337,7 +380,7 @@ public enum MarkdownParser {
             atLineStart = (c == "\n")
             i += 1
         }
-        return MathExtraction(transformed: out, expressions: expressions, footnoteRefs: footnoteRefs, lineMap: lineMap)
+        return MathExtraction(transformed: out, expressions: expressions, footnoteRefs: footnoteRefs, footnoteOrder: footnoteOrder, lineMap: lineMap)
     }
 
     private enum MathDelimiter { case inline, block }
@@ -377,6 +420,11 @@ public enum MarkdownParser {
         return "\u{E000}m\(idx)\u{E001}"
     }
 
+    /// Before the `:` of a `[^id]:` that defines nothing; it goes again
+    /// from the text and from code.
+    private static let plainColon = "\u{E006}"
+    private static func plain(_ s: String) -> String { s.contains(plainColon) ? s.replacingOccurrences(of: plainColon, with: "") : s }
+
     /// Pattern for every sentinel: `\u{E000}<kind><n>\u{E001}` tokens
     /// (math, footnote ref, callout) and the `==mark==` delimiters.
     private static let tokenRegex: NSRegularExpression = {
@@ -388,7 +436,8 @@ public enum MarkdownParser {
     /// `.footnoteRef` and bare mark delimiters (grouped afterwards by
     /// `groupSpans`). Each surviving text region keeps its whitespace;
     /// empty runs are skipped so the AST stays compact.
-    private static func splitTokens(_ s: String, context: ParseContext) -> [InlineNode] {
+    private static func splitTokens(_ raw: String, context: ParseContext) -> [InlineNode] {
+        let s = plain(raw)
         let ns = s as NSString
         let range = NSRange(location: 0, length: ns.length)
         let matches = tokenRegex.matches(in: s, options: [], range: range)
@@ -760,7 +809,7 @@ public enum MarkdownParser {
             return .paragraph(inline: inline)
 
         case let codeBlock as CodeBlock:
-            return .codeBlock(language: codeBlock.language, code: codeBlock.code)
+            return .codeBlock(language: codeBlock.language, code: plain(codeBlock.code))
 
         case let blockQuote as BlockQuote:
             if let callout = convertCallout(blockQuote, context: context) { return .callout(callout) }
@@ -887,16 +936,21 @@ public enum MarkdownParser {
             @unknown default: return nil
             }
         }()
+        // Its nested items were counted while its blocks were read.
+        let place = context.tasks.lines.count
+        func counted() { context.tasks.lines.insert((item.range?.lowerBound.line ?? 0) - 1, at: place) }
         var blocks = item.children.compactMap { convertBlock($0, context: context) }
         if checkbox == nil, let (marker, rest) = TaskStatusText.stripMarker(blocks.first) {
             // LFM 1.3: `[/]`, `[-]`, `[x!]`… (cmark-gfm knows only `[ ]`/`[x]`).
             blocks[0] = rest
+            counted()
             let set = context.statuses ?? OpsLive.activeStatuses
             let done = set.of(GS(marker.symbol)).isDone
             let plain = marker.modifier.isEmpty && (marker.symbol == " " || marker.symbol == "x" || marker.symbol == "X")
             return ListItemContent(checkbox: done ? .checked : .unchecked, blocks: blocks,
                                    status: plain ? nil : marker.symbol, modifier: marker.modifier.isEmpty ? nil : marker.modifier)
         }
+        if checkbox != nil { counted() }
         return ListItemContent(checkbox: checkbox, blocks: blocks)
     }
 
@@ -991,7 +1045,7 @@ public enum MarkdownParser {
         case let strike as Strikethrough:
             return [.strikethrough(convertInline(strike.children, context: context))]
         case let code as InlineCode:
-            return [.code(code.code)]
+            return [.code(plain(code.code))]
         case let link as Link:
             let raw = link.destination ?? ""
             // Resolve at parse time so the renderer doesn't need

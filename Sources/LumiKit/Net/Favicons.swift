@@ -3,7 +3,8 @@ import Foundation
 // Favicons before external links (batch 1203). The client never contacts
 // the linked site: icons come from the account's own server,
 // `GET /api/favicons/:host` (session auth), which fetches, checks and
-// caches them. Memory only (no disk, nothing to wipe beyond `clear()` on
+// caches them. That server contacts the site, so only hosts the person
+// followed a link to are asked for (`FollowedHosts`). Memory only (no disk, nothing to wipe beyond `clear()` on
 // sign-out). A local-only book has no server, so it always shows the
 // generic globe.
 
@@ -121,8 +122,10 @@ enum Punycode {
     }
 }
 
-/// Fetches favicons from the account's server and keeps them in memory
-/// (LRU by host). 200 → bytes (cached for the response's max-age, one
+/// Asks the account's server for a site's icon when the person follows a
+/// link to it (`?followed=1`), and at no other time: what is drawn comes
+/// from `FollowedHosts`, on this device. Answers stay in memory (LRU by
+/// host), so following again soon asks for nothing. 200 → bytes (cached for the response's max-age, one
 /// day by default); 404 → none (one day); anything else (401, 429,
 /// network) → none, retried only after a back-off, so a page of links
 /// never turns into a request storm.
@@ -176,7 +179,9 @@ public actor FaviconStore {
     /// The favicon of `host` through `server` (the account's base URL),
     /// or nil (none, not allowed, failing). `host` must come from
     /// `FaviconHost`; anything else is refused without a request.
-    public func favicon(host: String, server: URL, token: String?) async -> Data? {
+    /// Only for the moment the person follows a link to it: never call it to
+    /// draw one.
+    public func followed(host: String, server: URL, token: String?) async -> Data? {
         guard FaviconHost.normalize(host) == host else { return nil }
         let key = Self.key(server, host)
         tick &+= 1
@@ -209,7 +214,7 @@ public actor FaviconStore {
     }
 
     private func load(key: String, host: String, server: URL, token: String?, etag: String?, stale: Data?) async -> Data? {
-        guard let url = LumiAPIClient.endpoint(server, "/api/favicons/" + host) else { return nil }
+        guard let url = LumiAPIClient.endpoint(server, "/api/favicons/" + host + "?followed=1") else { return nil }
         var req = URLRequest(url: url)
         req.httpMethod = "GET"
         req.cachePolicy = .reloadIgnoringLocalCacheData

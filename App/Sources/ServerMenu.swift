@@ -46,10 +46,13 @@ struct SignInSheet: View {
     @State private var inviteToken: String = ""
     @State private var invitePreview: InvitePreview?
     @State private var isFetchingPreview: Bool = false
-    /// Enabled SSO providers of the server (SPEC-ENTERPRISE §9.1); empty
-    /// on servers without SSO, so no button shows.
-    @State private var ssoProviders: [SSO.Provider] = []
+    /// Enabled SSO providers of the server (SPEC-ENTERPRISE §9.1); none on
+    /// servers without SSO, so no button shows.
+    @State private var ssoFinder: SSOProviderFinder?
     @State private var ssoBusy = false
+    /// A provider sign-in left a request with the administrators. Told until
+    /// the person goes on.
+    @State private var isRequested = false
     @State private var ssoAuth = SSOWebAuth()
     /// The lumi second factor of an SSO sign-in (`#sso_mfa`).
     @State private var ssoPrompt = SecondFactorPrompt()
@@ -77,8 +80,12 @@ struct SignInSheet: View {
             .disabled(submitting)
             .onChange(of: mode) { _, _ in
                 if !closing { errorMessage = nil }
+                isRequested = false
                 closing = false
                 invitePreview = nil
+                findProviders()
+                // Back to signing in, with the address written before.
+                if mode == .signIn, focus != .server { finder.written(serverURL) }
             }
             // The option goes away with it: back to signing in.
             .onChange(of: signupClosed) { _, closed in
@@ -107,7 +114,7 @@ struct SignInSheet: View {
                         .textInputAutocapitalization(.never)
                         #endif
                         .onSubmit { Task { await checkServer() } }
-                        .onChange(of: serverURL) { _, _ in serverInfo = nil; serverInfoNote = nil; ssoProviders = [] }
+                        .onChange(of: serverURL) { _, _ in serverInfo = nil; serverInfoNote = nil; isRequested = false; findProviders() }
                     Button {
                         Task { await checkServer() }
                     } label: {
@@ -181,8 +188,8 @@ struct SignInSheet: View {
                         .textFieldStyle(.roundedBorder)
                         .textContentType(mode == .signIn ? .password : .newPassword)
                         .focused($focus, equals: .password)
-                    if mode == .signIn, !ssoProviders.isEmpty {
-                        ssoButtons
+                    if mode == .signIn, let ssoFinder, !ssoFinder.providers.isEmpty {
+                        ssoButtons(ssoFinder.providers)
                     }
                 }
 
@@ -250,6 +257,8 @@ struct SignInSheet: View {
                 SecondFactorPromptView(prompt: ssoPrompt)
             }
 
+            if isRequested { requestedNotice }
+
             if let errorMessage {
                 Text(errorMessage)
                     .font(.callout)
@@ -276,15 +285,19 @@ struct SignInSheet: View {
         // Learned quietly once the address is written, never half-typed: no
         // note, no error.
         .onChange(of: focus) { from, to in
-            if AccountField.addressIsWritten(from, to) { Task { await gate.ask(serverURL) } }
+            if AccountField.addressIsWritten(from, to) {
+                Task { await gate.ask(serverURL) }
+                if mode == .signIn { finder.written(serverURL) }
+            }
         }
         // Closed another way than Cancel.
         .onDisappear { submission?.cancel() }
+        .onDisappear { ssoFinder?.stop() }
         .onAppear {
             if let prefill = appState.signInPrefill {
                 serverURL = prefill.serverURL
                 username = prefill.username
-                Task { await loadSSOProviders() }
+                Task { await finder.ask(prefill.serverURL) }
                 Task { await gate.ask(prefill.serverURL) }
             }
         }
@@ -305,15 +318,15 @@ struct SignInSheet: View {
     private var modes: [Mode] { signupClosed ? [.signIn, .invite] : Mode.allCases }
 
     /// "Entrar com <provedor>" (SPEC-ENTERPRISE §9.2–§9.3).
-    private var ssoButtons: some View {
+    private func ssoButtons(_ providers: [SSO.Provider]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(L("account.sso.or")).font(.caption).foregroundStyle(theme.textDim).padding(.top, 4)
-            ForEach(ssoProviders) { p in
+            ForEach(providers) { p in
                 Button {
                     Task { await signInWithSSO(p) }
                 } label: {
-                    HStack(spacing: 6) {
-                        Image(systemName: "person.badge.key")
+                    HStack(spacing: 10) {
+                        ProviderMarkView(p.mark, text: theme.text)
                         Text(L("account.sso.sign_in_with", p.displayName))
                     }
                 }
@@ -323,14 +336,36 @@ struct SignInSheet: View {
         }
     }
 
-    private func loadSSOProviders() async {
-        guard let normalized = try? ServerURL.normalize(serverURL) else { return }
-        let list = await appState.accounts.ssoProviders(serverURL: normalized)
-        if (try? ServerURL.normalize(serverURL)) == normalized { ssoProviders = list }
+    private var finder: SSOProviderFinder {
+        if let ssoFinder { return ssoFinder }
+        let accounts = appState.accounts
+        let f = SSOProviderFinder { await accounts.ssoProviders(serverURL: $0) }
+        ssoFinder = f
+        return f
+    }
+
+    /// Only signing in goes through a provider.
+    private func findProviders() { finder.typed(mode == .signIn ? serverURL : "") }
+
+    /// News, not an error: nothing here is in the colour of one.
+    private var requestedNotice: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "paperplane").foregroundStyle(theme.toneText("info")).accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(L("account.sso.requested.title")).font(.callout.weight(.semibold)).foregroundStyle(theme.text)
+                Text(L("account.sso.requested.detail")).font(.callout).foregroundStyle(theme.textDim)
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 6, style: .continuous).fill(theme.overlayBackground))
+        .accessibilityElement(children: .combine)
     }
 
     private func signInWithSSO(_ provider: SSO.Provider) async {
         errorMessage = nil
+        isRequested = false
         ssoBusy = true
         defer { ssoBusy = false }
         do {
@@ -340,6 +375,7 @@ struct SignInSheet: View {
             await appState.accountsChanged()
             dismiss()
         } catch {
+            isRequested = SSOWebAuth.isRequest(error)
             errorMessage = SSOWebAuth.message(error)
         }
     }
@@ -356,7 +392,7 @@ struct SignInSheet: View {
         isCheckingServer = true
         defer { isCheckingServer = false }
         do {
-            await loadSSOProviders()
+            if mode == .signIn { await finder.ask(normalized) }
             guard let info = try await gate.ask(normalized)?.get() else { return }
             serverInfo = info
             serverInfoNote = nil
@@ -483,6 +519,7 @@ struct SignInSheet: View {
         guard !submitting, let form = AccountForm(server: serverURL, username: username, password: password, displayName: displayName,
                                                   tosVersion: tosVersion, privacyVersion: privacyVersion) else { return }
         errorMessage = nil
+        isRequested = false
         submitting = true
         // Copied before anything waits: the policy may change `mode` below.
         submission = Task { [mode, inviteToken, invitePreview, existingAccountOnThisServer] in

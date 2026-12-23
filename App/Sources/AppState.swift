@@ -662,6 +662,9 @@ final class AppState {
         sync.knownNotes = { bookID in
             AppWindows.shared.all.reduce(into: []) { $0.formUnion($1.knownNotes(bookID)) }
         }
+        sync.lastSeen = { bookID in
+            AppWindows.shared.all.reduce(into: [:]) { $0.merge($1.lastSeen(bookID)) { $0.joined($1) } }
+        }
         sync.onNotesChanged = { [weak self] bookID, outcome in
             for window in AppWindows.shared.all { window.notesChanged(bookID, outcome) }
             self?.folderMirrors?.trigger(bookID)
@@ -679,9 +682,15 @@ final class AppState {
         return stores(of: bookID).reduce(into: []) { $0.formUnion($1.knownNotes(account: book.accountKey, vaultID: vault)) }
     }
 
+    /// When the notes that this window knows of were last there.
+    func lastSeen(_ bookID: String) -> [String: NoteSeen] {
+        guard let book = books.book(bookID), let vault = book.vaultUUID else { return [:] }
+        return stores(of: bookID).reduce(into: [:]) { $0.merge($1.lastSeen(account: book.accountKey, vaultID: vault)) { $0.joined($1) } }
+    }
+
     /// The stores of this window that may hold notes of a book: the open
     /// book's, and the one of its panes beside another book.
-    private func stores(of bookID: String) -> [RemoteVaultsStore] {
+    func stores(of bookID: String) -> [RemoteVaultsStore] {
         [remoteVaultsStore] + (foreignStores[bookID].map { [$0] } ?? [])
     }
 
@@ -690,6 +699,11 @@ final class AppState {
         store.waitingNotes = { [weak self] vault in
             guard let self, let book = self.books.book(vaultID: vault.uuidString.lowercased()) else { return [] }
             return self.sync.waitingNotes(book.id)
+        }
+        store.bookSeq = { [weak self] vault in
+            guard let self, let book = self.books.book(vaultID: vault.uuidString.lowercased()) else { return nil }
+            let at = self.sync.cursor(book.id)
+            return at > 0 ? at : nil
         }
     }
 
@@ -703,7 +717,7 @@ final class AppState {
             transclusionsMayHaveChanged()
         }
         // Notes hidden by a folder rule leave first (SPEC-ENTERPRISE §8.8).
-        let accessPass = outcome.map { $0.foldersChanged || !$0.accessChanges.isEmpty || !$0.waiting.isEmpty || !$0.closing.isEmpty } ?? false
+        let accessPass = outcome.map { $0.foldersChanged || !$0.accessChanges.isEmpty || !$0.replaced.isEmpty || !$0.waiting.isEmpty || !$0.closing.isEmpty } ?? false
         let pathsByID = accessPass && remoteVaultsStore.selectedVaultID == vault
             ? Dictionary(remoteVaultsStore.notes.map { ($0.id, $0.path) }, uniquingKeysWith: { a, _ in a }) : [:]
         var lost = Set<String>(), stillOpen = Set<String>(), stillWithheld = Set<String>()
@@ -724,10 +738,21 @@ final class AppState {
         if !unseen.isEmpty { refreshPendingReplicas() }
         // Once, however many windows had it open: the last one knows of all.
         let all = AppWindows.shared.all
-        if all.last === self, let closing = outcome?.closing, !closing.isEmpty {
+        if all.last === self, outcome?.restored != true, let closing = outcome?.closing, !closing.isEmpty {
             let open = all.reduce(into: Set<String>()) { for store in $1.stores(of: bookID) { $0.formUnion(store.stillOpen) } }
             let n = closing.subtracting(open).count
             if n > 0 { (AppWindows.shared.front ?? self).showToast(L("sync.access.notes_waiting", n), tone: .warning) }
+        }
+        // The server went back to a backup: nothing left this device, and
+        // what it lacks is in the list, to send one by one.
+        if outcome?.restored == true {
+            refreshPendingReplicas()
+            reloadUnsentList()
+            if all.last === self {
+                let n = (remoteVaultsStore.replicaStore ?? .shared).pending(account: book.accountKey, vaultID: vault).count { sync.lackingNotes(bookID).contains($0.key.noteID) }
+                let front = AppWindows.shared.front ?? self
+                front.showToast(L("sync.restored.notice", n), tone: .warning, action: n > 0 ? unsentListAction : nil)
+            }
         }
         // ...and are simply absent from Início's recents too
         if accessPass {

@@ -4,18 +4,19 @@ import Foundation
 /// writes (`filesystem.RenderFrontmatter` + `MarkdownBytes`): the server's
 /// frontmatter map between `---` fences (lumi's own keys first, the rest
 /// sorted, timestamps plain), a blank line, the body with one trailing
-/// newline. A canvas, or a note without frontmatter, is the bare body.
+/// newline. A canvas, or a note without frontmatter, is the bare body. A note
+/// whose properties have no `id` gets none: bringing a note down, or showing
+/// it, is no reason to write an id in it.
 public enum LinkServerText {
     static let keyOrder = ["id", "title", "created_at", "updated_at", "tags"]
 
     public static func render(_ c: RemoteNoteContent) -> String {
-        render(path: c.path, id: c.id, frontmatter: c.frontmatter, body: c.body)
+        render(path: c.path, frontmatter: c.frontmatter, body: c.body)
     }
 
-    public static func render(path: String, id: String, frontmatter: AuditJSONValue?, body: String) -> String {
+    public static func render(path: String, frontmatter: AuditJSONValue?, body: String) -> String {
         guard !path.lowercased().hasSuffix(".canvas"),
-              case .object(var map)? = frontmatter, !map.isEmpty else { return body }
-        if map["id"] == nil, !id.isEmpty { map["id"] = .string(id) }
+              case .object(let map)? = frontmatter, !map.isEmpty else { return body }
         return markdown(yamlLines(map), body: body)
     }
 

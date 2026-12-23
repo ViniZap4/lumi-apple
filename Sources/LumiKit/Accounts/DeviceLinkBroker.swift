@@ -10,18 +10,25 @@ public protocol DeviceLinkAPI: Sendable {
     func redeemDeviceLink(serverURL: String, code: String, verifier: String, label: String) async throws -> SessionResponse
 }
 
-/// A TUI request waiting for the user's decision. The app NEVER approves
+/// A request waiting for the user's decision. The app NEVER approves
 /// on its own (SPEC-LIVROS §8.2): any process of this user can write a
 /// request, and auto-approval would hand out sessions behind the Keychain.
 public struct DeviceLinkApproval: Identifiable, Sendable, Equatable {
-    public let id: String
-    public let account: AccountKey
-    public let label: String
-    public let requestedAt: Date?
+    /// As it was shown: the yes is for this request and no other.
+    public let request: DeviceLink.Request
 
-    /// "O lumi no Terminal quer entrar como alice em lumi.work.com".
+    public var id: String { request.id }
+    public var account: AccountKey { request.account }
+    public var isTUI: Bool { request.from == DeviceLink.tuiClient }
+
+    public var title: String { L(isTUI ? "account.link.title" : "account.link.title_other") }
+
+    /// "O lumi no Terminal quer entrar como alice em lumi.work.com". Of any
+    /// other program the name is only what it says of itself.
     public var message: String {
-        L("account.link.request", account.username, ServerURL.displayHost(account.serverURL))
+        let who = account.username, host = ServerURL.displayHost(account.serverURL)
+        return isTUI ? L("account.link.request", who, host) + " " + L("account.link.detail")
+            : L("account.link.request_other", request.name, who, host)
     }
 }
 
@@ -32,7 +39,8 @@ public struct DeviceLinkApproval: Identifiable, Sendable, Equatable {
 ///   (and the user didn't sign out of here), it leaves a `req-<id>.json`
 ///   for the TUI with a PKCE challenge; the verifier stays in memory. When
 ///   the TUI answers with a code, the app redeems it for its own session.
-/// * **Holder:** TUI requests for accounts the app is signed into become
+/// * **Holder:** requests of the TUI, or of lumi desktop, for accounts the
+///   app is signed into become
 ///   `pendingApprovals`; the UI asks the user, then `approve`/`deny`.
 @Observable
 @MainActor
@@ -243,37 +251,51 @@ public final class DeviceLinkBroker {
             if FileManager.default.fileExists(atPath: directory.responseURL(id).path) { continue }
             guard let req = directory.read(DeviceLink.Request.self, from: directory.requestURL(id)),
                   req.v == DeviceLink.version, req.id == id,
-                  req.to == DeviceLink.appClient, req.from == DeviceLink.tuiClient,
-                  DeviceLink.isValidChallenge(req.challenge) else { continue }
+                  req.to == DeviceLink.appClient, [DeviceLink.tuiClient, DeviceLink.desktopClient].contains(req.from),
+                  DeviceLink.isValidChallenge(req.challenge) else {
+                // what it asked for before is not what is there now
+                pendingApprovals.removeAll { $0.id == id }
+                continue
+            }
             let created = req.created ?? .distantPast
             let fresh = t.timeIntervalSince(created) <= DeviceLink.requestTTL || isPIDAlive(req.pid)
             guard fresh else { continue }
             let key = req.account
             guard store.account(key) != nil, store.token(for: key) != nil else {
+                pendingApprovals.removeAll { $0.id == id }
                 respond(id, DeviceLink.Response(id: id, error: DeviceLink.ErrorCode.noSession))
                 continue
             }
-            if !pendingApprovals.contains(where: { $0.id == id }) {
-                pendingApprovals.append(DeviceLinkApproval(id: id, account: key, label: req.label, requestedAt: req.created))
+            // One that changed is asked again, last in the line.
+            if !pendingApprovals.contains(where: { $0.request == req }) {
+                pendingApprovals.removeAll { $0.id == id }
+                pendingApprovals.append(DeviceLinkApproval(request: req))
             }
         }
-        // Requests withdrawn by the TUI disappear from the prompt.
+        // Requests that were withdrawn disappear from the prompt.
         pendingApprovals.removeAll { !seen.contains($0.id) }
     }
 
-    /// The user allowed the TUI to sign in: mint a code with our session.
-    public func approve(_ id: String) async {
-        guard let approval = pendingApprovals.first(where: { $0.id == id }) else { return }
+    /// The user allowed the request as it was shown: mint a code with our
+    /// session. One that changed or is gone gets nothing, and what is there
+    /// now is a new question.
+    public func approve(_ approval: DeviceLinkApproval) async {
+        let id = approval.id, req = approval.request
+        guard pendingApprovals.contains(approval) else { return }
+        guard directory.read(DeviceLink.Request.self, from: directory.requestURL(id)) == req else {
+            pendingApprovals.removeAll { $0.id == id }
+            handleIncomingRequests()
+            return
+        }
         pendingApprovals.removeAll { $0.id == id }
         handled.insert(id) // a scan during the server call must not ask again
-        guard let req = directory.read(DeviceLink.Request.self, from: directory.requestURL(id)),
-              req.account == approval.account else { return }
         guard store.token(for: approval.account) != nil else {
             respond(id, DeviceLink.Response(id: id, error: DeviceLink.ErrorCode.noSession))
             return
         }
         do {
-            let code = try await api.issueDeviceLink(for: approval.account, challenge: req.challenge, label: req.label)
+            let code = try await api.issueDeviceLink(for: approval.account, challenge: req.challenge,
+                                                     label: approval.isTUI ? req.label : req.name)
             respond(id, DeviceLink.Response(id: id, code: code.code,
                                             expiresAt: code.expiresAt ?? now().addingTimeInterval(120)))
         } catch {
@@ -282,7 +304,9 @@ public final class DeviceLinkBroker {
         }
     }
 
-    public func deny(_ id: String) {
+    public func deny(_ approval: DeviceLinkApproval) {
+        let id = approval.id
+        guard pendingApprovals.contains(approval) else { return }
         pendingApprovals.removeAll { $0.id == id }
         respond(id, DeviceLink.Response(id: id, error: DeviceLink.ErrorCode.denied))
     }

@@ -33,6 +33,8 @@ public struct MarkdownRenderStyle: Hashable, Sendable {
     /// Compact headings (the issue / card panel's Reading, PANELREAD):
     /// close to the body size, no H2 rule, as the web panel.
     public var compactHeadings = false
+    /// See `markdownSiteIcons`.
+    public var siteIcons = true
 
     public init(theme: ThemeTokens, scale: Double = 1.0, fontFamily: MarkdownFontFamily = .system, tasksInteractive: Bool = false,
                 hrStyle: MarkdownHrStyle = .line, statuses: [TaskStatus]? = nil, linkKinds: MarkdownLinkKinds? = nil) {

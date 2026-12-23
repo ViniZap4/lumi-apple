@@ -219,7 +219,7 @@ struct P2PanelSections: View {
             PanelReadingBody(editing: editing, text: editing ? "" : model.panelReading.text,
                              scale: model.panelZoomed ? 1.0 : 0.94, emptyText: L("nav.panel.empty"),
                              onLink: { [model] url in model.panelReadingLink(url) },
-                             onToggleTask: model.canWrite ? { [model] i in model.panelReadingTask(i) } : nil,
+                             onToggleTask: model.canWrite ? { [model] t in model.panelReadingTask(t) } : nil,
                              onDoubleClick: { [model] spot in model.panelReadingDoubleClicked(spot) },
                              onEnter: { [model] in model.beginBodyEdit(caret: model.panelReading.cut) },
                              onClick: { [model] in model.panelRowClicked(.body) },
@@ -232,6 +232,8 @@ struct P2PanelSections: View {
                         .id(path)
                 }
             }
+            // the same reader shows one issue after another
+            .environment(\.markdownRemoteNote, path)
             .padding(.vertical, 4)
             .modifier(IPBodyFocus(on: on))
             .lumiHintTarget("\(prefix).body", action: { [model] in model.beginBodyEdit() })

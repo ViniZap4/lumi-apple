@@ -100,5 +100,8 @@ public enum SessionTermination: Sendable, Equatable {
     /// user. Terminal: the doc and its replica are gone, no conflict copy,
     /// nothing offered for export, no reconnect.
     case accessLost
+    /// A 404 with no newer reason for it, or from a server that went back to
+    /// a backup: closed for editing, and the replica stays on this device.
+    case unexplained
 }
 

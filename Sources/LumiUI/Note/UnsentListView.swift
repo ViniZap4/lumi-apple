@@ -77,12 +77,15 @@ public struct UnsentListView: View {
             if let why = reason(e) {
                 Text(why).font(LumiType.ui(LumiType.xs)).foregroundStyle(ink(ramp.ink2, e.id)).fixedSize(horizontal: false, vertical: true)
             }
-            if model.confirming == e.id {
+            if model.confirming == e.id, model.sending {
+                confirm(L(e.losesProperties ? "sync.list.confirm_new_text" : "sync.list.confirm_new"), yes: L("sync.list.send_new"), tone: "accent")
+            } else if model.confirming == e.id {
                 confirm(L("sync.list.confirm"))
             } else {
                 HStack(spacing: 14) {
                     if case let .op(op) = e.item { button(L("note.sheet.retry"), e.id, "retry") { model.actions.retry(op) } }
                     if case let .copy(c) = e.item { button(L("sync.list.export_documents"), e.id, "export") { model.actions.export(c) } }
+                    if e.isLacking { button(L("sync.list.send_new"), e.id, "send_new") { model.askSendNew(e.id) } }
                     if e.canOpen { button(L("sync.list.open"), e.id, "open") { model.actions.open(e) } }
                     if e.canDiscard { button(L("note.sheet.discard"), e.id, "discard") { model.askDiscard(e.id) } }
                 }
@@ -144,12 +147,20 @@ public struct UnsentListView: View {
         }
     }
 
+    /// The refusal, and that it may be on the server all the same.
+    private func copyReason(_ c: RecoveredNote) -> String? {
+        let there = L("sync.recovery.may_have_arrived")
+        guard c.mayBeThere, c.refused != there else { return c.refused }
+        return [c.refused, there].compactMap { $0 }.joined(separator: " ")
+    }
+
     private func reason(_ e: UnsentEntry) -> String? {
         switch e.item {
         case let .op(op): op.refused ?? op.trouble.map { $0.disk == true ? $0.reason : L("sync.list.last_try", $0.reason) }
-        case let .copy(c): c.refused ?? (c.mayHaveArrived == true ? L("sync.recovery.may_have_arrived") : nil)
+        case let .copy(c): copyReason(c)
         case .draft: nil
         case .unread: L("sync.list.unread_why")
+        case .note where e.isLacking: L("sync.list.note_lacking")
         case .note: e.bookID == nil ? L("sync.list.note_no_book") : L("sync.list.note_waits")
         }
     }
@@ -163,6 +174,7 @@ public struct UnsentListView: View {
         case let .op(op) where op.refused != nil: Text(L("note.sheet.refused")).foregroundStyle(ink(theme.toneText("warning"), e.id))
         case .unread: Text(L("sync.list.unread")).foregroundStyle(ink(theme.toneText("warning"), e.id))
         case .draft: Text(L("sync.list.draft")).foregroundStyle(ink(theme.ramp.ink2, e.id))
+        case .note where e.isLacking: Text(L("sync.list.only_here")).foregroundStyle(ink(theme.toneText("warning"), e.id))
         case _ where isWaiting(e): Text(L("note.sheet.waiting")).foregroundStyle(ink(theme.ramp.ink2, e.id))
         default: Text(L("sync.list.copy")).foregroundStyle(ink(theme.toneText("warning"), e.id))
         }

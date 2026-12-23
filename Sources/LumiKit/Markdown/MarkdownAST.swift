@@ -213,12 +213,16 @@ public struct MarkdownDocument: Sendable, Hashable {
     public let sourceLines: [Int]
     /// Number of source lines.
     public let lineCount: Int
+    /// The checkboxes of `blocks` in the order they are drawn (nested ones
+    /// after their item): where each one is in the source.
+    public let tasks: [DrawnTask]
 
-    public init(blocks: [MarkdownBlock], baseURL: URL? = nil, sourceLines: [Int] = [], lineCount: Int = 0) {
+    public init(blocks: [MarkdownBlock], baseURL: URL? = nil, sourceLines: [Int] = [], lineCount: Int = 0, tasks: [DrawnTask] = []) {
         self.blocks = blocks
         self.baseURL = baseURL
         self.sourceLines = sourceLines
         self.lineCount = lineCount
+        self.tasks = tasks
     }
 
     /// Top-level blocks whose source lines intersect `lines` (0-based):

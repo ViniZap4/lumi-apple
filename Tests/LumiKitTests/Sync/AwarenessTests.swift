@@ -48,6 +48,63 @@ struct AwarenessTests {
         #expect(obj["user"]?["colorLight"] == AwarenessUser.color(for: "vini") + "33")
     }
 
+    @Test("the username and the account id are never sent; the mark is a hash, of this note alone")
+    func selfMark() throws {
+        let u = AwarenessUser(username: "ana.silva", displayName: "Ana", userID: "u1")
+        let mark = try #require(u.selfMark(vaultID: "v1", noteID: "n1"))
+        #expect(mark == "3d0d566327df0052", "the protocol's vector")
+        #expect(Set([mark, u.selfMark(vaultID: "v1", noteID: "n2"), u.selfMark(vaultID: "v2", noteID: "n1")]).count == 3)
+        #expect(AwarenessUser(username: "ana.silva", displayName: "Ana").selfMark(vaultID: "v1", noteID: "n1") == nil)
+        let sent = u.stateJSON(selfMark: mark)
+        #expect(!sent.contains("ana.silva") && !sent.contains("username") && !sent.contains("u1"))
+        #expect(sent.contains(#""self":"3d0d566327df0052""#))
+        #expect(!u.stateJSON().contains("self"))
+    }
+
+    @Test("the name sent: the display name, else the username, never a whole e-mail address", arguments: [
+        ("ana", "Ana", "Ana"), ("ana", "", "ana"), ("ana", "ana", "ana"), ("ana@example.com", " ", "ana"), ("ana@example.com", "ana@example.com", "ana"),
+    ])
+    func publicName(_ username: String, _ display: String, _ sent: String) {
+        #expect(AwarenessUser(username: username, displayName: display).publicName == sent)
+    }
+
+    @Test("a peer is not trusted: its username only stands in for a missing name, and what is drawn is cleaned")
+    func untrusted() throws {
+        func peer(_ user: [String: Any]) throws -> PeerPresence {
+            var aw = AwarenessState(clientID: 1)
+            let json = String(decoding: try JSONSerialization.data(withJSONObject: ["user": user]), as: UTF8.self)
+            _ = aw.apply(AwarenessCodec.encode([AwarenessEntry(clientID: 9, clock: 1, stateJSON: json)]))
+            return try #require(aw.peers.first)
+        }
+        #expect(try peer(["name": "Ana", "username": "outra"]).name == "Ana")
+        #expect(try peer(["username": "ana@example.com"]).name == "ana")
+        for bad: Any in [5, true, ["a": "b"], ["Ana"], NSNull(), "", "  "] { #expect(try peer(["name": bad]).name == "anonymous") }
+        #expect(try peer(["name": 5, "username": ["x": 1], "color": 5, "self": 7]).selfMark == nil)
+        #expect(try peer(["name": "\u{202e}\u{200b}"]).name == "anonymous")
+        #expect(try peer(["name": "Ana\n\tBia\u{2066}"]).name == "Ana Bia")
+        // L4: written differently and drawn the same.
+        for u: Unicode.Scalar in ["\u{ad}", "\u{34f}", "\u{115f}", "\u{17b4}", "\u{180e}", "\u{200b}", "\u{200d}", "\u{2060}", "\u{3164}", "\u{fe0f}", "\u{feff}", "\u{ffa0}", "\u{e0041}"] {
+            #expect(try peer(["name": "An\(Character(u))a"]).name == "Ana")
+            #expect(try peer(["name": String(Character(u))]).name == "anonymous")
+        }
+        #expect(try peer(["name": "Ana ❤️ 👩‍❤️‍👩"]).name == "Ana ❤️ 👩‍❤️‍👩")
+        #expect(try peer(["name": String(repeating: "a", count: 500_000)]).name == String(repeating: "a", count: 80))
+        #expect(try peer(["name": String(repeating: "a", count: 79) + "😀b"]).name == String(repeating: "a", count: 79))
+        #expect(try peer(["name": " Ana Júlia 👩‍💻 "]).name == "Ana Júlia 👩‍💻")
+        #expect(try peer(["name": "Ana", "color": "#9ECE6A33"]).color == "#9ECE6A33")
+        for bad in ["red", "#fff", "#9ece6a; x", "#9ece6a\n", ""] { #expect(try peer(["name": "Ana", "color": bad]).color == AwarenessUser.color(for: "Ana")) }
+        #expect(try peer(["name": "Ana", "color": ["#9ece6a"]]).color == AwarenessUser.color(for: "Ana"))
+    }
+
+    @Test("a peer's cursor: a bad tint is the default one, and no more than 50 are drawn")
+    func untrustedCursors() {
+        var aw = AwarenessState(clientID: 1)
+        let at = #"{"type":null,"tname":"content","item":null,"assoc":0}"#
+        let json = ##"{"user":{"name":"Ana","color":"#9ece6a33","colorLight":"url(x)"},"cursor":{"anchor":\##(at),"head":\##(at)}}"##
+        _ = aw.apply(AwarenessCodec.encode((2...80).map { AwarenessEntry(clientID: $0, clock: 1, stateJSON: json) }))
+        #expect(aw.peerCursors.count == 50 && aw.peerCursors.first?.colorLight == "#9ece6a33")
+    }
+
     @Test("colour hash mirrors the web's pickColor (h*31+c |0, abs, mod 10)")
     func colourHash() {
         // JS: 'a' → 97 % 10 = 7 → '#a9b1d6'; 'ab' → 97*31+98 = 3105 % 10 = 5 → '#f7768e'

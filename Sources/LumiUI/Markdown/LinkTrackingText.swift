@@ -83,6 +83,7 @@ struct LinkTrackingText: View {
     @State private var dragFrom: CGPoint?
     @Environment(\.markdownTrackedLinkOpen) private var open
     @Environment(\.markdownLinkDrag) private var linkDrag
+    @Environment(\.markdownSiteIcons) private var siteIcons
 
     init(attributed: AttributedString, hover: MarkdownLinkHover, iconSide: CGFloat? = nil, iconTint: Color = .secondary,
          box: LinkRunBox = LinkRunBox()) {
@@ -111,9 +112,9 @@ struct LinkTrackingText: View {
 
     /// `segmented`, with a site icon before each external link.
     @MainActor
-    static func segmented(_ attributed: AttributedString, iconSide: CGFloat?, iconTint: Color) -> Text {
+    static func segmented(_ attributed: AttributedString, iconSide: CGFloat?, iconTint: Color, siteIcons: Bool = true) -> Text {
         guard let iconSide, LinkFavicon.hasExternal(attributed) else { return segmented(attributed) }
-        return LinkFavicon.compose(attributed, side: iconSide, dim: iconTint) { piece, url in
+        return LinkFavicon.compose(attributed, side: iconSide, dim: iconTint, siteIcons: siteIcons) { piece, url in
             var p = piece
             guard let url else { return Text(p) }
             p.link = nil
@@ -122,7 +123,7 @@ struct LinkTrackingText: View {
     }
 
     var body: some View {
-        Self.segmented(attributed, iconSide: iconSide, iconTint: iconTint)
+        Self.segmented(attributed, iconSide: iconSide, iconTint: iconTint, siteIcons: siteIcons)
             .textRenderer(LinkRunRecorder(box: box))
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { global = $0 }
             .onGeometryChange(for: CGSize.self) { $0.size } action: { local = $0 }

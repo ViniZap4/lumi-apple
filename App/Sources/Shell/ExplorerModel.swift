@@ -53,7 +53,11 @@ final class ExplorerModel {
     var prompt: Prompt?
     var pendingDelete: ExplorerEntry?
     /// `y` register: the note to duplicate on `p`.
-    var yanked: ExplorerEntry?
+    var yanked: ExplorerEntry? {
+        didSet { yankedFrom = yanked == nil ? .none : source }
+    }
+    /// The book it is from: only there can it be pasted.
+    private(set) var yankedFrom: Source = .none
     /// Rows that fit in the current column (Ctrl-d / Ctrl-u / page keys).
     var pageRows: Int = 20
 

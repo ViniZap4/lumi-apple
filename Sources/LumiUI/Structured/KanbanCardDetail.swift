@@ -301,7 +301,7 @@ struct KanbanCardDetail: View {
             PanelReadingBody(editing: editing, text: reading.text, scale: 0.94,
                              emptyText: L("board.cardpanel.no_description"),
                              onLink: { [linkAction] url in linkAction.handle(url) },
-                             onToggleTask: model.canMoveCards ? { [model, cur] i in model.setCardTask(cur, i, .cycle) } : nil,
+                             onToggleTask: model.canMoveCards ? { [model, cur] t in model.setCardTask(cur, drawn: t, .cycle) } : nil,
                              onDoubleClick: { [model] spot in model.cardBodyDoubleClicked(spot, text: reading.text, cut: reading.cut) },
                              onEnter: { [model] in model.editCardBody(caret: reading.cut) },
                              onClick: { [model] in model.panelRowClicked(.body) }) {

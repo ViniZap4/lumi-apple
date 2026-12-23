@@ -758,15 +758,17 @@ struct UnsentOpsTests {
             try replicas.saveRecovered(RecoveredNote(key: ReplicaKey(account: ana, vaultID: vault, noteID: t), title: t, path: t + ".md", text: t,
                                                      reason: .noteDeleted, uploadable: true))
         }
-        func posts() -> Int { QueueServer.asked(host).count { $0.path.hasSuffix("/notes") && !$0.body.isEmpty } }
+        // One key per copy, however many times it is sent.
+        func sent() -> Set<String> { Set(QueueServer.asked(host).filter { $0.op == "note.create" }.map(\.key)) }
         #expect(!store.isOffline)
         QueueServer.answer(host) { _ in .success((503, "down")) }
         await store.uploadRecoveredNotes()
-        #expect(posts() == 1 && replicas.recovered().allSatisfy { $0.refused == nil })
+        #expect(sent().count == 1 && replicas.recovered().allSatisfy { $0.refused == nil })
         QueueServer.answer(host) { _ in .success((403, #"{"error":"forbidden"}"#)) }
         await store.uploadRecoveredNotes()
-        #expect(posts() == 3 && replicas.recovered().count == 2 && replicas.recovered().allSatisfy { $0.refused != nil })
+        #expect(sent().count == 2 && replicas.recovered().count == 2 && replicas.recovered().allSatisfy { $0.refused != nil })
+        let requests = QueueServer.asked(host).count
         await store.uploadRecoveredNotes()
-        #expect(posts() == 3)
+        #expect(QueueServer.asked(host).count == requests)
     }
 }

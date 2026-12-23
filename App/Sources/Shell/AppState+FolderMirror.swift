@@ -14,24 +14,36 @@ extension AppState {
 
     func startFolderMirrors() {
         guard isPrimaryWindow, folderMirrors == nil else { return }
-        let hub = FolderMirrorHub { [weak self] bookID in self?.folderMirrorTarget(bookID) }
+        let hub = FolderMirrorHub(memoryDir: FolderMirrorCache.defaultMemoryDir()) { [weak self] bookID in self?.folderMirrorTarget(bookID) }
         hub.onPass = { [weak self] bookID, result in self?.folderMirrorPassed(bookID, result) }
         hub.onPause = { [weak self] bookID, until in self?.sync.folderPauses[bookID] = until }
         hub.onNotSent = { [weak self] bookID in self?.tellNotSent(bookID) }
         folderMirrors = hub
+        // A list that was not read whole says nothing about who left.
+        guard books.isWhole else { return }
+        let bound = books.books.filter { $0.kind == .bound }
+        let gone = accounts.isWhole ? bound.filter { b in b.accountKey.map { accounts.account($0) == nil } ?? false } : []
+        hub.sweep(listed: Set(bound.map(\.id)), signedOut: Set(gone.map(\.id)))
+    }
+
+    /// The account signed out or was removed, or these books left: what the
+    /// mirror wrote down about them goes.
+    func forgetMirrors(_ ids: Set<String>) {
+        guard let hub = (AppWindows.shared.primary ?? self).folderMirrors else { return }
+        for id in ids { hub.forget(id, memory: !FolderMirrorHub.keepsMemory(books, id)) }
     }
 
     /// Mirror every bound book that has a folder; stop the others.
     func syncFolderMirrors() {
         guard let hub = folderMirrors else { return }
-        let ids = books.books.filter { $0.kind == .bound && ($0.path != nil || books.bookmarks.bookmark(for: $0.id) != nil) }.map(\.id)
+        let ids = books.books.filter { $0.kind == .bound && !$0.isKeptElsewhere && ($0.path != nil || books.bookmarks.bookmark(for: $0.id) != nil) }.map(\.id)
         hub.sync(bookIDs: ids)
     }
 
     /// The folder, account client and vault of a bound book; nil when it has
     /// no reachable folder or no signed-in account.
     func folderMirrorTarget(_ bookID: String) -> FolderMirrorHub.Target? {
-        guard let book = books.book(bookID), book.kind == .bound, let key = book.accountKey,
+        guard let book = books.book(bookID), book.kind == .bound, !book.isKeptElsewhere, let key = book.accountKey,
               accounts.state(key).isSignedIn, let client = accounts.client(for: key),
               let vault = book.vaultUUID, !sync.revoked.contains(bookID) else { return nil }
         var root: URL?
@@ -51,7 +63,7 @@ extension AppState {
         let release: @Sendable () -> Void = { scopedURL?.stopAccessingSecurityScopedResource() }
         return FolderMirrorHub.Target(root: url, api: LumiFolderMirrorAPI(client: client, vaultID: vault),
                                       vaultID: vault.uuidString.lowercased(), serverURL: key.serverURL,
-                                      sendNew: sync.canEdit[bookID] ?? true, release: release)
+                                      sendNew: sync.canEdit[bookID] ?? true, others: books.keptElsewhere, release: release)
     }
 
     /// The book's details list the files and why each is not synced. About
@@ -88,16 +100,25 @@ extension AppState {
     private func folderMirrorPassed(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>) {
         switch result {
         case let .success(st):
+            sync.folderKeeper[bookID] = nil
             // Counts only: a path is the person's.
             func tell(_ key: String, _ n: Int) { if n > 0 { sync.logMirrorProblem(bookID, L(key, n)) } }
             tell("sync.mirror.refused", Set(st.refused).count)
-            tell("sync.mirror.held", Set(st.held).count)
+            let old = Set(st.holding.filter(\.isOldCopy).map(\.path))
+            tell("sync.mirror.held", Set(st.held).subtracting(old).count)
+            tell("sync.mirror.holding_retired", old.count)
             tell("sync.mirror.dirty", Set(st.dirty).subtracting(st.asking.keys).count)
             tell("sync.mirror.unsynced", Set(st.unsynced).count)
             tell("sync.mirror.ageless", st.agelessTemps)
             listLeft(bookID, st.left)
             sync.folderDiffers[bookID] = st.differs.isEmpty ? nil : st.differs
             sync.folderHeld[bookID] = st.holding.isEmpty ? nil : st.holding
+        case let .failure(.otherKeeper(found)):
+            // Said once; the book's details keep it.
+            let why = found.message
+            guard sync.folderKeeper[bookID] != why else { return }
+            sync.folderKeeper[bookID] = why
+            (AppWindows.shared.front ?? self).showToast(why, tone: .warning)
         case .failure(.unauthorized):
             break // the feed already asks to sign in
         case let .failure(error):

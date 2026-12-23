@@ -32,6 +32,8 @@ public final class BooksRegistry {
     @ObservationIgnored private let now: () -> Date
     /// Preserved verbatim (TUI-only field).
     @ObservationIgnored private var tuiActive: String?
+    /// The keys of the file this version does not know, as they are on disk.
+    @ObservationIgnored private var fileExtra = ""
     @ObservationIgnored private var lastWrittenText: String?
     @ObservationIgnored private var watcher: DirectoryWatcher?
 
@@ -56,22 +58,27 @@ public final class BooksRegistry {
     public func reload() {
         isWhole = false
         guard let data = try? Data(contentsOf: fileURL), let text = String(data: data, encoding: .utf8) else {
-            if !fileExists { books = []; readOnlyReason = nil } else { readOnlyReason = L("books.registry.unreadable", "UTF-8") }
+            if !fileExists { books = []; tuiActive = nil; fileExtra = ""; readOnlyReason = nil } else { readOnlyReason = L("books.registry.unreadable", "UTF-8") }
             return
         }
-        // A blank file is a write that never finished, not "no books".
-        if text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) { readOnlyReason = nil; return }
         do {
             let doc = try BooksFile.decode(text)
+            // lumi always writes the list. Without it the file is blank or
+            // was cut short: it may still be recovered, and the other
+            // programs would lose their books, so it stays as it is.
+            guard doc.hasList else { readOnlyReason = L("books.registry.damaged"); return }
             isWhole = doc.unreadRows == 0
             books = doc.books
             tuiActive = doc.active
-            // Writing would drop the rows we could not read.
-            readOnlyReason = isWhole ? nil : L("books.registry.unread_rows", (fileURL.path as NSString).abbreviatingWithTildeInPath, doc.unreadLine)
+            fileExtra = doc.extra
+            // Writing would drop the rows, or the keys, we could not read.
+            let path = (fileURL.path as NSString).abbreviatingWithTildeInPath
+            readOnlyReason = !isWhole ? L("books.registry.unread_rows", path, doc.unreadLine)
+                : doc.unkeptLine > 0 ? L("books.registry.unkept", path, doc.unkeptLine) : nil
             lastWrittenText = text
         } catch .unsupportedVersion(let v) {
             readOnlyReason = L("books.registry.newer", v)
-            if let lenient = try? BooksFile.decode(text.replacingOccurrences(of: "version: \(v)", with: "version: 1")) {
+            if let lenient = try? BooksFile.decode(text.replacingOccurrences(of: "version: \(v)", with: "version: 1")), lenient.hasList {
                 books = lenient.books
             }
         } catch {
@@ -131,7 +138,9 @@ public final class BooksRegistry {
     // MARK: Mutations
 
     /// Re-read, mutate, write. Returns false (and changes nothing) when the
-    /// registry is read-only or the write fails.
+    /// registry is read-only or the write fails. The keys this version does
+    /// not know, and the rows another program keeps, stay as they are on disk
+    /// whatever `body` does.
     @discardableResult
     public func mutate(_ body: (inout [Book]) -> Void) -> Bool {
         withFileLock {
@@ -140,6 +149,19 @@ public final class BooksRegistry {
             var copy = books
             body(&copy)
             let previous = books
+            let onDisk = Dictionary(previous.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for i in copy.indices {
+                let old = onDisk[copy[i].id]
+                copy[i].extra = old?.extra ?? ""
+                copy[i].keeper = old?.keeper
+                copy[i].disclosure?.extra = old?.disclosure?.extra ?? ""
+            }
+            let theirs = previous.filter(\.isKeptElsewhere)
+            if !theirs.isEmpty {
+                let ids = Set(theirs.map(\.id))
+                copy.removeAll { ids.contains($0.id) }
+                copy += theirs
+            }
             books = copy.sorted(by: Book.registryOrder)
             if write() { return true }
             books = previous
@@ -169,6 +191,22 @@ public final class BooksRegistry {
         defer { if locked { flock(fd, LOCK_UN) } }
         return body()
     }
+
+    /// Folders of the list that another program keeps (§2.3.1).
+    public var keptElsewhere: [MirrorKeeper.Row] {
+        books.compactMap { b in
+            guard b.isKeptElsewhere, let path = b.path else { return nil }
+            return MirrorKeeper.Row(keeper: b.keeper ?? "", path: path)
+        }
+    }
+
+    /// Why this row is not changed here, when another program keeps it.
+    public func keptElsewhereReason(_ id: String) -> String? {
+        guard let b = book(id), b.isKeptElsewhere else { return nil }
+        return L("books.keeper.row", MirrorKeeper.name(b.keeper ?? ""))
+    }
+
+    private func isOthers(_ id: String) -> Bool { book(id)?.isKeptElsewhere == true }
 
     // MARK: Watch
 
@@ -223,7 +261,7 @@ public final class BooksRegistry {
     @discardableResult
     public func rename(_ id: String, to name: String) -> Bool {
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return false }
+        guard !trimmed.isEmpty, !isOthers(id) else { return false }
         return mutate { books in
             if let i = books.firstIndex(where: { $0.id == id }) { books[i].name = trimmed }
         }
@@ -239,8 +277,9 @@ public final class BooksRegistry {
     /// listing doesn't re-add it.
     @discardableResult
     public func remove(_ id: String) -> Bool {
+        guard !isOthers(id) else { return false }
         let vid = book(id)?.vaultID
-        guard mutate({ $0.removeAll { $0.id == id } }) else { return false }
+        guard mutate({ $0.removeAll { $0.id == id } }), book(id) == nil else { return false }
         bookmarks.removeBookmark(for: id)
         if let vid {
             var dismissed = dismissedVaultIDs
@@ -258,15 +297,16 @@ public final class BooksRegistry {
     /// without one it is removed from the list.
     @discardableResult
     public func unlink(_ id: String) -> Bool {
-        guard let b = book(id), b.kind == .bound else { return false }
+        guard let b = book(id), b.kind == .bound, !b.isKeptElsewhere else { return false }
         if b.path == nil && bookmarks.bookmark(for: id) == nil { return remove(id) }
-        return mutate { books in
+        let ok = mutate { books in
             guard let i = books.firstIndex(where: { $0.id == id }) else { return }
             books[i].kind = .local
             books[i].serverURL = nil
             books[i].account = nil
             books[i].vaultID = nil
         }
+        return ok && !isOthers(id)
     }
 
     /// Persist a new order (ids in desired order); sorts become 10, 20, …
@@ -291,18 +331,20 @@ public final class BooksRegistry {
     /// caller's feed store drops it) but keeps any local Y.Docs.
     @discardableResult
     public func switchServer(_ id: String, to account: AccountKey) -> Bool {
-        mutate { books in
+        guard !isOthers(id) else { return false }
+        let ok = mutate { books in
             guard let i = books.firstIndex(where: { $0.id == id }), books[i].kind == .bound else { return }
             books[i].serverURL = account.serverURL
             books[i].account = account.username
         }
+        return ok && !isOthers(id)
     }
 
     /// "Religar": attach a server vault id to an incomplete bound book.
     @discardableResult
     public func relink(_ id: String, to account: AccountKey, vaultID: UUID) -> Bool {
         let vid = vaultID.uuidString.lowercased()
-        guard book(vaultID: vid) == nil || book(vaultID: vid)?.id == id else { return false }
+        guard !isOthers(id), book(vaultID: vid) == nil || book(vaultID: vid)?.id == id else { return false }
         let ok = mutate { books in
             guard let i = books.firstIndex(where: { $0.id == id }) else { return }
             books[i].kind = .bound
@@ -310,12 +352,12 @@ public final class BooksRegistry {
             books[i].account = account.username
             books[i].vaultID = vid
         }
-        if ok {
+        if ok, !isOthers(id) {
             var pending = pendingSlugs
             pending[id] = nil
             pendingSlugs = pending
         }
-        return ok
+        return ok && !isOthers(id)
     }
 
     /// "Ligar a um servidor" (SPEC-LIVROS-SERVIDORES §2.2 step 6): the local
@@ -326,7 +368,7 @@ public final class BooksRegistry {
     public func bindLinked(_ id: String, account: AccountKey, vaultID: UUID, name: String,
                            disclosure: BookDisclosure?) -> Bool {
         let vid = vaultID.uuidString.lowercased()
-        guard book(vaultID: vid) == nil || book(vaultID: vid)?.id == id else { return false }
+        guard !isOthers(id), book(vaultID: vid) == nil || book(vaultID: vid)?.id == id else { return false }
         let ok = mutate { books in
             guard let i = books.firstIndex(where: { $0.id == id }) else { return }
             books[i].kind = .bound
@@ -336,12 +378,12 @@ public final class BooksRegistry {
             if !name.isEmpty { books[i].name = name }
             if let disclosure { books[i].disclosure = disclosure }
         }
-        if ok {
+        if ok, !isOthers(id) {
             var dismissed = dismissedVaultIDs
             dismissed.remove(vid)
             dismissedVaultIDs = dismissed
         }
-        return ok
+        return ok && !isOthers(id)
     }
 
     public func setActive(_ id: String) {
@@ -406,7 +448,8 @@ public final class BooksRegistry {
 
     @discardableResult
     private func write() -> Bool {
-        let doc = BooksDocument(version: BooksFile.currentVersion, active: tuiActive, books: books)
+        var doc = BooksDocument(version: BooksFile.currentVersion, active: tuiActive, books: books)
+        doc.extra = fileExtra
         let text = BooksFile.encode(doc)
         if text == lastWrittenText && fileExists { return true }
         do {

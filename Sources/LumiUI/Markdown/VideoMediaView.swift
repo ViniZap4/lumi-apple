@@ -8,7 +8,6 @@ struct VideoMediaView: View {
     /// instead of keeping 16:9.
     var fixedHeight = false
 
-    @State private var player: AVPlayer?
     @Environment(\.theme) private var theme
     @Environment(\.markdownLite) private var lite
 
@@ -32,7 +31,7 @@ struct VideoMediaView: View {
             .background(theme.overlayBackground.opacity(0.4))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
-            Group {
+            PlayedFile(url: url) { player in
                 if fixedHeight {
                     VideoPlayer(player: player)
                 } else {
@@ -40,13 +39,53 @@ struct VideoMediaView: View {
                         .aspectRatio(16.0 / 9.0, contentMode: .fit)
                 }
             }
-            .onAppear {
-                if player == nil { player = AVPlayer(url: url) }
-            }
-            .onDisappear {
-                player?.pause()
+        }
+    }
+}
+
+/// A file with its player, once it was looked at: a playlist under the name
+/// of a video gets none.
+private struct PlayedFile<Content: View>: View {
+    let url: URL
+    @ViewBuilder var content: (AVPlayer?) -> Content
+
+    @State private var player: AVPlayer?
+    @State private var refused = false
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        Group {
+            if refused {
+                Text(L("markdown.media.not_played", url.lastPathComponent))
+                    .font(.system(size: 11.5))
+                    .foregroundStyle(theme.textDim)
+                    .padding(12)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(theme.overlayBackground)
+            } else {
+                content(player)
             }
         }
+        .task(id: url) {
+            if (player?.currentItem?.asset as? AVURLAsset)?.url == url { return }
+            player = nil
+            let plays = await Task.detached(priority: .userInitiated) { [url] in RemoteMedia.isPlayable(url) }.value
+            guard !Task.isCancelled else { return }
+            refused = !plays
+            if plays { player = AVPlayer(playerItem: .onDevice(url)) }
+        }
+        .onDisappear {
+            player?.pause()
+        }
+    }
+}
+
+private extension AVPlayerItem {
+    /// A media file can name others, by address too: none is opened.
+    @MainActor static func onDevice(_ url: URL) -> AVPlayerItem {
+        AVPlayerItem(asset: AVURLAsset(url: url, options: [
+            AVURLAssetReferenceRestrictionsKey: AVAssetReferenceRestrictions.forbidAll.rawValue,
+        ]))
     }
 }
 
@@ -54,7 +93,6 @@ struct VideoMediaView: View {
 struct AudioMediaView: View {
     let url: URL
 
-    @State private var player: AVPlayer?
     @Environment(\.theme) private var theme
     @Environment(\.markdownLite) private var lite
 
@@ -77,14 +115,10 @@ struct AudioMediaView: View {
             .background(theme.overlayBackground.opacity(0.4))
             .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         } else {
-            AudioPlayerRepresentable(player: player)
-                .frame(height: Self.barHeight)
-                .onAppear {
-                    if player == nil { player = AVPlayer(url: url) }
-                }
-                .onDisappear {
-                    player?.pause()
-                }
+            PlayedFile(url: url) { player in
+                AudioPlayerRepresentable(player: player)
+                    .frame(height: Self.barHeight)
+            }
         }
     }
 }

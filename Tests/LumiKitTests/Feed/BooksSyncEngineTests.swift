@@ -219,6 +219,229 @@ struct BooksSyncEngineTests {
         #expect(engine.owed.isEmpty)
     }
 
+    @Test("a server restored from a backup: the cursor goes down, nothing goes for being absent, and nothing is sent unasked")
+    func restoredServer() async throws {
+        let (engine, key, host, book) = try await counted()
+        #expect(engine.cursor(book.id) > 3)
+        engine.knownNotes = { _ in ["fica", "so-aqui"] }
+        engine.lastSeen = { _ in ["fica": .init(book: 5, own: 5), "so-aqui": .init(book: 5, own: 5)] }
+        var outcomes: [CatchUpOutcome] = []
+        engine.onNotesChanged = { _, o in if let o { outcomes.append(o) } }
+        let vid = self.vid
+        @Sendable func row(_ id: String) -> String { #"{"id":"\#(id)","vault_id":"\#(vid)","path":"\#(id).md","title":"t"}"# }
+        @Sendable func answer(head: Int, _ ids: [String]) -> @Sendable (URLRequest) -> (Int, Data) {
+            { req in
+                let path = req.url?.path ?? "", rows = ids.map(row).joined(separator: ",")
+                if path.hasSuffix("/changes") {
+                    let behind = req.url?.query?.contains("after=3&") == true && head > 3
+                    return (200, Data(#"{"notes":[\#(behind ? rows : "")],"deleted":[],"head":\#(head),"more":false}"#.utf8))
+                }
+                if path.hasSuffix("/notes") { return (200, Data(#"{"notes":[\#(rows)],"limit":200,"offset":0}"#.utf8)) }
+                if path.contains("/notes/") { return (404, Data(#"{"error":"not_found"}"#.utf8)) }
+                return (200, Data(#"{"id":"\#(vid)","slug":"w","name":"W","created_by":"\#(vid)","head":\#(head)}"#.utf8))
+            }
+        }
+        HostRoutedURLProtocol.route(host: host, answer(head: 3, ["fica"]))
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 3)), from: key)
+        let out = try #require(outcomes.last)
+        #expect(outcomes.count == 1 && out.restored && out.newCursor == 3 && engine.cursor(book.id) == 3)
+        #expect(out.lacking == ["so-aqui"] && out.unsure == ["so-aqui"])
+        #expect(out.gone.isEmpty && out.deleted.isEmpty && out.accessChanges.isEmpty && out.waiting.isEmpty)
+        #expect(engine.lackingNotes(book.id) == ["so-aqui"] && engine.owed[book.id]?.hasQuestions == false)
+        // Asked for by itself it is a 404, which says nothing new.
+        await engine.settle(book.id)
+        #expect(outcomes.count == 1)
+        // A folder rule later: the note is still the person's.
+        await engine.resyncAfterFolderChange(book.id)
+        let rule = try #require(outcomes.last)
+        #expect(rule.foldersChanged && rule.unsure == ["so-aqui"] && rule.accessChanges.isEmpty && rule.waiting.isEmpty)
+        #expect(engine.lackingNotes(book.id) == ["so-aqui"])
+        #expect(await engine.standing(book.id, note: "so-aqui") == .lacks)
+        // Somebody put it back.
+        HostRoutedURLProtocol.route(host: host, answer(head: 4, ["so-aqui"]))
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 4)), from: key)
+        #expect(engine.lackingNotes(book.id).isEmpty && engine.owed.isEmpty && engine.cursor(book.id) == 4)
+    }
+
+    @Test("a restore whose reading failed halfway is remembered, also when the head is past the old cursor by the next try")
+    func interruptedRestore() async throws {
+        let (engine, key, host, book) = try await counted()
+        let was = engine.cursor(book.id), vid = self.vid
+        engine.knownNotes = { _ in ["so-aqui"] }
+        engine.lastSeen = { _ in ["so-aqui": .init(book: was, own: was)] }
+        var outcomes: [CatchUpOutcome] = []
+        engine.onNotesChanged = { _, o in if let o { outcomes.append(o) } }
+        @Sendable func answer(head: Int64, listing: Int) -> @Sendable (URLRequest) -> (Int, Data) {
+            { req in
+                let path = req.url?.path ?? ""
+                if path.hasSuffix("/changes") { return (200, Data(#"{"notes":[],"deleted":[],"head":\#(head),"more":false}"#.utf8)) }
+                if path.hasSuffix("/notes") { return (listing, Data(#"{"notes":[],"limit":200,"offset":0}"#.utf8)) }
+                if path.contains("/notes/") { return (404, Data(#"{"error":"not_found"}"#.utf8)) }
+                return (200, Data(#"{"id":"\#(vid)","slug":"w","name":"W","created_by":"\#(vid)","head":\#(head)}"#.utf8))
+            }
+        }
+        HostRoutedURLProtocol.route(host: host, answer(head: 3, listing: 403))
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 3)), from: key)
+        #expect(outcomes.isEmpty && engine.cursor(book.id) == was && engine.owed[book.id]?.behind == true)
+        HostRoutedURLProtocol.route(host: host, answer(head: was + 5, listing: 200))
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: was + 5)), from: key)
+        #expect(outcomes.contains { $0.restored } && engine.lackingNotes(book.id) == ["so-aqui"])
+        #expect(engine.cursor(book.id) == was + 5 && engine.owed[book.id]?.behind == nil)
+    }
+
+    // MARK: Hidden, or only here? (CRDT protocol §12.6)
+
+    /// A server restored at `head`, with none of the notes: what `/changes`
+    /// says from 0; nil: an error. `cut`: it threw old entries away.
+    private func restore(_ host: String, head: Int64 = 3, _ deleted: String?, cut: Bool = false, note: Int = 404) {
+        let vid = self.vid
+        HostRoutedURLProtocol.route(host: host) { req in
+            let path = req.url?.path ?? "", query = req.url?.query ?? ""
+            if path.hasSuffix("/changes") {
+                if query.contains("after=0&") || query.contains("after=1&") {
+                    guard let deleted else { return (503, Data()) }
+                    if cut, query.contains("after=1&") { return (410, Data(#"{"error":"resync_required","head":\#(head)}"#.utf8)) }
+                    return (200, Data(#"{"notes":[],"deleted":[\#(deleted)],"head":\#(head),"more":false}"#.utf8))
+                }
+                return (200, Data(#"{"notes":[],"deleted":[],"head":\#(head),"more":false}"#.utf8))
+            }
+            if path.hasSuffix("/notes") { return (200, Data(#"{"notes":[],"limit":200,"offset":0}"#.utf8)) }
+            if path.contains("/notes/") {
+                return (note, Data((note == 200 ? #"{"id":"n","vault_id":"\#(vid)","path":"n.md","title":"t"}"# : #"{"error":"not_found"}"#).utf8))
+            }
+            return (200, Data(#"{"id":"\#(vid)","slug":"w","name":"W","created_by":"\#(vid)","head":\#(head)}"#.utf8))
+        }
+    }
+
+    /// The engine after a restore at head 3 of a book with the note `n`.
+    private func lost(seen: Int64?, _ deleted: String?, cut: Bool = false) async throws -> (BooksSyncEngine, AccountKey, String, Book, () -> [CatchUpOutcome]) {
+        let (engine, key, host, book) = try await counted()
+        engine.knownNotes = { _ in ["n"] }
+        engine.lastSeen = { _ in seen.map { ["n": .init(book: $0, own: $0)] } ?? [:] }
+        final class Box { var all: [CatchUpOutcome] = [] }
+        let box = Box()
+        engine.onNotesChanged = { _, o in if let o { box.all.append(o) } }
+        restore(host, deleted, cut: cut)
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 3)), from: key)
+        return (engine, key, host, book, { box.all })
+    }
+
+    @Test("restore, hidden before the backup: out of sight, not erased and never offered",
+          arguments: [(Int64?(2), "", false), (nil, "", false), (5, #"{"id":"n","seq":2,"reason":"hidden"}"#, false),
+                      (5, #"{"id":"n","seq":2,"reason":"rekeyed","new_id":"z"}"#, false), (5, #"{"id":"n","seq":2,"reason":"new word"}"#, false),
+                      (5, "", true)])
+    func hiddenBeforeBackup(seen: Int64?, entry: String, cut: Bool) async throws {
+        let (engine, _, _, book, outcomes) = try await lost(seen: seen, entry, cut: cut)
+        let out = try #require(outcomes().last)
+        #expect(out.restored && out.lacking.isEmpty && out.withheld == ["n"] && out.waiting == ["n"] && out.closing == ["n"])
+        #expect(out.gone.isEmpty && out.accessChanges.isEmpty, "nothing is erased")
+        #expect(engine.lackingNotes(book.id).isEmpty && engine.waitingNotes(book.id) == ["n"])
+        #expect(await engine.standing(book.id, note: "n") == .withheld)
+        // A 404 later is not a reason to erase it, nor is a folder rule or the next launch.
+        #expect(engine.owed[book.id]?.hasQuestions == false)
+        await engine.resyncAfterFolderChange(book.id)
+        engine.hideWaiting(withheld: [ReplicaKey(account: try #require(book.accountKey), vaultID: try #require(book.vaultUUID), noteID: "n")])
+        #expect(outcomes().allSatisfy { $0.gone.isEmpty && $0.accessChanges.isEmpty } && outcomes().last?.waiting == ["n"])
+        #expect(engine.owed[book.id]?.withheld == ["n"] && engine.owed[book.id]?.notes.isEmpty == true)
+    }
+
+    @Test("restore, hidden after it: the entry counts from the lower head on, and the note goes")
+    func hiddenAfterBackup() async throws {
+        let (engine, _, _, book, outcomes) = try await lost(seen: 9, #"{"id":"n","seq":4,"reason":"hidden"}"#)
+        let out = try #require(outcomes().last)
+        #expect(out.accessChanges.map(\.id) == ["n"] && out.lacking.isEmpty && out.withheld.isEmpty)
+        #expect(engine.lackingNotes(book.id).isEmpty && engine.waitingNotes(book.id).isEmpty)
+    }
+
+    @Test("restore, seen above the head and no entry, or only an old `deleted`: only here, and offered", arguments: ["", #"{"id":"n","seq":2}"#])
+    func onlyHere(entry: String) async throws {
+        let (engine, _, _, book, outcomes) = try await lost(seen: 5, entry)
+        #expect(outcomes().last?.lacking == ["n"] && outcomes().last?.waiting.isEmpty == true)
+        #expect(engine.lackingNotes(book.id) == ["n"] && engine.waitingNotes(book.id).isEmpty)
+        #expect(await engine.standing(book.id, note: "n") == .lacks)
+    }
+
+    @Test("restore, `/changes` fails: out of sight and not decided; the next answer decides, by the head it went back to",
+          arguments: [(Int64(5), true), (2, false)])
+    func changesFail(seen: Int64, offered: Bool) async throws {
+        let (engine, _, host, book, outcomes) = try await lost(seen: seen, nil)
+        #expect(outcomes().last?.withheld == ["n"] && outcomes().last?.accessChanges.isEmpty == true && outcomes().last?.gone.isEmpty == true)
+        #expect(engine.owed[book.id]?.undecided == ["n": .init(book: seen, own: seen)] && engine.owed[book.id]?.hasQuestions == true)
+        await engine.settle(book.id)
+        #expect(outcomes().count == 1 && engine.waitingNotes(book.id) == ["n"])
+        // The server is past what was seen by now: that proves nothing.
+        restore(host, head: 40, "")
+        await engine.settle(book.id)
+        #expect(engine.lackingNotes(book.id) == (offered ? ["n"] : []) && engine.waitingNotes(book.id) == (offered ? [] : ["n"]))
+        #expect(engine.owed[book.id]?.undecided == nil && (outcomes().last?.back == ["n"]) == offered)
+    }
+
+    @Test("`/changes` fails first: the note's own last change is what is remembered, not the book's", arguments: [(Int64(2), false), (5, true)])
+    func undecidedKeepsOwn(own: Int64, offered: Bool) async throws {
+        let (engine, key, host, book) = try await counted()
+        engine.knownNotes = { _ in ["n"] }
+        engine.lastSeen = { _ in ["n": .init(book: 9, own: own)] }
+        restore(host, nil)
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 3)), from: key)
+        #expect(engine.owed[book.id]?.undecided == ["n": .init(book: 9, own: own)])
+        engine.lastSeen = nil
+        restore(host, "")
+        await engine.settle(book.id)
+        #expect(engine.lackingNotes(book.id) == (offered ? ["n"] : []))
+    }
+
+    @Test("texts withheld on disk that nobody remembers why (the book went to another server and back): a 404 does not erase them")
+    func forgottenWithheld() async throws {
+        let (engine, key, host, book) = try await counted()
+        var outcomes: [CatchUpOutcome] = []
+        engine.onNotesChanged = { _, o in if let o { outcomes.append(o) } }
+        engine.hideWaiting(withheld: [ReplicaKey(account: key, vaultID: try #require(book.vaultUUID), noteID: "n")])
+        #expect(outcomes.last?.waiting == ["n"] && outcomes.last?.withheld == ["n"])
+        restore(host, head: 9, #"{"id":"n","seq":2,"reason":"hidden"}"#)
+        await engine.settle(book.id)
+        #expect(outcomes.allSatisfy { $0.gone.isEmpty && $0.accessChanges.isEmpty && $0.lacking.isEmpty })
+        #expect(engine.waitingNotes(book.id) == ["n"] && engine.owed[book.id]?.hasQuestions == false)
+    }
+
+    @Test("a folder rule had put it out of sight before the restore: not offered, also when the changes failed first", arguments: [true, false])
+    func shutBefore(fails: Bool) async throws {
+        let (engine, key, host, book) = try await counted()
+        engine.knownNotes = { _ in ["n"] }
+        engine.lastSeen = { _ in ["n": .init(book: 5, own: 5)] }
+        engine.hideWaiting(withheld: [ReplicaKey(account: key, vaultID: try #require(book.vaultUUID), noteID: "n")])
+        restore(host, fails ? nil : "")
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 3)), from: key)
+        restore(host, "")
+        await engine.settle(book.id)
+        #expect(engine.lackingNotes(book.id).isEmpty && engine.waitingNotes(book.id) == ["n"])
+    }
+
+    @Test("Send as new asks again at the last moment: hidden since, it is withheld; no answer, nothing is sent; there again, it is said")
+    func askedAtTheLastMoment() async throws {
+        let (engine, _, host, book, outcomes) = try await lost(seen: 5, "")
+        #expect(engine.lackingNotes(book.id) == ["n"])
+        restore(host, nil)
+        #expect(await engine.standing(book.id, note: "n") == .noAnswer && engine.lackingNotes(book.id) == ["n"])
+        restore(host, #"{"id":"n","seq":4,"reason":"hidden"}"#)
+        #expect(await engine.standing(book.id, note: "n") == .withheld)
+        #expect(engine.lackingNotes(book.id).isEmpty && engine.waitingNotes(book.id) == ["n"] && outcomes().last?.closing == ["n"])
+        restore(host, "")
+        #expect(await engine.standing(book.id, note: "n") == .withheld, "not offered again")
+        restore(host, "", note: 200)
+        #expect(await engine.standing(book.id, note: "n") == .isThere)
+    }
+
+    @Test("an old head on the feed alone changes nothing: `/changes` tells")
+    func oldHello() async throws {
+        let (engine, key, host, book) = try await counted()
+        serve(host) { _ in 200 }
+        await engine.runCatchUp(book.id)
+        var restored = 0
+        engine.onNotesChanged = { _, o in if o?.restored == true { restored += 1 } }
+        await engine.handle(.event(.vaultHead(vaultID: vid, seq: 2)), from: key)
+        #expect(engine.cursor(book.id) == 9 && restored == 0 && engine.catchUp[book.id]?.head == 9)
+    }
+
     private func counted() async throws -> (BooksSyncEngine, AccountKey, String, Book) {
         let (engine, key, host) = try setup(feed: [])
         await engine.syncAccounts()

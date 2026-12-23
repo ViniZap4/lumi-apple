@@ -81,6 +81,13 @@ public enum MarkdownReading {
         return c.followLink(at: c.textView.selectedRange().location)
     }
 
+    /// `Enter` on the placeholder of a remote image, video, audio or PDF
+    /// (it has the keyboard, or the selection): load that one. False: none.
+    @discardableResult
+    public static func loadSelectedMedia(in scrollView: NSScrollView?) -> Bool {
+        controller(scrollView)?.loadSelectedMedia() ?? false
+    }
+
     /// Links, task checkboxes and code copy buttons on screen.
     public static func hintTargets(in scrollView: NSScrollView?) -> [MarkdownHintTarget] {
         controller(scrollView)?.hintTargets() ?? []
@@ -124,6 +131,8 @@ public enum MarkdownReading {
     }
     @discardableResult
     public static func followSelectedLink(in scrollView: UIScrollView?) -> Bool { false }
+    @discardableResult
+    public static func loadSelectedMedia(in scrollView: UIScrollView?) -> Bool { false }
     public static func hintTargets(in scrollView: UIScrollView?) -> [MarkdownHintTarget] { [] }
     #endif
 }

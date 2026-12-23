@@ -264,7 +264,8 @@ final class MarkdownAttachmentOverlays {
         return out
     }
 
-    /// A registrar for one host's `lumiHint`s (accessories only).
+    /// A registrar for one host's `lumiHint`s (the accessory, and what
+    /// waits for a press in a media block).
     private func hintRegistrar(for attachment: MarkdownBlockAttachment) -> LumiHintRegistrar {
         let key = ObjectIdentifier(attachment)
         return LumiHintRegistrar(space: Self.hostedHintSpace, set: { [weak self] id, frame, action, elsewhere in
@@ -389,7 +390,12 @@ final class MarkdownAttachmentOverlays {
             environment: environment,
             tableAnchor: anchor,
             accessory: { if case .accessory = attachment.payload { return accessory } else { return nil } }(),
-            hints: { if case .accessory = attachment.payload { return hintRegistrar(for: attachment) } else { return nil } }(),
+            hints: {
+                switch attachment.payload {
+                case .accessory, .media: return hintRegistrar(for: attachment)
+                default: return nil
+                }
+            }(),
             onHeight: { [weak self, weak attachment] height in
                 guard let self, let attachment else { return }
                 self.reported(height: height, for: attachment, width: width)

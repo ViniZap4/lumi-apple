@@ -66,6 +66,7 @@ struct LumiWindowRoot: View {
             // "Mostrar ícones de sites nos links" (off → globe).
             .onChange(of: appState.preferences.showLinkFavicons, initial: true) { _, on in
                 FaviconCenter.shared.enabled = on
+                if !on { FollowedHosts.shared.forgetAll() }
             }
             .preferredColorScheme(scheme)
             .tint(active.tokens.primary)
@@ -88,6 +89,8 @@ struct LumiWindowRoot: View {
             .onAppear {
                 AppWindows.shared.opener = { openWindow(id: "lumi") }
                 ThemeCenter.shared.follow()
+                // what notes brought from other sites in earlier runs
+                Task.detached(priority: .utility) { RemoteMedia.sweepFiles() }
             }
     }
 }

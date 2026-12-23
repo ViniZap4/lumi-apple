@@ -85,6 +85,31 @@ struct LumiOpenURLTests {
         if case .success = parse(long) { Issue.record("accepted a 5k link") }
     }
 
+    @Test("read=1 and slide=N open the note, in both forms", arguments: ["read=1", "slide=1", "slide=3", "slide=99999"])
+    func view(param: String) throws {
+        let server = "lumi://open?server=https://notes.example.com&account=ana&vault=\(Self.vault.uuidString)&note=roadmap"
+        #expect(try parse(server + "&" + param).get() == parse(server).get())
+        #expect(try resolve(server + "&" + param).get().note == "roadmap")
+        let local = "lumi://open?path=~/Notes/local&note=a/b.md"
+        #expect(try parse("\(local)&\(param)").get() == parse(local).get())
+        #expect(try resolve("lumi://open?\(param)&path=~/Notes/local&note=a/b.md").get().note == "a/b.md")
+    }
+
+    @Test("read and slide are strict", arguments: [
+        "read=0", "read=true", "read=", "read=1&read=1", "slide=0", "slide=03", "slide=-1", "slide=+1", "slide=1.5", "slide=x", "slide=%203",
+        "slide=%D9%A3", "slide=100000", "slide=", "slide=1&slide=2", "read=1&slide=1",
+    ])
+    func badView(params: String) throws {
+        let link = "lumi://open?path=/x&note=a.md&" + params
+        try #require(URL(string: link) != nil)
+        if case .success = parse(link) { Issue.record("accepted \(params)") }
+    }
+
+    @Test("read and slide need a note, and a loose file takes neither", arguments: ["path=/x&read=1", "path=/x&slide=2", "file=/a.md&read=1", "dir=/a&slide=2"])
+    func viewWithoutNote(query: String) {
+        if case .success = parse("lumi://open?" + query) { Issue.record("accepted \(query)") }
+    }
+
     @Test("note paths: traversal and absolute paths are rejected")
     func traversal() {
         for note in ["../secret.md", "a/../../b.md", "/etc/passwd.md", "~/x.md", "a//b.md", "./a.md", "a\\b.md", "notes.txt", "a/b"] {

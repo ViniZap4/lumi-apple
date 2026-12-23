@@ -174,6 +174,8 @@ public final class RemoteVaultsStore {
     /// Notes of a book that a folder rule left out and the server has not
     /// answered about: they are not in any list this store shows.
     @ObservationIgnored public var waitingNotes: ((UUID) -> Set<String>)?
+    /// How far a book was read from the feed (its cursor).
+    @ObservationIgnored public var bookSeq: ((UUID) -> Int64?)?
 
     /// The cached row for the currently-selected vault, if any. Derived so
     /// it stays consistent with `vaults` after a transfer-ownership or
@@ -195,6 +197,8 @@ public final class RemoteVaultsStore {
     private let notesPageSize: Int = 100
 
     @ObservationIgnored private var client: LumiAPIClient
+    /// The last question about notes that a list left out.
+    @ObservationIgnored private(set) var goneTask: Task<Void, Never>?
 
     /// CRDT session phase of the open note (CRDT-CLIENT-PROTOCOL §2.1),
     /// fed into the book sync status (SPEC-LIVROS §4.2).
@@ -256,6 +260,21 @@ public final class RemoteVaultsStore {
         if let store = replicaStore, let account = account ?? replicaAccount {
             for s in store.summaries() where s.key.account == account && s.key.vaultID == vaultID { out.insert(s.key.noteID) }
         }
+        return out
+    }
+
+    /// What is known of when each note with a text here was last there.
+    public func lastSeen(account: AccountKey?, vaultID: UUID) -> [String: NoteSeen] {
+        var out: [String: NoteSeen] = [:]
+        func add(_ id: String, _ seen: NoteSeen) { out[id] = out[id].map { $0.joined(seen) } ?? seen }
+        if let store = replicaStore, let account = account ?? replicaAccount {
+            for s in store.summaries() where s.key.account == account && s.key.vaultID == vaultID { add(s.key.noteID, NoteSeen(book: s.meta.seenSeq, own: s.meta.changeSeq)) }
+        }
+        #if canImport(YSwift)
+        for s in sessionPool.keys.compactMap({ sessionPool.peek($0) }) + [openSession].compactMap({ $0 }) where s.vaultID == vaultID {
+            add(s.noteID, s.seen)
+        }
+        #endif
         return out
     }
 
@@ -330,6 +349,7 @@ public final class RemoteVaultsStore {
         guard let outcome else { return [] }
         let account = account ?? replicaAccount
         let unseen = outcome.waiting.union(outcome.closing)
+        let (replaced, again) = dropReplaced(outcome, account: account, vaultID: vaultID)
         // What the disk has counts, not only what somebody remembers to be
         // owed: a note the server lists gets back what is withheld for it.
         var back = outcome.back
@@ -354,7 +374,7 @@ public final class RemoteVaultsStore {
                    openSession.map({ $0.vaultID != vaultID || $0.noteID != d.id }) ?? true {
                     went.append(store.rekey(ReplicaKey(account: account, vaultID: vaultID, noteID: d.id), to: newID))
                 }
-            case .deleted:
+            case .deleted, .listed, .restored, .unanswered:
                 break
             case .hidden, .unknown:
                 lost.insert(d.id)
@@ -365,6 +385,17 @@ public final class RemoteVaultsStore {
             var sessions = sessionPool.keys.compactMap { sessionPool.peek($0) }
             if let open = openSession { sessions.append(open) }
             if let flushing = flushSession { sessions.append(flushing) }
+            for s in sessions where s.vaultID == vaultID && outcome.lacking.union(outcome.withheld).contains(s.noteID) { s.serverLacksNote() }
+            if outcome.restored {
+                let there = Set((outcome.fullList ?? []).map(\.id))
+                for s in sessions where s.vaultID == vaultID && there.contains(s.noteID) { s.wasSeen(atMost: outcome.newCursor) }
+            }
+            // `markSeen` leaves alone what a session holds.
+            for s in sessions where s.vaultID == vaultID {
+                guard let seq = outcome.noteSeqs[s.noteID],
+                      ReplicaLineage.compareEpoch(replica: s.crdtEpoch, server: outcome.noteEpochs[s.noteID]) == .same else { continue }
+                s.sawChange(seq)
+            }
             for s in sessions where s.vaultID == vaultID && outcome.closing.contains(s.noteID) && !lost.contains(s.noteID) {
                 if !s.withdraw() { stillOpen.insert(s.noteID) }
             }
@@ -377,15 +408,18 @@ public final class RemoteVaultsStore {
         }
         #endif
         if let store = replicaStore, let account {
+            store.markUnsent(account: account, vaultID: vaultID, outcome.lacking.union(outcome.withheld))
+            if outcome.restored { store.capSeen(account: account, vaultID: vaultID, Set((outcome.fullList ?? []).map(\.id)), at: outcome.newCursor) }
+            store.markSeen(account: account, vaultID: vaultID, outcome.noteSeqs, epochs: outcome.noteEpochs)
             if let visible {
                 for key in store.dropReplicas(account: account, vaultID: vaultID, keeping: visible) { lost.insert(key.noteID) }
             }
             if !lost.isEmpty { store.dropReplicas(account: account, vaultID: vaultID, noteIDs: lost) }
-            // Not there, and no rule about it: only a cache of the server's
-            // goes. Unsent edits ask why on their own (`noteGone`).
-            let clean = store.summaries().filter { $0.key.account == account && $0.key.vaultID == vaultID && !$0.meta.dirty && outcome.gone.contains($0.key.noteID) }
-            for s in clean where !store.isHeld(s.key) && pooledSession(vaultID: vaultID, noteID: s.key.noteID) == nil && openSession?.noteID != s.key.noteID { store.delete(s.key) }
-            store.withhold(account: account, vaultID: vaultID, noteIDs: unseen.subtracting(lost))
+            // Not there, and nobody said why. Unsent edits ask on their own
+            // (`noteGone`).
+            let clean = store.summaries().filter { $0.key.account == account && $0.key.vaultID == vaultID && !$0.meta.dirty && outcome.gone.subtracting(lost).contains($0.key.noteID) }
+            if !clean.isEmpty { goneTask = Task { [client] in await askWhyGone(clean, of: client, account: account, vaultID: vaultID, bookAt: outcome.newCursor, in: store) } }
+            store.withhold(account: account, vaultID: vaultID, noteIDs: unseen.subtracting(lost), whole: outcome.withheld)
             // Closed, but its files are where every list finds them.
             stillOpen.formUnion(outcome.closing.subtracting(lost).filter { store.exists(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) })
             let returned = back.subtracting(lost).filter { store.giveBack(ReplicaKey(account: account, vaultID: vaultID, noteID: $0)) }
@@ -394,9 +428,9 @@ public final class RemoteVaultsStore {
             replicasMoved(went, account)
             if !returned.isEmpty { replicasMoved([.moved], account) }
         }
-        reopen(back.subtracting(stillWithheld), vaultID)
+        reopen(back.subtracting(stillWithheld).union(again).union(unexplained(vaultID).intersection((outcome.fullList ?? outcome.upserts).map(\.id))), vaultID)
         let left = lost.union(unseen)
-        guard !left.isEmpty else { return lost }
+        guard !left.isEmpty else { return lost.union(replaced) }
         for id in left { frontmatters[id] = nil }
         if selectedVaultID == vaultID {
             // An open one stays on screen until its time is over.
@@ -408,7 +442,80 @@ public final class RemoteVaultsStore {
             listing.notes.removeAll { left.contains($0.id) }
             store.saveListing(listing, account: account, vaultID: vaultID)
         }
-        return lost
+        return lost.union(replaced)
+    }
+
+    /// What is kept here of notes that left and whose ids are listed again
+    /// goes or moves, as the entries say, before anything of the new notes is
+    /// taken in; the new ones stay listed. Only a listing of the kept text's
+    /// own history gives it back. Returns the ids whose text went, and those
+    /// whose open notes start over as the new one.
+    private func dropReplaced(_ outcome: CatchUpOutcome, account: AccountKey?, vaultID: UUID) -> (dropped: Set<String>, again: Set<String>) {
+        guard !outcome.replaced.isEmpty else { return ([], []) }
+        var dropped = Set<String>(), again = Set<String>(), went: [ReplicaStore.Move] = []
+        for r in outcome.replaced {
+            let id = r.entry.id
+            func isBack(_ epoch: String?) -> Bool { epoch.map { r.epochs.contains($0) } ?? false }
+            var newID: String?
+            if case let .rekeyed(to) = r.entry.goneReason { newID = to }
+            #if canImport(YSwift)
+            if account == nil || account == replicaAccount {
+                var sessions = sessionPool.keys.compactMap { sessionPool.peek($0) }
+                if let open = openSession { sessions.append(open) }
+                if let flushing = flushSession { sessions.append(flushing) }
+                for s in sessions where s.vaultID == vaultID && s.noteID == id && !s.isDestroyed && !isBack(s.crdtEpoch) {
+                    again.insert(id)
+                    if let newID { s.wasRekeyed(to: newID) } else {
+                        s.loseAccess()
+                        dropped.insert(id)
+                    }
+                }
+            }
+            #endif
+            if let store = replicaStore, let account {
+                let key = ReplicaKey(account: account, vaultID: vaultID, noteID: id)
+                if !isBack(store.epoch(of: key)) {
+                    if let newID { went.append(store.rekey(key, to: newID)) } else if !store.dropReplicas(account: account, vaultID: vaultID, noteIDs: [id]).isEmpty {
+                        dropped.insert(id)
+                    }
+                }
+            }
+        }
+        if let account { replicasMoved(went, account) }
+        // The rows of the old notes, with their titles and places, go too.
+        let ids = Set(outcome.replaced.map(\.entry.id)), rows = Dictionary((outcome.fullList ?? outcome.upserts).map { ($0.id, $0) }, uniquingKeysWith: { _, new in new })
+        for id in ids { frontmatters[id] = nil }
+        if selectedVaultID == vaultID {
+            if let open = openNoteSnapshot, again.contains(open.id) { openNoteSnapshot = nil }
+            notes = notes.map { ids.contains($0.id) ? rows[$0.id] ?? $0 : $0 }
+            saveListingCache()
+        } else if let store = replicaStore, let account, var listing = store.loadListing(account: account, vaultID: vaultID) {
+            listing.notes = listing.notes.map { ids.contains($0.id) ? rows[$0.id] ?? $0 : $0 }
+            store.saveListing(listing, account: account, vaultID: vaultID)
+        }
+        return (dropped, again)
+    }
+
+    /// A sent text goes when the server says that its note was deleted or
+    /// hidden. With no such word it may be the only copy, and stays.
+    private func askWhyGone(_ clean: [ReplicaSummary], of client: LumiAPIClient, account: AccountKey, vaultID: UUID, bookAt: Int64, in store: ReplicaStore) async {
+        let seen = Dictionary(clean.map { ($0.key.noteID, $0.meta.seenSeq) }, uniquingKeysWith: { a, _ in a })
+        let why = await client.noteGoneReasons(vaultID: vaultID, seen, bookAt: bookAt)
+        var went: [ReplicaStore.Move] = []
+        for s in clean where !store.isHeld(s.key) && store.load(s.key)?.meta.dirty == false {
+            switch why[s.key.noteID] {
+            case .deleted, .hidden: store.delete(s.key)
+            case let .rekeyed(newID): went.append(store.rekey(s.key, to: newID))
+            default: break
+            }
+        }
+        replicasMoved(went, account)
+    }
+
+    /// Open notes that closed with no reason.
+    private func unexplained(_ vaultID: UUID) -> Set<String> {
+        guard let s = openSession, s.vaultID == vaultID, s.termination == .unexplained else { return [] }
+        return [s.noteID]
     }
 
     /// Notes that closed and are listed again: their panes join afresh.
@@ -416,7 +523,7 @@ public final class RemoteVaultsStore {
         #if canImport(YSwift)
         for id in back {
             let key = Self.poolKey(vaultID, id)
-            if let s = openSession, s.vaultID == vaultID, s.noteID == id, s.termination == .accessLost {
+            if let s = openSession, s.vaultID == vaultID, s.noteID == id, s.termination == .accessLost || s.termination == .unexplained || s.movedToNoteID != nil {
                 let (user, mode) = (s.localUser, s.mode)
                 destroyOpenSession()
                 sessionPool.clear { $0 == key }
@@ -749,6 +856,7 @@ public final class RemoteVaultsStore {
         }
         let session = NoteSyncSession(vaultID: vaultID, noteID: noteID, connector: makeConnector(client),
                                       user: user, replica: binding, mode: mode)
+        session.bookSeq = { [weak self] in self?.bookSeq?(vaultID) }
         if let account = binding?.key.account { session.onReplicaMoved = { [weak self] in self?.replicasMoved([$0], account) } }
         return session
     }
@@ -767,7 +875,7 @@ public final class RemoteVaultsStore {
         guard conflict.hadPendingChanges, let store = replicaStore, let account = replicaAccount else { return }
         let key = ReplicaKey(account: account, vaultID: conflict.vaultID, noteID: conflict.noteID)
         let rec = RecoveredNote(key: key, title: conflict.title, path: conflict.path, text: conflict.text,
-                                reason: conflict.recoveredReason, uploadable: true)
+                                reason: conflict.recoveredReason, uploadable: true, epoch: conflict.crdtEpoch)
         try? store.saveRecovered(rec)
         reloadRecovered()
         offlineNotice = conflict.reason == .noteDeleted
@@ -818,6 +926,12 @@ public final class RemoteVaultsStore {
     /// Records being uploaded by any window's store: one upload each.
     private static var uploading: Set<UUID> = []
 
+    /// The copy as another run may have left it: a run lists them once, and
+    /// what it listed may have been refused, or be waiting for an answer.
+    private static func sendable(_ id: UUID, in store: ReplicaStore) -> RecoveredNote? {
+        store.recovered(id).flatMap { $0.uploadable && $0.refused == nil ? $0 : nil }
+    }
+
     /// Upload uploadable conflict copies of the selected vault as new
     /// notes ("<title> (conflito offline)"). The account, its client and
     /// the book are read once: a book switch midway never sends a text
@@ -825,36 +939,62 @@ public final class RemoteVaultsStore {
     /// the next listing); a copy the server refuses keeps its reason and
     /// is not sent again on its own. A copy goes where its note is, or was:
     /// the folder may be a restricted one. When that is not known it stays
-    /// here, to export; and that of a note with a new history waits for the
-    /// note to be listed, since it may be somewhere else now.
+    /// here, to export. A note with a new history may be somewhere else now,
+    /// or gone, with its id given to another one, and the list here may be from
+    /// before that: the server is asked. Only a row of the text's own history
+    /// (`crdt_epoch`) says where its note is. A `.lineageChanged` copy is of
+    /// the history before the server's, so in practice it never goes up by
+    /// itself: it stays here, to export or discard.
     public func uploadRecoveredNotes() async {
         guard let store = replicaStore, let account = replicaAccount, let vault = selectedVaultID, !isOffline else { return }
         let client = client
-        for var rec in store.recovered(account: account, vaultID: vault) where rec.uploadable && rec.refused == nil {
-            guard !Self.uploading.contains(rec.id), store.hasRecovered(rec.id) else { continue }
-            Self.uploading.insert(rec.id)
-            defer { Self.uploading.remove(rec.id) }
-            let row = notes.first { $0.vaultID == vault && $0.id == rec.noteID }
-            if row == nil, rec.reason == .lineageChanged { continue }
+        for id in store.recovered(account: account, vaultID: vault).map(\.id) {
+            guard Self.uploading.insert(id).inserted else { continue }
+            defer { Self.uploading.remove(id) }
+            guard var rec = Self.sendable(id, in: store) else { continue }
+            func isItsNote(_ n: RemoteNote) -> Bool { ReplicaLineage.compareEpoch(replica: rec.epoch, server: n.crdtEpoch) == .same }
+            let isAsked = rec.reason == .lineageChanged
+            var row = isAsked ? nil : notes.first { $0.vaultID == vault && $0.id == rec.noteID && isItsNote($0) }
+            if isAsked {
+                let answer = await CatchUp.ask(client: client, vaultID: vault, [rec.noteID])
+                // No answer now: it waits for the next listing. Discarded
+                // meanwhile: nothing to send.
+                guard answer.unsure.isEmpty, let now = Self.sendable(id, in: store) else { continue }
+                rec = now
+                row = answer.found.first(where: isItsNote)
+            }
             do {
-                guard let at = row?.path ?? rec.path, !at.isEmpty else {
+                // A listed note with no path is `<id>.md` at the root.
+                let listed = row.map { $0.path.isEmpty ? $0.id + ".md" : $0.path }
+                guard let at = listed ?? (isAsked ? nil : rec.path), !at.isEmpty else {
                     rec.refused = L("sync.conflict.no_folder")
+                    rec.mayHaveArrived = rec.mayBeThere ? true : nil
+                    rec.sent = nil
                     try? store.saveRecovered(rec)
                     offlineNotice = L("sync.conflict.refused", rec.conflictTitle, L("sync.conflict.no_folder"))
                     continue
                 }
                 let created = try await client.createNote(vaultID: vault, folder: NoteTree.dirOf(NoteTree.normalizePath(at)),
                                                           title: rec.conflictTitle, body: rec.text,
-                                                          hasRules: selectedVaultID == vault && hasFolderRules)
+                                                          kind: at.lowercased().hasSuffix(".canvas") ? "canvas" : nil,
+                                                          hasRules: selectedVaultID == vault && hasFolderRules,
+                                                          resuming: rec.sent, keep: { store.keep($0, of: id) })
                 store.deleteRecovered(rec.id)
+                // Its old row was only here.
+                if rec.reason == .serverRestored, selectedVaultID == vault { notes.removeAll { $0.id == rec.noteID } }
                 if selectedVaultID == vault, replicaAccount == account, !notes.contains(where: { $0.id == created.id }) {
                     notes.insert(created, at: 0)
                 }
                 offlineNotice = L("sync.conflict.saved_as", rec.conflictTitle)
             } catch {
                 guard case let .refused(why) = WriteAnswer.of(error) else { return reloadRecovered() }
-                rec.refused = why
-                if store.hasRecovered(rec.id) { try? store.saveRecovered(rec) }
+                // What is still written down got no clear answer.
+                if var left = store.recovered(id) {
+                    left.refused = why
+                    left.mayHaveArrived = left.mayBeThere ? true : nil
+                    left.sent = nil
+                    try? store.saveRecovered(left)
+                }
                 offlineNotice = L("sync.conflict.refused", rec.conflictTitle, why)
             }
         }
@@ -931,6 +1071,16 @@ public final class RemoteVaultsStore {
         #if canImport(YSwift)
         let prefix = vaultID.uuidString.lowercased() + "\u{0}"
         sessionPool.clear { $0.hasPrefix(prefix) }
+        #endif
+    }
+
+    /// The same for one note.
+    public func letGo(account: AccountKey, vaultID: UUID, noteID: String) {
+        guard replicaAccount == account else { return }
+        if openSession?.vaultID == vaultID, openSession?.noteID == noteID { destroyOpenSession() }
+        #if canImport(YSwift)
+        let key = Self.poolKey(vaultID, noteID)
+        sessionPool.clear { $0 == key }
         #endif
     }
 
@@ -1134,6 +1284,47 @@ public final class RemoteVaultsStore {
         // A new board is a board from the first open (no /content round trip).
         if let f = frontmatter?["kanban-plugin"] { kanbanFormats[created.id] = f }
         return created
+    }
+
+    /// What came of `copyNote`.
+    public enum NoteCopy: Equatable, Sendable {
+        /// `unread`: the book's files could not be listed, and the text names some.
+        case copied(RemoteNote, unread: Bool)
+        /// The note is not of the book that is open; nothing was created.
+        case otherBook
+    }
+
+    /// A copy of a note in `folder` of the same book. The book and the
+    /// account are taken once: opening another meanwhile never puts the text
+    /// there. Its relative links and images keep pointing at the same files.
+    public func copyNote(_ noteID: String, of vaultID: UUID, title: String, into folder: String) async throws(LumiAPIError) -> NoteCopy {
+        guard selectedVaultID == vaultID else { return .otherBook }
+        let client = client, rows = notes, hasRules = hasFolderRules
+        let source = try await client.getNoteContent(vaultID: vaultID, noteID: noteID)
+        let from = source.path.isEmpty ? noteID + ".md" : source.path, isCanvas = NoteKind.isCanvasPath(from)
+        var body = source.body, unread = false
+        if !isCanvas, NoteTree.dirOf(from) != folder, body.contains("](") {
+            var files: [String] = []
+            if LinkOps.namesFiles(body) {
+                if let base = await client.baseURL,
+                   let list = try? await AttachmentsClient(baseURL: base, token: await client.token, vaultID: vaultID).list() {
+                    files = list.map(\.path)
+                } else { unread = true }
+            }
+            body = LinkOps.relinked(body, from: from, to: (folder.isEmpty ? "" : folder + "/") + "n.md",
+                                    paths: rows.map { $0.path.isEmpty ? $0.id + ".md" : $0.path } + files)
+        }
+        guard selectedVaultID == vaultID else { return .otherBook }
+        // A board's marker lives in the frontmatter and a canvas is its own
+        // kind: the copy keeps both.
+        let board = source.kanbanPlugin.flatMap { $0.isEmpty ? nil : $0 }
+        let made = try await client.createNote(vaultID: vaultID, folder: folder, title: title, body: body,
+                                               kind: isCanvas ? "canvas" : nil, frontmatter: board.map { ["kanban-plugin": $0] }, hasRules: hasRules)
+        if selectedVaultID == vaultID {
+            if !notes.contains(where: { $0.id == made.id }) { notes.insert(made, at: 0) }
+            if let board { kanbanFormats[made.id] = board }
+        }
+        return .copied(made, unread: unread)
     }
 
     /// Delete a note in the currently-selected vault and drop it from the

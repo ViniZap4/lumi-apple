@@ -72,6 +72,13 @@ public enum ReplicaLineage {
         serverSV.dominates(acknowledged.dealiased(against: serverSV))
     }
 
+    /// The server has part of this very history and not its end: it went back
+    /// to a backup, and what is here may be the only copy of the rest.
+    static func isAhead(_ mine: StateVector, of serverSV: StateVector) -> Bool {
+        let mine = mine.dealiased(against: serverSV)
+        return !serverSV.dominates(mine) && mine.clocks.keys.contains { serverSV.clocks[$0] != nil }
+    }
+
     /// `created_at` travels with second resolution (RFC 3339).
     public static func sameStamp(_ a: Date, _ b: Date) -> Bool {
         abs(a.timeIntervalSince1970 - b.timeIntervalSince1970) < 1
@@ -97,9 +104,12 @@ public struct ReplicaConflict: Sendable, Equatable {
     public var hadPendingChanges: Bool
     public var title: String?
     public var path: String?
+    /// The history the text belongs to; nil: not known.
+    public var crdtEpoch: String?
 
     public init(reason: Reason, vaultID: UUID, noteID: String, text: String, hadPendingChanges: Bool,
-                title: String? = nil, path: String? = nil) {
+                title: String? = nil, path: String? = nil, crdtEpoch: String? = nil) {
+        self.crdtEpoch = crdtEpoch
         self.reason = reason
         self.vaultID = vaultID
         self.noteID = noteID

@@ -137,9 +137,12 @@ public struct RemoteCursor: Sendable, Equatable, Identifiable {
     public var head: Int
     /// The peer's editing mode: block / underline / line caret.
     public var mode: PeerMode
+    /// It says it is another window or device of this account: drawn quietly,
+    /// and nothing more (`PeerPresence.selfMark`).
+    public var isOwn: Bool
     public var id: UInt64 { clientID }
 
-    public init(clientID: UInt64, name: String, color: String, colorLight: String, anchor: Int, head: Int, mode: PeerMode = .none) {
+    public init(clientID: UInt64, name: String, color: String, colorLight: String, anchor: Int, head: Int, mode: PeerMode = .none, isOwn: Bool = false) {
         self.clientID = clientID
         self.name = name
         self.color = color
@@ -147,6 +150,7 @@ public struct RemoteCursor: Sendable, Equatable, Identifiable {
         self.anchor = anchor
         self.head = head
         self.mode = mode
+        self.isOwn = isOwn
     }
 
     /// The selected span (empty for a bare caret).
@@ -229,7 +233,8 @@ public enum RemoteCursorMath {
 }
 
 extension AwarenessState {
-    /// Peers that publish a y-codemirror `cursor` (`{anchor, head}`).
+    /// Peers that publish a y-codemirror `cursor` (`{anchor, head}`), the
+    /// first `PeerText.maxCarets` of them.
     public var peerCursors: [PeerCursorState] {
         let byID = Dictionary(peers.map { ($0.clientID, $0) }, uniquingKeysWith: { a, _ in a })
         return remoteStates.compactMap { id, json -> PeerCursorState? in
@@ -240,10 +245,11 @@ extension AwarenessState {
                   let head = YRelativePosition(json: cursor["head"])
             else { return nil }
             let user = obj["user"] as? [String: Any]
-            let light = (user?["colorLight"] as? String) ?? peer.color + "33"
+            let light = PeerText.color(user?["colorLight"]) ?? String(peer.color.prefix(7)) + "33"
             return PeerCursorState(peer: peer, colorLight: light, anchor: anchor, head: head,
                                    mode: PeerMode(awareness: obj["mode"]))
         }
         .sorted { $0.peer.clientID < $1.peer.clientID }
+        .prefix(PeerText.maxCarets).map { $0 }
     }
 }

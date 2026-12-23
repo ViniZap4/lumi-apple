@@ -75,12 +75,12 @@ struct PeerCaretShapeTests {
 #if canImport(YSwift)
 
 @MainActor
-private func presenceSession(_ connector: FakeConnector, user: String) -> NoteSyncSession {
+private func presenceSession(_ connector: FakeConnector, user: String, id: String = "") -> NoteSyncSession {
     let s = NoteSyncSession(
         vaultID: UUID(uuidString: "3F2504E0-4F89-11D3-9A0C-0305E82C3301")!,
         noteID: "n1",
         connector: connector,
-        user: AwarenessUser(username: user, displayName: user.capitalized)
+        user: AwarenessUser(username: user, displayName: user.capitalized, userID: id)
     )
     s.backoff = { _ in 0.01 }
     return s
@@ -151,6 +151,25 @@ extension YrsSerial {
             let cursor = try #require(obj["cursor"] as? [String: Any])
             #expect(YRelativePosition(json: cursor["head"]) != nil)
             #expect((cursor["head"] as? [String: Any])?.keys.sorted() == ["assoc", "item", "tname", "type"])
+            a.destroy()
+            b.destroy()
+            withExtendedLifetime(token) {}
+        }
+
+        @Test("the other window of the same account is known as such; other accounts, and one without a mark, are peers", arguments: [("u1", true), ("u2", false), ("", false)])
+        func ownWindow(id: String, isOwn: Bool) async throws {
+            let connector = FakeConnector(room: FakeRoom(text: "hello world"))
+            let a = presenceSession(connector, user: "ana", id: id), b = presenceSession(connector, user: "ana", id: "u1")
+            var updates: [RemoteCursorUpdate] = []
+            let token = b.observeRemoteCursors { updates.append($0) }
+            a.start()
+            b.start()
+            #expect(await eventually { a.phase == .live && b.phase == .live && !a.peers.isEmpty })
+            a.publishPresence(anchor: 6, head: 6, mode: .normal)
+            a.flushPresence()
+            #expect(await eventually { updates.last?.cursors.first?.head == 6 })
+            #expect(updates.last?.cursors.first?.isOwn == isOwn)
+            #expect(a.awarenessLocalJSONForTests?.contains("username") == false)
             a.destroy()
             b.destroy()
             withExtendedLifetime(token) {}

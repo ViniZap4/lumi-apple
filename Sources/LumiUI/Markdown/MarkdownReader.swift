@@ -60,7 +60,7 @@ public struct MarkdownReader: View {
 
     /// Toggle task checkbox `index` (document order). nil → read-only
     /// checkboxes.
-    public let onToggleTask: ((Int) -> Void)?
+    public let onToggleTask: ((DrawnTask) -> Void)?
     /// Apply an editable-table request (writable notes); nil → tables
     /// stay read-only. Returns false when it could not be applied.
     public let onTableEdit: ((TableRequest) -> Bool)?
@@ -75,6 +75,7 @@ public struct MarkdownReader: View {
     @Environment(\.markdownStatuses) private var statuses
     /// Internal link kind icons (SPEC-CORES-TIPOS §8).
     @Environment(\.markdownLinkKinds) private var linkKinds
+    @Environment(\.markdownSiteIcons) private var siteIcons
     @Environment(\.markdownChangeFlash) private var changeFlash
     /// The host's view under the title (the quiet properties line).
     @Environment(\.markdownAccessory) private var accessory
@@ -86,6 +87,10 @@ public struct MarkdownReader: View {
     @State private var yankFlashOpacity: Double = 0
     /// At most 20 transclusions resolve in this rendered note.
     @State private var transclusionBudget = TransclusionBudget()
+    /// What the person pressed in this note, until it is closed.
+    @State private var remoteMedia = RemoteMediaConsent()
+    @Environment(\.markdownEmbedHost) private var embedHost
+    @Environment(\.markdownRemoteNote) private var remoteNote
 
     public init(
         title: String,
@@ -101,7 +106,7 @@ public struct MarkdownReader: View {
         readingWidth: CGFloat = 720,
         onInAppLink: ((URL) -> Bool)? = nil,
         yankFlashTrigger: Date? = nil,
-        onToggleTask: ((Int) -> Void)? = nil,
+        onToggleTask: ((DrawnTask) -> Void)? = nil,
         onTableEdit: ((TableRequest) -> Bool)? = nil,
         showsHeader: Bool = true
     ) {
@@ -123,10 +128,17 @@ public struct MarkdownReader: View {
         self.yankFlashTrigger = yankFlashTrigger
     }
 
+    /// A reader is given other notes: what was pressed in one says nothing
+    /// about the next.
+    private var noteKey: String {
+        [noteURL?.absoluteString ?? "", embedHost ?? "", remoteNote, title].joined(separator: "\u{1}")
+    }
+
     private var style: MarkdownRenderStyle {
         var s = MarkdownRenderStyle(theme: theme, scale: scale, fontFamily: fontFamily, tasksInteractive: onToggleTask != nil, hrStyle: hrStyle,
                                     statuses: statuses, linkKinds: linkKinds)
         s.compactHeadings = compactHeadings
+        s.siteIcons = siteIcons
         return s
     }
 
@@ -158,6 +170,9 @@ public struct MarkdownReader: View {
         )
         .environment(\.markdownVaultRoot, vaultRoot)
         .environment(\.markdownTransclusionBudget, transclusionBudget)
+        .environment(\.markdownRemoteMedia, RemoteMediaScope(consent: remoteMedia, note: noteKey))
+        .onChange(of: noteKey) { _, _ in remoteMedia.forget() }
+        .onDisappear { remoteMedia.forget() }
         .environment(\.markdownLinkAction, MarkdownLinkAction { url in
             onInAppLink?(url) ?? false
         })
@@ -208,6 +223,11 @@ public struct MarkdownReader: View {
 
     // MARK: - Parsing
 
+    private func show(_ document: MarkdownDocument) {
+        parsed = document
+        remoteMedia.items = { RemoteMediaItem.all(in: document.blocks) }
+    }
+
     private func reparseIfNeeded() {
         guard text != parsedFor else { return }
         parsedFor = text
@@ -221,7 +241,7 @@ public struct MarkdownReader: View {
            url.isFileURL,
            let mtime = Self.mtime(for: url),
            let cached = MarkdownDocumentCache.shared.document(for: url, mtime: mtime) {
-            parsed = cached
+            show(cached)
             parsedText = text
             return
         }
@@ -240,7 +260,7 @@ public struct MarkdownReader: View {
             await MainActor.run {
                 // Only apply if no newer text has landed since we started.
                 if parsedFor == snapshot {
-                    parsed = document
+                    show(document)
                     parsedText = snapshot
                     if canCache,
                        let url = cacheURL,

@@ -389,10 +389,18 @@ public final class MarkdownZoom {
         /// The note the image is written in (a relative reference
         /// resolves from its folder).
         public var notePath: String?
+        /// A remote image, as it was loaded: the zoom asks for nothing.
+        var image: PlatformImage?
+
+        public init(url: URL, caption: String? = nil, notePath: String? = nil) {
+            self.url = url
+            self.caption = caption
+            self.notePath = notePath
+        }
 
         /// A book attachment loads through the open book's source (disk,
         /// or the files API with the account token on a server book);
-        /// anything else (https, no source) by URL.
+        /// anything else on this device (no source) by URL.
         @MainActor
         public var throughAttachments: Bool { isBookAttachment(url) && AttachmentCenter.shared.source != nil }
     }
@@ -402,6 +410,12 @@ public final class MarkdownZoom {
     public func present(_ url: URL, caption: String?, notePath: String? = nil) {
         item = Item(url: url, caption: caption, notePath: notePath)
     }
+    func present(_ url: URL, caption: String?, notePath: String?, image: PlatformImage) {
+        var item = Item(url: url, caption: caption, notePath: notePath)
+        item.image = image
+        self.item = item
+    }
+
     public func dismiss() { item = nil }
 }
 
@@ -438,7 +452,9 @@ struct MarkdownZoomOverlay: View {
     /// fetch (it needs the token): the same attachment path as the reader.
     @ViewBuilder
     private var image: some View {
-        if item.throughAttachments {
+        if let image = item.image {
+            Image(platformImage: image).resizable().scaledToFit()
+        } else if item.throughAttachments {
             AttachmentGate(url: item.url, alt: item.caption ?? "", image: true) { file, img in
                 if let img {
                     Image(platformImage: img).resizable().scaledToFit()
@@ -449,7 +465,7 @@ struct MarkdownZoomOverlay: View {
                 }
             }
             .environment(\.markdownEmbedHost, item.notePath)
-        } else {
+        } else if !RemoteMedia.isRemote(item.url) {
             AsyncImage(url: item.url) { phase in
                 if case let .success(image) = phase {
                     image.resizable().scaledToFit()

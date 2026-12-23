@@ -20,6 +20,12 @@ public struct UnsentEntry: Identifiable, Equatable, Sendable {
     public var bookName: String?
     /// The note it is about.
     public var path: String?
+    /// A note that its server lost in a restore: sent as a new one only when
+    /// the person says so.
+    public var isLacking = false
+    /// Its text is all that is kept here of a note: tags, dates and the
+    /// other properties do not go with it. A canvas has none.
+    public var losesProperties: Bool { if case .note = item { path?.lowercased().hasSuffix(".canvas") != true } else { false } }
 
     public var id: String {
         switch item {
@@ -44,7 +50,7 @@ public struct UnsentEntry: Identifiable, Equatable, Sendable {
     public var canRetry: Bool { if case .op = item { true } else { false } }
     /// An edited note is discarded in the note, not from a list, unless its
     /// book left.
-    public var canDiscard: Bool { if case .note = item { bookID == nil } else { true } }
+    public var canDiscard: Bool { if case .note = item { bookID == nil || isLacking } else { true } }
     public var canExport: Bool { if case .copy = item { true } else { false } }
     public var canOpen: Bool { if case .unread = item { false } else { bookID != nil } }
 }
@@ -67,7 +73,7 @@ public struct UnsentList: Equatable, Sendable {
     public init() {}
 
     public init(ops: [UnsentOp], copies: [RecoveredNote], notes: [ReplicaSummary], drafts: [(AccountKey, NoteStateStore.Draft)] = [], draftsOnDisk: Int = 0,
-                unread: [UnreadReplica] = [], withheld: [AccountKey: Int] = [:], signedIn: Set<AccountKey>, books: [Book]) {
+                unread: [UnreadReplica] = [], withheld: [AccountKey: Int] = [:], lacking: Set<ReplicaKey> = [], signedIn: Set<AccountKey>, books: [Book]) {
         func entry(_ item: UnsentEntry.Item, _ account: AccountKey, _ vault: UUID, _ path: String?) -> UnsentEntry {
             let b = books.first { $0.vaultID == vault.uuidString.lowercased() && $0.accountKey == account }
             return UnsentEntry(item: item, bookID: b?.id, bookName: b?.name, path: path)
@@ -82,6 +88,7 @@ public struct UnsentList: Equatable, Sendable {
             + drafts.map { entry(.draft($0.1, $0.0), $0.0, $0.1.vaultID, $0.1.state.path) }
         otherDrafts = max(0, draftsOnDisk - drafts.count)
         entries = all.filter { signedIn.contains($0.account) }
+        for i in entries.indices { if case let .note(k, _) = entries[i].item { entries[i].isLacking = entries[i].bookID != nil && lacking.contains(k) } }
         var counts = withheld.filter { $0.value > 0 && !signedIn.contains($0.key) }
         for e in all where !signedIn.contains(e.account) { counts[e.account, default: 0] += 1 }
         hidden = counts.map { Hidden(account: $0.key, count: $0.value) }
@@ -103,10 +110,14 @@ public final class UnsentListModel {
         public var erase: (AccountKey) -> Void
         public var exportAll: (AccountKey) -> Void
         public var close: () -> Void
+        /// A note that the server lost goes as a new one.
+        public var sendNew: (UnsentEntry) -> Void
 
         public init(retry: @escaping (UnsentOp) -> Void, discard: @escaping (UnsentEntry) -> Void, export: @escaping (RecoveredNote) -> Void,
-                    open: @escaping (UnsentEntry) -> Void, erase: @escaping (AccountKey) -> Void, exportAll: @escaping (AccountKey) -> Void, close: @escaping () -> Void) {
+                    open: @escaping (UnsentEntry) -> Void, erase: @escaping (AccountKey) -> Void, exportAll: @escaping (AccountKey) -> Void, close: @escaping () -> Void,
+                    sendNew: @escaping (UnsentEntry) -> Void = { _ in }) {
             (self.retry, self.discard, self.export, self.open, self.erase, self.exportAll, self.close) = (retry, discard, export, open, erase, exportAll, close)
+            self.sendNew = sendNew
         }
     }
 
@@ -116,6 +127,8 @@ public final class UnsentListModel {
     public private(set) var confirming: String?
     /// The question is about exporting (else about discarding).
     public private(set) var exporting = false
+    /// The question is about sending a note as a new one.
+    public private(set) var sending = false
     @ObservationIgnored public let actions: Actions
 
     public init(actions: Actions) { self.actions = actions }
@@ -131,7 +144,7 @@ public final class UnsentListModel {
     }
 
     /// `j` `k` `g` `G` move, `r` sends again, `d` discards and `e` exports
-    /// (a whole account asks first), `y` answers, Enter opens, `q` / Esc
+    /// (a whole account asks first), `s` sends as a new note, `y` answers, Enter opens, `q` / Esc
     /// close. A held key only moves. False: not a key of the list.
     public func key(_ k: String, held: Bool = false) -> Bool {
         let all = ids, at = all.firstIndex { $0 == selection } ?? 0
@@ -143,7 +156,7 @@ public final class UnsentListModel {
                 if c == selection { answer(c) }
                 return true
             // the key that asked never answers
-            case exporting ? "e" : "d": return true
+            case sending ? "s" : exporting ? "e" : "d": return true
             case "n", "Escape", "q":
                 confirming = nil
                 return true
@@ -157,6 +170,7 @@ public final class UnsentListModel {
         case "g": go(0)
         case "G": go(all.count - 1)
         case "r": if case let .op(op)? = current?.item { actions.retry(op) }
+        case "s": askSendNew(selection)
         case "d": askDiscard(selection)
         case "e": if case let .copy(c)? = current?.item { actions.export(c) } else { askExport(selection) }
         case "Enter": if let e = current, e.canOpen { actions.open(e) }
@@ -168,17 +182,25 @@ public final class UnsentListModel {
 
     public func askDiscard(_ id: String?) {
         guard let id, list.entries.first(where: { $0.id == id })?.canDiscard ?? true else { return }
+        ask(id)
+    }
+
+    /// One note at a time: nothing the server lost goes back unasked.
+    public func askSendNew(_ id: String?) {
+        guard let id, list.entries.first(where: { $0.id == id })?.isLacking == true else { return }
+        ask(id, sending: true)
+    }
+
+    private func ask(_ id: String, exporting: Bool = false, sending: Bool = false) {
         selection = id
-        exporting = false
+        (self.exporting, self.sending) = (exporting, sending)
         confirming = id
     }
 
     /// Every text of an account that is not signed in.
     public func askExport(_ id: String?) {
         guard let id, list.hidden.contains(where: { $0.id == id }) else { return }
-        selection = id
-        exporting = true
-        confirming = id
+        ask(id, exporting: true)
     }
 
     public func confirm(_ yes: Bool) {
@@ -188,6 +210,10 @@ public final class UnsentListModel {
     }
 
     private func answer(_ id: String) {
+        if sending {
+            if let e = list.entries.first(where: { $0.id == id }), e.isLacking { actions.sendNew(e) }
+            return
+        }
         if exporting {
             if let h = list.hidden.first(where: { $0.id == id }) { actions.exportAll(h.account) }
             return
@@ -212,7 +238,7 @@ public struct RecoveryPrompt: Identifiable, Equatable, Sendable {
     public var message: String {
         var out = [why, L("sync.purge.stranded", notes.count)]
         if isHidden { return (out + [L("sync.recovery.in_list")]).joined(separator: " ") }
-        if notes.contains(where: { $0.mayHaveArrived == true }) { out.append(L("sync.recovery.some_may_have_arrived")) }
+        if notes.contains(where: \.mayBeThere) { out.append(L("sync.recovery.some_may_have_arrived")) }
         return (out + [notes.map(\.conflictTitle).prefix(5).joined(separator: ", ")]).joined(separator: " ")
     }
 }

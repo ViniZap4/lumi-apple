@@ -140,7 +140,7 @@ extension AppState {
     func paneAwarenessUser(_ leaf: PaneLeafID?) -> AwarenessUser? {
         guard let book = paneBook(leaf) else { return awarenessUser }
         guard let key = book.accountKey, let a = accounts.accounts.first(where: { $0.key == key }) else { return nil }
-        return AwarenessUser(username: a.username, displayName: a.displayName)
+        return AwarenessUser(username: a.username, displayName: a.displayName, userID: a.userID)
     }
 
     // MARK: Other books' note lists

@@ -209,6 +209,21 @@ extension KanbanBoardModel {
         detailRow = i
     }
 
+    /// A task the description drew steps, when its line is still in the card.
+    public func setCardTask(_ vm: CardVM, drawn task: DrawnTask, _ change: TaskStatusChange) {
+        guard let c = findByKey(Kanban.parse(doc.read()), vm.id) else { return }
+        // as the panel draws it: the card's own indent left out
+        let body = KanbanCardMeta.parse(c.text).body
+        guard let at = MarkdownTasks.offset(of: task, in: body) else { flash(L("editor.task_moved")); return }
+        // the op counts the card's task lines, drawn or not
+        let line = (body as NSString).substring(to: at).utf16.filter { $0 == 10 }.count
+        guard let n = Ops.scanMarkdown(GS(body)).filter(Ops.isTask).firstIndex(where: { $0.idx == line }) else {
+            flash(L("editor.task_moved"))
+            return
+        }
+        setCardTask(vm, n, change)
+    }
+
     /// The n-th task of the card steps (`card.task.setStatus`, one undo).
     public func setCardTask(_ vm: CardVM, _ n: Int, _ change: TaskStatusChange) {
         guard canMoveCards else { flash(readOnlyNotice); return }

@@ -48,12 +48,12 @@ struct FaviconStoreTests {
     func cacheHit() async {
         let calls = Calls()
         let store = FaviconStore(fetch: Self.stub(calls, status: { _ in 200 }, headers: ["Cache-Control": "private, max-age=86400", "ETag": "\"abc\""]))
-        let a = await store.favicon(host: "github.com", server: server, token: "tok")
-        let b = await store.favicon(host: "github.com", server: server, token: "tok")
+        let a = await store.followed(host: "github.com", server: server, token: "tok")
+        let b = await store.followed(host: "github.com", server: server, token: "tok")
         #expect(a == Self.png && b == Self.png)
         #expect(calls.urls.count == 1)
         let req = calls.urls[0]
-        #expect(req.url?.absoluteString == "https://lumi-api.example.net/api/favicons/github.com")
+        #expect(req.url?.absoluteString == "https://lumi-api.example.net/api/favicons/github.com?followed=1")
         #expect(req.value(forHTTPHeaderField: "X-Lumi-Token") == "tok")
         #expect(req.httpShouldHandleCookies == false)
     }
@@ -62,10 +62,10 @@ struct FaviconStoreTests {
     func misses() async {
         let calls = Calls()
         let store = FaviconStore(fetch: Self.stub(calls, status: { $0 == "gone.example" ? 404 : 429 }, headers: ["Retry-After": "120"]))
-        #expect(await store.favicon(host: "gone.example", server: server, token: nil) == nil)
-        #expect(await store.favicon(host: "gone.example", server: server, token: nil) == nil)
-        #expect(await store.favicon(host: "busy.example", server: server, token: nil) == nil)
-        #expect(await store.favicon(host: "busy.example", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "gone.example", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "gone.example", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "busy.example", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "busy.example", server: server, token: nil) == nil)
         #expect(calls.urls.count == 2)
     }
 
@@ -80,9 +80,9 @@ struct FaviconStoreTests {
             return (code == 200 ? FaviconStoreTests.png : Data(), HTTPURLResponse(url: req.url!, statusCode: code, httpVersion: nil, headerFields: ["ETag": "\"v1\""])!)
         }
         let store = FaviconStore(fetch: fetch, now: { clock.t })
-        #expect(await store.favicon(host: "swift.org", server: server, token: nil) == Self.png)
+        #expect(await store.followed(host: "swift.org", server: server, token: nil) == Self.png)
         clock.t = clock.t.addingTimeInterval(2 * 86_400)
-        #expect(await store.favicon(host: "swift.org", server: server, token: nil) == Self.png)
+        #expect(await store.followed(host: "swift.org", server: server, token: nil) == Self.png)
         #expect(calls.urls.count == 2)
         #expect(calls.urls[1].value(forHTTPHeaderField: "If-None-Match") == "\"v1\"")
     }
@@ -95,9 +95,9 @@ struct FaviconStoreTests {
             return (Data("<svg xmlns='http://www.w3.org/2000/svg'/>".utf8), HTTPURLResponse(url: req.url!, statusCode: 200, httpVersion: nil, headerFields: nil)!)
         }
         let store = FaviconStore(fetch: html)
-        #expect(await store.favicon(host: "svg.example", server: server, token: nil) == nil)
-        #expect(await store.favicon(host: "../admin", server: server, token: nil) == nil)
-        #expect(await store.favicon(host: "10.0.0.1", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "svg.example", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "../admin", server: server, token: nil) == nil)
+        #expect(await store.followed(host: "10.0.0.1", server: server, token: nil) == nil)
         #expect(calls.urls.count == 1)
         #expect(FaviconStore.isImage(Data(repeating: 0, count: 2)) == false)
         #expect(FaviconStore.isImage(Data([0x00, 0x00, 0x01, 0x00, 1, 0])) == true)
@@ -107,7 +107,7 @@ struct FaviconStoreTests {
     func clear() async {
         let calls = Calls()
         let store = FaviconStore(fetch: Self.stub(calls, status: { _ in 200 }))
-        _ = await store.favicon(host: "github.com", server: server, token: nil)
+        _ = await store.followed(host: "github.com", server: server, token: nil)
         #expect(await store.cached(host: "github.com", server: server) != nil)
         await store.clear()
         #expect(await store.cached(host: "github.com", server: server) == nil)

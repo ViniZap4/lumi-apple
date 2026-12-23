@@ -24,7 +24,7 @@ public struct SourceSplit<Editor: View>: View {
     let fontFamily: MarkdownFontFamily
     let baseURL: URL?
     let vaultRoot: URL?
-    let onToggleTask: ((Int) -> Void)?
+    let onToggleTask: ((DrawnTask) -> Void)?
     let onTableEdit: ((TableRequest) -> Bool)?
     let onInAppLink: ((URL) -> Bool)?
     /// Which side has keyboard focus (pane navigation): a thin accent
@@ -59,7 +59,7 @@ public struct SourceSplit<Editor: View>: View {
         fontFamily: MarkdownFontFamily = .system,
         baseURL: URL? = nil,
         vaultRoot: URL? = nil,
-        onToggleTask: ((Int) -> Void)? = nil,
+        onToggleTask: ((DrawnTask) -> Void)? = nil,
         onTableEdit: ((TableRequest) -> Bool)? = nil,
         onInAppLink: ((URL) -> Bool)? = nil,
         focus: ScrollSync.Side? = nil,

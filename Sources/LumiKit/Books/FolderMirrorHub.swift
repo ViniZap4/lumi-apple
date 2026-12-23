@@ -15,24 +15,32 @@ public final class FolderMirrorHub {
         public var vaultID: String
         public var serverURL: String
         public var sendNew: Bool
+        /// Folders of the list that other programs keep.
+        public var others: [MirrorKeeper.Row]
         public var release: @Sendable () -> Void
 
         public init(root: URL, api: any FolderMirrorAPI, vaultID: String, serverURL: String, sendNew: Bool,
-                    release: @escaping @Sendable () -> Void = {}) {
+                    others: [MirrorKeeper.Row] = [], release: @escaping @Sendable () -> Void = {}) {
             self.root = root
             self.api = api
             self.vaultID = vaultID
             self.serverURL = serverURL
             self.sendNew = sendNew
+            self.others = others
             self.release = release
         }
     }
 
     public let cacheDir: URL
+    /// Where what may not be sent back is written down.
+    public let memoryDir: URL
     private let resolve: (String) -> Target?
     private let watchDebounce: TimeInterval
     private var running: Set<String> = []
     private var again: Set<String> = []
+    /// Forgotten while a pass was running, which would write them again;
+    /// whether the memory goes too.
+    private var forgotten: [String: Bool] = [:]
     /// What the person agreed to send, for the very next pass and no other.
     private var agreed: [String: Set<FolderLeft>] = [:]
     /// Not all of it was sent, and nothing will be by itself (main actor).
@@ -50,9 +58,11 @@ public final class FolderMirrorHub {
     /// After every pass (main actor).
     public var onPass: ((String, Result<FolderMirrorStats, FolderMirrorError>) -> Void)?
 
-    public init(cacheDir: URL = LinkJob.defaultCacheDir(), watchDebounce: TimeInterval = 2,
+    /// `memoryDir`: `cacheDir` when nil.
+    public init(cacheDir: URL = LinkJob.defaultCacheDir(), memoryDir: URL? = nil, watchDebounce: TimeInterval = 2,
                 resolve: @escaping (String) -> Target?) {
         self.cacheDir = cacheDir
+        self.memoryDir = memoryDir ?? cacheDir
         self.watchDebounce = watchDebounce
         self.resolve = resolve
     }
@@ -87,6 +97,48 @@ public final class FolderMirrorHub {
 
     nonisolated static func owedURL(_ dir: URL, _ bookID: String) -> URL { dir.appendingPathComponent(bookID + ".mirror.relist") }
 
+    /// The account signed out, or the book left: its records leave this
+    /// device. `memory`: the folder is not the book's any more, so what may
+    /// not be sent to it goes as well. After a sign-out that stays, or
+    /// signing in again would send a hidden note's file as a new one.
+    public func forget(_ bookID: String, memory: Bool) {
+        unwatch(bookID)
+        again.remove(bookID)
+        agreed[bookID] = nil
+        lastResult[bookID] = nil
+        if let p = paused.removeValue(forKey: bookID) {
+            p.task.cancel()
+            onPause?(bookID, nil)
+        }
+        if running.contains(bookID) {
+            forgotten[bookID] = memory || forgotten[bookID] == true
+        } else {
+            FolderMirrorCache.erase(dir: cacheDir, memory: memoryDir, bookID: bookID, withMemory: memory)
+        }
+    }
+
+    /// What may not be sent to a book stays for as long as the book is bound
+    /// to its server, whoever is signed in and whether or not the account is
+    /// listed: added again, it would send a hidden note's file as a new one.
+    /// A list that was not read whole says nothing about who left.
+    public static func keepsMemory(_ books: BooksRegistry, _ bookID: String) -> Bool {
+        !books.isWhole || books.book(bookID)?.kind == .bound
+    }
+
+    /// Records of books that left while the app was closed, and of accounts
+    /// that did (`signedOut`, by book). Call before the first pass, with a
+    /// book list that was read whole.
+    public func sweep(listed: Set<String>, signedOut: Set<String> = []) {
+        for id in signedOut.intersection(listed) { forget(id, memory: false) }
+        for dir in Set([cacheDir, memoryDir]) {
+            for name in (try? FileManager.default.contentsOfDirectory(atPath: dir.path)) ?? [] {
+                guard let end = [".mirror.json", ".memory.json"].first(where: name.hasSuffix) else { continue }
+                let id = String(name.dropLast(end.count))
+                if !id.isEmpty, !listed.contains(id) { forget(id, memory: true) }
+            }
+        }
+    }
+
     /// Mirror this book now (or right after the pass in flight).
     public func trigger(_ bookID: String) {
         if let p = paused[bookID] {
@@ -108,9 +160,9 @@ public final class FolderMirrorHub {
         }
         watch(bookID, root: target.root)
         running.insert(bookID)
-        let dir = cacheDir, send = agreed.removeValue(forKey: bookID) ?? []
+        let dir = cacheDir, memory = memoryDir, send = agreed.removeValue(forKey: bookID) ?? []
         Task { [weak self] in
-            let result = await Self.runPass(dir: dir, bookID: bookID, target: target, agreed: send)
+            let result = await Self.runPass(dir: dir, memory: memory, bookID: bookID, target: target, agreed: send)
             let pause = await target.api.pause()
             self?.finished(bookID, result, agreed: send, server: target.serverURL, pause: pause)
         }
@@ -137,6 +189,11 @@ public final class FolderMirrorHub {
 
     private func finished(_ bookID: String, _ result: Result<FolderMirrorStats, FolderMirrorError>, agreed sent: Set<FolderLeft>, server: String, pause: TimeInterval) {
         running.remove(bookID)
+        if let all = forgotten.removeValue(forKey: bookID) {
+            FolderMirrorCache.erase(dir: cacheDir, memory: memoryDir, bookID: bookID, withMemory: all)
+            if again.remove(bookID) != nil { trigger(bookID) }
+            return
+        }
         lastResult[bookID] = result
         onPass?(bookID, result)
         if !sent.isEmpty {
@@ -171,15 +228,18 @@ public final class FolderMirrorHub {
         if again.remove(bookID) != nil { trigger(bookID) }
     }
 
-    nonisolated private static func runPass(dir: URL, bookID: String, target: Target, agreed: Set<FolderLeft>) async -> Result<FolderMirrorStats, FolderMirrorError> {
+    nonisolated private static func runPass(dir: URL, memory: URL, bookID: String, target: Target, agreed: Set<FolderLeft>) async -> Result<FolderMirrorStats, FolderMirrorError> {
         defer { target.release() }
-        let cache = FolderMirrorCache.load(dir: dir, bookID: bookID, vaultID: target.vaultID, serverURL: target.serverURL)
+        if let found = MirrorKeeper.other(target.root, rows: target.others, deep: false) { return .failure(.otherKeeper(found)) }
+        let cache = FolderMirrorCache.load(dir: dir, memory: memory, bookID: bookID, vaultID: target.vaultID, serverURL: target.serverURL)
         let owed = try? Data(contentsOf: owedURL(dir, bookID))
-        let (out, result) = await FolderMirror.pass(root: target.root, api: target.api, cache: cache, sendNew: target.sendNew, relist: owed != nil, agreed: agreed)
+        let (out, result) = await FolderMirror.pass(root: target.root, api: target.api, cache: cache, sendNew: target.sendNew, relist: owed != nil, agreed: agreed) {
+            try $0.save(dir: dir, memory: memory, bookID: bookID)
+        }
         // The cache as far as the pass got, even when it stopped.
         var saved = true
         if out != cache {
-            do { try out.save(dir: dir, bookID: bookID) } catch { saved = false }
+            do { try out.save(dir: dir, memory: memory, bookID: bookID) } catch { saved = false }
         }
         // Not before the cache says what came of it, and not when the rules
         // changed again meanwhile.

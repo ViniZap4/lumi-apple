@@ -126,13 +126,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A site icon before each external link, fetched by the book's server (the Mac never contacts the site). Off, or in a book only on this Mac: a globe."
+            "value" : "A site icon before each external link, fetched by the book's server only after you follow a link to that site on this Mac. Before that, off, or in a book only on this Mac: a globe."
           }
         },
         "pt-BR" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Um ícone do site antes de cada link externo, buscado pelo servidor do livro (o Mac nunca contata o site). Desligado, ou num livro só deste Mac: um globo."
+            "value" : "Um ícone do site antes de cada link externo, buscado pelo servidor do livro só depois que você segue um link para esse site neste Mac. Antes disso, desligado, ou num livro só deste Mac: um globo."
           }
         }
       }

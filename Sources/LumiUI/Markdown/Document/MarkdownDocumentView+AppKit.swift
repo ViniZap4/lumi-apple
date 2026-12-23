@@ -66,12 +66,12 @@ final class MarkdownDocumentNSTextView: NSTextView {
     override func menu(for event: NSEvent) -> NSMenu? {
         let point = convert(event.locationInWindow, from: nil)
         if let hit = linkHit(at: point), let url = hit.value as? URL, url.scheme == "lumi-task",
-           let owner, let storage = textStorage, let index = owner.globalTaskIndex(url, at: hit.range.location),
+           let owner, let storage = textStorage, let task = owner.drawnTask(url, at: hit.range.location),
            let apply = owner.interaction.onTaskStatus {
             let src = storage.attribute(.lumiSourceText, at: hit.range.location, effectiveRange: nil) as? String ?? "[ ]"
             let m = TaskStatusText.marker(atStartOf: src) ?? .init(symbol: " ")
             let set = owner.style?.statusSet ?? OpsLive.activeStatuses
-            return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier, set: set) { change in apply(index, change) }
+            return TaskStatusMenu.make(symbol: m.symbol, modifier: m.modifier, set: set) { change in apply(task, change) }
         }
         return super.menu(for: event)
     }
@@ -329,6 +329,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
     private var tooltip: NSHostingView<AnyView>?
     private var pendingTooltip: DispatchWorkItem?
     private var hostedEnvKey: HostedEnvKey?
+    private var remoteMedia: RemoteMediaScope?
     let interaction = MarkdownDocumentInteraction()
     private(set) weak var sync: SplitScrollSync?
     private var lastHeader: MarkdownHeader?
@@ -349,6 +350,7 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         let embedHost: String?
         let embedChain: [String]
         let budget: ObjectIdentifier?
+        let remoteMedia: RemoteMediaScope?
     }
 
     override init() {
@@ -497,10 +499,9 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         sync?.scrolled(.preview)
     }
 
-    /// The document-order index of the task whose `lumi-task` link is at
-    /// `index`.
-    func globalTaskIndex(_ url: URL, at index: Int) -> Int? {
-        interaction.globalTaskIndex(url, at: index, renderer: renderer)
+    /// The task whose `lumi-task` link is at `index`.
+    func drawnTask(_ url: URL, at index: Int) -> DrawnTask? {
+        interaction.drawnTask(url, at: index, renderer: renderer)
     }
 
     /// Tasks, callouts, footnotes and `#anchors`. True when handled.
@@ -639,12 +640,14 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         embedHost: String? = nil,
         embedChain: [String] = [],
         transclusionBudget: TransclusionBudget? = nil,
-        onToggleTask: ((Int) -> Void)? = nil,
+        remoteMedia: RemoteMediaScope? = nil,
+        onToggleTask: ((DrawnTask) -> Void)? = nil,
         source: String = "",
         onTableEdit: ((TableRequest) -> Bool)? = nil,
         sync: SplitScrollSync? = nil
     ) {
         self.linkAction = linkAction
+        self.remoteMedia = remoteMedia
         tableSource = source
         if (onTableEdit == nil) != (self.onTableEdit == nil) { hostedEnvKey = nil }
         self.onTableEdit = onTableEdit
@@ -665,7 +668,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         // closure never forces a remount; only real inputs do.
         let envKey = HostedEnvKey(style: newStyle, vaultRoot: vaultRoot, embedDepth: embedDepth,
                                   embedHost: embedHost, embedChain: embedChain,
-                                  budget: transclusionBudget.map(ObjectIdentifier.init))
+                                  budget: transclusionBudget.map(ObjectIdentifier.init),
+                                  remoteMedia: remoteMedia)
         if envKey != hostedEnvKey {
             hostedEnvKey = envKey
             overlays.environment = MarkdownHostedEnvironment(
@@ -676,7 +680,8 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
                 tableHost: onTableEdit != nil ? tableHost : nil,
                 embedHost: embedHost,
                 embedChain: embedChain,
-                transclusionBudget: transclusionBudget
+                transclusionBudget: transclusionBudget,
+                remoteMedia: remoteMedia
             )
         }
         let transformed = interaction.transform(document)
@@ -782,6 +787,22 @@ final class MarkdownDocumentController: NSObject, NSTextViewDelegate {
         var r = content.convert(rect, from: textView)
         if !content.isFlipped { r.origin.y = content.bounds.height - r.maxY }
         return r
+    }
+
+    /// `Enter`: load the remote item whose placeholder has the keyboard, or
+    /// that is at the selection / caret. False: there is none.
+    func loadSelectedMedia() -> Bool {
+        guard let remoteMedia else { return false }
+        if remoteMedia.pressFocused() { return true }
+        guard let storage = textView.textStorage else { return false }
+        let index = textView.selectedRange().location
+        for candidate in [index, index - 1] where candidate >= 0 && candidate < storage.length {
+            if let a = storage.attribute(.attachment, at: candidate, effectiveRange: nil) as? MarkdownBlockAttachment,
+               case let .media(ref) = a.payload {
+                return remoteMedia.press(ref)
+            }
+        }
+        return false
     }
 
     /// The link at the selection / caret (keyboard `K`, `gf`): its value
@@ -911,7 +932,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     let document: MarkdownDocument
     let style: MarkdownRenderStyle
     let readingWidth: CGFloat
-    var onToggleTask: ((Int) -> Void)?
+    var onToggleTask: ((DrawnTask) -> Void)?
     /// Source the document was parsed from (table grids read raw cells).
     var source: String = ""
     /// Apply a table grid request to the note; nil → tables read-only.
@@ -930,6 +951,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
     @Environment(\.markdownEmbedChain) private var embedChain
     @Environment(\.markdownHeadingLink) private var headingLink
     @Environment(\.markdownTransclusionBudget) private var transclusionBudget
+    @Environment(\.markdownRemoteMedia) private var remoteMedia
     @Environment(\.markdownTaskStatus) private var taskStatus
     @Environment(\.markdownDoubleClick) private var doubleClick
     @Environment(\.markdownReaderCompactInsets) private var compactInsets
@@ -961,7 +983,7 @@ struct MarkdownDocumentView: NSViewRepresentable {
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,
             embedHost: embedHost, embedChain: embedChain, transclusionBudget: transclusionBudget,
-            onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
+            remoteMedia: remoteMedia, onToggleTask: onToggleTask, source: source, onTableEdit: onTableEdit, sync: sync
         )
         controller.linkHover = linkHover
         controller.linkDrag = linkDrag

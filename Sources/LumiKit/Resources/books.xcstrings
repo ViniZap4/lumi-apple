@@ -1430,6 +1430,142 @@
         }
       }
     },
+    "books.keeper.above" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ already keeps a folder that contains this one. Only one program can keep it, so it is not linked or synced here."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ já cuida de uma pasta que contém esta. Só um programa pode cuidar dela, então aqui ela não é ligada nem sincronizada."
+          }
+        }
+      }
+    },
+    "books.keeper.folder" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ already keeps this folder. Only one program can keep it, so it is not linked or synced here."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ já cuida desta pasta. Só um programa pode cuidar dela, então aqui ela não é ligada nem sincronizada."
+          }
+        }
+      }
+    },
+    "books.keeper.inside" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ already keeps a folder inside this one. Only one program can keep it, so this one is not linked or synced here."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ já cuida de uma pasta dentro desta. Só um programa pode cuidar dela, então aqui esta não é ligada nem sincronizada."
+          }
+        }
+      }
+    },
+    "books.keeper.name.apple" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another Lumi.app"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro Lumi.app"
+          }
+        }
+      }
+    },
+    "books.keeper.name.desktop" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lumi desktop"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O lumi desktop"
+          }
+        }
+      }
+    },
+    "books.keeper.name.other" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another program"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro programa"
+          }
+        }
+      }
+    },
+    "books.keeper.name.tui" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "lumi in the Terminal"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O lumi no Terminal"
+          }
+        }
+      }
+    },
+    "books.keeper.row" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ keeps this book's folder. Change the book there."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ cuida da pasta deste livro. Mude o livro por lá."
+          }
+        }
+      }
+    },
     "books.keys.account" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2463,6 +2599,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "já existe um anexo diferente"
+          }
+        }
+      }
+    },
+    "books.link.reason.id_retired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "old copy of a note that moved: the file stays on this device; to keep it as its own note, duplicate it without the id line (more people may be able to see the copy)"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "cópia antiga de uma nota que mudou de lugar: o arquivo fica neste aparelho; para guardar como nota própria, duplique sem a linha id (a cópia pode ficar visível para mais gente)"
           }
         }
       }
@@ -4456,6 +4609,23 @@
         }
       }
     },
+    "books.registry.damaged" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "books.yaml is empty or incomplete; nothing was changed. Restore the file, or delete it to start a new list."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "books.yaml está vazio ou incompleto; nada foi mudado. Restaure o arquivo, ou apague-o para começar uma lista nova."
+          }
+        }
+      }
+    },
     "books.registry.newer" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -4486,6 +4656,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Não foi possível gravar a lista de livros."
+          }
+        }
+      }
+    },
+    "books.registry.unkept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, line %lld, has something this lumi cannot write back. The books are shown, but nothing is written to that file."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, linha %lld, tem algo que este lumi não sabe gravar de volta. Os livros aparecem, mas nada é gravado nesse arquivo."
           }
         }
       }

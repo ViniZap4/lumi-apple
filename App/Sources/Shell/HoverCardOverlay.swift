@@ -31,6 +31,7 @@ struct HoverCardOverlay: View {
                    notice: card.notice, onConvert: card.source.flatMap { appState.hoverConvertAction($0) },
                    kindIcon: card.notePath.map { appState.pathStyle($0) })
                 .environment(\.markdownEmbedHost, card.notePath)
+                .environment(\.markdownSiteIcons, !appState.isCrossBook(card.fromLeaf))
                 .onHover { inside in
                     guard !card.keyboard else { return }
                     if inside { appState.hoverIntentStore?.cardEnter() } else { appState.hoverIntentStore?.cardLeave() }

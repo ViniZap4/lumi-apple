@@ -56,13 +56,23 @@ public struct AccountsRegistryFile: Sendable {
         if text.allSatisfy({ $0.isWhitespace || $0 == "\u{FEFF}" }) { return Snapshot(document: nil, readOnlyReason: nil, fingerprint: fp) }
         do {
             let doc = try AccountsFile.decode(text)
+            // lumi always writes the list: without one the file was cut
+            // short, and says as little as a blank one. Nobody left.
+            if !doc.hasList {
+                let nothing = doc.sourceVersion == AccountsFile.currentVersion && doc.extra.isEmpty && doc.unkeptLine == 0
+                return Snapshot(document: nil, readOnlyReason: nothing ? nil : L("account.registry.no_list"), fingerprint: fp)
+            }
+            if doc.unreadRows == 0, doc.unkeptLine > 0 {
+                return Snapshot(document: doc, readOnlyReason: L("account.registry.unkept", (fileURL.path as NSString).abbreviatingWithTildeInPath, doc.unkeptLine), fingerprint: fp)
+            }
             // Writing would drop the rows we could not read, and their
             // accounts would then look removed: show the rest, never write.
             return Snapshot(document: doc, readOnlyReason: doc.unreadRows > 0 ? L("account.registry.unread_rows", (fileURL.path as NSString).abbreviatingWithTildeInPath, doc.unreadLine) : nil, fingerprint: fp)
         } catch .unsupportedVersion(let v) {
             // Show the rows, refuse to write.
             let lenient = text.replacingOccurrences(of: "version: \(v)", with: "version: \(AccountsFile.currentVersion)")
-            return Snapshot(document: try? AccountsFile.decode(lenient),
+            // A newer format without such a list says nothing about who left.
+            return Snapshot(document: (try? AccountsFile.decode(lenient)).flatMap { $0.hasList ? $0 : nil },
                             readOnlyReason: L("account.registry.newer", v),
                             fingerprint: fp)
         } catch {
@@ -85,7 +95,13 @@ public struct AccountsRegistryFile: Sendable {
             // no file, or a blank one: the caller's list, not an empty one
             var accounts = snap.document?.accounts ?? seed
             try body(&accounts)
-            let text = AccountsFile.encode(accounts)
+            if let doc = snap.document {
+                // The keys we do not know are the disk's, whatever the
+                // caller read before.
+                let kept = Dictionary(doc.accounts.map { ($0.key, $0.extra) }, uniquingKeysWith: { a, _ in a })
+                for i in accounts.indices { accounts[i].extra = kept[accounts[i].key] ?? "" }
+            }
+            let text = AccountsFile.encode(accounts, extra: snap.document?.extra ?? "")
             if let doc = snap.document, doc.sourceVersion < AccountsFile.currentVersion {
                 // TUI v1/v2 file: move it aside untouched (tokens included)
                 // for the TUI to import, then write v3.

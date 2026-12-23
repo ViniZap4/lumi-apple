@@ -127,6 +127,31 @@ struct FolderPaths: View {
     }
 }
 
+/// Files that were not sent, by what the server answered: on this screen
+/// only.
+struct FolderHeldList: View {
+    let files: [FolderHeld]
+    @Environment(\.theme) private var theme
+
+    var body: some View {
+        let old = files.filter(\.isOldCopy).map(\.path), others = files.filter { !$0.isOldCopy }
+        if !old.isEmpty {
+            Divider()
+            FolderPaths(text: L("sync.mirror.holding_retired", old.count), paths: old)
+        }
+        ForEach(Set(others.map { $0.code ?? "" }).sorted(), id: \.self) { code in
+            let some = others.filter { ($0.code ?? "") == code }.map(\.path)
+            Divider()
+            FolderPaths(text: L("sync.mirror.holding", some.count), paths: some)
+            if !code.isEmpty {
+                Text(L("sync.mirror.holding_code", code))
+                    .font(.system(.caption2, design: .monospaced)).foregroundStyle(theme.textDim)
+                    .textSelection(.enabled)
+            }
+        }
+    }
+}
+
 /// Files in the book's folder whose note left, by reason, with their paths:
 /// on this screen only. What may go up again has its button.
 struct FolderLeftList: View {
@@ -140,7 +165,7 @@ struct FolderLeftList: View {
     /// The question's row, to bring it into view.
     static let question = "sync.mirror.confirm"
 
-    private static let order: [FolderMirrorCache.Left.Reason] = [.deleted, .unknown, .hidden, .rekeyed]
+    private static let order: [FolderMirrorCache.Left.Reason] = [.deleted, .renamed, .unknown, .hidden, .rekeyed]
 
     var body: some View {
         ForEach(Self.order, id: \.self) { reason in
@@ -174,6 +199,7 @@ struct FolderLeftList: View {
     private static func text(_ reason: FolderMirrorCache.Left.Reason, _ n: Int) -> String {
         switch reason {
         case .deleted: L("sync.mirror.ask", n)
+        case .renamed: L("sync.mirror.renamed", n)
         case .unknown: L("sync.mirror.unknown", n)
         case .hidden: L("sync.mirror.hidden", n)
         case .rekeyed: L("sync.mirror.rekeyed", n)
@@ -192,7 +218,7 @@ private struct HeightLimit: Layout {
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         guard let copy = subviews.last else { return .zero }
-        let size = copy.sizeThatFits(ProposedViewSize(width: proposal.width.map { $0 - Self.bar }, height: nil))
+        let size = copy.sizeThatFits(ProposedViewSize(width: proposal.width.map { Swift.max(0, $0 - Self.bar) }, height: nil))
         return CGSize(width: proposal.width ?? size.width, height: min(size.height, max))
     }
 
@@ -270,7 +296,7 @@ struct BookDetailsPanel: View {
     private var hasNotices: Bool {
         let s = appState.sync, id = book.id
         func any<T>(_ list: [T]?) -> Bool { list?.isEmpty == false }
-        return any(s.alternates[id]) || any(s.recentErrors[id]) || s.folderPauses[id] != nil
+        return any(s.alternates[id]) || any(s.recentErrors[id]) || s.folderPauses[id] != nil || s.folderKeeper[id] != nil
             || any(s.folderLeft[id]) || any(s.folderHeld[id]) || any(s.folderDiffers[id])
     }
 
@@ -293,6 +319,12 @@ struct BookDetailsPanel: View {
                 }
             }
 
+            if let why = appState.sync.folderKeeper[book.id] {
+                Divider()
+                Text(why).font(.system(.caption, design: .monospaced)).foregroundStyle(theme.toneText("warning"))
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
             if let until = appState.sync.folderPauses[book.id] {
                 Divider()
                 Text(L("sync.mirror.paused", until.formatted(date: .omitted, time: .shortened)))
@@ -303,10 +335,7 @@ struct BookDetailsPanel: View {
             if let files = appState.sync.folderLeft[book.id], !files.isEmpty {
                 FolderLeftList(bookID: book.id, files: files, asking: $asking)
             }
-            if let paths = appState.sync.folderHeld[book.id], !paths.isEmpty {
-                Divider()
-                FolderPaths(text: L("sync.mirror.holding", paths.count), paths: paths)
-            }
+            if let files = appState.sync.folderHeld[book.id], !files.isEmpty { FolderHeldList(files: files) }
             if let files = appState.sync.folderDiffers[book.id], !files.isEmpty {
                 ForEach(FolderMirrorCache.HeaderFault.allCases, id: \.self) { why in
                     let some = files.filter { $0.why == why }.map(\.path)

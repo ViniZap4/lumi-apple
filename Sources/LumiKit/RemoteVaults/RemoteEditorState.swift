@@ -50,11 +50,14 @@ public final class RemoteEditorState {
 
     public var isDirty: Bool { currentText != originalText }
 
+    @ObservationIgnored private var unanswered: Unanswered?
+
     public init() {}
 
     /// Seed the editor from a freshly-fetched snapshot. Replaces any
     /// prior state (text + clock), regardless of dirty.
     public func load(_ snapshot: RemoteNoteSnapshot, vaultID: UUID) {
+        self.unanswered = nil
         self.noteID = snapshot.id
         self.vaultID = vaultID
         self.path = snapshot.path
@@ -69,6 +72,7 @@ public final class RemoteEditorState {
     /// exists yet (first save will happen with `base_clock` nil). The
     /// server's first applyDiff response populates `vectorClock`.
     public func loadFresh(vaultID: UUID, noteID: String, path: String) {
+        self.unanswered = nil
         self.noteID = noteID
         self.vaultID = vaultID
         self.path = path
@@ -77,6 +81,13 @@ public final class RemoteEditorState {
         self.originalText = ""
         self.currentText = ""
         self.status = .loaded
+    }
+
+    /// A save that got no clear answer: it may be on the server. Sent again
+    /// from the same base, its text would be put in twice.
+    public struct Unanswered: Sendable, Equatable {
+        public let text: String
+        public let baseClock: String?
     }
 
     /// Everything a commit needs, captured synchronously from the editor
@@ -89,8 +100,12 @@ public final class RemoteEditorState {
         public let text: String
         public let baseClock: String?
         public let baseState: String?
+        /// The save before this one, also when the editor is closed by the
+        /// time this one goes.
+        public let unanswered: Unanswered?
 
-        public init(vaultID: UUID, noteID: String, text: String, baseClock: String?, baseState: String? = nil) {
+        public init(vaultID: UUID, noteID: String, text: String, baseClock: String?, baseState: String? = nil, unanswered: Unanswered? = nil) {
+            self.unanswered = unanswered
             self.vaultID = vaultID
             self.noteID = noteID
             self.text = text
@@ -102,7 +117,7 @@ public final class RemoteEditorState {
     /// Snapshot the current binding + text. nil when not bound to a note.
     public func makeSaveRequest() -> SaveRequest? {
         guard let vaultID, let noteID else { return nil }
-        return SaveRequest(vaultID: vaultID, noteID: noteID, text: currentText, baseClock: vectorClock, baseState: baseState)
+        return SaveRequest(vaultID: vaultID, noteID: noteID, text: currentText, baseClock: vectorClock, baseState: baseState, unanswered: unanswered)
     }
 
     /// Capture-then-commit in one main-actor step. The request is
@@ -139,8 +154,36 @@ public final class RemoteEditorState {
     ///   typed since the request was captured. Text typed during the
     ///   round-trip is kept, and stays dirty against the new baseline.
     @discardableResult
-    public func commit(_ request: SaveRequest, via client: LumiAPIClient) async -> RemoteNoteSnapshot? {
+    public func commit(_ given: SaveRequest, via client: LumiAPIClient) async -> RemoteNoteSnapshot? {
+        var request = given
         if isBound(to: request) { status = .saving }
+        if let lost = request.unanswered ?? (isBound(to: request) ? unanswered : nil) {
+            switch await whatBecame(of: lost, noteID: request.noteID, vaultID: request.vaultID, via: client) {
+            case .notSent:
+                if isBound(to: request) { unanswered = nil }
+            case let .arrived(now):
+                if isBound(to: request) {
+                    unanswered = nil
+                    rebase(on: now)
+                }
+                if request.text == lost.text {
+                    if isBound(to: request) { status = .saved(at: Date()) }
+                    return now
+                }
+                request = SaveRequest(vaultID: request.vaultID, noteID: request.noteID, text: request.text, baseClock: now.vectorClock, baseState: now.state)
+            case let .unclear(now):
+                // Theirs changed too. The person's text stays, and is saved
+                // over this one only when they say so.
+                guard isBound(to: request) else { return nil }
+                unanswered = nil
+                rebase(on: now)
+                status = .conflict(serverText: now.text)
+                return nil
+            case let .failed(error):
+                if isBound(to: request) { status = .error(message: describe(error)) }
+                return nil
+            }
+        }
         do {
             let merged = try await client.applyNoteDiff(
                 vaultID: request.vaultID,
@@ -151,6 +194,7 @@ public final class RemoteEditorState {
                 origin: "apple"
             )
             guard isBound(to: request) else { return merged }
+            unanswered = nil
             let fresh = (try? await client.getNoteSnapshot(vaultID: request.vaultID, noteID: request.noteID))
             guard isBound(to: request) else { return merged }
             let baseline = fresh ?? merged
@@ -165,6 +209,7 @@ public final class RemoteEditorState {
             return merged
         } catch {
             guard isBound(to: request) else { return nil }
+            if WriteAnswer.of(error) == .later { unanswered = Unanswered(text: request.text, baseClock: request.baseClock) }
             // 409 base_required / base_mismatch / conflict: refetch the
             // baseline and *preserve* the user's currentText.
             if error.isApplyDiffConflict {
@@ -174,6 +219,22 @@ public final class RemoteEditorState {
             status = .error(message: describe(error))
             return nil
         }
+    }
+
+    private enum Fate { case notSent, arrived(RemoteNoteSnapshot), unclear(RemoteNoteSnapshot), failed(LumiAPIError) }
+
+    private func whatBecame(of lost: Unanswered, noteID: String, vaultID: UUID, via client: LumiAPIClient) async -> Fate {
+        do throws(LumiAPIError) {
+            let now = try await client.getNoteSnapshot(vaultID: vaultID, noteID: noteID)
+            if now.text == lost.text { return .arrived(now) }
+            return now.vectorClock == lost.baseClock ? .notSent : .unclear(now)
+        } catch { return .failed(error) }
+    }
+
+    /// The server's text is the baseline now; what the person wrote stays.
+    private func rebase(on now: RemoteNoteSnapshot) {
+        originalText = now.text
+        (vectorClock, baseState, path) = (now.vectorClock, now.state, now.path)
     }
 
     private func isBound(to request: SaveRequest) -> Bool {
@@ -211,6 +272,7 @@ public final class RemoteEditorState {
     /// Drop all editor state. Call when the open note changes or the
     /// session is signed out.
     public func reset() {
+        unanswered = nil
         noteID = nil
         vaultID = nil
         path = nil

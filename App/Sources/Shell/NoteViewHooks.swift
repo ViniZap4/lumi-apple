@@ -169,7 +169,7 @@ extension AppState {
             openLink: { [weak self] href, target in self?.openLink(href, where: target, from: leaf) },
             routeURL: { [weak self] url in
                 guard let self else { return }
-                if !self.routeReaderURL(url, from: leaf) { self.openExternal(url.absoluteString) }
+                if !self.routeReaderURL(url, from: leaf) { self.openExternal(url.absoluteString, from: leaf) }
             },
             linkHover: linkHover(from: leaf),
             acquireSession: { [weak self] host in self?.acquireNoteViewSession(path: path, owner: owner(host), leaf: leaf) },
@@ -226,6 +226,6 @@ extension AppState {
     /// The local user as published over awareness.
     var awarenessUser: AwarenessUser? {
         guard let account = activeAccount else { return nil }
-        return AwarenessUser(username: account.username, displayName: account.displayName)
+        return AwarenessUser(username: account.username, displayName: account.displayName, userID: account.userID)
     }
 }

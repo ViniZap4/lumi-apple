@@ -120,7 +120,7 @@ final class FakeTransport: SyncTransport, @unchecked Sendable {
 
 /// Connector whose behaviour each test scripts.
 final class FakeConnector: SyncConnector, @unchecked Sendable {
-    enum Mode { case join, closeBeforeOpen(Int?), fail(SyncConnectError) }
+    enum Mode { case join, closeBeforeOpen(Int?), openThenClose(Int?), fail(SyncConnectError) }
     var room: FakeRoom
     var modes: [Mode] = []
     var probe: AuthProbeResult = .unknown
@@ -156,6 +156,8 @@ final class FakeConnector: SyncConnector, @unchecked Sendable {
             await MainActor.run { room.join(t) }
         case .closeBeforeOpen(let code):
             await MainActor.run { t.drop(code: code) }
+        case .openThenClose(let code):
+            await MainActor.run { t.push(.opened); t.drop(code: code) }
         case .fail(let e):
             throw e
         }
@@ -176,8 +178,12 @@ final class FakeConnector: SyncConnector, @unchecked Sendable {
     var goneReason: NoteGoneReason = .deleted
     private(set) var goneReasonReads = 0
 
-    func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason {
+    /// What the last question was told of the note and of the book.
+    private(set) var goneAsked: (seen: Int64?, bookAt: Int64?) = (nil, nil)
+
+    func noteGoneReason(vaultID: UUID, noteID: String, newerThan seen: Int64?, bookAt: Int64?) async -> NoteGoneReason {
         goneReasonReads += 1
+        goneAsked = (seen, bookAt)
         return goneReason
     }
 }
@@ -203,6 +209,14 @@ func makeSession(_ connector: FakeConnector, note: String = "n1", user: String =
     )
     s.backoff = { _ in 0.01 }
     return s
+}
+
+/// The attempt numbers that a session asked a delay for.
+final class DelayLog: @unchecked Sendable {
+    private let lock = NSLock()
+    private var all: [Int] = []
+    var items: [Int] { lock.withLock { all } }
+    func note(_ n: Int, _ delay: Double) -> Double { lock.withLock { all.append(n) }; return delay }
 }
 
 // MARK: - Tests
@@ -288,6 +302,98 @@ extension YrsSerial {
             #expect(await eventually { s.phase == .live })
             #expect(connector.transports.count == 2)
             #expect(s.connectionNotice == nil)
+            s.destroy()
+        }
+
+        @Test("M2: a server that accepts and closes is asked more and more slowly; an answered probe starts over")
+        func acceptsAndCloses() async throws {
+            let connector = FakeConnector(room: FakeRoom(text: "x"))
+            connector.modes = Array(repeating: .openThenClose(nil), count: 4)
+            let s = makeSession(connector), log = DelayLog()
+            s.backoff = { log.note($0, 0.005) }
+            s.probeDelay = 0.005
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            // The first connection counts as one.
+            #expect(log.items == [2, 3, 4, 5])
+            s.applyLocal(Replica.ins(0, "a"))
+            #expect(await eventually { !s.hasPendingLocalChanges })
+            connector.transports.last?.drop(code: nil)
+            #expect(await eventually { log.items.count == 5 })
+            #expect(log.items.last == 1)
+            s.destroy()
+        }
+
+        @Test("M2: refused frames (1011, 1009) wait on the slow curve, also after a probe was answered; ten seconds open start it over", arguments: [1011, 1009])
+        func refusedFrames(code: Int) async throws {
+            let connector = FakeConnector(room: FakeRoom(text: "x"))
+            connector.modes = Array(repeating: .openThenClose(code), count: 3)
+            let s = makeSession(connector), log = DelayLog()
+            s.backoff = { _ in 30 }
+            s.slowBackoff = { log.note($0, 0.005) }
+            s.probeDelay = 0.005
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            #expect(log.items == [1, 2, 3])
+            let refused = L("sync.notice.refused")
+            #expect(s.connectionNotice == refused, "it does not come and go with each connection")
+            s.applyLocal(Replica.ins(0, "a"))
+            #expect(await eventually { !s.hasPendingLocalChanges })
+            s.settleDelay = 0.01
+            connector.transports.last?.drop(code: code)
+            #expect(await eventually { log.items.count == 4 })
+            #expect(log.items.last == 4)
+            #expect(s.termination == nil && s.connectionNotice == refused)
+            #expect(await eventually { s.phase == .live && connector.transports.count == 5 && s.connectionNotice == nil })
+            connector.transports.last?.drop(code: code)
+            #expect(await eventually { log.items.count == 5 })
+            #expect(log.items.last == 1)
+            s.destroy()
+        }
+
+        @Test("N8: ten seconds open do not forget the refusals while a probe has no answer")
+        func refusedAndUnanswered() async throws {
+            let room = FakeRoom(text: "x"), connector = FakeConnector(room: room)
+            connector.modes = Array(repeating: .openThenClose(1011), count: 2)
+            let s = makeSession(connector), log = DelayLog()
+            s.slowBackoff = { log.note($0, 0.005) }
+            s.probeDelay = 0.005
+            s.settleDelay = 0.15
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            try #require(connector.transports.last).room = nil
+            s.applyLocal(Replica.ins(0, "a"))
+            try? await Task.sleep(nanoseconds: 350_000_000)
+            #expect(s.connectionNotice == L("sync.notice.refused"))
+            connector.transports.last?.drop(code: 1011)
+            #expect(await eventually { log.items.count == 3 })
+            #expect(log.items == [1, 2, 3])
+            s.destroy()
+        }
+
+        @Test("M2: the slow curve: 1 s, doubling, to 45 s")
+        func slowCurve() {
+            #expect([0, 1, 2, 3, 6, 7, 500].map { SyncBackoff.slow(attempt: $0, jitter: 0) } == [1, 1, 2, 4, 32, 45, 45])
+        }
+
+        @Test("M3: a probe with no answer for 15 s: a new connection, and the edit gets there")
+        func deadLine() async throws {
+            let room = FakeRoom(text: "x")
+            let connector = FakeConnector(room: room)
+            let s = makeSession(connector)
+            s.probeDelay = 0.005
+            s.start()
+            #expect(await eventually { s.phase == .live })
+            // The socket says that it is open, and nothing comes through it.
+            try #require(connector.transports.last).room = nil
+            s.applyLocal(Replica.ins(0, "a"))
+            try? await Task.sleep(nanoseconds: 80_000_000)
+            s.tick(now: Date().addingTimeInterval(14))
+            try? await Task.sleep(nanoseconds: 60_000_000)
+            #expect(connector.transports.count == 1 && s.hasPendingLocalChanges)
+            s.tick(now: Date().addingTimeInterval(16))
+            #expect(await eventually { connector.transports.count == 2 && !s.hasPendingLocalChanges })
+            #expect(room.doc.text == "ax" && s.termination == nil)
             s.destroy()
         }
 

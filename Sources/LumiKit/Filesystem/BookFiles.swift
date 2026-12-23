@@ -82,6 +82,19 @@ struct BookFiles: Sendable {
         return true
     }
 
+    /// What tells a file from the others on its disk, whatever its name is
+    /// now: its number, and when it was made, since a number is used again
+    /// once its file is deleted. nil on a disk that does not keep the time.
+    /// A copy has another number.
+    func mark(_ path: String) -> String? {
+        guard let dir = try? folder(of: path) else { return nil }
+        defer { close(dir.fd) }
+        var s = stat()
+        guard fstatat(dir.fd, dir.name, &s, AT_SYMLINK_NOFOLLOW) == 0, s.st_mode & S_IFMT == S_IFREG,
+              s.st_birthtimespec.tv_sec > 0 else { return nil }
+        return "\(s.st_ino)-\(s.st_birthtimespec.tv_sec)-\(s.st_birthtimespec.tv_nsec)"
+    }
+
     func read(_ path: String, hidden: Bool = false) throws(Problem) -> Data {
         let dir = try folder(of: path, hidden: hidden)
         defer { close(dir.fd) }
@@ -144,7 +157,8 @@ struct BookFiles: Sendable {
         throw Self.kind(dir.fd, dir.name) == S_IFLNK ? .linked : .changed
     }
 
-    private static func isUnsupported(_ code: Int32) -> Bool { code == ENOTSUP || code == EOPNOTSUPP || code == EINVAL }
+    /// The disk has no such rename (exFAT, some network disks).
+    static func isUnsupported(_ code: Int32) -> Bool { code == ENOTSUP || code == EOPNOTSUPP || code == EINVAL }
 
     /// Gives an item a name nothing has. exFAT and some network disks cannot
     /// refuse a taken name by themselves: there it is looked for first.

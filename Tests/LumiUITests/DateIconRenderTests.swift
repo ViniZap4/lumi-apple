@@ -114,7 +114,7 @@ struct DateIconRenderTests {
     @Test("links: favicons from the book's server (stubbed source)", arguments: [LumiTheme.tokyoNight, .tokyoDay])
     func linksWithFavicons(theme: LumiTheme) async throws {
         let center = FaviconCenter.shared
-        center.source = FaviconSource { _ in nil }
+        center.source = FaviconSource(isFollowed: { _ in true }, kept: { _ in nil }) { _ in nil }
         defer { center.source = nil }
         center.setImage(Self.stub(.systemOrange, "S"), for: "www.swift.org")
         center.setImage(Self.stub(.black, "G"), for: "github.com")

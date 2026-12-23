@@ -970,6 +970,23 @@
         }
       }
     },
+    "account.link.request_other" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Another program on this computer, which calls itself “%1$@”, asks to sign in as %2$@ on %3$@. Allow it only if you asked for this."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Outro programa neste computador, que se apresenta como “%1$@”, pede para entrar como %2$@ em %3$@. Permita só se foi você que pediu."
+          }
+        }
+      }
+    },
     "account.link.title" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -983,6 +1000,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Entrar no Terminal?"
+          }
+        }
+      }
+    },
+    "account.link.title_other" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let another program sign in?"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deixar outro programa entrar?"
           }
         }
       }
@@ -1837,6 +1871,40 @@
         }
       }
     },
+    "account.registry.no_list" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accounts.yaml is incomplete; nothing was changed. Restore the file, or delete it to start a new list."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "accounts.yaml está incompleto; nada foi mudado. Restaure o arquivo, ou apague-o para começar uma lista nova."
+          }
+        }
+      }
+    },
+    "account.registry.unkept" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, line %lld, has something this lumi cannot write back. The accounts are shown, but nothing is written to that file."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@, linha %lld, tem algo que este lumi não sabe gravar de volta. As contas aparecem, mas nada é gravado nesse arquivo."
+          }
+        }
+      }
+    },
     "account.registry.unread_rows" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2271,6 +2339,159 @@
         }
       }
     },
+    "account.sso.code.cancelled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign-in with the provider was cancelled."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O login pelo provedor foi cancelado."
+          }
+        }
+      }
+    },
+    "account.sso.code.confirm_link" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm your account password to link this sign-in."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme a senha da sua conta para ligar este login."
+          }
+        }
+      }
+    },
+    "account.sso.code.confirm_password" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirm your password to continue."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Confirme sua senha para continuar."
+          }
+        }
+      }
+    },
+    "account.sso.code.expired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in expired or was already used. Try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O login expirou ou já foi usado. Tente de novo."
+          }
+        }
+      }
+    },
+    "account.sso.code.identity_in_use" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "That identity is already linked to another account."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Essa identidade já está ligada a outra conta."
+          }
+        }
+      }
+    },
+    "account.sso.code.invalid_answer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in provider answered something invalid. Try again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O provedor de login respondeu algo inválido. Tente de novo."
+          }
+        }
+      }
+    },
+    "account.sso.code.needs_factor" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This server requires a second factor. Set it up from the web app once the server offers enrolment."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Este servidor exige um segundo fator. Configure-o pelo app da web quando o servidor oferecer o cadastro."
+          }
+        }
+      }
+    },
+    "account.sso.code.no_access" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This provider account has no access to this server."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta conta do provedor não tem acesso a este servidor."
+          }
+        }
+      }
+    },
+    "account.sso.code.unavailable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The sign-in provider did not answer. Try again shortly."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O provedor de login não respondeu. Tente de novo em instantes."
+          }
+        }
+      }
+    },
     "account.sso.error" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2335,6 +2556,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "ou entre com o login da sua empresa"
+          }
+        }
+      }
+    },
+    "account.sso.requested.detail" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You have no account here yet. Try again once they accept."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você ainda não tem conta aqui. Tente de novo depois que aceitarem."
+          }
+        }
+      }
+    },
+    "account.sso.requested.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Request sent to the administrators."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pedido enviado aos administradores."
           }
         }
       }

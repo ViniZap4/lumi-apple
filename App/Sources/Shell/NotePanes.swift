@@ -304,6 +304,7 @@ struct SecondaryNotePane: View {
         }
         .background(theme.background)
         .environment(\.markdownEmbedHost, appState.paneEmbedHost(path, leaf: leaf))
+        .environment(\.markdownSiteIcons, !appState.isCrossBook(leaf))
         .environment(\.markdownHeadingLink, appState.headingLink(for: leaf))
         .onChange(of: text) { _, _ in appState.transclusionsMayHaveChanged() }
         .task(id: "\(docKey)#\(generation)#\(source == nil)") { bind() }
@@ -431,7 +432,7 @@ struct SecondaryNotePane: View {
                 fileName: path,
                 onStatusChange: { appState.editorStatus.setPane(leaf, $0) }
             )
-            .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true, noteKey: path,
+            .presentation(live ? appState.livePresentation(baseURL: nil, vaultRoot: nil, live: true, noteKey: docKey,
                                                           statusBook: appState.paneBookSettings(leaf)) : .source,
                           onOpenLink: { appState.openLiveLink($0, from: leaf) })
             .onHoverLink { link, rect in appState.liveLinkHovered(link, rect: rect, from: leaf) }
@@ -586,20 +587,22 @@ extension AppState {
         return true
     }
 
-    func togglePaneTask(_ index: Int, leaf: PaneLeafID, path: String) {
-        changePaneTaskStatus(index, .cycle, leaf: leaf, path: path)
+    func togglePaneTask(_ task: DrawnTask?, leaf: PaneLeafID, path: String) {
+        changePaneTaskStatus(task, .cycle, leaf: leaf, path: path)
     }
 
-    func changePaneTaskStatus(_ index: Int, _ change: TaskStatusChange, leaf: PaneLeafID, path: String) {
+    func changePaneTaskStatus(_ task: DrawnTask?, _ change: TaskStatusChange, leaf: PaneLeafID, path: String) {
         // The pane's book registry and stamps (a cross-book pane: its own).
         let book = paneBookSettings(leaf)
-        if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable,
-           let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, index: index, change: change, book: book) {
+        if let editor = paneEditors[leaf]?.value, paneView(leaf).isEditing, editor.isEditable {
+            guard let at = taskOffset(task, in: editor.buffer.text),
+                  let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, markerOffset: at, change: change, book: book) else { return }
             editor.applyOpEdits(edits)
             return
         }
         if let local = localDocs.peek(paneDocKey(path, leaf: leaf)) {
-            guard let edits = MarkdownTasks.statusEdits(in: local.currentText, index: index, change: change, book: book) else { return }
+            guard let at = taskOffset(task, in: local.currentText),
+                  let edits = MarkdownTasks.statusEdits(in: local.currentText, markerOffset: at, change: change, book: book) else { return }
             local.currentText = TextEdit.apply(edits, to: local.currentText)
             if !paneView(leaf).isEditing { local.save() }
             return
@@ -615,11 +618,12 @@ extension AppState {
             } else if text.isEmpty {
                 showToast(L("panes.not_connected"), tone: .warning)
             } else {
-                headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, index: index, change: change)
+                headlessToggleTask(vaultID: vault, noteID: row.id, text: text, epoch: nil, task: task, change: change)
             }
             return
         }
-        guard let edits = MarkdownTasks.statusEdits(in: s.text, index: index, change: change, book: book) else { return }
+        guard let at = taskOffset(task, in: s.text),
+              let edits = MarkdownTasks.statusEdits(in: s.text, markerOffset: at, change: change, book: book) else { return }
         fanout(for: s).applyExternal(edits, asOp: true)
     }
 

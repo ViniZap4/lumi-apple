@@ -61,17 +61,35 @@ public final class ReplicaBinding {
         enqueue(.remote(update))
     }
 
-    public func recordState(dirty: Bool, knownServerSV: Data, noteCreatedAt: Date?, crdtEpoch: String? = nil) {
+    /// The note is there now, with the book read up to `seq`; also lower,
+    /// after a server that went back.
+    func saw(_ seq: Int64?) {
+        guard let seq, seq != meta.seenSeq else { return }
+        recordState(dirty: meta.dirty, knownServerSV: meta.knownServerSV, noteCreatedAt: nil, seenSeq: seq)
+    }
+
+    /// `/changes` listed the note with this `change_seq`; lower only after a
+    /// server that went back.
+    func sawChange(_ seq: Int64) {
+        guard seq != meta.changeSeq else { return }
+        recordState(dirty: meta.dirty, knownServerSV: meta.knownServerSV, noteCreatedAt: nil, changeSeq: seq)
+    }
+
+    public func recordState(dirty: Bool, knownServerSV: Data, noteCreatedAt: Date?, crdtEpoch: String? = nil, seenSeq: Int64? = nil, changeSeq: Int64? = nil) {
         let next = ReplicaState(dirty: dirty, knownServerSV: knownServerSV,
                                 noteCreatedAt: noteCreatedAt ?? meta.noteCreatedAt,
-                                crdtEpoch: crdtEpoch ?? meta.crdtEpoch)
+                                crdtEpoch: crdtEpoch ?? meta.crdtEpoch, seenSeq: seenSeq ?? meta.seenSeq,
+                                changeSeq: changeSeq ?? meta.changeSeq)
         let cur = ReplicaState(dirty: meta.dirty, knownServerSV: meta.knownServerSV,
-                               noteCreatedAt: meta.noteCreatedAt, crdtEpoch: meta.crdtEpoch)
+                               noteCreatedAt: meta.noteCreatedAt, crdtEpoch: meta.crdtEpoch, seenSeq: meta.seenSeq,
+                               changeSeq: meta.changeSeq)
         guard next != cur else { return }
         meta.dirty = next.dirty
         meta.knownServerSV = next.knownServerSV
         meta.noteCreatedAt = next.noteCreatedAt
         meta.crdtEpoch = next.crdtEpoch
+        meta.seenSeq = next.seenSeq
+        meta.changeSeq = next.changeSeq
         guard persisted else { return }
         enqueue(.state(next))
     }

@@ -86,6 +86,7 @@ struct RootView: View {
             if appState.isPrimaryWindow { Task { await appState.sharedAccountsChanged() } } else { appState.syncCrossBookPanes() }
         }
         .modifier(DeviceLinkPrompts())
+        .modifier(BookListNotice())
         .background(ThemeAdding())
         .onChange(of: appState.preferences.explorerShowProjectFolders) { _, _ in appState.syncExplorerProjectFolders() }
         .onChange(of: appState.preferences.ctrlHJKLPanes) { _, on in
@@ -152,7 +153,10 @@ struct RootView: View {
         let started = url.startAccessingSecurityScopedResource()
         defer { if started { url.stopAccessingSecurityScopedResource() } }
         guard let bookmark = try? Bookmark.encode(url: url) else { return }
-        guard let book = appState.books.addLocal(name: url.lastPathComponent, path: url.path, bookmark: bookmark) else { return }
+        guard let book = appState.books.addLocal(name: url.lastPathComponent, path: url.path, bookmark: bookmark) else {
+            appState.registryRefused()
+            return
+        }
         Task { await appState.selectBook(book) }
     }
 }
@@ -658,6 +662,18 @@ private struct OfflinePrompts: ViewModifier {
             return L("account.remove.title_device", who)
             #endif
         default: return L("account.sign_out.title")
+        }
+    }
+}
+
+/// `books.yaml` cannot be written, or cannot be read whole: the person hears
+/// it when it happens, not at the next change that fails.
+private struct BookListNotice: ViewModifier {
+    @Environment(AppState.self) private var appState
+
+    func body(content: Content) -> some View {
+        content.onChange(of: appState.books.readOnlyReason, initial: true) { _, why in
+            if let why, appState.isPrimaryWindow { appState.showToast(why, tone: .warning) }
         }
     }
 }

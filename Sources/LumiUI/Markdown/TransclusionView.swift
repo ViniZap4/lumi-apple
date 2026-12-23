@@ -143,6 +143,9 @@ public extension EnvironmentValues {
     @Entry var markdownTransclusionBudget: TransclusionBudget? = nil
     /// Key of the note being rendered (`![[#Título]]` resolves to it).
     @Entry var markdownEmbedHost: String? = nil
+    /// Links show their site's icon. Off where the note is another book's
+    /// than the open one, whose account the icons belong to: the globe.
+    @Entry var markdownSiteIcons: Bool = true
     /// `Transclusion.chainKey`s of the fragments rendered around this
     /// point, outermost first (cycle detection).
     @Entry var markdownEmbedChain: [String] = []

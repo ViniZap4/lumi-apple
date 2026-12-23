@@ -21,6 +21,14 @@ public enum ULID {
         return make(millis: UInt64(max(0, now.timeIntervalSince1970 * 1000)), random: (rng.next(), rng.next()))
     }
 
+    /// When `make` made it; nil: not one.
+    static func date(of id: String) -> Date? {
+        let c = Array(id.utf8)
+        guard c.count == 26, c.allSatisfy(alphabet.contains) else { return nil }
+        let millis = c.prefix(10).reduce(UInt64(0)) { $0 << 5 | UInt64(alphabet.firstIndex(of: $1) ?? 0) }
+        return Date(timeIntervalSince1970: Double(millis) / 1000)
+    }
+
     /// Deterministic form (tests): `random.0` supplies the high 16 bits of
     /// the 80 random bits, `random.1` the low 64.
     public static func make(millis: UInt64, random: (UInt64, UInt64)) -> String {

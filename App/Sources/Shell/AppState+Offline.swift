@@ -131,6 +131,7 @@ extension AppState {
 
     /// Titles and recents of an account that left, in every window.
     private func accountTraces(_ key: AccountKey) {
+        FollowedHosts.shared.forget(key)
         inicioRecents.clear(account: key.description)
         forgetTraces(bookIDs(of: key))
     }
@@ -341,6 +342,7 @@ extension AppState {
         var told = true
         if everywhere { told = await accounts.signOutEverywhereOnThisMac(key) } else { await accounts.signOut(key) }
         accountTraces(key)
+        RemoteMedia.eraseFiles()
         let why = accounts.readOnlyReason ?? ""
         // a window may have opened a note again while the server answered
         keepUnsent(key)
@@ -367,6 +369,7 @@ extension AppState {
         forgetTraces(ids)
         if await !accounts.remove(key) { showToast(L("account.removed_not_written", who, accounts.readOnlyReason ?? ""), tone: .warning) }
         forgetTraces(ids)
+        RemoteMedia.eraseFiles()
         for w in AppWindows.shared.all { w.refreshPendingReplicas() }
         await accountsChanged()
         reloadInicio()

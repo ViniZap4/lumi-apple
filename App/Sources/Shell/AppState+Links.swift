@@ -213,7 +213,7 @@ extension AppState {
         case let .missing(p):
             showToast(L("links.toast.no_note_at", p), tone: .warning)
         case let .external(url):
-            openExternal(url)
+            openExternal(url, from: leaf)
         case let .anchor(name):
             // `[[#Título]]`, `[[#^id]]`, `#slug`: the note in this pane.
             let sub = name.removingPercentEncoding ?? name
@@ -230,11 +230,13 @@ extension AppState {
         return true
     }
 
-    func openExternal(_ href: String) {
+    /// `leaf`: the pane the link is in; its book's account followed it.
+    func openExternal(_ href: String, from leaf: PaneLeafID?) {
         guard let safe = LivePreview.safeHref(href), let url = URL(string: safe), !url.isFileURL else {
             showToast(L("links.toast.not_followed"), tone: .warning)
             return
         }
+        siteFollowed(url, from: leaf)
         #if canImport(AppKit)
         NSWorkspace.shared.open(url)
         #else
@@ -298,9 +300,7 @@ extension AppState {
         }
         switch classifyLink(href, from: leaf, context: context) {
         case .external:
-            // The system opens http(s) / mailto from a click.
-            if (target ?? clickWhere) == .current { return false }
-            openExternal(href)
+            openExternal(href, from: leaf)
             return true
         default:
             return openLink(href, where: target ?? clickWhere, from: leaf, context: context)
@@ -353,7 +353,7 @@ extension AppState {
     func openLiveLink(_ link: LiveLink, from leaf: PaneLeafID?) {
         switch link {
         case let .external(href):
-            openExternal(href)
+            openExternal(href, from: leaf)
         case let .note(href):
             let w = clickWhere
             openLink(href, where: w == .current ? .vsplit : w, from: leaf)
@@ -385,11 +385,12 @@ extension AppState {
             openLink(l.href, where: target, from: leaf, wiki: l.wiki)
             return
         }
+        if target == .current, MarkdownReading.loadSelectedMedia(in: paneScrollView(leaf)) { return }
         guard let (url, _) = MarkdownReading.selectedLink(in: paneScrollView(leaf)) else {
             showToast(L("links.toast.no_link_here"), tone: .warning)
             return
         }
-        if !routeReaderURL(url, where: target, from: leaf) { openExternal(url.absoluteString) }
+        if !routeReaderURL(url, where: target, from: leaf) { openExternal(url.absoluteString, from: leaf) }
     }
 
     // MARK: - Hover card (SPEC-PARTE2 §4)
@@ -529,7 +530,7 @@ extension AppState {
             let path = n.path.isEmpty ? n.id : n.path
             openNoteIn(path, where: target, from: card.fromLeaf, sameBook: true)
             if let anchor { revealAnchor(anchor, path: path, leaf: nil) }
-        case let .external(u): openExternal(u)
+        case let .external(u): openExternal(u, from: card.fromLeaf)
         case let .missing(p): showToast(L("links.toast.no_note_at", p), tone: .warning)
         }
     }

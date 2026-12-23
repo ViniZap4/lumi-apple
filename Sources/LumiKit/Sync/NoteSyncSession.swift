@@ -112,7 +112,15 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     @ObservationIgnored private var localSeq = 0
     @ObservationIgnored private var ackedSeq = 0
     /// Outstanding SyncStep1 probes on the current socket, in send order.
-    @ObservationIgnored private var probes: [(seq: Int, sv: StateVector)] = []
+    @ObservationIgnored private var probes: [(seq: Int, sv: StateVector, at: Date)] = []
+    /// When the current socket opened, until the server's first SyncStep1.
+    @ObservationIgnored private var joiningSince: Date?
+    /// A probe with no answer for this long means that the line is dead,
+    /// whatever the socket says. Twice as long after each time, up to 64
+    /// times (16 min): the answer waits behind a SyncStep2 of up to 64 MiB,
+    /// maybe on a slow line.
+    @ObservationIgnored var probeTimeout: TimeInterval = 15
+    @ObservationIgnored private var unansweredDrops = 0
     @ObservationIgnored private var probeTask: Task<Void, Never>?
     /// Debounce between a local edit and its acknowledgement probe.
     @ObservationIgnored public var probeDelay: Double = 0.3
@@ -133,12 +141,24 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// Delay after a 1008 policy close (per-user socket cap): 30–60 s.
     @ObservationIgnored public var policyBackoff: @Sendable (Int) -> Double = { _ in Double.random(in: 30...60) }
     @ObservationIgnored private var policyDrops = 0
+    /// Delay after the server refused what was sent (1011, 1009) or could
+    /// not say why a note is gone.
+    @ObservationIgnored public var slowBackoff: @Sendable (Int) -> Double = { SyncBackoff.slow(attempt: $0) }
+    /// Refusals since a connection last stayed open for `settleDelay` with
+    /// nothing left unanswered.
+    @ObservationIgnored private var refusedDrops = 0
+    @ObservationIgnored private var isSettled = false
+    /// Open for this long, a connection counts as good.
+    @ObservationIgnored var settleDelay: Double = 10
+    @ObservationIgnored private var settleTask: Task<Void, Never>?
     @ObservationIgnored public var tickInterval: Double = 3
     /// Remote carets (awareness `cursor`), resolved against the replica.
     @ObservationIgnored private let cursorFeed = RemoteCursorBroadcaster()
     @ObservationIgnored private var cursorStates: [PeerCursorState] = []
     @ObservationIgnored private var cursorResolveScheduled = false
     @ObservationIgnored let localUser: AwarenessUser?
+    /// This account's `user.self` in this note.
+    @ObservationIgnored private let selfMark: String?
     @ObservationIgnored private var wantedPresence: LocalPresence?
     @ObservationIgnored private var sentPresence: LocalPresence?
     @ObservationIgnored private var sentPresenceRevision = -1
@@ -165,8 +185,10 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         self.awareness = AwarenessState(clientID: awarenessClientID)
         // Read sessions publish no presence (CRDT protocol §2.3).
         self.localUser = mode == .read ? nil : user
+        // The server writes ids in lower case.
+        self.selfMark = user?.selfMark(vaultID: vaultID.uuidString.lowercased(), noteID: noteID)
         if let user = localUser {
-            _ = awareness.setLocal(user.stateJSON())
+            _ = awareness.setLocal(user.stateJSON(selfMark: selfMark))
         }
         if let replica = self.replica {
             let crdt = self.crdt
@@ -228,6 +250,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         tickTask = nil
         probeTask?.cancel()
         probeTask = nil
+        settleTask?.cancel()
+        settleTask = nil
         if replicaConflict == nil { replica?.close() }
         transport?.close()
         transport = nil
@@ -271,6 +295,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     public var isEditable: Bool {
         mode == .edit && hasSynced && !destroyed && termination != .forbidden && termination != .notFound
             && termination != .lineageChanged && termination != .accessLost
+            && termination != .unexplained
     }
 
     public func applyLocal(_ edits: [TextEdit]) {
@@ -483,10 +508,21 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     private func didOpen(_ transport: any SyncTransport) {
         transportOpen = true
         failedOpens = 0
-        policyDrops = 0
-        attempt = 0
+        joiningSince = Date()
+        // The wait starts over only for a connection that is good: a server
+        // that accepts and closes would be dialled ten times a second.
+        settleTask?.cancel()
+        let delay = settleDelay
+        settleTask = Task { [weak self] in
+            try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
+            guard let self, !Task.isCancelled, !self.destroyed, self.transport === transport else { return }
+            self.isSettled = true
+            self.connectionIsGood()
+            self.forgetRefusals()
+        }
         reconnectStatus = nil
-        connectionNotice = nil
+        // The same frame may be refused again in a moment: said until not.
+        connectionNotice = refusedDrops > 1 ? L("sync.notice.refused") : nil
         if !hasSynced { phase = .syncing }
         // Our Step1 waits for the server's (always the first frame on
         // join): a restored replica must pass the lineage guard before
@@ -498,8 +534,23 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         transport.send(YProtocol.encodeQueryAwareness())
     }
 
-    private func handleDrop(code: Int?, opened: Bool) async {
+    private func forgetRefusals() {
+        guard isSettled, probes.isEmpty, refusedDrops > 0 else { return }
+        if refusedDrops > 1 { connectionNotice = nil }
+        refusedDrops = 0
+    }
+
+    private func connectionIsGood() {
+        attempt = 0
+        policyDrops = 0
+    }
+
+    private func handleDrop(code: Int?, opened: Bool, slowly: Bool = false) async {
         guard !destroyed else { return }
+        settleTask?.cancel()
+        settleTask = nil
+        isSettled = false
+        joiningSince = nil
         awareness.clearRemotes()
         peers = []
         cursorStates = []
@@ -561,7 +612,14 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             }
         }
         attempt += 1
-        let delay = backoff(attempt)
+        // 1011: it could not take a frame; 1009: the frame was too big. The
+        // same one goes again on the next join.
+        let isRefusal = code == 1011 || code == 1009
+        if isRefusal {
+            refusedDrops += 1
+            if refusedDrops > 1 { connectionNotice = L("sync.notice.refused") }
+        }
+        let delay = isRefusal ? slowBackoff(refusedDrops) : slowly ? slowBackoff(attempt) : backoff(attempt)
         reconnectStatus = ReconnectStatus(attempt: attempt, delaySeconds: delay, scheduledAt: Date())
         connectTask = Task { [weak self] in
             try? await Task.sleep(nanoseconds: UInt64(max(0, delay) * 1_000_000_000))
@@ -584,32 +642,71 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// (SPEC-ENTERPRISE §8.8, CRDT-CLIENT-PROTOCOL §5 amendment).
     public static let closeAccessLost = 4410
 
-    /// 4404 / lineage probe 404: the note is gone. The replica is dropped
-    /// either way. Pending edits become a recoverable copy only when the
-    /// `/changes` tombstone says the note was really deleted (T24): a
-    /// note hidden by a folder rule leaves nothing behind, and a rekeyed
-    /// one keeps its replica under the new id.
+    /// How far the note's book was read (its cursor), set by the store.
+    @ObservationIgnored var bookSeq: (() -> Int64?)?
+
+    /// 4404 / lineage probe 404: the note is gone. What is here goes only for
+    /// a reason that is newer than what was seen of the note: when the
+    /// `/changes` tombstone says it was really deleted, pending edits become
+    /// a recoverable copy (T24); a note hidden by a folder rule leaves
+    /// nothing behind, and a rekeyed one keeps its replica under the new id.
+    /// With no such reason it stays where it is, sent or not: after a restore
+    /// it may be the only copy. No answer at all is asked for again.
     private func noteGone() async {
-        guard hasPendingLocalChanges else {
+        let seen = replica?.meta.seenSeq, bookAt = bookSeq?()
+        guard hasPendingLocalChanges || (hasSynced && replica != nil) else {
             replica?.discard()
             terminate(.notFound)
             return
         }
-        let reason = await connector.noteGoneReason(vaultID: vaultID, noteID: noteID)
-        guard !destroyed else { return }
+        let reason = await connector.noteGoneReason(vaultID: vaultID, noteID: noteID, newerThan: seen, bookAt: bookAt)
+        guard !destroyed, termination == nil else { return }
+        if reason == .listed {
+            // It is there for the list: asked again, as after a dropped line.
+            await handleDrop(code: nil, opened: false)
+            return
+        }
+        if reason == .unanswered {
+            await handleDrop(code: nil, opened: false, slowly: true)
+            return
+        }
+        if reason == .restored { serverLacksNote() }
         switch reason {
         case .deleted:
             // Drop the files before telling the host, which may open a
             // new session for the same key right away.
             replica?.discard()
-            reportConflict(.noteDeleted)
+            if hasPendingLocalChanges { reportConflict(.noteDeleted) }
             terminate(.notFound)
         case .rekeyed(let newID):
             moveReplica(to: newID)
             terminate(.notFound)
-        case .hidden, .unknown:
+        case .hidden:
             loseAccess()
+        case .unknown, .unanswered, .listed, .restored:
+            replica?.checkpoint()
+            terminate(.unexplained)
         }
+    }
+
+    var seen: NoteSeen { NoteSeen(book: replica?.meta.seenSeq, own: replica?.meta.changeSeq) }
+
+    /// `/changes` listed the note with this `change_seq`.
+    func sawChange(_ seq: Int64) { replica?.sawChange(max(seen.own ?? 0, seq)) }
+
+    /// The numbers of a server that went back start over from its head.
+    func wasSeen(atMost head: Int64) {
+        if let book = seen.book, book > head { replica?.saw(head) }
+        if let own = seen.own, own > head { replica?.sawChange(head) }
+    }
+
+    /// The server lost the note in a restore: what is here counts as not
+    /// sent, so nothing that clears away copies of its text takes it.
+    func serverLacksNote() {
+        guard !destroyed, termination == nil, hasSynced, mode == .edit, replica != nil, !hasPendingLocalChanges else { return }
+        localSeq += 1
+        hasPendingLocalChanges = true
+        persistState()
     }
 
     /// The note is no longer visible to this user (4410, a `hidden`
@@ -657,13 +754,22 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         terminate(.accessLost)
     }
 
+    /// `/changes` says that this note has another id, and its old one is
+    /// another note's now: as when the server closes it.
+    func wasRekeyed(to newID: String) {
+        guard !destroyed, termination == nil, hasSynced, replica != nil else { return }
+        connectTask?.cancel()
+        moveReplica(to: newID)
+        terminate(.notFound)
+    }
+
     /// Rekeyed note: persist the current doc (pending edits included)
     /// under the new id and drop the old key. Same server lineage rules
     /// apply when it is opened there (the epoch check still runs).
     private func moveReplica(to newID: String) {
         guard let replica else { return }
         var meta = replica.meta
-        meta.dirty = true // only a note with pending edits gets here
+        meta.dirty = hasPendingLocalChanges
         meta.lastAccess = Date()
         replica.close()
         let went = replica.store.move(meta, state: crdt.encodeStateAsUpdate(), from: replica.key, to: newID)
@@ -673,34 +779,38 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     }
 
     /// The persisted replica belongs to another lineage: never merge.
-    private func replicaMismatch(_ reason: ReplicaConflict.Reason) {
+    /// `isAhead`: its text may be nowhere else, sent before or not.
+    private func replicaMismatch(_ reason: ReplicaConflict.Reason, isAhead: Bool = false) {
         transport?.close(code: ReplicaLineage.closeLineageChanged, reason: "lineage changed")
         transport = nil
         transportOpen = false
         probes.removeAll()
         replica?.discard()
         terminate(.lineageChanged)
-        reportConflict(reason)
+        reportConflict(reason, isAhead: isAhead)
     }
 
-    private func reportConflict(_ reason: ReplicaConflict.Reason) {
+    private func reportConflict(_ reason: ReplicaConflict.Reason, isAhead: Bool = false) {
         guard replicaConflict == nil else { return }
         let conflict = ReplicaConflict(
             reason: reason, vaultID: vaultID, noteID: noteID, text: crdt.text,
-            hadPendingChanges: hasPendingLocalChanges,
-            title: replica?.meta.title, path: replica?.meta.path)
+            hadPendingChanges: hasPendingLocalChanges || isAhead,
+            title: replica?.meta.title, path: replica?.meta.path, crdtEpoch: crdtEpoch)
         replicaConflict = conflict
         onReplicaConflict?(conflict)
     }
 
     private func terminate(_ reason: SessionTermination) {
         termination = reason
+        settleTask?.cancel()
+        settleTask = nil
+        joiningSince = nil
         transport?.close()
         transport = nil
         transportOpen = false
         connectTask = nil
         reconnectStatus = nil
-        phase = hasSynced && reason != .notFound && reason != .lineageChanged && reason != .accessLost
+        phase = hasSynced && reason != .notFound && reason != .lineageChanged && reason != .accessLost && reason != .unexplained
             ? .offline : .closed
         if reason == .unauthorized { onUnauthorized?() }
     }
@@ -715,13 +825,16 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             case YProtocol.syncStep1:
                 let serverSV = try? StateVector(decoding: msg.body)
                 ticketRetried = false
+                joiningSince = nil
                 if !lineageVerified {
                     guard let serverSV else {
                         transport.close() // malformed: retry the join
                         return
                     }
                     guard ReplicaLineage.sameLineage(serverSV: serverSV, acknowledged: knownServerSV) else {
-                        replicaMismatch(.lineageChanged)
+                        // No epoch says whether it is another history.
+                        let mine = (try? StateVector(decoding: crdt.stateVector())) ?? knownServerSV
+                        replicaMismatch(.lineageChanged, isAhead: ReplicaLineage.isAhead(mine, of: serverSV))
                         return
                     }
                     lineageVerified = true
@@ -829,16 +942,20 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     private func sendProbe() {
         guard transportOpen, let transport, lineageVerified else { return }
         let sv = crdt.stateVector()
-        probes.append((localSeq, (try? StateVector(decoding: sv)) ?? StateVector()))
+        probes.append((localSeq, (try? StateVector(decoding: sv)) ?? StateVector(), Date()))
         transport.send(YProtocol.encodeSyncStep1(stateVector: sv))
     }
 
     private func acknowledgeProbe() {
         guard !probes.isEmpty else { return }
         let probe = probes.removeFirst()
+        unansweredDrops = 0
+        connectionIsGood()
+        forgetRefusals()
         ackedSeq = max(ackedSeq, probe.seq)
         knownServerSV = knownServerSV.merged(with: probe.sv)
         hasPendingLocalChanges = localSeq > ackedSeq
+        replica?.saw(bookSeq?())
         persistState()
     }
 
@@ -883,6 +1000,13 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
     /// Renew our awareness state and expire silent peers. Internal for
     /// tests.
     func tick(now: Date) {
+        if transportOpen, let transport, let since = probes.first?.at ?? joiningSince,
+           now.timeIntervalSince(since) > probeTimeout * pow(2, Double(min(unansweredDrops, 6))) {
+            unansweredDrops += 1
+            // The connection's loop sees the end, and dials again.
+            transport.close()
+            return
+        }
         let (renewal, changed) = awareness.tick(now: now)
         if let renewal, transportOpen, let transport {
             transport.send(YProtocol.encodeAwareness(renewal))
@@ -936,7 +1060,8 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
             // received yet) keeps its last place.
             guard let a = resolved[2 * i] ?? prev?.anchor, let h = resolved[2 * i + 1] ?? prev?.head else { continue }
             let c = RemoteCursor(clientID: id, name: s.peer.name, color: s.peer.color, colorLight: s.colorLight,
-                                 anchor: min(max(0, a), length), head: min(max(0, h), length), mode: s.mode)
+                                 anchor: min(max(0, a), length), head: min(max(0, h), length), mode: s.mode,
+                                 isOwn: selfMark != nil && s.peer.selfMark == selfMark)
             if prev?.anchor != c.anchor || prev?.head != c.head || prev?.mode != c.mode { moved.insert(id) }
             cursors.append(c)
         }
@@ -1006,7 +1131,7 @@ public final class NoteSyncSession: CollaborativeDocument, RemoteCursorSource, P
         sentPresence = want
         sentPresenceRevision = revision
         lastPresenceAt = now
-        let update = awareness.setLocal(user.stateJSON(cursor: (a, h), mode: want.mode), now: now)
+        let update = awareness.setLocal(user.stateJSON(selfMark: selfMark, cursor: (a, h), mode: want.mode), now: now)
         if transportOpen, let transport { transport.send(YProtocol.encodeAwareness(update)) }
     }
 }

@@ -309,6 +309,20 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     let headingAffordance = HeadingLinkAffordance()
     /// Live: at most 20 transclusions resolve in this note.
     let liveTransclusionBudget = TransclusionBudget()
+    /// What the person pressed in this note, until it is closed.
+    let remoteMedia = RemoteMediaConsent()
+    private var remoteMediaNote: String?
+
+    /// Every placeholder asks for the note's items: read once per text.
+    private var remoteItems: (text: String, items: [RemoteMediaItem])?
+
+    private func remoteItems(baseURL: URL?) -> [RemoteMediaItem] {
+        let text = string
+        if let known = remoteItems, known.text == text { return known.items }
+        let items = RemoteMediaItem.all(in: MarkdownParser.parse(text, baseURL: baseURL).blocks)
+        remoteItems = (text, items)
+        return items
+    }
 
     private func updateHeadingAffordance(at point: CGPoint) {
         guard live != nil, headingAffordance.action != nil, let storage = textStorage, storage.length > 0,
@@ -390,6 +404,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         switch new {
         case .source:
             live = nil
+            remoteMedia.forget()
             liveOverlays?.removeAll()
             liveOverlays = nil
             tlm.delegate = nil
@@ -406,11 +421,17 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
             styler.containerWidth = max(1, (textContainer?.size.width ?? bounds.width) - 2 * (textContainer?.lineFragmentPadding ?? 5))
             live = styler
             tlm.delegate = liveDelegate
-            let style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
+            var style = MarkdownRenderStyle(theme: theme, scale: options.scale, fontFamily: options.fontFamily, tasksInteractive: true,
                                             hrStyle: options.hrStyle)
+            style.siteIcons = options.noteKey.map { CrossBookKey.parse($0) == nil } ?? true
             let env = MarkdownHostedEnvironment(style: style, linkAction: .systemDefault, vaultRoot: options.vaultRoot,
                                                 embedDepth: 0, tableHost: tableGridHost, embedHost: options.noteKey,
-                                                transclusionBudget: liveTransclusionBudget)
+                                                transclusionBudget: liveTransclusionBudget,
+                                                remoteMedia: RemoteMediaScope(consent: remoteMedia, note: options.noteKey ?? ""))
+            if remoteMediaNote != options.noteKey { remoteMedia.forget() }
+            remoteMediaNote = options.noteKey
+            remoteItems = nil
+            remoteMedia.items = { [weak self] in self?.remoteItems(baseURL: options.baseURL) ?? [] }
             if let overlays = liveOverlays {
                 overlays.environment = env
                 overlays.removeAll()
@@ -670,6 +691,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     }
 
     func attach(_ controller: VimController) {
+        if self.controller !== controller { remoteMedia.forget() }
         self.controller = controller
         controller.surface = self
         if cursorView.superview == nil { addSubview(cursorView) }
@@ -1132,6 +1154,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
         // Peers follow the focused editor's caret and mode (a second
         // pane on the same note must not fight over it).
         if isEditorFocused { controller?.publishPresence() }
+        remoteCaretsIfLoaded?.setTagsNeedPlace()
         guard let controller, controller.vimEnabled else {
             cursorView.isHidden = true
             stopBlink()
@@ -1256,6 +1279,7 @@ final class VimAppKitTextView: NSTextView, EditorTextSurface {
     @objc private func clipScrolled() {
         controller?.onViewportScroll?()
         liveOverlays?.setNeedsLayout()
+        remoteCaretsIfLoaded?.setTagsNeedPlace()
     }
 
     override func viewDidMoveToWindow() {
@@ -1569,6 +1593,12 @@ extension VimAppKitTextView: RemoteCaretGeometry {
     var remoteTextLength: Int { (string as NSString).length }
 
     var remoteText: NSString { string as NSString }
+
+    var remoteLocalLine: CGRect? {
+        guard isEditorFocused else { return nil }
+        let at = controller?.cursorCharacterRange.location ?? selectedRange().location
+        return cellRect(for: NSRange(location: min(at, remoteTextLength), length: 0))
+    }
 
     func remoteCharacterCell(at offset: Int, eol: Bool) -> (rect: CGRect, glyph: NSAttributedString?)? {
         let ns = string as NSString

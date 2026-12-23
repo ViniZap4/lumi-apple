@@ -220,15 +220,18 @@ extension P2ViewModel {
         }
     }
 
-    /// A checkbox of the panel body (click or hint): the N-th task of the
-    /// body advances through `task.setStatus {cycle}` on the issue note (the
+    /// A checkbox of the panel body (click or hint), as Reading drew it: that
+    /// task advances through `task.setStatus {cycle}` on the issue note (the
     /// executor / local op path every task toggle uses), then the body reloads.
-    public func togglePanelTask(_ index: Int) {
+    public func panelReadingTask(_ task: DrawnTask) {
         guard canWrite else { onFlash?(L("projects2.toast.read_only"), true, nil); return }
         guard let path = panelPath else { return }
-        let text = panelBody
-        let markers = MarkdownTasks.markers(in: text)
-        guard markers.indices.contains(index), let addr = OpsLive.taskAddress(text, markerOffset: markers[index]) else { return }
+        let text = panelBody, shown = panelReading
+        let from = P2BodyEdit.window(text).lowerBound + shown.cut
+        guard let at = MarkdownTasks.offset(of: task, in: shown.text).map({ $0 + from }), let addr = OpsLive.taskAddress(text, markerOffset: at) else {
+            onFlash?(L("editor.task_moved"), true, nil)
+            return
+        }
         let req = TaskStatusChange.cycle.op("task", addr, board: false)
         let backend = backend
         Task { @MainActor [weak self] in
@@ -441,14 +444,6 @@ extension P2ViewModel {
     public func panelReadingLink(_ url: URL) -> Bool {
         if let i = panelRows.firstIndex(of: .body) { panelField = i }
         return onLink?(url, panelPath ?? "") ?? false
-    }
-
-    /// A checkbox clicked in Reading (the N-th task Reading shows): the
-    /// note's task op, Reading stays (PANELREAD).
-    public func panelReadingTask(_ index: Int) {
-        let lo = P2BodyEdit.window(panelBody).lowerBound
-        let before = MarkdownTasks.markers(in: panelBody).filter { $0 < lo }.count
-        togglePanelTask(before + index)
     }
 
     /// The editor gave the keyboard up (a click elsewhere): the panel's

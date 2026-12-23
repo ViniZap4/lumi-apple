@@ -158,6 +158,12 @@ public struct EmbeddedMarkdownView: View {
 
     private func load() async {
         let target = url
+        // A note of another site is never read: `Data(contentsOf:)` would
+        // ask for any address.
+        guard target.isFileURL else {
+            loadError = L("markdown.remote.note_not_loaded")
+            return
+        }
         do {
             let data = try Data(contentsOf: target)
             guard let text = String(data: data, encoding: .utf8) else {

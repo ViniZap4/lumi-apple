@@ -31,10 +31,36 @@ public struct CatchUpOutcome: Sendable, Equatable {
     /// `rekeyed`, SPEC-ENTERPRISE §8.8): their offline replicas are
     /// dropped (or moved) without a conflict copy.
     public var accessChanges: [VaultChangesResponse.Deleted] = []
+    /// `hidden` and `rekeyed` entries whose id is listed again: another note
+    /// may have it now, so they are about what is kept here of the old one and
+    /// not about the listed row (CRDT-CLIENT-PROTOCOL §12.5).
+    public var replaced: [Replaced] = []
+    public struct Replaced: Sendable, Equatable {
+        public var entry: VaultChangesResponse.Deleted
+        /// The histories the id was listed with. One of these is a note that
+        /// was given back; with none known, nothing says that it was.
+        public var epochs: Set<String> = []
+    }
+    /// The `crdt_epoch` of what is in `noteSeqs`: a number is of one history.
+    public var noteEpochs: [String: String] = [:]
     /// The full list was fetched because the book's folder rules changed
     /// (`vault.updated{fields:["folders"]}`): every replica, cached body
     /// and index entry absent from `fullList` must go (§8.8).
     public var foldersChanged = false
+    /// The server is behind this device's cursor: it went back to a backup.
+    /// `newCursor` is lower then, and nothing goes for being absent.
+    public var restored = false
+    /// Of a server that went back: known here and not there. They stay, and
+    /// are sent as new ones only when the person says so.
+    public var lacking: Set<String> = []
+    /// Of those, the ones that may have been hidden from this account, or
+    /// deleted, before the backup or since: out of sight, kept whole (sent
+    /// text too) and never offered.
+    public var withheld: Set<String> = []
+    /// Of `withheld`, the ones to ask about again: the reading failed.
+    public var undecided: Set<String> = []
+    /// The `change_seq` of what is listed, from servers that send it.
+    public var noteSeqs: [String: Int64] = [:]
 
     public init(upserts: [RemoteNote] = [], deleted: [String] = [], fullList: [RemoteNote]? = nil,
                 files: [VaultChangesResponse.FileChange] = [], newCursor: Int64,
@@ -49,21 +75,60 @@ public struct CatchUpOutcome: Sendable, Equatable {
     }
 }
 
+/// When a note was last known to be there. `book`: how far its book was read
+/// then, so an entry that is not newer says nothing about it. `own`: its own
+/// last `change_seq`; only that tells whether a backup is from before it.
+public struct NoteSeen: Codable, Sendable, Equatable {
+    public var book: Int64?
+    public var own: Int64?
+
+    public init(book: Int64? = nil, own: Int64? = nil) { (self.book, self.own) = (book, own) }
+
+    public func joined(_ o: NoteSeen) -> NoteSeen {
+        NoteSeen(book: [book, o.book].compactMap { $0 }.max(), own: [own, o.own].compactMap { $0 }.max())
+    }
+}
+
 /// `GET /api/vaults/:vault/changes?after=cursor` until `more == false`
 /// (SPEC-LIVROS §3.5). On `410`: read the head *first* (vault detail),
 /// then list every note, and set the cursor to that head — changes that
 /// land meanwhile come back on the next pass, and reapplying is idempotent.
 public enum CatchUp {
+    /// `onBehind`: the server went back to a backup, told before anything
+    /// else is asked, so that a pass that fails after it is not the last to
+    /// know, and returns the head it went back to; `isBehind`: an earlier one
+    /// was told. `seen`: when each note was last there.
     public static func run(client: LumiAPIClient, vaultID: UUID, cursor: Int64, pageLimit: Int = 500,
+                           isBehind: Bool = false, onBehind: @MainActor @Sendable (Int64) -> Int64 = { $0 },
+                           seen: @MainActor @Sendable () -> [String: NoteSeen] = { [:] },
                            known: @MainActor @Sendable () -> Set<String> = { [] }) async throws(LumiAPIError) -> CatchUpOutcome {
         var outcome = CatchUpOutcome(newCursor: cursor)
         var after = cursor
         do {
             while true {
                 let page = try await client.vaultChanges(vaultID: vaultID, after: after, limit: pageLimit)
-                outcome.upserts.append(contentsOf: page.notes)
-                outcome.deleted.append(contentsOf: page.deleted.map(\.id))
-                outcome.accessChanges.append(contentsOf: page.deleted.filter { $0.goneReason != .deleted })
+                if after == cursor, page.head < cursor || isBehind {
+                    let to = await onBehind(page.head)
+                    return try await wentBack(client: client, vaultID: vaultID, head: page.head, to: to, known: known(), seen: seen())
+                }
+                // The pages come in order: what a later one says of a note
+                // takes the place of what an earlier one did.
+                let left = page.left, live = page.live
+                let gone = Set(left.map(\.id)), there = Set(live.map(\.id))
+                outcome.upserts.removeAll { gone.contains($0.id) }
+                outcome.deleted.removeAll { there.contains($0) }
+                let over = outcome.accessChanges.filter { there.contains($0.id) }
+                    + page.deleted.filter { $0.goneReason != .deleted && !left.contains($0) }
+                outcome.replaced += over.map { CatchUpOutcome.Replaced(entry: $0) }
+                for n in page.notes {
+                    guard let epoch = n.crdtEpoch else { continue }
+                    for i in outcome.replaced.indices where outcome.replaced[i].entry.id == n.id { outcome.replaced[i].epochs.insert(epoch) }
+                }
+                outcome.accessChanges.removeAll { there.contains($0.id) }
+                outcome.upserts.append(contentsOf: live)
+                outcome.deleted.append(contentsOf: left.map(\.id))
+                outcome.accessChanges.append(contentsOf: left.filter { $0.goneReason != .deleted })
+                for n in live { (outcome.noteSeqs[n.id], outcome.noteEpochs[n.id]) = (page.noteSeqs[n.id], n.crdtEpoch) }
                 outcome.files.append(contentsOf: page.files)
                 let next = page.nextCursor(after: after)
                 // A `more` page that does not move the cursor would loop.
@@ -74,17 +139,122 @@ public enum CatchUp {
             }
             return outcome
         } catch let error where error.isResyncRequired {
-            return try await fullResync(client: client, vaultID: vaultID, known: known())
+            var all = try await fullResync(client: client, vaultID: vaultID, known: known(), cursor: cursor, isBehind: isBehind, onBehind: onBehind, seen: seen)
+            // Entries that were read before the 410, of ids that are listed.
+            if !all.restored {
+                let rows = Dictionary((all.fullList ?? []).map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+                all.replaced = (outcome.replaced.map(\.entry) + outcome.accessChanges).compactMap { e in
+                    rows[e.id].map { CatchUpOutcome.Replaced(entry: e, epochs: $0.crdtEpoch.map { [$0] } ?? []) }
+                }
+            }
+            return all
         }
     }
 
-    public static func fullResync(client: LumiAPIClient, vaultID: UUID, known: Set<String> = []) async throws(LumiAPIError) -> CatchUpOutcome {
-        let head = try await client.vaultDetail(id: vaultID).head ?? 0
+    public static func fullResync(client: LumiAPIClient, vaultID: UUID, known: Set<String> = [], cursor: Int64 = 0,
+                                  isBehind: Bool = false, onBehind: @MainActor @Sendable (Int64) -> Int64 = { $0 },
+                                  seen: @MainActor @Sendable () -> [String: NoteSeen] = { [:] }) async throws(LumiAPIError) -> CatchUpOutcome {
+        let told = try await client.vaultDetail(id: vaultID).head, head = told ?? 0
+        if let told, told < cursor || isBehind {
+            let to = await onBehind(told)
+            return try await wentBack(client: client, vaultID: vaultID, head: told, to: to, known: known, seen: seen())
+        }
         let all = try await everyNote(client: client, vaultID: vaultID, known: known)
         var out = CatchUpOutcome(fullList: all.notes, newCursor: head)
         out.unsure = all.unsure
         out.gone = all.gone
         return out
+    }
+
+    /// The server has less than this device saw: it was restored from a
+    /// backup. The book is listed again and the cursor goes down to `head`,
+    /// read before the list. For a note that is not there, its absence is no
+    /// reason to erase; `/changes` says which may be offered (`sort`). `to`:
+    /// the head it went back to, when it has grown since.
+    static func wentBack(client: LumiAPIClient, vaultID: UUID, head: Int64, to: Int64, known: Set<String>, seen: [String: NoteSeen]) async throws(LumiAPIError) -> CatchUpOutcome {
+        let list = try await pages(client: client, vaultID: vaultID)
+        let missing = known.subtracting(list.notes.map(\.id))
+        let found = list.single ? [] : await ask(client: client, vaultID: vaultID, missing).found
+        var out = CatchUpOutcome(fullList: list.notes + found, newCursor: head)
+        out.restored = true
+        await sort(missing.subtracting(found.map(\.id)), client: client, vaultID: vaultID, to: to, seen: seen).tell(&out)
+        return out
+    }
+
+    /// The notes that a restored server does not have, by what may be done.
+    struct Lost: Sendable, Equatable {
+        /// Only here: offered to be sent as new ones.
+        var offered: Set<String> = []
+        var withheld: Set<String> = []
+        var undecided: Set<String> = []
+        /// Deleted after they were seen: as in any other pass.
+        var deleted: Set<String> = []
+        /// Hidden, or under another id, after they were seen.
+        var entries: [VaultChangesResponse.Deleted] = []
+
+        func tell(_ out: inout CatchUpOutcome) {
+            out.lacking = offered
+            out.withheld = withheld.union(undecided)
+            out.undecided = undecided
+            out.unsure.formUnion(offered.union(out.withheld))
+            out.gone.formUnion(deleted)
+            out.accessChanges += entries
+        }
+    }
+
+    /// Of notes that a server which went back to head `to` does not have,
+    /// only one that changed after that head, and that no entry says was hidden or
+    /// moved, is offered: the backup has the reasons of before it, and a
+    /// reason since is in `/changes` (CRDT protocol §12.6). A reading that
+    /// fails decides nothing.
+    static func sort(_ missing: Set<String>, client: LumiAPIClient, vaultID: UUID, to: Int64, seen: [String: NoteSeen]) async -> Lost {
+        guard !missing.isEmpty else { return Lost() }
+        guard let all = await entries(client: client, vaultID: vaultID, of: missing) else { return Lost(undecided: missing) }
+        var out = Lost()
+        for id in missing {
+            let s = seen[id]?.book, own = seen[id]?.own, mine = all.of[id] ?? []
+            // What was seen counts from the lower head on.
+            let new = s.map { s in mine.filter { $0.seq > min(s, to) } } ?? []
+            let isShut = mine.contains { $0.goneReason != .deleted }
+            if all.live.contains(id) {
+                out.undecided.insert(id)
+            } else if let e = new.last, e.goneReason != .deleted {
+                out.entries.append(e)
+            } else if isShut {
+                out.withheld.insert(id)
+            } else if !new.isEmpty {
+                out.deleted.insert(id)
+            } else if let own, own > to, all.isWhole {
+                out.offered.insert(id)
+            } else {
+                out.withheld.insert(id)
+            }
+        }
+        return out
+    }
+
+    /// All that `/changes` says of these notes, from the start, oldest first;
+    /// nil: it could not be read to the end. A server that threw old entries
+    /// away does not say so from 0, but it does from 1: not `isWhole`.
+    static func entries(client: LumiAPIClient, vaultID: UUID, of ids: Set<String>) async -> (of: [String: [VaultChangesResponse.Deleted]], live: Set<String>, isWhole: Bool)? {
+        var of: [String: [VaultChangesResponse.Deleted]] = [:], live = Set<String>(), after: Int64 = 0, isWhole = true
+        do {
+            do { _ = try await client.vaultChanges(vaultID: vaultID, after: 1, limit: 1) } catch {
+                guard error.isResyncRequired else { return nil }
+                isWhole = false
+            }
+            while true {
+                let page = try await client.vaultChanges(vaultID: vaultID, after: after, limit: 1000)
+                for d in page.deleted where ids.contains(d.id) { of[d.id, default: []].append(d) }
+                live.formUnion(page.live.map(\.id))
+                live.subtract(page.left.map(\.id))
+                let next = page.nextCursor(after: after)
+                if !page.more { break }
+                guard next > after else { return nil }
+                after = next
+            }
+        } catch { return nil }
+        return (of.mapValues { $0.sorted { $0.seq < $1.seq } }, live.intersection(ids), isWhole)
     }
 
     /// Every page of a book's list. The pages are separate answers: a note

@@ -19,6 +19,7 @@ struct MarkdownHostedEnvironment {
     var embedHost: String? = nil
     var embedChain: [String] = []
     var transclusionBudget: TransclusionBudget? = nil
+    var remoteMedia: RemoteMediaScope? = nil
 }
 
 /// SwiftUI root mounted on top of a `MarkdownBlockAttachment`. Laid out
@@ -57,8 +58,10 @@ struct MarkdownAttachmentContent: View {
             .environment(\.markdownVaultRoot, environment.vaultRoot)
             .environment(\.markdownEmbedDepth, environment.embedDepth)
             .environment(\.markdownEmbedHost, environment.embedHost)
+            .environment(\.markdownSiteIcons, environment.style.siteIcons)
             .environment(\.markdownEmbedChain, environment.embedChain)
             .environment(\.markdownTransclusionBudget, environment.transclusionBudget)
+            .environment(\.markdownRemoteMedia, environment.remoteMedia)
             .environment(\.markdownLinkAction, environment.linkAction)
             .environment(\.markdownAttachmentWidth, width)
             .environment(\.lumiHints, hints)

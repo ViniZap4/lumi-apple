@@ -79,6 +79,77 @@ public enum MarkdownTasks {
     }
 }
 
+/// A task as the reader drew it: its source line, word for word, and which
+/// one it is among the lines that read the same. A click carries this and
+/// not a number: the text may hold `- [ ]` where none is drawn (an HTML
+/// comment or block, indented code), and it may have changed since.
+public struct DrawnTask: Sendable, Hashable {
+    public var line: String
+    /// 0-based, among the `copies` equal lines of the text.
+    public var nth: Int
+    public var copies: Int
+
+    public init(line: String, nth: Int = 0, copies: Int = 1) {
+        self.line = line
+        self.nth = nth
+        self.copies = copies
+    }
+}
+
+public extension MarkdownTasks {
+    /// The line prefix up to the `[` of an item's marker, with every quote
+    /// and list marker around it (`> - `, `- - `, `1. - `).
+    private static let itemHead = try! NSRegularExpression(
+        pattern: "^(?:\\s|>|(?:[-*+]|\\d{1,9}[.)])(?=\\s))*(?:[-*+]|\\d{1,9}[.)])\\s+(?=\\[[^\\[\\]\\r\\n])")
+
+    private static func lines(_ text: String) -> [String] { (text as NSString).components(separatedBy: "\n") }
+
+    private static func same(_ a: String, _ b: String) -> Bool {
+        // `\r\n` in the file, `\n` in what the parser read.
+        func bare(_ s: String) -> Substring.UTF16View { (s.hasSuffix("\r") ? s.dropLast() : s[...]).utf16 }
+        return bare(a).elementsEqual(bare(b))
+    }
+
+    /// The tasks drawn from `source` whose items start at `at` (0-based
+    /// lines, in the drawn order).
+    static func drawn(at: [Int], in source: String) -> [DrawnTask] {
+        guard !at.isEmpty else { return [] }
+        let all = lines(source)
+        let wanted = Set(at.filter(all.indices.contains).map { all[$0] })
+        var places: [String: [Int]] = [:]
+        for (i, l) in all.enumerated() where wanted.contains(l) { places[l, default: []].append(i) }
+        return at.map { i in
+            guard all.indices.contains(i), let p = places[all[i]], let n = p.firstIndex(of: i) else { return DrawnTask(line: "", copies: 0) }
+            return DrawnTask(line: all[i], nth: n, copies: p.count)
+        }
+    }
+
+    /// The UTF-16 offset of the status character of `task` in `text` as it
+    /// is now; nil when the line is not there any more, or there are more or
+    /// fewer lines like it than when it was drawn. Nothing is guessed.
+    static func offset(of task: DrawnTask, in text: String) -> Int? {
+        var at = 0
+        var starts: [Int] = []
+        for l in lines(text) {
+            if same(l, task.line) { starts.append(at) }
+            at += (l as NSString).length + 1
+        }
+        guard starts.count == task.copies, starts.indices.contains(task.nth),
+              let m = itemHead.firstMatch(in: task.line, range: NSRange(location: 0, length: (task.line as NSString).length)) else { return nil }
+        return starts[task.nth] + m.range.length + 1
+    }
+
+    /// The task whose line holds the UTF-16 `offset` of `text`.
+    static func drawn(offset: Int, in text: String) -> DrawnTask? {
+        var end = 0
+        for (i, l) in lines(text).enumerated() {
+            end += (l as NSString).length + 1
+            if offset < end { return drawn(at: [i], in: text).first }
+        }
+        return nil
+    }
+}
+
 /// Small text helpers shared by the reader and the editor chrome.
 public enum MarkdownText {
     /// Words: runs of letters / digits in any script, so `**bold**`, `#`

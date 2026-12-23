@@ -474,10 +474,10 @@ struct BookLinkTests {
             "publish": .bool(true),
             "count": .number(3),
         ])
-        let text = LinkServerText.render(path: "n/a.md", id: "a", frontmatter: fm, body: "body\n\n\n")
-        #expect(text == "---\nid: a\ntitle: \"Olá: mundo\"\ncreated_at: 2026-02-16T11:00:00-03:00\nupdated_at: 2026-12-10\ntags:\n  - x\n  - \"true\"\ncount: 3\nkanban-plugin: board\npublish: true\n---\n\nbody\n")
-        #expect(LinkServerText.render(path: "c.canvas", id: "c", frontmatter: fm, body: "{}") == "{}")
-        #expect(LinkServerText.render(path: "b.md", id: "b", frontmatter: nil, body: "x") == "x")
+        let text = LinkServerText.render(path: "n/a.md", frontmatter: fm, body: "body\n\n\n")
+        #expect(text == "---\ntitle: \"Olá: mundo\"\ncreated_at: 2026-02-16T11:00:00-03:00\nupdated_at: 2026-12-10\ntags:\n  - x\n  - \"true\"\ncount: 3\nkanban-plugin: board\npublish: true\n---\n\nbody\n")
+        #expect(LinkServerText.render(path: "c.canvas", frontmatter: fm, body: "{}") == "{}")
+        #expect(LinkServerText.render(path: "b.md", frontmatter: nil, body: "x") == "x")
     }
 
     @Test("setID replaces an existing id line and keeps the rest byte for byte")

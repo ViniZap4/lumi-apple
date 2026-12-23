@@ -16,7 +16,7 @@ struct PanelReadingBody<Editor: View>: View {
     let scale: Double
     let emptyText: String
     let onLink: (URL) -> Bool
-    let onToggleTask: ((Int) -> Void)?
+    let onToggleTask: ((DrawnTask) -> Void)?
     let onDoubleClick: @MainActor (PanelClickSpot) -> Void
     /// A double-click on the empty body: the editor at its start.
     let onEnter: () -> Void

@@ -10,6 +10,15 @@ public struct AccountsDocument: Sendable, Equatable {
     public var unreadRows: Int
     /// The line the first of them starts on.
     public var unreadLine: Int
+    /// False for a file without `accounts:`, which v3 always has: it is
+    /// blank or was cut short.
+    public var hasList = true
+    /// The first line with something this version cannot write back; 0 when
+    /// there is none.
+    public var unkeptLine = 0
+    /// YAML of the keys of the file this version does not know. None of a
+    /// v1 or v2 file is kept: those held secrets.
+    public var extra = ""
 
     public init(sourceVersion: Int = AccountsFile.currentVersion, accounts: [Account] = [], unreadRows: Int = 0, unreadLine: Int = 0) {
         self.sourceVersion = sourceVersion
@@ -34,6 +43,8 @@ public struct AccountsDocument: Sendable, Equatable {
 ///    `web_origin` quoted or `null`; `user_id` bare when a canonical
 ///    lowercase UUID, quoted otherwise, `null` when empty.
 /// 5. Escaping, timestamps, LF and the single trailing LF as in books.yaml.
+/// 6. Keys this version does not know come after the known ones, as in
+///    books.yaml; those of a v1 or v2 file do not.
 ///
 /// The reader is tolerant and also reads the TUI's v1/v2 files (yaml.v3
 /// output, `server` or `server_url`, `token:` ignored — the app never reads
@@ -44,9 +55,14 @@ public enum AccountsFile {
 
     public typealias DecodeError = BooksFile.DecodeError
 
+    static let fileKeys: Set<String> = ["version", "accounts"]
+    /// `token` is known and never written.
+    static let rowKeys: Set<String> = ["server", "server_url", "username", "user_id", "display_name", "web_origin", "token",
+                                       "added_at", "expires_at", "signed_out_at"]
+
     // MARK: Encode
 
-    public static func encode(_ accounts: [Account]) -> String {
+    public static func encode(_ accounts: [Account], extra: String = "") -> String {
         var out: [String] = [headerComment, "version: \(currentVersion)"]
         let sorted = canonicalOrder(accounts)
         if sorted.isEmpty {
@@ -59,11 +75,13 @@ public enum AccountsFile {
                 out.append("    user_id: \(a.userID.isEmpty ? "null" : BooksFile.idToken(a.userID))")
                 out.append("    display_name: \(BooksFile.quoted(a.displayName))")
                 out.append("    web_origin: \(a.webOrigin.flatMap { $0.isEmpty ? nil : BooksFile.quoted($0) } ?? "null")")
-                out.append("    added_at: \(BooksFile.timestamp(a.addedAt))")
+                out.append("    added_at: \(BooksFile.stamp(a.addedAt))")
                 out.append("    expires_at: \(a.expiresAt.map(BooksFile.timestamp) ?? "null")")
                 out.append("    signed_out_at: \(a.signedOutAt.map(BooksFile.timestamp) ?? "null")")
+                out += RegistryYAML.lines(a.extra, indent: "    ")
             }
         }
+        out += RegistryYAML.lines(extra, indent: "")
         return out.joined(separator: "\n") + "\n"
     }
 
@@ -84,84 +102,47 @@ public enum AccountsFile {
     // MARK: Decode
 
     public static func decode(_ text: String) throws(DecodeError) -> AccountsDocument {
-        var body = text
-        if body.hasPrefix("\u{FEFF}") { body.removeFirst() }
-        var version: Int?
-        var inAccounts = false
-        var current: [String: String?]?
-        var rows: [[String: String?]] = []
-        var rowLines: [Int] = []
-
-        func flush() {
-            if let c = current { rows.append(c) }
-            current = nil
+        let file = try RegistryYAML.parse(text)
+        var doc = AccountsDocument()
+        doc.unkeptLine = file.unkeptLine
+        guard let root = file.root else {
+            doc.hasList = false
+            return doc
         }
-
-        let lines = body.split(omittingEmptySubsequences: false,
-                               whereSeparator: { $0 == "\n" || $0 == "\r\n" || $0 == "\r" })
-        for (idx, rawLine) in lines.enumerated() {
-            let line = String(rawLine)
-            let content = line.drop(while: { $0 == " " || $0 == "\t" })
-            if content.isEmpty || content.first == "#" { continue }
-            let indent = line.count - content.count
-            if indent == 0 {
-                flush()
-                guard let (key, value) = try BooksFile.splitKV(String(content), line: idx + 1) else {
-                    throw .malformed(line: idx + 1, reason: "expected key: value")
-                }
-                inAccounts = false
-                switch key {
-                case "version":
-                    guard let v = value, let n = Int(v) else {
-                        throw .malformed(line: idx + 1, reason: "version must be an integer")
-                    }
-                    version = n
-                case "accounts":
-                    inAccounts = true
-                default:
-                    continue
-                }
-                continue
-            }
-            guard inAccounts else { continue }
-            var item = String(content)
-            if item.first == "-" {
-                flush()
-                current = [:]
-                rowLines.append(idx + 1)
-                item = String(item.dropFirst().drop(while: { $0 == " " }))
-                if item.isEmpty { continue }
-            }
-            guard current != nil else { continue }
-            if let (key, value) = try BooksFile.splitKV(item, line: idx + 1) {
-                current?[key] = value
-            }
-        }
-        flush()
-
-        let source = version ?? 1
+        let source = try BooksFile.version(root) ?? 1
         if source > currentVersion { throw .unsupportedVersion(source) }
+        doc.sourceVersion = source
+        let keeps = source == currentVersion
+        if keeps { doc.extra = root.rest(fileKeys) }
+        guard let items = try BooksFile.list(root, "accounts") else {
+            doc.hasList = false
+            return doc
+        }
 
         var out: [Account] = []
-        var unread = 0, unreadLine = 0
         var index: [AccountKey: Int] = [:]
-        for (row, line) in zip(rows, rowLines) {
-            let server = (row["server"] ?? nil) ?? (row["server_url"] ?? nil)
-            guard let server, !server.isEmpty, let user = row["username"] ?? nil, !user.isEmpty else {
-                if unread == 0 { unreadLine = line }
-                unread += 1
+        for item in items {
+            var row = RegistryYAML.Mapping()
+            if case let .map(m, _) = item.node { row = m }
+            var address = try row.text("server")
+            if address == nil { address = try row.text("server_url") }
+            guard let server = address, !server.isEmpty,
+                  let user = try row.text("username"), !user.isEmpty else {
+                if doc.unreadRows == 0 { doc.unreadLine = item.line }
+                doc.unreadRows += 1
                 continue
             }
-            let acc = Account(
+            var acc = Account(
                 serverURL: server,
                 username: user,
-                userID: ((row["user_id"] ?? nil)).map(BooksFile.normalizeID) ?? "",
-                displayName: (row["display_name"] ?? nil) ?? "",
-                addedAt: (row["added_at"] ?? nil).flatMap(parseTime) ?? Date(timeIntervalSince1970: 0),
-                expiresAt: (row["expires_at"] ?? nil).flatMap(parseTime),
-                webOrigin: (row["web_origin"] ?? nil).flatMap { $0.isEmpty ? nil : $0 },
-                signedOutAt: (row["signed_out_at"] ?? nil).flatMap(parseTime)
+                userID: try row.text("user_id").map(BooksFile.normalizeID) ?? "",
+                displayName: try row.text("display_name") ?? "",
+                addedAt: try row.text("added_at").flatMap(parseTime) ?? BooksFile.noDate,
+                expiresAt: try row.text("expires_at").flatMap(parseTime),
+                webOrigin: try row.text("web_origin").flatMap { $0.isEmpty ? nil : $0 },
+                signedOutAt: try row.text("signed_out_at").flatMap(parseTime)
             )
+            if keeps { acc.extra = row.rest(rowKeys) }
             // Duplicate key: the later added_at wins; a tie goes to the
             // later row in the file.
             if let i = index[acc.key] {
@@ -173,7 +154,8 @@ public enum AccountsFile {
                 out.append(acc)
             }
         }
-        return AccountsDocument(sourceVersion: source, accounts: canonicalOrder(out), unreadRows: unread, unreadLine: unreadLine)
+        doc.accounts = canonicalOrder(out)
+        return doc
     }
 
     /// Timestamps truncated to whole seconds, so a decoded document

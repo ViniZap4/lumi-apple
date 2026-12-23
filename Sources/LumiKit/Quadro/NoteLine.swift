@@ -379,14 +379,20 @@ extension NoteLine {
         public let text: String
         /// The cut, UTF-16, in the note (nil: nothing hidden).
         public let cut: NSRange?
-        /// The note's index of each shown task / table.
-        let tasks: [Int]
+        /// The whole note.
+        let note: String
+        /// The note's index of each shown table.
         let tables: [Int]
 
         public var hides: Bool { cut != nil }
 
-        /// A shown task index as the note's.
-        public func task(_ i: Int) -> Int { tasks.indices.contains(i) ? tasks[i] : i }
+        /// A task drawn from the shown text as one of the note; nil when it
+        /// is not there any more.
+        public func task(_ t: DrawnTask) -> DrawnTask? {
+            guard let cut else { return t }
+            guard let o = MarkdownTasks.offset(of: t, in: text) else { return nil }
+            return MarkdownTasks.drawn(offset: o >= cut.location ? o + cut.length : o, in: note)
+        }
 
         /// A table request on the shown text as one on the note.
         public func table(_ r: TableRequest) -> TableRequest {
@@ -402,7 +408,7 @@ extension NoteLine {
 
     public static func reading(_ text: String, heading: String = "") -> Reading {
         let lines = (text as NSString).components(separatedBy: "\n")
-        guard let r = commentSection(lines, heading: heading) else { return Reading(text: text, cut: nil, tasks: [], tables: []) }
+        guard let r = commentSection(lines, heading: heading) else { return Reading(text: text, cut: nil, note: text, tables: []) }
         var starts: [Int] = []
         var o = 0
         for l in lines { starts.append(o); o += (l as NSString).length + 1 }
@@ -413,9 +419,8 @@ extension NoteLine {
         let cut = NSRange(location: a, length: b - a)
         let shown = (text as NSString).replacingCharacters(in: cut, with: "")
         let keep: (Int) -> Bool = { !NSLocationInRange($0, cut) }
-        let tasks = MarkdownTasks.markers(in: text).enumerated().filter { keep($0.element) }.map(\.offset)
         let tables = TableOps.tables(in: text).enumerated().filter { keep($0.element.range.location) }.map(\.offset)
-        return Reading(text: shown, cut: cut, tasks: tasks, tables: tables)
+        return Reading(text: shown, cut: cut, note: text, tables: tables)
     }
 }
 

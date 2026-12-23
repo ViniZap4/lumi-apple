@@ -31,7 +31,8 @@ extension AppState {
                 self.exportUnsent(key)
                 self.reloadUnsentList()
             },
-            close: { [weak self] in self?.closeUnsentList() }))
+            close: { [weak self] in self?.closeUnsentList() },
+            sendNew: { [weak self] e in self?.sendAsNew(e) }))
         withMotion(.standard) { unsentList = m }
         reloadUnsentList()
     }
@@ -46,7 +47,45 @@ extension AppState {
         let unread = knownAccounts().flatMap { store.unread(account: $0) }
         m.show(UnsentList(ops: unsent.items, copies: store.recovered(), notes: store.pending(), drafts: drafts(), draftsOnDisk: NoteStateStore.shared.draftCount(),
                           unread: unread, withheld: Dictionary(uniqueKeysWithValues: knownAccounts().map { ($0, store.withheldCount(account: $0)) }),
-                          signedIn: Set(accounts.accounts.map(\.key).filter { accounts.state($0).isSignedIn }), books: books.books))
+                          lacking: lackingKeys(), signedIn: Set(accounts.accounts.map(\.key).filter { accounts.state($0).isSignedIn }), books: books.books))
+    }
+
+    /// Notes that a server lost in a restore.
+    private func lackingKeys() -> Set<ReplicaKey> {
+        books.books.reduce(into: []) { out, b in
+            guard let account = b.accountKey, let vault = b.vaultUUID else { return }
+            for id in sync.lackingNotes(b.id) { out.insert(ReplicaKey(account: account, vaultID: vault, noteID: id)) }
+        }
+    }
+
+    /// The person said yes about this one. The server is asked once more, and
+    /// the text becomes a copy that goes like any other; with its book not
+    /// open, when it opens.
+    private func sendAsNew(_ e: UnsentEntry) {
+        guard case let .note(key, _) = e.item, e.isLacking, let id = e.bookID else { return }
+        Task {
+            switch await sync.standing(id, note: key.noteID) {
+            case .noAnswer: showToast(L("sync.list.new_no_answer"), tone: .warning)
+            case .isThere: showToast(L("sync.list.new_is_there"))
+            // Said by `notesChanged`: it left the list.
+            case .withheld: break
+            case .lacks:
+                closeEverywhere(key, book: id)
+                guard (remoteVaultsStore.replicaStore ?? .shared).turnIntoCopy(key, materialize: ReplicaText.materialize) != nil else {
+                    showToast(L("sync.list.new_failed"), tone: .warning)
+                    break
+                }
+                sync.decided(id, note: key.noteID)
+                if let w = AppWindows.shared.all.first(where: { $0.remoteVaultsStore.selectedVaultID == key.vaultID }) { await w.remoteVaultsStore.uploadRecoveredNotes() }
+            }
+            for w in AppWindows.shared.all { w.refreshPendingReplicas() }
+            recoveredChanged()
+        }
+    }
+
+    /// An open note would write its replica back.
+    private func closeEverywhere(_ key: ReplicaKey, book: String) {
+        for w in AppWindows.shared.all { for s in w.stores(of: book) { s.letGo(account: key.account, vaultID: key.vaultID, noteID: key.noteID) } }
     }
 
     /// Texts of signed-in accounts that wait or were refused (status line).
@@ -91,7 +130,11 @@ extension AppState {
             }
             NoteStateStore.shared.remove(d)
         case let .unread(u): (remoteVaultsStore.replicaStore ?? .shared).discard(u)
-        case let .note(k, _): (remoteVaultsStore.replicaStore ?? .shared).delete(k)
+        case let .note(k, _):
+            if let id = e.bookID { closeEverywhere(k, book: id) }
+            (remoteVaultsStore.replicaStore ?? .shared).delete(k)
+            if let id = e.bookID { sync.decided(id, note: k.noteID) }
+            for w in AppWindows.shared.all { w.refreshPendingReplicas() }
         }
         recoveredChanged()
     }
@@ -131,6 +174,7 @@ extension AppState {
 
     static var unsentLegend: [LegendItem] {
         [LegendItem("j k", L("sync.list.key_move")), LegendItem("⏎", L("sync.list.open"), .keys("⏎")), LegendItem("r", L("note.sheet.retry"), .keys("r")),
+         LegendItem("s", L("sync.list.send_new"), .keys("s")),
          LegendItem("d", L("note.sheet.discard"), .keys("d")), LegendItem("e", L("sync.list.key_export"), .keys("e")), LegendItem("Esc q", L("sync.list.close"), .keys("q"))]
     }
 }

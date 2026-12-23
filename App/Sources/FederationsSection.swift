@@ -1,9 +1,6 @@
 import SwiftUI
 import LumiKit
 import LumiUI
-#if canImport(AppKit)
-import AppKit
-#endif
 
 /// Book settings → Federação (M2): where this book's data goes. Every
 /// member sees the links (LGPD notice); mirror invites (with the M3
@@ -185,7 +182,7 @@ struct MirrorInviteSheet: View {
                     HStack {
                         Text(created.token).font(.caption.monospaced()).textSelection(.enabled).lineLimit(1)
                         Spacer()
-                        Button(L("books.common.copy")) { copy(created.token) }
+                        Button(L("books.common.copy")) { DeviceClipboard.copy(created.token) }
                     }
                 }
             }
@@ -225,14 +222,5 @@ struct MirrorInviteSheet: View {
                 error = appState.describe(e)
             }
         }
-    }
-
-    private func copy(_ s: String) {
-        #if canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-        #else
-        UIPasteboard.general.string = s
-        #endif
     }
 }

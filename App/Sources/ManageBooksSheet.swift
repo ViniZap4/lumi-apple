@@ -185,6 +185,11 @@ struct ManageBooksSheet: View {
         }
         errorMessage = nil
         switch action {
+        case .open, .people, .signIn: break
+        default:
+            if let why = appState.books.keptElsewhereReason(book.id) { errorMessage = why; return }
+        }
+        switch action {
         case .open:
             dismiss()
             DispatchQueue.main.async { appState.openBookFromOverlay(book) }
@@ -206,9 +211,7 @@ struct ManageBooksSheet: View {
             Task { if await appState.switchServer(book.id, to: alt) { rebuild() } else { dismiss() } }
         case .relink(let key, let vaultID):
             if let vid = UUID(uuidString: vaultID) {
-                _ = appState.books.relink(book.id, to: key, vaultID: vid)
-                Task { await appState.sync.refreshListings() }
-                refresh()
+                Task { await relink(book, to: key, vaultID: vid) }
             }
         case .signIn:
             appState.signInPrefill = book.accountKey
@@ -225,6 +228,24 @@ struct ManageBooksSheet: View {
         }
     }
 
+    /// The folder starts to follow the server, unless another program keeps it.
+    private func relink(_ book: Book, to key: AccountKey, vaultID: UUID) async {
+        if let session = VaultSession.open(book: book, bookmark: appState.books.bookmarks.bookmark(for: book.id)) {
+            defer { session.close() }
+            let root = session.rootURL, rows = appState.books.keptElsewhere
+            if let found = await Task.detached(operation: { MirrorKeeper.other(root, rows: rows, deep: true) }).value {
+                errorMessage = found.message
+                return
+            }
+        }
+        guard appState.books.relink(book.id, to: key, vaultID: vaultID) else {
+            errorMessage = appState.books.readOnlyReason ?? L("books.registry.not_saved")
+            return
+        }
+        refresh()
+        await appState.sync.refreshListings()
+    }
+
     // MARK: Data
 
     private func rebuild() {
@@ -236,7 +257,7 @@ struct ManageBooksSheet: View {
                 book: book,
                 status: appState.sync.status(for: book),
                 role: roles[book.id],
-                lastUpload: appState.sync.lastSyncedAt[book.id] ?? book.disclosure?.at,
+                lastUpload: appState.sync.lastSyncedAt[book.id] ?? book.disclosure.flatMap { $0.at == BooksFile.noDate ? nil : $0.at },
                 uploadIncomplete: incomplete,
                 signedIn: key.map { appState.accounts.state($0).isSignedIn } ?? true,
                 canManage: canManage[book.id] == true,

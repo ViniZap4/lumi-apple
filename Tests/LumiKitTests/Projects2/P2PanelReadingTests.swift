@@ -122,7 +122,7 @@ struct P2PanelReadingTests {
         #expect(followed == ["Quadro.md@Issues/LUMI-300.md"])
         #expect(vm.panelBodyMode == .reading && !vm.panelEditing)
         // the first checkbox Reading shows is the note's first task
-        vm.panelReadingTask(0)
+        vm.panelReadingTask(try #require(MarkdownParser.parse(vm.panelReading.text).tasks.first))
         for _ in 0..<100 where (mem.texts["Issues/LUMI-300.md"] ?? "").contains("- [ ] uma tarefa") {
             try await Task.sleep(nanoseconds: 10_000_000)
         }

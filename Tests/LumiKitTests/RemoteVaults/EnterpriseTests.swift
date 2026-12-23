@@ -121,17 +121,52 @@ struct EnterpriseTests {
         #expect(SSO.startURL(serverURL: URL(string: "ftp://x")!, provider: p, challenge: challenge) == nil)
     }
 
+    @Test("SSO provider mark: the server's word, else what the kind tells; an address or an unknown word is the key", arguments: [
+        (#""microsoft""#, "oidc", SSO.ProviderMark.microsoft), (#""google""#, "oidc", .google), (#""github""#, "github", .github),
+        (#""gitlab""#, "oidc", .gitlab), (#""okta""#, "oidc", .okta), (#""generic""#, "github", .generic),
+        ("null", "github", .github), ("null", "oidc", .generic), ("7", "oidc", .generic),
+        (#""https://x.test/i.svg""#, "oidc", .generic), (#""Google""#, "oidc", .generic),
+    ] as [(String, String, SSO.ProviderMark)])
+    func providerMark(icon: String, kind: String, mark: SSO.ProviderMark) throws {
+        let json = #"{"id":"1","slug":"s","display_name":"S","kind":"\#(kind)","icon":\#(icon)}"#
+        #expect(try JSONDecoder().decode(SSO.Provider.self, from: Data(json.utf8)).mark == mark)
+    }
+
     @Test("SSO callback: only lumi://sso with one fragment parameter; a code in the query is ignored")
     func ssoCallback() {
         #expect(SSO.parseCallback(URL(string: "lumi://sso#sso=abc123")!) == .code("abc123"))
         #expect(SSO.parseCallback(URL(string: "lumi://sso#sso_error=provider_disabled")!) == .error("provider_disabled"))
         #expect(SSO.parseCallback(URL(string: "lumi://sso#sso_pending=p1")!) == .pending("p1"))
+        #expect(SSO.parseCallback(URL(string: "lumi://sso#sso_error=link_confirm_required&sso_pending=t1")!) == .pending("t1"))
+        #expect(SSO.parseCallback(URL(string: "lumi://sso#sso_error=link_confirm_required&sso_pending=")!) == nil)
+        #expect(SSO.parseCallback(URL(string: "lumi://sso#sso_error=sso_cancelled&sso_pending=t1")!) == nil)
         #expect(SSO.parseCallback(URL(string: "lumi://sso?sso=abc")!) == nil)
         #expect(SSO.parseCallback(URL(string: "lumi://open#sso=abc")!) == nil)
         #expect(SSO.parseCallback(URL(string: "https://sso#sso=abc")!) == nil)
         #expect(SSO.parseCallback(URL(string: "lumi://sso#sso=a&sso_error=b")!) == nil)
         #expect(SSO.parseCallback(URL(string: "lumi://sso#sso=")!) == nil)
         #expect(SSO.parseCallback(URL(string: "lumi://sso/x#sso=a")!) == nil)
+    }
+
+    @Test("SSO outcomes: a request to the administrators is news; every known code has its sentence in both languages, any other shows the code")
+    func ssoOutcomes() {
+        let known = ["sso_cancelled", "sso_not_provisioned", "tenant_not_allowed", "hd_mismatch", "org_not_allowed", "sso_state_invalid",
+                     "sso_token_invalid", "sso_provider_unavailable", "identity_in_use", "link_confirm_required", "step_up_required", "mfa_enrolment_required"]
+        var said: [[String]] = []
+        for language in [ResolvedLanguage.en, .ptBR] {
+            L10n.$override.withValue(language) {
+                #expect(SSO.outcome("sso_request_pending") == .requested)
+                #expect(!L("account.sso.requested.title").hasPrefix("account.") && !L("account.sso.requested.detail").hasPrefix("account."))
+                said.append(known.map { code in
+                    guard case let .failed(why) = SSO.outcome(code) else { return "" }
+                    #expect(!why.isEmpty && !why.contains(code) && !why.hasPrefix("account."), "\(code)")
+                    return why
+                })
+                #expect(SSO.outcome("username_exhausted") == .failed(L("account.sso.error", "username_exhausted")))
+            }
+        }
+        #expect(zip(said[0], said[1]).allSatisfy { $0 != $1 })
+        #expect(Set(said[0]).count == known.count - 3, "the four ways of having no access read the same")
     }
 
     @Test("SSO providers are feature-detected: a list, an envelope, or nothing on servers without SSO")

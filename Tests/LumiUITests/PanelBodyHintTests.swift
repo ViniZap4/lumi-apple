@@ -18,9 +18,10 @@ struct PanelBodyHintTests {
     func bodyTargets() async throws {
         _ = NSApplication.shared
         let box = Box()
-        let text = "- [ ] revisar o quadro\n- [x] contar tarefas\n\nVer [a outra](Issues/LUMI-2.md) e [o site](https://example.com).\n"
+        var clicked: [DrawnTask] = []
+        let text = "<!--\n- [ ] escondida\n-->\n\n- [ ] revisar o quadro\n- [x] contar tarefas\n\nVer [a outra](Issues/LUMI-2.md) e [o site](https://example.com).\n"
         let root = PanelReadingBody(editing: false, text: text, scale: 0.94, emptyText: "",
-                                    onLink: { _ in true }, onToggleTask: { _ in },
+                                    onLink: { _ in true }, onToggleTask: { clicked.append($0) },
                                     onDoubleClick: { _ in }, onEnter: {},
                                     onScrollView: { box.scroll = $0 }) { EmptyView() }
             .environment(\.theme, LumiTheme.tokyoNight.tokens)
@@ -44,6 +45,9 @@ struct PanelBodyHintTests {
         #expect(box.scroll != nil)
         #expect(found.filter { $0.kind == .task }.count == 2, "got \(found.map(\.kind))")
         #expect(found.filter { $0.kind == .link }.count == 2, "got \(found.map(\.kind))")
+        // each checkbox hands over its own line, past the one in the comment
+        for t in found where t.kind == .task { t.action() }
+        #expect(clicked == [DrawnTask(line: "- [ ] revisar o quadro"), DrawnTask(line: "- [x] contar tarefas")])
     }
 }
 #endif

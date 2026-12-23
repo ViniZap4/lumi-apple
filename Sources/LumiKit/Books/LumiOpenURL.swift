@@ -6,6 +6,10 @@ import Foundation
 ///     lumi://open?server=<url>&account=<user>&vault=<uuid>[&note=<id>]
 ///     lumi://open?path=<local book path>[&note=<book-relative path>]
 ///
+/// With a note, one of `&read=1` (reading mode, SPEC-LEITURA) or `&slide=N`
+/// (its slides from N, SPEC-SLIDES). They are checked and then left aside:
+/// this app has neither mode yet, so the link opens the note.
+///
 /// Parsing is strict and validation only ever *selects* something this
 /// device already knows: a signed-in account's bound book, or a
 /// registered local book. Nothing is ever added — an unknown server,
@@ -60,7 +64,7 @@ public enum LumiOpenURL {
     }
 
     static let maxLength = 4096
-    static let allowedKeys: Set<String> = ["server", "account", "vault", "path", "note", "file", "dir"]
+    static let allowedKeys: Set<String> = ["server", "account", "vault", "path", "note", "file", "dir", "read", "slide"]
 
     // MARK: Parse
 
@@ -125,6 +129,7 @@ public enum LumiOpenURL {
             }
             guard path.hasPrefix("/") || path.hasPrefix("~/") else { throw .malformed("path must be absolute") }
             if let note { try checkRelativeNotePath(note) }
+            try checkView(params)
             return .local(path: path, note: note)
         }
         guard let server = params["server"], let account = params["account"], let vault = params["vault"] else {
@@ -135,7 +140,24 @@ public enum LumiOpenURL {
         guard let id = UUID(uuidString: vault) else { throw .malformed("vault must be a UUID") }
         guard account.count <= 128, !account.contains("/") else { throw .malformed("invalid account") }
         if let note { try checkNoteID(note) }
+        try checkView(params)
         return .server(serverURL: normalized, account: account, vaultID: id, note: note)
+    }
+
+    /// `read` is `1`; `slide` counts from 1, in plain digits. Each says how
+    /// one note opens, so they need a note and exclude each other.
+    private static func checkView(_ params: [String: String]) throws(Failure) {
+        let read = params["read"], slide = params["slide"]
+        guard read != nil || slide != nil else { return }
+        guard params["note"] != nil else { throw .malformed("read and slide need a note") }
+        guard read == nil || slide == nil else { throw .malformed("read cannot be combined with slide") }
+        if let read, read != "1" { throw .malformed("read must be 1") }
+        if let slide {
+            let digits = Array(slide.utf8)
+            guard digits.count <= 5, digits.first != 0x30, digits.allSatisfy({ (0x30...0x39).contains($0) }) else {
+                throw .malformed("slide must be a number from 1")
+            }
+        }
     }
 
     /// Book-relative note path: no absolute paths, `..`, `.`, empty

@@ -137,8 +137,11 @@ extension AppState {
     func registerLooseAsBook() {
         guard let book = ephemeralBook, let path = book.path else { return }
         let url = URL(fileURLWithPath: path, isDirectory: true)
-        guard let bookmark = try? Bookmark.encode(url: url),
-              let added = books.addLocal(name: book.name, path: path, bookmark: bookmark) else { return }
+        guard let bookmark = try? Bookmark.encode(url: url) else { return }
+        guard let added = books.addLocal(name: book.name, path: path, bookmark: bookmark) else {
+            registryRefused()
+            return
+        }
         ephemeralBook = nil
         looseFile = nil
         Task { await selectBook(added) }

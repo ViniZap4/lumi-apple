@@ -115,7 +115,7 @@ extension AppState {
     func openStructuredLink(_ href: String, _ target: StructuredOpenTarget, from leaf: PaneLeafID?) {
         switch target {
         case .external:
-            openExternal(href)
+            openExternal(href, from: leaf)
         case .current, .split:
             let where_: LinkOpenWhere = target == .split ? .vsplit : .current
             // A canvas file node's `subpath` (`plan.md#Riscos`, `#^id`).

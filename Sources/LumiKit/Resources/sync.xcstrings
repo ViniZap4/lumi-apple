@@ -2046,6 +2046,70 @@
         }
       }
     },
+    "sync.mirror.holding_code" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server answered: %@"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor respondeu: %@"
+          }
+        }
+      }
+    },
+    "sync.mirror.holding_retired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld file is an old copy of a note that moved, or a new file where a note used to be. It stays on this device and is not sent. To keep it as a note of its own, duplicate it under another name and take the id line, if there is one, out of the copy. More people may be able to see the copy than the note."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld files are old copies of notes that moved, or new files where a note used to be. They stay on this device and are not sent. To keep one as a note of its own, duplicate it under another name and take the id line, if there is one, out of the copy. More people may be able to see the copy than the note."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo é uma cópia antiga de uma nota que mudou de lugar, ou um arquivo novo onde havia uma nota. Ele fica neste aparelho e não é enviado. Para guardar como uma nota própria, duplique com outro nome e tire da cópia a linha id, se houver. A cópia pode ficar visível para mais gente do que a nota."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos são cópias antigas de notas que mudaram de lugar, ou arquivos novos onde havia uma nota. Eles ficam neste aparelho e não são enviados. Para guardar um como uma nota própria, duplique com outro nome e tire da cópia a linha id, se houver. A cópia pode ficar visível para mais gente do que a nota."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos são cópias antigas de notas que mudaram de lugar, ou arquivos novos onde havia uma nota. Eles ficam neste aparelho e não são enviados. Para guardar um como uma nota própria, duplique com outro nome e tire da cópia a linha id, se houver. A cópia pode ficar visível para mais gente do que a nota."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.mirror.not_sent" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2238,6 +2302,53 @@
         }
       }
     },
+    "sync.mirror.renamed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new file may be a note of this book under another name: a note's file went missing while it appeared, and it does not say which note it is. It was not sent. If it is a new note, send it."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld new files may be notes of this book under other names: a note's file went missing while they appeared, and they do not say which note they are. They were not sent. If they are new notes, send them."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivo novo pode ser uma nota deste livro com outro nome: o arquivo de uma nota sumiu quando ele apareceu, e ele não diz de qual nota é. Ele não foi enviado. Se for uma nota nova, envie."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos novos podem ser notas deste livro com outro nome: o arquivo de uma nota sumiu quando eles apareceram, e eles não dizem de qual nota são. Eles não foram enviados. Se forem notas novas, envie."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld arquivos novos podem ser notas deste livro com outro nome: o arquivo de uma nota sumiu quando eles apareceram, e eles não dizem de qual nota são. Eles não foram enviados. Se forem notas novas, envie."
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "sync.mirror.unsynced" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2366,6 +2477,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Uma edição recebida não pôde ser aplicada com segurança e ficou de fora; ela volta na próxima sincronização."
+          }
+        }
+      }
+    },
+    "sync.notice.refused" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server does not take what this note sends. Your edits stay on this device; lumi tries again more slowly."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não aceita o que esta nota envia. Suas edições ficam neste aparelho; o lumi tenta de novo mais devagar."
           }
         }
       }
@@ -4140,6 +4268,206 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "A resposta do servidor se perdeu. Confira se já existe antes de tentar de novo."
+          }
+        }
+      }
+    },
+    "sync.end.unexplained" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "the server does not show this note and gave no reason; what was not sent stays on this device"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "o servidor não mostra esta nota e não disse por quê; o que não foi enviado continua neste aparelho"
+          }
+        }
+      }
+    },
+    "sync.list.note_lacking" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server went back to an older copy that does not have this note. It is only on this device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor voltou a uma cópia mais antiga, sem esta nota. Ela só existe neste aparelho."
+          }
+        }
+      }
+    },
+    "sync.list.only_here" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "only here"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "só aqui"
+          }
+        }
+      }
+    },
+    "sync.list.send_new" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "send as a new note"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "enviar como nota nova"
+          }
+        }
+      }
+    },
+    "sync.list.confirm_new" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send this note as a new one? Everyone who can see its folder will see it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar esta nota como nova? Quem vê a pasta dela vai ver o texto."
+          }
+        }
+      }
+    },
+    "sync.list.confirm_new_text" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Send this note as a new one? Only its text goes: tags, dates and other properties are not on this device. Everyone who can see its folder will see it."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Enviar esta nota como nova? Só o texto vai: tags, datas e outras propriedades não estão neste aparelho. Quem vê a pasta dela vai ver o texto."
+          }
+        }
+      }
+    },
+    "sync.list.new_no_answer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server did not answer about this note. Nothing was sent."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não respondeu sobre esta nota. Nada foi enviado."
+          }
+        }
+      }
+    },
+    "sync.list.new_is_there" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server has this note again. What is missing goes when it opens."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor tem esta nota de novo. O que falta vai quando ela abrir."
+          }
+        }
+      }
+    },
+    "sync.list.new_failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The text of this note could not be prepared. It stays on this device."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Não deu para preparar o texto desta nota. Ele continua neste aparelho."
+          }
+        }
+      }
+    },
+    "sync.restored.notice" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The server went back to an older copy. Nothing left this device; %lld note is only here."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "The server went back to an older copy. Nothing left this device; %lld notes are only here."
+                }
+              }
+            }
+          }
+        },
+        "pt-BR" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "O servidor voltou a uma cópia mais antiga. Nada saiu deste aparelho; %lld nota só existe aqui."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "O servidor voltou a uma cópia mais antiga. Nada saiu deste aparelho; %lld notas só existem aqui."
+                }
+              },
+              "zero" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "O servidor voltou a uma cópia mais antiga. Nada saiu deste aparelho."
+                }
+              }
+            }
           }
         }
       }

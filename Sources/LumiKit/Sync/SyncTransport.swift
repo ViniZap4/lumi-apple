@@ -56,8 +56,9 @@ public protocol SyncConnector: Sendable {
     /// (`ReplicaLineage`).
     func noteLineage(vaultID: UUID, noteID: String) async -> NoteLineageProbe
     /// Why a note answered 404 / 4404 (`/changes` tombstone `reason`,
-    /// SPEC-ENTERPRISE §8.8). Asked only when unsent edits are at stake.
-    func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason
+    /// SPEC-ENTERPRISE §8.8). `seen`, `bookAt`: as in
+    /// `LumiAPIClient.noteGoneReason`.
+    func noteGoneReason(vaultID: UUID, noteID: String, newerThan seen: Int64?, bookAt: Int64?) async -> NoteGoneReason
 }
 
 extension SyncConnector {
@@ -72,7 +73,7 @@ extension SyncConnector {
 
     /// Connectors without REST cannot read `/changes`: the pre-enterprise
     /// meaning of a 404 (deleted).
-    public func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason { .deleted }
+    public func noteGoneReason(vaultID: UUID, noteID: String, newerThan seen: Int64?, bookAt: Int64?) async -> NoteGoneReason { .deleted }
 }
 
 /// Answer of `SyncConnector.noteLineage`.
@@ -283,8 +284,8 @@ public final class WebSocketConnector: SyncConnector {
         }
     }
 
-    public func noteGoneReason(vaultID: UUID, noteID: String) async -> NoteGoneReason {
-        await client.noteGoneReason(vaultID: vaultID, noteID: noteID)
+    public func noteGoneReason(vaultID: UUID, noteID: String, newerThan seen: Int64?, bookAt: Int64?) async -> NoteGoneReason {
+        await client.noteGoneReason(vaultID: vaultID, noteID: noteID, newerThan: seen, bookAt: bookAt)
     }
 
     public func probeAuth() async -> AuthProbeResult {
@@ -338,6 +339,13 @@ public enum SyncBackoff {
     public static func delay(attempt: Int, jitter: Double = Double.random(in: -0.2...0.2)) -> Double {
         let n = max(1, attempt)
         let raw = min(cap, base * pow(2, Double(min(n - 1, 16))))
+        return max(0, raw + raw * jitter)
+    }
+
+    /// For a server that refuses what this client sends (1011, 1009), or
+    /// that does not answer: from 1 s to 45 s.
+    public static func slow(attempt: Int, jitter: Double = Double.random(in: -0.2...0.2)) -> Double {
+        let raw = min(45, pow(2, Double(min(max(1, attempt) - 1, 16))))
         return max(0, raw + raw * jitter)
     }
 }

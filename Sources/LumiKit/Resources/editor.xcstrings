@@ -545,6 +545,23 @@
         }
       }
     },
+    "editor.peer.you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You, somewhere else"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Você, em outro lugar"
+          }
+        }
+      }
+    },
     "editor.role.cannot_move" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -677,6 +694,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Fonte"
+          }
+        }
+      }
+    },
+    "editor.task_moved" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The note changed and this task is not where it was. Nothing was written; click it again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A nota mudou e esta tarefa não está mais onde estava. Nada foi gravado; clique nela de novo."
           }
         }
       }

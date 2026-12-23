@@ -9,16 +9,27 @@ import UIKit
 // Favicons before external links (batch 1203, SPEC-LFM rendering note):
 // a 14 pt icon, rounded 3 pt, on the text baseline, before every http(s)
 // link in the reader, the hover card, Kanban cards and canvas nodes.
-// The icon comes from the open book's server (`FaviconStore`, through
-// the source the app installs); a local-only book, the preference off,
-// a link to an IP, or an icon still loading / missing shows the generic
-// globe. Never inside code spans (a code span holds no link).
+// The icon comes from the open book's server at the moment the person
+// follows a link to the site, and stays on this device (`FollowedHosts`):
+// drawing reads it from there and never asks. A local-only book, the
+// preference off, a site not followed yet, a link to an IP, or a site
+// without an icon shows the generic globe. Never inside code spans (a code span holds no link).
 
 /// Where favicons come from for the open book: the account's server.
 public struct FaviconSource: Sendable {
+    /// The person followed a link to it (`FollowedHosts`).
+    public var isFollowed: @MainActor @Sendable (_ host: String) -> Bool
+    /// The icon kept on this device. No request.
+    public var kept: @MainActor @Sendable (_ host: String) -> Data?
+    /// Asks the server, and keeps what comes. Only because the person is
+    /// following a link to the host right now, never because one is drawn.
     public var load: @Sendable (_ host: String) async -> Data?
 
-    public init(load: @escaping @Sendable (_ host: String) async -> Data?) {
+    public init(isFollowed: @escaping @MainActor @Sendable (_ host: String) -> Bool,
+                kept: @escaping @MainActor @Sendable (_ host: String) -> Data?,
+                load: @escaping @Sendable (_ host: String) async -> Data?) {
+        self.isFollowed = isFollowed
+        self.kept = kept
         self.load = load
     }
 }
@@ -43,18 +54,27 @@ public final class FaviconCenter {
     public private(set) var revision = 0
 
     @ObservationIgnored private var images: [String: MarkdownPlatformImage] = [:]
-    @ObservationIgnored private var requested: Set<String> = []
+    /// Looked for on this device already.
+    @ObservationIgnored private var looked: Set<String> = []
     @ObservationIgnored private var generation = 0
 
     public init() {}
 
-    /// The decoded icon for `host`, or nil (draw the globe). The first
-    /// ask starts one load; views re-render through `revision`.
+    /// The decoded icon for `host`, or nil (draw the globe). Never asks for
+    /// one; views re-render through `revision` when a followed link brings it.
     func image(for host: String?) -> MarkdownPlatformImage? {
         _ = revision
-        guard let host, enabled, let source else { return nil }
+        guard let host, enabled, let source, source.isFollowed(host) else { return nil }
         if let img = images[host] { return img }
-        guard requested.insert(host).inserted else { return nil }
+        guard looked.insert(host).inserted, let img = source.kept(host).flatMap(Self.decode) else { return nil }
+        images[host] = img
+        return img
+    }
+
+    /// The person is following a link to `host`: its icon is asked for now,
+    /// and links to it on screen are drawn again when it comes.
+    public func hostFollowed(_ host: String) {
+        guard enabled, let source, source.isFollowed(host) else { return }
         let gen = generation
         Task { [weak self] in
             let data = await source.load(host)
@@ -63,13 +83,12 @@ public final class FaviconCenter {
             self.revision += 1
             NotificationCenter.default.post(name: Self.didLoad, object: self, userInfo: ["host": host])
         }
-        return nil
     }
 
     /// Install a decoded icon (tests, previews).
     func setImage(_ img: MarkdownPlatformImage?, for host: String) {
         images[host] = img
-        requested.insert(host)
+        looked.insert(host)
         revision += 1
         NotificationCenter.default.post(name: Self.didLoad, object: self, userInfo: ["host": host])
     }
@@ -80,7 +99,7 @@ public final class FaviconCenter {
     private func reset() {
         generation += 1
         images.removeAll()
-        requested.removeAll()
+        looked.removeAll()
         revision += 1
         NotificationCenter.default.post(name: Self.didLoad, object: self, userInfo: [:])
     }
@@ -140,7 +159,7 @@ enum LinkFavicon {
     /// tracking tags the link runs). Reads `FaviconCenter.revision`, so
     /// the paragraph re-renders when an icon arrives.
     @MainActor
-    static func compose(_ attributed: AttributedString, side: CGFloat, dim: Color,
+    static func compose(_ attributed: AttributedString, side: CGFloat, dim: Color, siteIcons: Bool,
                         wrap: (AttributedString, URL?) -> Text) -> Text {
         let center = FaviconCenter.shared
         var out = Text(verbatim: "")
@@ -149,7 +168,7 @@ enum LinkFavicon {
             var piece = AttributedString(attributed[run.range])
             let url = run.link
             if let url, url != previous, wantsIcon(url) {
-                out = Text("\(out)\(icon(url, side: side, dim: dim, center: center))\(Text(verbatim: "\u{2009}"))")
+                out = Text("\(out)\(icon(url, side: side, dim: dim, center: siteIcons ? center : nil))\(Text(verbatim: "\u{2009}"))")
             }
             previous = url
             piece.link = url
@@ -159,9 +178,9 @@ enum LinkFavicon {
     }
 
     @MainActor
-    static func icon(_ url: URL, side: CGFloat, dim: Color, center: FaviconCenter) -> Text {
+    static func icon(_ url: URL, side: CGFloat, dim: Color, center: FaviconCenter?) -> Text {
         #if canImport(AppKit)
-        if let img = center.image(for: FaviconHost.of(url)) {
+        if let img = center?.image(for: FaviconHost.of(url)) {
             return Text(Image(nsImage: rounded(img, side: side))).baselineOffset(-0.18 * side)
         }
         #endif
@@ -222,6 +241,7 @@ public struct LinkFaviconView: View {
     let url: URL?
     var side: CGFloat = 14
     @State private var center = FaviconCenter.shared
+    @Environment(\.markdownSiteIcons) private var siteIcons
 
     public init(url: URL?, side: CGFloat = 14) {
         self.url = url
@@ -230,7 +250,7 @@ public struct LinkFaviconView: View {
 
     public var body: some View {
         #if canImport(AppKit)
-        if let url, LinkFavicon.wantsIcon(url), let img = center.image(for: FaviconHost.of(url)) {
+        if siteIcons, let url, LinkFavicon.wantsIcon(url), let img = center.image(for: FaviconHost.of(url)) {
             Image(nsImage: img)
                 .resizable()
                 .interpolation(.high)

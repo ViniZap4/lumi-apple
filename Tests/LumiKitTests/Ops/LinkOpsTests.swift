@@ -217,4 +217,27 @@ struct LinkOpsTests {
                 == "a [veja](<Formatação/Texto e citações.md>) b [Seção](<Formatação/Texto e citações.md#Seção>) c ![[Texto e citações]]")
         #expect(LinkOps.wikiSources(in: text, target: "Texto e citações#x") == ["[[Texto e citações|veja]]", "[[Texto e citações#Seção]]"])
     }
+
+    @Test("a copy in another folder: relative links and images keep pointing at the same files, everything else stays")
+    func copy() {
+        let paths = ["Projetos/a.md", "Projetos/img/foto 1.png", "Projetos/b.md", "attachments/x.pdf"]
+        let body = "![f](<img/foto 1.png>) [b](b.md#Seção) [x](../attachments/x.pdf) [fora](https://e.org/a.png) [nada](sumiu.png) [[b]]\n"
+        let out = LinkOps.relinked(body, from: "Projetos/a.md", to: "Outra/Sub/a-copy.md", paths: paths)
+        #expect(out == "![f](<../../Projetos/img/foto 1.png>) [b](../../Projetos/b.md#Seção) [x](../../attachments/x.pdf) [fora](https://e.org/a.png) [nada](sumiu.png) [[b]]\n")
+        #expect(LinkOps.relinked(body, from: "Projetos/a.md", to: "Projetos/a-copy.md", paths: paths) == body)
+        #expect(LinkOps.namesFiles(body))
+        #expect(!LinkOps.namesFiles("[b](b.md) [x](/attachments/x.pdf) [f](https://e.org/a.png) ![[foto.png]]"))
+    }
+
+    @Test("a local copy: only the links of its body change; the header's bytes stay, and a canvas is left alone")
+    func localCopy() throws {
+        let root = makeTempDir("copy"); defer { try? FileManager.default.removeItem(at: root) }
+        let head = "---\r\nid: a-copy # meu\r\nn: 1e3\r\n---\r\n"
+        writeFile(root, "Outra/a-copy.md", head + "![f](img/f.png)\r\n")
+        let url = root.appendingPathComponent("Outra/a-copy.md")
+        #expect(FileOperations.relink(url, from: "P/a.canvas", to: "Outra/a-copy.md", paths: ["P/img/f.png"]))
+        #expect(try String(contentsOf: url, encoding: .utf8) == head + "![f](img/f.png)\r\n")
+        #expect(FileOperations.relink(url, from: "P/a.md", to: "Outra/a-copy.md", paths: ["P/img/f.png"]))
+        #expect(try String(contentsOf: url, encoding: .utf8) == head + "![f](../P/img/f.png)\r\n")
+    }
 }

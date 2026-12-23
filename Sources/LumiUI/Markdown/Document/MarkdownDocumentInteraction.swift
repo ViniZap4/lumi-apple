@@ -21,17 +21,18 @@ final class MarkdownDocumentInteraction {
 
     /// Callouts the user folded / unfolded (by `MarkdownCalloutKey`).
     private(set) var toggledCallouts: Set<Int> = []
-    /// The host's task toggle (global task index), nil when read-only.
-    var onToggleTask: ((Int) -> Void)?
+    /// The host's task toggle, nil when read-only.
+    var onToggleTask: ((DrawnTask) -> Void)?
     /// The host's status change (the picker), nil when none.
-    var onTaskStatus: (@MainActor (Int, TaskStatusChange) -> Void)?
+    var onTaskStatus: (@MainActor (DrawnTask, TaskStatusChange) -> Void)?
 
-    /// The document-order index of the task whose `lumi-task` link is at
-    /// `charIndex`.
-    func globalTaskIndex(_ url: URL, at charIndex: Int, renderer: MarkdownDocumentRenderer) -> Int? {
+    /// The task whose `lumi-task` link is at `charIndex`, as the text it was
+    /// drawn from has it.
+    func drawnTask(_ url: URL, at charIndex: Int, renderer: MarkdownDocumentRenderer) -> DrawnTask? {
         guard url.scheme == "lumi-task", let ordinal = Int(url.lastPathComponent), let document,
               let block = renderer.blockIndex(atCharacter: charIndex), block < document.blocks.count else { return nil }
-        return MarkdownCalloutKey.taskCount(Array(document.blocks[..<block])) + ordinal
+        let n = MarkdownCalloutKey.taskCount(Array(document.blocks[..<block])) + ordinal
+        return document.tasks.indices.contains(n) ? document.tasks[n] : nil
     }
     /// The document as parsed (before fold overrides).
     var document: MarkdownDocument?
@@ -45,10 +46,7 @@ final class MarkdownDocumentInteraction {
     func handle(_ url: URL, at charIndex: Int, renderer: MarkdownDocumentRenderer) -> Outcome {
         switch url.scheme {
         case "lumi-task":
-            guard let onToggleTask, let ordinal = Int(url.lastPathComponent),
-                  let document, let block = renderer.blockIndex(atCharacter: charIndex),
-                  block < document.blocks.count else { return .handled }
-            onToggleTask(MarkdownCalloutKey.taskCount(Array(document.blocks[..<block])) + ordinal)
+            if let onToggleTask, let task = drawnTask(url, at: charIndex, renderer: renderer) { onToggleTask(task) }
             return .handled
         case "lumi-callout":
             guard let key = Int(url.lastPathComponent) else { return .handled }

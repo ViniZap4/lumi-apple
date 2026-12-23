@@ -987,7 +987,7 @@ final class MarkdownAttributedBuilder {
         #if canImport(AppKit)
         let font = fonts.font(size: state.size)
         let side = LinkFavicon.side(fontSize: state.size)
-        let attachment = FaviconAttachment(host: FaviconHost.of(url), side: side,
+        let attachment = FaviconAttachment(host: style.siteIcons ? FaviconHost.of(url) : nil, side: side,
                                            tint: MarkdownPalette.mix(palette.link, palette.background, 0.65), capHeight: font.capHeight)
         let run = NSMutableAttributedString(attachment: attachment)
         run.addAttributes([
@@ -1228,7 +1228,8 @@ enum MarkdownCalloutKey {
             blocks: document.blocks.map { flip($0, toggled) },
             baseURL: document.baseURL,
             sourceLines: document.sourceLines,
-            lineCount: document.lineCount
+            lineCount: document.lineCount,
+            tasks: document.tasks
         )
     }
 

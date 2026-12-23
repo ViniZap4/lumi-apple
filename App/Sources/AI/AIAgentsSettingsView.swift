@@ -232,7 +232,7 @@ struct AIAgentsSettingsView: View {
                         .truncationMode(.middle)
                         .padding(6)
                         .background(RoundedRectangle(cornerRadius: 4).fill(theme.background))
-                    Button(L("ai.agents.copy")) { copy(m.token) }
+                    Button(L("ai.agents.copy")) { copy(m.token, secret: true) }
                 }
                 VStack(alignment: .leading, spacing: 6) {
                     Text(L("ai.agents.register_mcp")).font(.caption).foregroundStyle(theme.text.opacity(0.75))
@@ -357,11 +357,18 @@ struct AIAgentsSettingsView: View {
         }
     }
 
-    private func copy(_ s: String) {
-        #if canImport(AppKit)
-        NSPasteboard.general.clearContents()
-        NSPasteboard.general.setString(s, forType: .string)
-        #endif
+    /// `secret`: whoever has it can use it, so no other device gets it.
+    private func copy(_ s: String, secret: Bool = false) {
+        if secret {
+            DeviceClipboard.copy(s)
+        } else {
+            #if canImport(AppKit)
+            NSPasteboard.general.clearContents()
+            NSPasteboard.general.setString(s, forType: .string)
+            #else
+            UIPasteboard.general.string = s
+            #endif
+        }
         appState.showToast(L("ai.toast.copied"))
     }
 

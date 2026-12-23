@@ -456,6 +456,31 @@ extension YrsSerial {
             try? FileManager.default.removeItem(at: replicas.root)
         }
 
+        @Test("L1: a server without epochs that has only the start of this history: what was sent is kept as a copy")
+        func aheadOfTheServer() async throws {
+            let replicas = ReplicaStore(root: tempReplicaRoot())
+            defer { try? FileManager.default.removeItem(at: replicas.root) }
+            let room = FakeRoom(text: "one"), backup = room.doc.encodeStateAsUpdate()
+            let connector = FakeConnector(room: room)
+            let store = makeStore(connector, replicas)
+            store.openLiveSession(vaultID: vault, noteID: "plan", user: nil)
+            let s = try #require(store.openSession)
+            s.probeDelay = 0.005
+            #expect(await eventually { s.phase == .live })
+            s.applyLocal(Replica.ins(3, " two"))
+            #expect(await eventually { !s.hasPendingLocalChanges && room.doc.text == "one two" })
+            store.closeOpenNote()
+            let restored = FakeRoom(text: "")
+            try restored.doc.applyRemote(update: backup)
+            #expect(restored.doc.text == "one")
+            connector.room = restored
+            store.openLiveSession(vaultID: vault, noteID: "plan", user: nil)
+            #expect(await eventually { store.openSession?.text == "one" && store.openSession?.phase == .live })
+            #expect(store.recoveredNotes.map(\.text) == ["one two"])
+            #expect(restored.doc.text == "one", "not merged unasked")
+            store.closeOpenNote()
+        }
+
         @Test("closed notes with offline edits are flushed headless when back online")
         func flushPending() async throws {
             let replicas = ReplicaStore(root: tempReplicaRoot())

@@ -109,11 +109,19 @@ final class SSOWebAuth: NSObject, ASWebAuthenticationPresentationContextProvidin
         }
     }
 
+    /// The person has no account there yet, and the administrators were told.
+    static func isRequest(_ error: Error) -> Bool {
+        guard case Failure.server(let code) = error else { return false }
+        return SSO.outcome(code) == .requested
+    }
+
     /// pt-BR / English copy for a failure.
     static func message(_ error: Error) -> String? {
         switch error {
         case Failure.cancelled: return nil
-        case Failure.server(let code): return L("account.sso.error", code)
+        case Failure.server(let code):
+            guard case let .failed(why) = SSO.outcome(code) else { return nil }
+            return why
         case Failure.needsMoreSteps: return L("account.sso.needs_web")
         case Failure.invalidStart, Failure.invalidCallback: return L("account.sso.failed")
         case let e as LumiAPIError: return MFA.message(e)

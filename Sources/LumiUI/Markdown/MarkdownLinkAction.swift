@@ -75,11 +75,11 @@ public extension NSAttributedString.Key {
 }
 
 /// The reader's status picker (right-click on a task marker,
-/// SPEC-PROJECTS §2.3): the host applies `change` to task `index`
-/// (document order, like `onToggleTask`). nil = no picker.
+/// SPEC-PROJECTS §2.3): the host applies `change` to the task as it was
+/// drawn (like `onToggleTask`). nil = no picker.
 public struct MarkdownTaskStatusAction {
-    public let apply: @MainActor (Int, TaskStatusChange) -> Void
-    public init(apply: @escaping @MainActor (Int, TaskStatusChange) -> Void) { self.apply = apply }
+    public let apply: @MainActor (DrawnTask, TaskStatusChange) -> Void
+    public init(apply: @escaping @MainActor (DrawnTask, TaskStatusChange) -> Void) { self.apply = apply }
 }
 
 public extension EnvironmentValues {

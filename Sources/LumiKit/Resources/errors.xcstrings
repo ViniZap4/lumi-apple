@@ -681,6 +681,40 @@
         }
       }
     },
+    "errors.folders_unknown" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server did not say now whether the folder is restricted, and it has restricted folders. Nothing was sent: try again in a moment."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor não disse agora se a pasta é restrita, e ele tem pastas restritas. Nada foi enviado: tente de novo daqui a pouco."
+          }
+        }
+      }
+    },
+    "errors.still_running" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The server is still working on this request. Look at the list in a moment before trying again."
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O servidor ainda está trabalhando neste pedido. Olhe a lista daqui a pouco antes de tentar de novo."
+          }
+        }
+      }
+    },
     "errors.op.ambiguous" : {
       "extractionState" : "manual",
       "localizations" : {

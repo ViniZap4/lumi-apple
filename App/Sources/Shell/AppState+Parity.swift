@@ -421,25 +421,35 @@ extension AppState {
 // MARK: - Editing page: tasks, host commands, rename
 
 extension AppState {
-    /// Toggle task `index` of the open note as one single-character
+    /// Toggle a task of the open note as one single-character
     /// ranged edit: through the mounted editor when there is one (its
     /// buffer, view and — server notes — CRDT stay one), else straight
     /// into the live replica (server) or the file (local).
-    /// Toggle the reader's task `index` through the `task.toggle` planner
+    /// Toggle a task the reader drew through the `task.toggle` planner
     /// (SPEC-OPS §7.2, §11): live paths apply one `lumi:op` transaction;
     /// a server note without a live session goes to the executor.
-    func toggleTask(_ index: Int) { changeTaskStatus(index, .cycle) }
+    func toggleTask(_ task: DrawnTask?) { changeTaskStatus(task, .cycle) }
 
-    /// A status change of the reader's task `index`: a click (`cycle`),
-    /// the picker (`set`) — SPEC-PROJECTS §2.3.
-    func changeTaskStatus(_ index: Int, _ change: TaskStatusChange) {
-        if isEditing, let editor = activeEditor, editor.isEditable,
-           let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, index: index, change: change) {
+    /// Where a drawn task is in `text` now. When it is not there as it was
+    /// drawn, nothing is written and the person is told.
+    func taskOffset(_ task: DrawnTask?, in text: String) -> Int? {
+        if let task, let at = MarkdownTasks.offset(of: task, in: text) { return at }
+        showToast(L("editor.task_moved"), tone: .warning)
+        return nil
+    }
+
+    /// A status change of a task the reader drew: a click (`cycle`), the
+    /// picker (`set`) — SPEC-PROJECTS §2.3.
+    func changeTaskStatus(_ task: DrawnTask?, _ change: TaskStatusChange) {
+        if isEditing, let editor = activeEditor, editor.isEditable {
+            guard let at = taskOffset(task, in: editor.buffer.text),
+                  let edits = MarkdownTasks.statusEdits(in: editor.buffer.text, markerOffset: at, change: change) else { return }
             editor.applyOpEdits(edits)
             return
         }
         if selectedEntry != nil {
-            guard let edits = MarkdownTasks.statusEdits(in: editor.currentText, index: index, change: change) else { return }
+            guard let at = taskOffset(task, in: editor.currentText),
+                  let edits = MarkdownTasks.statusEdits(in: editor.currentText, markerOffset: at, change: change) else { return }
             editor.currentText = TextEdit.apply(edits, to: editor.currentText)
             if !isEditing { editor.save() }
             return
@@ -453,13 +463,14 @@ extension AppState {
                 // No live session: the executor, on the text the reader shows.
                 if case let .remote(vault) = explorer.source {
                     headlessToggleTask(vaultID: vault, noteID: id, text: openNoteText,
-                                       epoch: remoteVaultsStore.openNoteSnapshot?.crdtEpoch, index: index, change: change)
+                                       epoch: remoteVaultsStore.openNoteSnapshot?.crdtEpoch, task: task, change: change)
                 } else {
                     showToast(L("editor.not_connected"), tone: .warning)
                 }
                 return
             }
-            guard let edits = MarkdownTasks.statusEdits(in: session.text, index: index, change: change) else { return }
+            guard let at = taskOffset(task, in: session.text),
+                  let edits = MarkdownTasks.statusEdits(in: session.text, markerOffset: at, change: change) else { return }
             // Through the fan-out: every editor pane on the note sees it.
             fanout(for: session).applyExternal(edits, asOp: true)
         }

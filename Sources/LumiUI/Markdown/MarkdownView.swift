@@ -264,6 +264,7 @@ struct BlockView: View {
     @Environment(\.markdownFontFamily) private var fontFamily
     @Environment(\.markdownHrStyle) private var hrStyle
     @Environment(\.markdownTrackedLinkHover) private var trackedLinks
+    @Environment(\.markdownSiteIcons) private var siteIcons
 
     var body: some View {
         switch block {
@@ -412,7 +413,7 @@ struct BlockView: View {
         guard LinkFavicon.hasExternal(attributed) else {
             return InlineRenderer.hasDates(attributed) ? InlineRenderer.composeDates(attributed) : Text(attributed)
         }
-        return LinkFavicon.compose(attributed, side: LinkFavicon.side(fontSize: fontSize), dim: theme.textDim) { piece, _ in Text(piece) }
+        return LinkFavicon.compose(attributed, side: LinkFavicon.side(fontSize: fontSize), dim: theme.textDim, siteIcons: siteIcons) { piece, _ in Text(piece) }
     }
 
     private func headingSize(_ level: Int) -> CGFloat {

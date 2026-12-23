@@ -445,6 +445,7 @@ struct RemoteNoteDetailView: View {
         case .notConfigured: return L("sync.end.not_configured")
         case .lineageChanged: return L("sync.end.lineage")
         case .accessLost: return L("sync.end.access_lost")
+        case .unexplained: return L("sync.end.unexplained")
         }
     }
 
@@ -517,7 +518,7 @@ struct RemoteNoteDetailView: View {
     /// The local user as published over y-protocols awareness.
     private var awarenessUser: AwarenessUser? {
         guard let account = appState.activeAccount else { return nil }
-        return AwarenessUser(username: account.username, displayName: account.displayName)
+        return AwarenessUser(username: account.username, displayName: account.displayName, userID: account.userID)
     }
 
     private func handleSnapshotChange(_ newSnapshot: RemoteNoteSnapshot?) {

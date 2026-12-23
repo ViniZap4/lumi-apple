@@ -1,7 +1,7 @@
 import SwiftUI
 import LumiKit
 
-/// Asks the user before the TUI gets a session from this app's account
+/// Asks the user before another program gets a session from this app's account
 /// (SPEC-LIVROS §8.2: never auto-approved).
 struct DeviceLinkPrompts: ViewModifier {
     @Environment(AppState.self) private var appState
@@ -10,15 +10,15 @@ struct DeviceLinkPrompts: ViewModifier {
         let broker = appState.linkBroker
         content
             .alert(
-                L("account.link.title"),
+                broker.pendingApprovals.first?.title ?? "",
                 isPresented: Binding(get: { broker.pendingApprovals.first != nil },
                                      set: { _ in }),
                 presenting: broker.pendingApprovals.first
             ) { approval in
-                Button(L("account.link.allow")) { Task { await broker.approve(approval.id) } }
-                Button(L("account.link.deny"), role: .cancel) { broker.deny(approval.id) }
+                Button(L("account.link.allow")) { Task { await broker.approve(approval) } }
+                Button(L("account.link.deny"), role: .cancel) { broker.deny(approval) }
             } message: { approval in
-                Text(approval.message + " " + L("account.link.detail"))
+                Text(approval.message)
             }
             .onChange(of: broker.pendingApprovals.count) { old, new in
                 if new > old { appState.requestAttentionForLink() }

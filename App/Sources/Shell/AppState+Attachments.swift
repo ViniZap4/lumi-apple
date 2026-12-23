@@ -33,6 +33,11 @@ private final class LocalFileList: @unchecked Sendable {
     func reset() { lock.lock(); lists = [:]; lock.unlock() }
 }
 
+@MainActor
+private final class FollowedBy {
+    var accounts: [String: AccountKey] = [:]
+}
+
 extension AppState {
     /// Install the open book's attachment source (once; it reads the
     /// current book at call time).
@@ -49,15 +54,48 @@ extension AppState {
     }
 
     /// Favicons before external links (batch 1203): only a server book
-    /// asks, and only its own server (`GET /api/favicons/:host` with this
-    /// account's token; the linked site is never contacted). A local-only
-    /// book has no source: every link shows the generic globe.
+    /// asks, only its own server (`GET /api/favicons/:host` with this
+    /// account's token), and only at the moment a link is followed: the
+    /// server contacts the site. What is drawn is what this device kept. A
+    /// local-only book has no source: every link shows the generic globe.
     private func makeFaviconSource() -> FaviconSource? {
         guard case .remote = explorer.source else { return nil }
-        return FaviconSource { [weak self] host in
-            guard let self, let a = await self.remoteVaultsStore.attachments() else { return nil }
-            return await FaviconStore.shared.favicon(host: host, server: a.client.baseURL, token: a.client.token)
+        // Who followed the link, as `isFollowed` read it (it always comes
+        // first): another account by then asks for nothing.
+        let followedBy = FollowedBy()
+        return FaviconSource(isFollowed: { [weak self] host in
+            guard let account = self?.remoteVaultsStore.replicaAccount, FollowedHosts.shared.contains(host, account: account) else { return false }
+            followedBy.accounts[host] = account
+            return true
+        }, kept: { host in
+            followedBy.accounts[host].flatMap { FollowedHosts.shared.icon(host, account: $0) }
+        }) { [weak self] host in
+            guard let self, let account = await followedBy.accounts[host] else { return nil }
+            return await Self.siteIcon(host, of: account, in: self.remoteVaultsStore)
         }
+    }
+
+    /// `host`'s icon from the server of `store`, while it is `account`'s;
+    /// kept on this device. Only when a link to it is followed.
+    private static func siteIcon(_ host: String, of account: AccountKey, in store: RemoteVaultsStore) async -> Data? {
+        guard store.replicaAccount == account, let a = await store.attachments(), store.replicaAccount == account else { return nil }
+        guard let icon = await FaviconStore.shared.followed(host: host, server: a.client.baseURL, token: a.client.token) else { return nil }
+        FollowedHosts.shared.keep(icon, for: host, account: account)
+        return icon
+    }
+
+    /// The person followed a link in pane `leaf`: from now on its site may
+    /// show its icon to the account of that pane's book. A local book, or a
+    /// loose file, has no account and keeps none; with the setting off
+    /// nothing is kept or asked.
+    func siteFollowed(_ url: URL, from leaf: PaneLeafID?) {
+        guard preferences.showLinkFavicons, case let .remote(_, store)? = paneSource(leaf), let account = store.replicaAccount,
+              let host = FaviconHost.of(url) else { return }
+        FollowedHosts.shared.followed(url, account: account)
+        guard isCrossBook(leaf) else { return FaviconCenter.shared.hostFollowed(host) }
+        // Another book's pane draws the globe: its server only gets the icon
+        // ready for when that book is open.
+        Task { _ = await Self.siteIcon(host, of: account, in: store) }
     }
 
     private func makeAttachmentSource() -> AttachmentSource {

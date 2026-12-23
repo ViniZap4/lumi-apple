@@ -70,15 +70,14 @@ extension AppState {
         }
     }
 
-    /// Toggle the reader's task `index` of a server note with no live
+    /// Toggle a task the reader drew of a server note with no live
     /// session: address the task by content in the text the reader shows
     /// (SPEC-OPS §5.2) and send `task.toggle` to the executor. A task
     /// that moved answers `stale_address`; nothing is guessed.
-    func headlessToggleTask(vaultID: UUID, noteID: String, text: String, epoch: String?, index: Int,
+    func headlessToggleTask(vaultID: UUID, noteID: String, text: String, epoch: String?, task: DrawnTask?,
                             change: TaskStatusChange = .cycle) {
-        let markers = MarkdownTasks.markers(in: text)
-        guard markers.indices.contains(index) else { return }
-        guard let addr = OpsLive.taskAddress(text, markerOffset: markers[index]) else {
+        guard let at = taskOffset(task, in: text) else { return }
+        guard let addr = OpsLive.taskAddress(text, markerOffset: at) else {
             showToast(L("panes.not_connected"), tone: .warning)
             return
         }

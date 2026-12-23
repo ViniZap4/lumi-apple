@@ -104,6 +104,7 @@ public final class MathRenderService {
 
     private var webView: WKWebView?
     private var messageProxy: MessageProxy?
+    private let navigation = MathWebViewGuard()
     private var isLoaded: Bool = false
     /// Continuations parked by `ensureReady` while the WebView's
     /// renderer page finishes loading. All resumed in order when the
@@ -142,13 +143,14 @@ public final class MathRenderService {
         // One hidden WKWebView, never attached to a view tree. JS
         // executes regardless of attachment; the messageHandler
         // delivers results to native asynchronously.
-        let cfg = WKWebViewConfiguration()
+        let cfg = MathWebView.configuration(script: true)
         let proxy = MessageProxy(target: self)
         cfg.userContentController.add(proxy, name: "lumi")
         let wv = WKWebView(frame: .zero, configuration: cfg)
         #if canImport(AppKit)
         wv.setValue(false, forKey: "drawsBackground")
         #endif
+        wv.navigationDelegate = navigation
         webView = wv
         messageProxy = proxy
 

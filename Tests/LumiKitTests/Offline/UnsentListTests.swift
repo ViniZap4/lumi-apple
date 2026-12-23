@@ -41,6 +41,44 @@ struct UnsentListTests {
         #expect(m.selection == m.ids[1])
     }
 
+    @Test("a note that its server lost goes as a new one only after `s` and `y`, one at a time; others have no such key")
+    func sendsNewOnlyAsked() {
+        let book = Book(id: "b", name: "B", kind: .bound, serverURL: ana.serverURL, account: ana.username, vaultID: vault.uuidString.lowercased(), path: nil, sort: 10, addedAt: Date(), lastOpenedAt: nil)
+        let lost = ReplicaKey(account: ana, vaultID: vault, noteID: "perdida"), other = ReplicaKey(account: ana, vaultID: vault, noteID: "outra")
+        let notes = [lost, other].map { ReplicaSummary(key: $0, meta: ReplicaMeta(key: $0, title: $0.noteID, dirty: true), byteSize: 1) }
+        var sent: [String] = [], gone: [String] = []
+        let m = UnsentListModel(actions: .init(retry: { _ in }, discard: { gone.append($0.id) }, export: { _ in }, open: { _ in }, erase: { _ in }, exportAll: { _ in }, close: {},
+                                               sendNew: { sent.append($0.id) }))
+        m.show(UnsentList(ops: [], copies: [], notes: notes, lacking: [lost], signedIn: [ana], books: [book]))
+        #expect(m.list.entries.map(\.isLacking) == [true, false] && m.list.entries.map(\.canDiscard) == [true, false])
+        for _ in 0..<5 { _ = m.key("s") }
+        #expect(sent.isEmpty && m.sending && m.confirming == "note.\(lost)")
+        _ = m.key("n")
+        _ = m.key("s")
+        _ = m.key("y")
+        #expect(sent == ["note.\(lost)"] && gone.isEmpty)
+        _ = m.key("j")
+        _ = m.key("s")
+        _ = m.key("y")
+        #expect(sent.count == 1 && m.confirming == nil)
+        // The two questions are not mixed up.
+        _ = m.key("k")
+        _ = m.key("s")
+        _ = m.key("n")
+        _ = m.key("d")
+        _ = m.key("y")
+        #expect(sent.count == 1 && gone == ["note.\(lost)"])
+    }
+
+    @Test("M4: the question says that only the text goes, except for a canvas, which has no properties")
+    func saysWhatStays() {
+        func entry(_ path: String?) -> UnsentEntry {
+            let key = ReplicaKey(account: ana, vaultID: vault, noteID: "n")
+            return UnsentEntry(item: .note(key, title: "n"), bookID: "b", bookName: "B", path: path)
+        }
+        #expect(entry("a.md").losesProperties && entry(nil).losesProperties && !entry("Mapas/a.CANVAS").losesProperties)
+    }
+
     @Test("N2, N3: the question about an account gives the count and what goes; it never shows a text")
     func copy() {
         for lang in [ResolvedLanguage.ptBR, .en] {

@@ -12,6 +12,8 @@ public enum DeviceLink {
     public static let version = 1
     public static let appClient = "apple"
     public static let tuiClient = "tui"
+    /// lumi desktop (Linux and Windows).
+    public static let desktopClient = "desktop"
     /// A request older than this is stale unless its requester is alive.
     public static let requestTTL: TimeInterval = 5 * 60
 
@@ -51,6 +53,24 @@ public enum DeviceLink {
         }
 
         public var created: Date? { BooksFile.parseTimestamp(createdAt) }
+
+        /// What the program that asks calls itself, on one line of at most
+        /// 64 characters. Any program can write any name.
+        public var name: String {
+            var out = String.UnicodeScalarView()
+            for s in label.unicodeScalars {
+                if s.properties.isWhitespace { out.append(" "); continue }
+                switch s.properties.generalCategory {
+                case .control, .format: continue
+                default: if s != "\u{FFFD}" { out.append(s) }
+                }
+            }
+            let line = String(out).split(separator: " ").joined(separator: " ")
+            var cut = String.UnicodeScalarView()
+            cut.append(contentsOf: line.unicodeScalars.prefix(64))
+            let name = String(cut).trimmingCharacters(in: .whitespaces)
+            return name.isEmpty ? "lumi " + DeviceLink.desktopClient : name
+        }
     }
 
     public struct Response: Codable, Sendable, Equatable {

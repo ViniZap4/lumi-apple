@@ -181,4 +181,77 @@ extension LumiAPIClientVaultTests {
         #expect(editor.originalText == "server text")
         #expect(editor.status == .conflict(serverText: "server text"))
     }
+
+    /// A `/diff` whose answers are lost, and what the server has by the next
+    /// save: the text, the state.
+    @MainActor
+    private func afterLostAnswer(now text: String, clock: String, typing: String? = nil) async -> (RemoteEditorState, [String]) {
+        let lost = Box(true), sent = Box<[String]>([])
+        MockURLProtocol.setHandler { request in
+            guard request.url?.path.hasSuffix("/diff") == true else { return snapshotResponse(request, text: text, clock: clock) }
+            if lost.value { throw URLError(.networkConnectionLost) }
+            let body = readBody(request)
+            sent.value.append(body)
+            return snapshotResponse(request, text: "merged", clock: "bmV3")
+        }
+        let client = await makeEditorClient(), editor = RemoteEditorState()
+        editor.load(RemoteNoteSnapshot(id: "note-1", path: "note-1.md", text: "base", vectorClock: "b2xk", state: "c3RhdGU="), vaultID: editorVaultID)
+        editor.currentText = "base mine"
+        _ = await editor.saveViaDiff(via: client)
+        if case .error = editor.status {} else { Issue.record("the save got an answer") }
+        lost.value = false
+        if let typing { editor.currentText = typing }
+        _ = await editor.saveViaDiff(via: client)
+        return (editor, sent.value)
+    }
+
+    @Test("a save that arrived with its answer lost is not sent again from the old base: its text would be there twice")
+    @MainActor
+    func lostAnswerArrived() async {
+        let (editor, sent) = await afterLostAnswer(now: "base mine", clock: "bmV3")
+        #expect(sent.isEmpty && editor.currentText == "base mine" && editor.originalText == "base mine")
+        if case .saved = editor.status {} else { Issue.record("not saved") }
+    }
+
+    @Test("the same, with more typed since: only that goes, from what the server has")
+    @MainActor
+    func lostAnswerThenTyped() async {
+        let (_, sent) = await afterLostAnswer(now: "base mine", clock: "bmV3", typing: "base mine too")
+        #expect(sent.count == 1 && sent.allSatisfy { $0.contains("base mine too") && $0.contains("bmV3") && !$0.contains("b2xk") })
+    }
+
+    @Test("a save that never arrived is sent from its own base")
+    @MainActor
+    func lostRequest() async {
+        let (_, sent) = await afterLostAnswer(now: "base", clock: "b2xk")
+        #expect(sent.count == 1 && sent.allSatisfy { $0.contains("b2xk") && $0.contains("c3RhdGU=") })
+    }
+
+    @Test("the server's text is neither one: nothing is sent, and the person's text stays")
+    @MainActor
+    func lostAnswerUnclear() async {
+        let (editor, sent) = await afterLostAnswer(now: "base mine and theirs", clock: "bmV3")
+        #expect(sent.isEmpty && editor.currentText == "base mine" && editor.status == .conflict(serverText: "base mine and theirs"))
+    }
+
+    @Test("N6: closed before the second save goes: it still knows of the first")
+    @MainActor
+    func lostAnswerThenClosed() async throws {
+        let lost = Box(true), sent = Box(0)
+        MockURLProtocol.setHandler { request in
+            guard request.url?.path.hasSuffix("/diff") == true else { return snapshotResponse(request, text: "base mine", clock: "bmV3") }
+            if lost.value { throw URLError(.networkConnectionLost) }
+            sent.value += 1
+            return snapshotResponse(request, text: "twice", clock: "bmV3")
+        }
+        let client = await makeEditorClient(), editor = RemoteEditorState()
+        editor.load(RemoteNoteSnapshot(id: "note-1", path: "note-1.md", text: "base", vectorClock: "b2xk", state: "c3RhdGU="), vaultID: editorVaultID)
+        editor.currentText = "base mine"
+        _ = await editor.saveViaDiff(via: client)
+        lost.value = false
+        let save = try #require(editor.beginSave(via: client))
+        editor.reset()
+        #expect(await save.value?.text == "base mine")
+        #expect(sent.value == 0 && editor.noteID == nil && editor.status == .idle)
+    }
 }

@@ -15,11 +15,12 @@ extension AppState {
     /// Open an issue link in the default browser. Only a canonical https
     /// link gets here (`IssueLinks.of` re-validates every item); anything
     /// else is refused, never opened.
-    func openIssueLink(_ url: URL) {
+    func openIssueLink(_ url: URL, from leaf: PaneLeafID?) {
         guard url.scheme == "https", IssueLinks.canonical(url.absoluteString).reason == nil else {
             showToast(L("links.issue.invalid_item"), tone: .warning)
             return
         }
+        siteFollowed(url, from: leaf)
         #if canImport(AppKit)
         NSWorkspace.shared.open(url)
         #endif
@@ -124,7 +125,7 @@ struct IssueNoteLinks: View {
             IssueLinksSection(items: items, cursor: focus.map { min($0.cursor, max(0, items.count - 1)) }, canWrite: canWrite,
                               box: Binding(get: { focus?.box }, set: { take().box = $0 }),
                               hintPrefix: "note.\(leaf.raw)",
-                              open: { i in appState.openIssueNoteLink(items, i) },
+                              open: { i in appState.openIssueNoteLink(items, i, from: leaf) },
                               focus: { i in take().cursor = i },
                               add: { take().box = IssueLinkBox() },
                               submit: { submit() },
@@ -161,13 +162,13 @@ struct IssueNoteLinks: View {
 }
 
 extension AppState {
-    func openIssueNoteLink(_ items: [IssueLinkItem], _ i: Int) {
+    func openIssueNoteLink(_ items: [IssueLinkItem], _ i: Int, from leaf: PaneLeafID?) {
         guard items.indices.contains(i) else { return }
         guard let l = items[i].link, let url = URL(string: l.url) else {
             showToast(L("links.issue.invalid_item"), tone: .warning)
             return
         }
-        openIssueLink(url)
+        openIssueLink(url, from: leaf)
     }
 
     /// A key on an issue note's "Vínculos" rows; false = not theirs.
@@ -193,7 +194,7 @@ extension AppState {
         switch tok {
         case "j": f.cursor = min(cur + 1, max(0, items.count - 1))
         case "k": f.cursor = max(0, cur - 1)
-        case "<CR>": openIssueNoteLink(items, cur)
+        case "<CR>": openIssueNoteLink(items, cur, from: f.leaf)
         case "y":
             guard items.indices.contains(cur) else { return true }
             copyIssueLink(items[cur].link?.url ?? items[cur].raw)

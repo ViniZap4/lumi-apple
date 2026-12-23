@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 
 /// One y-protocols awareness entry: `clientID → (clock, JSON state)`.
@@ -69,31 +70,107 @@ public enum AwarenessCodec {
 }
 
 /// A peer visible on the open note, decoded from its awareness state
-/// `{"user": {"name", "color", "colorLight", "username"?}}` — the shape
-/// the web client publishes for y-codemirror.
+/// `{"user": {"name", "color", "colorLight", "self"?}}` — the shape
+/// the web client publishes for y-codemirror. What it says about itself is
+/// not checked by the server: `PeerText` cleans it.
 public struct PeerPresence: Sendable, Equatable, Identifiable {
     public let clientID: UInt64
     public let name: String
     public let color: String
-    public let username: String?
+    /// `user.self`: the same for the windows of one account in one note
+    /// (`AwarenessUser.selfMark`). Anybody in the note can copy it, so it only
+    /// chooses the label of a caret: never a permission, an authorship or a
+    /// filter.
+    public let selfMark: String?
     public var id: UInt64 { clientID }
 
-    public init(clientID: UInt64, name: String, color: String, username: String? = nil) {
+    public init(clientID: UInt64, name: String, color: String, selfMark: String? = nil) {
         self.clientID = clientID
         self.name = name
         self.color = color
-        self.username = username
+        self.selfMark = selfMark
     }
+}
+
+/// What a peer says about itself, before it is drawn (CRDT-CLIENT-PROTOCOL
+/// §4.5; the web's `presence-user.ts`).
+public enum PeerText {
+    /// Carets drawn, and name tags shown, at most.
+    public static let maxCarets = 50, maxNames = 20
+    static let maxName = 80
+
+    /// `#rrggbb` or `#rrggbbaa`.
+    static func color(_ v: Any?) -> String? {
+        guard let s = v as? String, s.utf8.first == UInt8(ascii: "#"), s.utf8.count == 7 || s.utf8.count == 9,
+              s.utf8.dropFirst().allSatisfy({ $0 >= 0x30 && $0 <= 0x39 || $0 >= 0x41 && $0 <= 0x46 || $0 >= 0x61 && $0 <= 0x66 }) else { return nil }
+        return s
+    }
+
+    /// Shown as nothing (Unicode's default-ignorable code points) or turning
+    /// the text around: two names that differ only in these look the same.
+    /// U+200D and U+FE0F stay in an emoji, which is written with them.
+    private static func isUnseen(_ u: Unicode.Scalar, after last: Unicode.Scalar?) -> Bool {
+        if u.value == 0x200d || u.value == 0xfe0f, let last, last.value == 0xfe0f || last.value > 0x7f && last.properties.isEmoji { return false }
+        return u.properties.isDefaultIgnorableCodePoint || u.properties.isBidiControl
+    }
+
+    /// One line, at most 80 UTF-16 units, without what is not seen or turns
+    /// the text around. nil: no name.
+    static func name(_ v: Any?) -> String? {
+        guard let v = v as? String else { return nil }
+        var out = String.UnicodeScalarView(), isBreak = false
+        // Cut first: a name can be as long as a message.
+        for u in v.unicodeScalars.prefix(4 * maxName) {
+            switch u.value {
+            case 0...0x1f, 0x7f...0x9f, 0x2028, 0x2029:
+                if !isBreak { out.append(" ") }
+                isBreak = true
+                continue
+            default: if !isUnseen(u, after: out.last) { out.append(u) }
+            }
+            isBreak = false
+        }
+        var cut = String.UnicodeScalarView(), size = 0
+        for u in String(out).trimmingCharacters(in: .whitespacesAndNewlines).unicodeScalars {
+            size += u.value > 0xffff ? 2 : 1
+            if size > maxName { break }
+            cut.append(u)
+        }
+        let s = String(cut).trimmingCharacters(in: .whitespacesAndNewlines)
+        return s.isEmpty ? nil : s
+    }
+
+    /// A username can be an e-mail address: only what is before the "@".
+    static func local(_ username: String) -> String { String(username.prefix { $0 != "@" }) }
 }
 
 /// The local user as published over awareness.
 public struct AwarenessUser: Sendable, Equatable {
+    /// Never published, but as the name of an account that has none.
     public var username: String
     public var displayName: String
+    /// The account's id on its server. Never published: only `selfMark`.
+    public var userID: String
 
-    public init(username: String, displayName: String) {
+    public init(username: String, displayName: String, userID: String = "") {
         self.username = username
         self.displayName = displayName
+        self.userID = userID
+    }
+
+    /// The name the others see. The server may have copied the username to the
+    /// display name.
+    var publicName: String {
+        let name = displayName.trimmingCharacters(in: .whitespacesAndNewlines)
+        return name.isEmpty || name == username ? PeerText.local(username) : name
+    }
+
+    /// How the windows and devices of one account know each other in a note,
+    /// without telling the others who it is. nil without an account id.
+    public func selfMark(vaultID: String, noteID: String) -> String? {
+        guard !userID.isEmpty else { return nil }
+        let text = ["lumi-presence/1", userID, vaultID, noteID].joined(separator: "\0")
+        return SHA256.hash(data: Data(text.utf8)).prefix(8).map { String(format: "%02x", $0) }.joined()
     }
 
     /// Same palette + hash as the web client's `pickColor(username)` so
@@ -118,15 +195,16 @@ public struct AwarenessUser: Sendable, Equatable {
     /// caret as y-codemirror publishes it (`cursor: {anchor, head}`,
     /// Yjs relative positions) and the editing mode (`mode`,
     /// CRDT-CLIENT-PROTOCOL §4.5) once the editor reported them.
-    func stateJSON(cursor: (anchor: YRelativePosition, head: YRelativePosition)? = nil, mode: PeerMode? = nil) -> String {
+    /// `selfMark`: this account's in the note.
+    func stateJSON(selfMark: String? = nil, cursor: (anchor: YRelativePosition, head: YRelativePosition)? = nil, mode: PeerMode? = nil) -> String {
         let color = Self.color(for: username)
-        let user: [String: String] = [
-            "name": displayName.isEmpty ? username : displayName,
+        var user: [String: String] = [
+            "name": publicName,
             "color": color,
             "colorLight": color + "33",
-            "username": username,
             "client": "apple",
         ]
+        user["self"] = selfMark
         var state: [String: Any] = ["user": user]
         if let cursor { state["cursor"] = ["anchor": cursor.anchor.jsonObject, "head": cursor.head.jsonObject] }
         if let mode { state["mode"] = mode.rawValue }
@@ -257,10 +335,9 @@ public struct AwarenessState: Sendable {
                   let obj = try? JSONSerialization.jsonObject(with: Data(json.utf8)) as? [String: Any],
                   let user = obj["user"] as? [String: Any]
             else { return nil }
-            let username = user["username"] as? String
-            let name = (user["name"] as? String) ?? username ?? "anonymous"
-            let color = (user["color"] as? String) ?? AwarenessUser.color(for: username ?? name)
-            return PeerPresence(clientID: id, name: name, color: color, username: username)
+            // An older app sends its username: only for a missing name.
+            let name = PeerText.name(user["name"]) ?? PeerText.name((user["username"] as? String).map(PeerText.local)) ?? "anonymous"
+            return PeerPresence(clientID: id, name: name, color: PeerText.color(user["color"]) ?? AwarenessUser.color(for: name), selfMark: user["self"] as? String)
         }
         .sorted { ($0.name, $0.clientID) < ($1.name, $1.clientID) }
     }

@@ -16,6 +16,9 @@ public struct Account: Codable, Sendable, Hashable, Identifiable {
     public var webOrigin: String?
     /// "Every session on this Mac older than this is over" (§8.5).
     public var signedOutAt: Date?
+    /// YAML of the keys of the row this version does not know, written back
+    /// as they are on disk (§8.3).
+    public internal(set) var extra = ""
 
     enum CodingKeys: String, CodingKey {
         case serverURL = "server_url"

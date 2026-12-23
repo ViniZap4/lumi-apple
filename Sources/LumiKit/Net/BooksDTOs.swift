@@ -108,8 +108,9 @@ public struct VaultChangesResponse: Decodable, Sendable, Equatable {
     }
 
     private struct SeqOnly: Decodable {
+        let id: String?
         let changeSeq: Int64?
-        enum CodingKeys: String, CodingKey { case changeSeq = "change_seq" }
+        enum CodingKeys: String, CodingKey { case id, changeSeq = "change_seq" }
     }
 
     public let notes: [RemoteNote]
@@ -120,27 +121,45 @@ public struct VaultChangesResponse: Decodable, Sendable, Equatable {
     /// The highest entry seq on this page (notes' `change_seq`, tombstones,
     /// files); nil on an empty page.
     public let maxSeq: Int64?
+    /// Each listed note's `change_seq`, from servers that send it.
+    public let noteSeqs: [String: Int64]
 
     enum CodingKeys: String, CodingKey { case notes, deleted, files, head, more }
 
-    public init(notes: [RemoteNote], deleted: [Deleted], files: [FileChange] = [], head: Int64, more: Bool, maxSeq: Int64? = nil) {
+    public init(notes: [RemoteNote], deleted: [Deleted], files: [FileChange] = [], head: Int64, more: Bool, maxSeq: Int64? = nil,
+                noteSeqs: [String: Int64] = [:]) {
         self.notes = notes
         self.deleted = deleted
         self.files = files
         self.head = head
         self.more = more
-        self.maxSeq = maxSeq ?? (deleted.map(\.seq) + files.map(\.seq)).max()
+        self.maxSeq = maxSeq ?? (deleted.map(\.seq) + files.map(\.seq) + noteSeqs.values).max()
+        self.noteSeqs = noteSeqs
     }
 
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         notes = try c.decodeIfPresent([RemoteNote].self, forKey: .notes) ?? []
-        let noteSeqs = (try? c.decodeIfPresent([SeqOnly].self, forKey: .notes))??.compactMap(\.changeSeq) ?? []
+        let seqs = (try? c.decodeIfPresent([SeqOnly].self, forKey: .notes))??.map { $0 } ?? []
         deleted = try c.decodeIfPresent([Deleted].self, forKey: .deleted) ?? []
         files = try c.decodeIfPresent([FileChange].self, forKey: .files) ?? []
         head = try c.decode(Int64.self, forKey: .head)
         more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
-        maxSeq = (noteSeqs + deleted.map(\.seq) + files.map(\.seq)).max()
+        maxSeq = (seqs.compactMap(\.changeSeq) + deleted.map(\.seq) + files.map(\.seq)).max()
+        noteSeqs = Dictionary(seqs.compactMap { s in s.id.flatMap { id in s.changeSeq.map { (id, $0) } } }, uniquingKeysWith: { Swift.max($0, $1) })
+    }
+
+    /// The entries that still say something: a note listed on the same page
+    /// is there again, unless its entry is the newer of the two.
+    public var left: [Deleted] {
+        let listed = Set(notes.map(\.id))
+        return deleted.filter { d in !listed.contains(d.id) || (noteSeqs[d.id].map { $0 < d.seq } ?? false) }
+    }
+
+    /// The listed notes that none of `left` is about.
+    public var live: [RemoteNote] {
+        let gone = Set(left.map(\.id))
+        return notes.filter { !gone.contains($0.id) }
     }
 
     /// Where the next page starts: the highest seq received while

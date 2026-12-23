@@ -68,6 +68,7 @@ public final class RequestDelivery: @unchecked Sendable {
     private var arrived = false
     private var lost = false
     private var hung = false
+    private var lostEarlier = false
     public init() {}
 
     /// The last word was a timeout: the server hangs.
@@ -77,6 +78,9 @@ public final class RequestDelivery: @unchecked Sendable {
     /// A try that may have been applied got no clear answer. What a later
     /// try of the same request was told does not change that.
     public var lostAnswer: Bool { lock.withLock { lost } }
+    /// The same, of a try before the last one: the last answer, however
+    /// clear, says nothing about that one.
+    var lostBeforeLast: Bool { lock.withLock { lostEarlier } }
 
     func failed(_ error: any Error) {
         let never: Set<URLError.Code> = [
@@ -84,14 +88,18 @@ public final class RequestDelivery: @unchecked Sendable {
             .internationalRoamingOff, .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .appTransportSecurityRequiresSecureConnection,
         ]
-        if let e = error as? URLError, never.contains(e.code) { return }
-        lock.withLock { (arrived, lost, hung) = (true, true, (error as? URLError)?.code == .timedOut) }
+        lock.withLock {
+            lostEarlier = lost
+            if let e = error as? URLError, never.contains(e.code) { return }
+            (arrived, lost, hung) = (true, true, (error as? URLError)?.code == .timedOut)
+        }
     }
 
     /// 401 and 429 are said before anything is written.
     func answered(_ status: Int) {
-        guard status != 401, status != 429 else { return }
         lock.withLock {
+            lostEarlier = lost
+            guard status != 401, status != 429 else { return }
             arrived = true
             if status >= 500 { lost = true }
         }

@@ -402,6 +402,10 @@ extension AppState {
             showToast(L("explorer.toast.nothing_yanked"))
             return
         }
+        guard explorer.yankedFrom == explorer.source else {
+            showToast(L("explorer.toast.paste_other_book"), tone: .warning)
+            return
+        }
         let dir = explorer.nav.dir
         switch explorer.source {
         case .local:
@@ -412,28 +416,33 @@ extension AppState {
                     copy = try FileOperations.move(copy, into: destDir)
                 }
                 let rel = (dir.isEmpty ? "" : dir + "/") + copy.lastPathComponent
+                if case let .local(root) = explorer.source {
+                    let paths = explorer.tree.allNotes.map(\.path) + LocalAttachments.files(in: root)
+                    if !FileOperations.relink(copy, from: note.path, to: rel, paths: paths) {
+                        showToast(L("explorer.toast.paste_no_files"), tone: .warning)
+                    }
+                }
                 explorer.rescanLocal(reveal: rel)
             } catch {
                 showToast(describe(error), tone: .error)
             }
-        case .remote:
+        case let .remote(vault):
             guard can("note.create") else {
                 showToast(L("explorer.toast.cant_create"), tone: .warning)
                 return
             }
             Task {
                 do {
-                    let body = try await remoteVaultsStore.noteBody(noteID: note.id)
-                    // A board's marker lives in the frontmatter and a canvas is
-                    // its own kind: the copy keeps both (noteBody learned the
-                    // frontmatter).
-                    let isCanvas = NoteKind.isCanvasPath(note.path)
-                    let format = remoteVaultsStore.kanbanFormats[note.id].flatMap { $0.isEmpty ? nil : $0 }
-                    let created = try await remoteVaultsStore.createNote(
-                        title: yanked.name + " copy", body: body, kind: isCanvas ? "canvas" : nil,
-                        frontmatter: format.map { ["kanban-plugin": $0] }, folder: dir)
-                    explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
-                    explorer.nav.reveal(noteID: created.id)
+                    switch try await remoteVaultsStore.copyNote(note.id, of: vault, title: yanked.name + " copy", into: dir) {
+                    case .otherBook:
+                        showToast(L("explorer.toast.paste_book_changed"), tone: .warning)
+                    case let .copied(made, unread):
+                        if explorer.source == .remote(vaultID: vault) {
+                            explorer.updateRemote(notes: remoteVaultsStore.notes, loading: false)
+                            explorer.nav.reveal(noteID: made.id)
+                        }
+                        if unread { showToast(L("explorer.toast.paste_no_files"), tone: .warning) }
+                    }
                 } catch {
                     showToast(describe(error), tone: .error)
                 }

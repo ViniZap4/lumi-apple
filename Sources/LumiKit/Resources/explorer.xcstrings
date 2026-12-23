@@ -966,6 +966,57 @@
         }
       }
     },
+    "explorer.toast.paste_book_changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "not pasted: another book was opened meanwhile"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "não colado: outro livro foi aberto no meio do caminho"
+          }
+        }
+      }
+    },
+    "explorer.toast.paste_no_files" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copied, but its links to files could not be updated: check the images"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "copiado, mas não deu para ajustar os links para arquivos: confira as imagens"
+          }
+        }
+      }
+    },
+    "explorer.toast.paste_other_book" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "this note is from another book: open that one to paste, or copy the text"
+          }
+        },
+        "pt-BR" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "esta nota é de outro livro: abra aquele para colar, ou copie o texto"
+          }
+        }
+      }
+    },
     "explorer.toast.rename_server_folder" : {
       "extractionState" : "manual",
       "localizations" : {

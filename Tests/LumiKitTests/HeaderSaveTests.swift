@@ -267,4 +267,18 @@ struct HeaderSaveTests {
             #expect(try String(contentsOf: copy, encoding: .utf8) == want)
         }
     }
+
+    @Test("a copy of a canvas is a canvas, with the same text")
+    func duplicateCanvas() throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("lumi-copy-\(UUID().uuidString)", isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let url = dir.appendingPathComponent("mapa.canvas")
+        try Data(FileOperations.emptyCanvas.utf8).write(to: url)
+        for name in ["mapa-copy.canvas", "mapa-copy-2.canvas"] {
+            let copy = try FileOperations.duplicateNote(at: url)
+            #expect(copy.lastPathComponent == name)
+            #expect(try String(contentsOf: copy, encoding: .utf8) == FileOperations.emptyCanvas)
+        }
+    }
 }

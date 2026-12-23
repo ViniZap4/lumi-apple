@@ -121,7 +121,8 @@ struct SignupGateTests {
         #expect(send.range(of: read, options: .regularExpression) == nil && submit.range(of: read, options: .regularExpression) != nil)
         let s = try BookSettingsFileTests.appSource("ServerMenu.swift")
         #expect(s.components(separatedBy: ".disabled(submitting)").count == 3 && s.contains("guard !submitting, !appState.accounts.isBusy"))
-        #expect(s.contains("if AccountField.addressIsWritten(from, to) { Task { await gate.ask(serverURL) } }") && !s.contains(".task(id: SignupGate"), "L3: never a half-typed address")
+        let written = try #require(s.range(of: "if AccountField.addressIsWritten(from, to) {"))
+        #expect(s[written.upperBound...].prefix(80).contains("Task { await gate.ask(serverURL) }") && !s.contains(".task(id: SignupGate"), "L3: never a half-typed address")
         let closed = try #require(s.range(of: ".onChange(of: signupClosed)"))
         #expect(s[closed.upperBound...].prefix(400).contains(#"password = """#), "L4")
     }

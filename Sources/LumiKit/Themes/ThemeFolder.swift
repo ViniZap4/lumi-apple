@@ -182,11 +182,26 @@ public struct ThemeFolder: Sendable {
         let known = fstat(fd, &st) == 0
         close(fd)
         guard wrote, known else { unlink(temp); throw .failed }
-        guard renamex_np(temp, path(Self.fileStem(id) + ".yaml"), UInt32(RENAME_EXCL)) == 0 else {
-            let taken = errno == EEXIST
+        let dest = path(Self.fileStem(id) + ".yaml")
+        let placed = Self.place(temp, at: dest)
+        guard placed.code == 0 else {
             unlink(temp)
-            throw taken ? .taken : .failed
+            throw placed.code == EEXIST ? .taken : .failed
         }
-        return st.st_ino
+        // Such a disk may number a file by its place.
+        var now = stat()
+        return placed.looked && lstat(dest, &now) == 0 ? now.st_ino : st.st_ino
+    }
+
+    /// Gives a file a name nothing has: `code` is 0, or `errno`. On a disk
+    /// that cannot refuse a taken name by itself it is `looked` for first.
+    static func place(_ temp: String, at dest: String,
+                      exclusive: (String, String) -> Int32 = { renamex_np($0, $1, UInt32(RENAME_EXCL)) == 0 ? 0 : errno }) -> (code: Int32, looked: Bool) {
+        let code = exclusive(temp, dest)
+        guard BookFiles.isUnsupported(code) else { return (code, false) }
+        var s = stat()
+        if lstat(dest, &s) == 0 { return (EEXIST, true) }
+        guard errno == ENOENT else { return (errno, true) }
+        return (rename(temp, dest) == 0 ? 0 : errno, true)
     }
 }

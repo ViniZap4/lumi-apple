@@ -81,6 +81,7 @@ extension AppState {
     func forgetTraces(_ ids: Set<String>, removed: UUID? = nil) {
         guard !ids.isEmpty else { return }
         deviceTraces.forget(ids)
+        forgetMirrors(ids)
         for w in AppWindows.shared.all {
             if w.holdsStuckText { continue }
             for id in ids { w.dropNavHistory(book: id) }
@@ -125,6 +126,7 @@ extension AppState {
     func sweepTraces() {
         guard books.isWhole, accounts.isWhole else { return }
         deviceTraces.sweep(listed: Set(books.books.filter { b in b.accountKey.map { accounts.account($0) != nil } ?? true }.map(\.id)))
+        FollowedHosts.shared.sweep(listed: Set(accounts.accounts.map(\.key)))
         // Books that left while their texts did not (the app quit in between).
         let store = remoteVaultsStore.replicaStore ?? .shared
         // One that cannot be read has nothing to offer: the list has it.
@@ -189,7 +191,7 @@ extension AppState {
     @discardableResult
     func removeBook(_ book: Book, anyway: Bool = false) -> Bool {
         if !anyway, asksWithheld(book, unlinks: false) { return false }
-        guard books.remove(book.id) else { return registryRefused() }
+        guard books.remove(book.id) else { return registryRefused(book.id) }
         if let key = book.accountKey, let vault = book.vaultUUID {
             purgeOffline(account: key, vaultID: vault, reason: .accessRevoked, why: L("books.manage.removed_why", book.name))
         } else if let path = book.path {
@@ -209,7 +211,7 @@ extension AppState {
     @discardableResult
     func unlinkBook(_ book: Book, anyway: Bool = false) -> Bool {
         if !anyway, asksWithheld(book, unlinks: true) { return false }
-        guard books.unlink(book.id) else { return registryRefused() }
+        guard books.unlink(book.id) else { return registryRefused(book.id) }
         if let key = book.accountKey, let vault = book.vaultUUID {
             purgeOffline(account: key, vaultID: vault, reason: .accessRevoked, why: L("books.manage.unlinked_why", book.name))
         }
@@ -245,8 +247,10 @@ extension AppState {
         return " " + L("account.withheld.sign_in")
     }
 
-    private func registryRefused() -> Bool {
-        showToast(books.readOnlyReason ?? L("books.registry.not_saved"), tone: .error)
+    @discardableResult
+    func registryRefused(_ bookID: String? = nil) -> Bool {
+        let kept = bookID.flatMap { books.keptElsewhereReason($0) }
+        showToast(books.readOnlyReason ?? kept ?? L("books.registry.not_saved"), tone: .error)
         return false
     }
 

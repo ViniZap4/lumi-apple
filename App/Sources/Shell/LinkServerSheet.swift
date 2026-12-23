@@ -76,6 +76,12 @@ final class LinkServerModel {
         guard let key = accountKey, let client = appState.accounts.client(for: key), let root = root(appState) else { return }
         starting = true
         defer { starting = false }
+        error = nil
+        let rows = appState.books.keptElsewhere
+        if let found = await Task.detached(operation: { MirrorKeeper.other(root, rows: rows, deep: true) }).value {
+            error = found.message
+            return
+        }
         var targetVault: RemoteVault?
         if mode == .merge {
             guard vaults.indices.contains(vaultIndex) else { return }
@@ -318,7 +324,7 @@ struct LinkServerSheet: View {
 
     private func interruptedStep(_ flow: LinkFlow, needsSignIn: Bool) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text(needsSignIn ? L("books.link.needs_login") : L("books.link.interrupted"))
+            Text(flow.keeper?.message ?? (needsSignIn ? L("books.link.needs_login") : L("books.link.interrupted")))
                 .font(ShellFont.chrome).foregroundStyle(theme.toneText("warning"))
             Spacer()
             HStack {

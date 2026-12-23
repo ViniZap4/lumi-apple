@@ -363,6 +363,25 @@ final class ThemeLibraryTests {
         #expect(names() == ["a.yaml"])
     }
 
+    @Test("a disk that cannot refuse a taken name: looked at first, and nothing is written over", arguments: [ENOTSUP, EINVAL])
+    func noExclusiveRename(code: Int32) throws {
+        func file(_ name: String) -> String { dir.appendingPathComponent(name).path }
+        func place(_ from: String, _ to: String, _ answer: Int32) -> [Int32] {
+            let r = ThemeFolder.place(file(from), at: file(to), exclusive: { _, _ in answer })
+            return [r.code, r.looked ? 1 : 0]
+        }
+        try put("novo", "novo")
+        #expect(place("novo", "a.yaml", code) == [0, 1])
+        #expect(names() == ["a.yaml"])
+        try put("outro", "outro")
+        #expect(place("outro", "a.yaml", code) == [EEXIST, 1])
+        #expect(symlink("nada", file("solto.yaml")) == 0)
+        #expect(place("outro", "solto.yaml", code) == [EEXIST, 1])
+        #expect(place("outro", "b.yaml", EACCES) == [EACCES, 0])
+        #expect(try String(contentsOfFile: file("a.yaml"), encoding: .utf8) == "novo")
+        #expect(names() == ["a.yaml", "outro", "solto.yaml"])
+    }
+
     @Test("a folder that cannot be written says so and leaves nothing behind")
     func notWritable() async throws {
         try put("a.yaml", Self.text("A"))

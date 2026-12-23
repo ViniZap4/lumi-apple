@@ -186,7 +186,7 @@ struct P2ProjectPane: View {
         }
         m.onCopyLink = { [weak appState] p in appState?.copyProjectLink(p) }
         // issue links (SPEC-PROJECTS §3.4): the system browser, on an explicit act only
-        m.onOpenExternal = { [weak appState] url in appState?.openIssueLink(url) }
+        m.onOpenExternal = { [weak appState] url in appState?.openIssueLink(url, from: leaf) }
         m.onCopyText = { [weak appState] text in appState?.copyIssueLink(text) }
         // links in the panel resolve from the issue note (SPEC-QUADRO-VIVO §11)
         m.onLink = { [weak appState, weak m] url, path in

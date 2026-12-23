@@ -177,6 +177,7 @@ private func makeEmbedWebView(_ delegate: EmbedPlayerDelegate) -> WKWebView {
     let view = ScrollForwardingWKWebView(frame: .zero, configuration: config)
     view.navigationDelegate = delegate
     view.uiDelegate = delegate
+    view.allowsLinkPreview = false
     return view
 }
 

@@ -117,6 +117,7 @@ final class LiveWidgetOverlays {
                 view.onActivate = { [weak self] loc in self?.onActivate(loc) }
                 if case let .media(ref) = item.payload {
                     view.media = ref.display
+                    view.takesClicks = { [weak self] in self?.environment.remoteMedia?.isWaiting(ref) ?? false }
                     view.theme = environment.style.theme
                     view.canEdit = { [weak self] in self?.canEdit() ?? false }
                     view.onMediaChange = { [weak self] loc, change in self?.onMediaChange(loc, change) }
@@ -265,6 +266,9 @@ final class LiveWidgetHostView: NSView {
     /// An editable table grid: clicks reach the cells (SwiftUI); a click
     /// on no cell still opens the source.
     var interactive = false
+    /// A remote item that waits: its buttons take the click, and nothing is
+    /// loaded by a click beside them.
+    var takesClicks: () -> Bool = { false }
 
     override func hitTest(_ point: NSPoint) -> NSView? {
         guard frame.contains(point) else { return nil }
@@ -272,7 +276,7 @@ final class LiveWidgetHostView: NSView {
             let local = convert(point, from: superview)
             if toolbar.frame.contains(local) { return toolbar.hitTest(convert(local, to: toolbar.superview)) ?? self }
         }
-        if interactive, let hit = super.hitTest(point), hit !== self { return hit }
+        if interactive || takesClicks(), let hit = super.hitTest(point), hit !== self { return hit }
         return self
     }
 

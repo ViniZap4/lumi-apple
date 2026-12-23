@@ -26,9 +26,11 @@ public final class BooksSyncEngine {
     /// Files in a book's folder with properties that are not the server's.
     public var folderDiffers: [String: [FolderDiffers]] = [:]
     /// Files in a book's folder that the server did not take.
-    public var folderHeld: [String: [String]] = [:]
+    public var folderHeld: [String: [FolderHeld]] = [:]
     /// Books whose folder waits because the server asked for time.
     public var folderPauses: [String: Date] = [:]
+    /// Books whose folder another program keeps: why it is left alone here.
+    public var folderKeeper: [String: String] = [:]
     /// Federation notices not yet acknowledged by the user.
     public var pendingNotices: [FederationNotice] = []
     /// "3 books added from lumi.work.com" banner.
@@ -52,6 +54,9 @@ public final class BooksSyncEngine {
     /// offline replica), asked before a full list replaces them: one that
     /// the list leaves out is looked up before it counts as gone.
     @ObservationIgnored public var knownNotes: ((String) -> Set<String>)?
+    /// What is known of when each note of a book with a text here was last
+    /// there.
+    @ObservationIgnored public var lastSeen: ((String) -> [String: NoteSeen])?
     /// Every `hello` (first connect and each reconnect): the host fetches
     /// the pending AI confirmations it may have missed (SPEC-AI §6.3).
     @ObservationIgnored public var onFeedHello: ((AccountKey) -> Void)?
@@ -83,8 +88,31 @@ public final class BooksSyncEngine {
         /// Notes that a list left out, with no answer about each; true: after
         /// a folder rule, so out of sight until there is one.
         var notes: [String: Bool] = [:]
-        var isEmpty: Bool { !list && notes.isEmpty }
-        var hidden: Set<String> { Set(notes.filter(\.value).keys) }
+        /// Notes that a server restored from a backup does not have. Not asked
+        /// about: they stay until it lists them, or the person decides.
+        var lacking: Set<String>?
+        /// The server went back to a backup, and what it lacks was not read
+        /// since: its head may be past the cursor again by then.
+        var behind: Bool?
+        /// The head it went back to.
+        var wentTo: Int64?
+        /// Of what it lacks, what may have been hidden from this account: out
+        /// of sight until the server lists it, and never offered.
+        var withheld: Set<String>?
+        /// Of those, the ones to ask about again, by when they were seen.
+        var undecided: [String: NoteSeen]?
+        var isEmpty: Bool { !list && notes.isEmpty && (lacking ?? []).isEmpty && (withheld ?? []).isEmpty && behind != true }
+        var toAsk: Set<String> { Set(notes.keys).subtracting(lacking ?? []) }
+        var hasQuestions: Bool { list || !toAsk.isEmpty || undecided?.isEmpty == false }
+        var hidden: Set<String> { Set(notes.filter(\.value).keys).union(withheld ?? []) }
+
+        /// These wait no more.
+        mutating func release(_ ids: Set<String>) {
+            withheld?.subtract(ids)
+            for id in ids { undecided?[id] = nil }
+            if withheld?.isEmpty == true { withheld = nil }
+            if undecided?.isEmpty == true { undecided = nil }
+        }
     }
     @ObservationIgnored private(set) var owed: [String: Owed]
     /// Folder changes heard of per book: a list read during one is stale.
@@ -167,6 +195,7 @@ public final class BooksSyncEngine {
         oweNothing(bookID)
         (folderLeft[bookID], folderPauses[bookID]) = (nil, nil)
         (folderDiffers[bookID], folderHeld[bookID]) = (nil, nil)
+        folderKeeper[bookID] = nil
         catchUp[bookID] = nil
         revoked.remove(bookID)
         remote[bookID] = nil
@@ -181,6 +210,7 @@ public final class BooksSyncEngine {
         oweNothing(bookID)
         (folderLeft[bookID], folderPauses[bookID]) = (nil, nil)
         (folderDiffers[bookID], folderHeld[bookID]) = (nil, nil)
+        folderKeeper[bookID] = nil
         setCursor(bookID, nil)
     }
 
@@ -364,16 +394,20 @@ public final class BooksSyncEngine {
 
     /// Before any server answers: what was out of sight when the app closed
     /// is out of sight now, in every place. `withheld`: what the disk has
-    /// texts for; one that nobody remembers to ask about is asked about.
+    /// texts for; one that nobody remembers to ask about is asked about. Why
+    /// it was put away is not known any more, so a 404 is no reason to erase it.
     public func hideWaiting(withheld: Set<ReplicaKey> = []) {
         for key in withheld {
             guard let book = registry.book(vaultID: key.vaultID.uuidString.lowercased()), book.accountKey == key.account,
-                  owed[book.id]?.notes[key.noteID] == nil else { continue }
-            owe(book.id) { $0.notes[key.noteID] = true }
+                  owed[book.id]?.notes[key.noteID] == nil, owed[book.id]?.withheld?.contains(key.noteID) != true else { continue }
+            owe(book.id) {
+                $0.withheld = ($0.withheld ?? []).union([key.noteID])
+                $0.undecided = ($0.undecided ?? [:]).merging([key.noteID: NoteSeen()]) { a, _ in a }
+            }
         }
         for (id, o) in owed where !o.hidden.isEmpty {
             var out = CatchUpOutcome(newCursor: cursor(id))
-            out.waiting = o.hidden
+            (out.waiting, out.withheld) = (o.hidden, o.withheld ?? [])
             closed[id] = o.hidden
             onNotesChanged?(id, out)
         }
@@ -386,6 +420,12 @@ public final class BooksSyncEngine {
     /// for those did not move. Both are asked about again.
     public func notDone(_ bookID: String, open: Set<String>, withheld: Set<String>) {
         closed[bookID]?.subtract(open)
+        // Not asked about any more: its next round is only to close it.
+        let held = open.intersection(owed[bookID]?.withheld ?? [])
+        if !held.isEmpty {
+            owe(bookID) { o in for id in held where o.undecided?[id] == nil { o.undecided = (o.undecided ?? [:]).merging([id: NoteSeen()]) { a, _ in a } } }
+            if retries[bookID] == nil, !settling.contains(bookID) { askLater(bookID) }
+        }
         guard !withheld.isEmpty, registry.book(bookID) != nil else { return }
         // Listed, so in sight: only its text is still to come.
         owe(bookID) { o in for id in withheld where o.notes[id] == nil { o.notes[id] = false } }
@@ -426,16 +466,29 @@ public final class BooksSyncEngine {
             }
             let head = list.head
             guard isSame() else { return true }
-            let missing = known.subtracting(list.notes.map(\.id))
+            // Restored from a backup: that comes first, since what is not
+            // there says nothing about the rules.
+            if head > 0, head < cursor(bookID) {
+                await runCatchUp(bookID)
+                return false
+            }
+            let listed = Set(list.notes.map(\.id)), lacking = (owed[bookID]?.lacking ?? []).subtracting(listed)
+            let kept = owed[bookID]?.withheld ?? [], held = kept.subtracting(listed)
+            let missing = known.subtracting(listed).subtracting(lacking).subtracting(held)
             var out = CatchUpOutcome(fullList: list.notes, newCursor: head, foldersChanged: true)
-            let before = Set((owed[bookID]?.notes ?? [:]).keys)
-            out.back = before.subtracting(missing)
+            let was = owed[bookID]?.notes ?? [:], before = Set(was.keys)
+            out.back = before.union(kept).intersection(listed)
             // Made since the list was asked for: it says nothing about them.
-            out.unsure = (knownNotes?(bookID) ?? []).subtracting(known).subtracting(list.notes.map(\.id))
+            out.unsure = (knownNotes?(bookID) ?? []).subtracting(known).subtracting(listed).union(lacking)
             // One page is one answer; between two, a live note can fall.
             if list.single { out.accessChanges = Self.hidden(before.intersection(missing)) } else { out.waiting = missing }
+            out.waiting.formUnion(held)
+            out.withheld = held
             owe(bookID) {
-                $0.notes = list.single ? [:] : Dictionary(uniqueKeysWithValues: missing.map { ($0, true) })
+                $0.notes = (list.single ? [:] : Dictionary(uniqueKeysWithValues: missing.map { ($0, true) }))
+                    .merging(was.filter { lacking.contains($0.key) }) { a, _ in a }
+                $0.lacking = lacking.isEmpty ? nil : lacking
+                $0.release(listed)
                 if change == self.ruleChanges[bookID] { $0.list = false }
             }
             closed[bookID]?.formIntersection(out.waiting)
@@ -446,26 +499,61 @@ public final class BooksSyncEngine {
             onNotesChanged?(bookID, out)
             await runCatchUpIfBehind(bookID)
         }
-        guard let ids = owed[bookID]?.notes.keys, !ids.isEmpty else { return owed[bookID] == nil }
-        let a = await CatchUp.ask(client: client, vaultID: vault, Set(ids), seconds: askSeconds)
+        if owed[bookID]?.undecided?.isEmpty == false {
+            await settleUndecided(bookID, client: client, vault: vault)
+            guard isSame() else { return true }
+        }
+        guard let ids = owed[bookID]?.toAsk, !ids.isEmpty else { return owed[bookID]?.hasQuestions != true }
+        let a = await CatchUp.ask(client: client, vaultID: vault, ids, seconds: askSeconds)
         guard isSame(), let left = owed[bookID]?.notes else { return true }
         var out = CatchUpOutcome(newCursor: cursor(bookID))
         // The feed may have said more about some of them meanwhile.
         out.upserts = a.found.filter { left[$0.id] != nil }
         out.back = Set(out.upserts.map(\.id))
-        let gone = a.gone.intersection(left.keys)
+        // Meanwhile the server may have turned out to be a restored one.
+        let gone = a.gone.intersection(left.keys).subtracting(owed[bookID]?.lacking ?? [])
         (out.gone, out.accessChanges) = (gone, Self.hidden(gone.filter { left[$0] == true }))
         let still = left.filter { !out.back.contains($0.key) && !gone.contains($0.key) }
         out.closing = Set(still.filter(\.value).keys).subtracting(closed[bookID] ?? [])
         closed[bookID, default: []].formUnion(out.closing)
-        closed[bookID]?.formIntersection(still.keys)
+        closed[bookID]?.formIntersection(Set(still.keys).union(owed[bookID]?.withheld ?? []))
         owe(bookID) { $0.notes = still }
         if !(out.back.isEmpty && out.gone.isEmpty && out.closing.isEmpty) { onNotesChanged?(bookID, out) }
-        return owed[bookID] == nil
+        return owed[bookID]?.hasQuestions != true
+    }
+
+    /// Asks again about what a restored server lacks, when the changes could
+    /// not be read, and closes what could not be closed.
+    private func settleUndecided(_ bookID: String, client: LumiAPIClient, vault: UUID) async {
+        guard let was = owed[bookID], let ids = was.undecided, let key = registry.book(bookID)?.accountKey else { return }
+        let a = await CatchUp.ask(client: client, vaultID: vault, Set(ids.keys), seconds: askSeconds)
+        // No head that is known: nothing is above it.
+        let lost = await CatchUp.sort(a.gone, client: client, vaultID: vault, to: was.wentTo ?? .max, seen: ids)
+        // The feed may have said more, or another restore came, meanwhile.
+        guard isBound(bookID, key, vault), owed[bookID]?.wentTo == was.wentTo else { return }
+        let left = Set((owed[bookID]?.undecided ?? [:]).keys)
+        var out = CatchUpOutcome(newCursor: cursor(bookID))
+        out.upserts = a.found.filter { left.contains($0.id) }
+        out.lacking = lost.offered.intersection(left)
+        out.gone = lost.deleted.intersection(left)
+        out.accessChanges = lost.entries.filter { left.contains($0.id) }
+        out.back = Set(out.upserts.map(\.id)).union(out.lacking).union(out.gone)
+        let over = out.back.union(out.accessChanges.map(\.id))
+        owe(bookID) { o in
+            o.release(over)
+            for id in lost.withheld { o.undecided?[id] = nil }
+            if o.undecided?.isEmpty == true { o.undecided = nil }
+            if !out.lacking.isEmpty { o.lacking = (o.lacking ?? []).union(out.lacking) }
+        }
+        out.closing = (owed[bookID]?.withheld ?? []).subtracting(closed[bookID] ?? [])
+        out.withheld = out.closing
+        closed[bookID, default: []].formUnion(out.closing)
+        closed[bookID]?.subtract(over)
+        if !(over.isEmpty && out.closing.isEmpty) { onNotesChanged?(bookID, out) }
     }
 
     private func askLater(_ bookID: String) {
-        guard owed[bookID] != nil else { retries[bookID] = nil; return }
+        guard owed[bookID]?.hasQuestions == true else { retries[bookID] = nil; return }
         let times = retries[bookID]?.times ?? 0, client = registry.book(bookID)?.accountKey.flatMap { accounts.client(for: $0) }
         let delay = retryDelay(times)
         let task = Task { [weak self] in
@@ -487,17 +575,91 @@ public final class BooksSyncEngine {
             if case let .rekeyed(new) = d.goneReason, let was = notes.removeValue(forKey: d.id) { notes[new] = was }
         }
         let listed = Set((outcome.fullList ?? outcome.upserts).map(\.id))
-        outcome.back = Set(notes.keys).intersection(listed)
-        var gone = outcome.gone.union(outcome.deleted)
+        // What a restored server lacks is not missing from a later list.
+        let kept = owed[bookID]?.withheld ?? []
+        // What a folder rule had put out of sight stays so after a restore.
+        let shut = outcome.lacking.filter { notes[$0] == true || kept.contains($0) }
+        outcome.lacking.subtract(shut)
+        // Named by an entry: it is that entry that counts from here on.
+        let told = Set(outcome.accessChanges.map(\.id))
+        var held = kept.union(outcome.withheld).union(shut).subtracting(listed).subtracting(told)
+        for d in outcome.accessChanges where kept.contains(d.id) {
+            if case let .rekeyed(new) = d.goneReason, !listed.contains(new) { held.insert(new) }
+        }
+        let lacking = (owed[bookID]?.lacking ?? []).union(outcome.lacking).subtracting(listed).subtracting(outcome.deleted)
+            .subtracting(outcome.gone).subtracting(told).subtracting(held)
+        // Out of sight already, for whatever reason: not to be offered later.
+        let decided = kept.union(notes.filter(\.value).keys)
+        for id in held { notes[id] = nil }
+        var undecided = (owed[bookID]?.undecided ?? [:]).filter { held.contains($0.key) }
+        if !outcome.undecided.isEmpty {
+            let seen = lastSeen?(bookID) ?? [:]
+            for id in outcome.undecided where held.contains(id) && !decided.contains(id) { undecided[id] = seen[id] ?? NoteSeen() }
+        }
+        outcome.gone.subtract(lacking)
+        if outcome.fullList != nil { outcome.unsure.formUnion(lacking.union(held)) }
+        outcome.gone.subtract(held)
+        outcome.withheld = held
+        if outcome.fullList != nil || held != kept { outcome.waiting.formUnion(held) }
+        outcome.closing.formUnion(held.subtracting(closed[bookID] ?? []))
+        closed[bookID, default: []].formUnion(held)
+        closed[bookID]?.subtract(kept.subtracting(held))
+        outcome.back = Set(notes.keys).union(kept).intersection(listed)
+        var gone = outcome.gone.union(outcome.deleted).subtracting(held)
         // The whole list in one page names every note there is.
         if outcome.fullList != nil { gone.formUnion(Set(notes.keys).subtracting(outcome.unsure)) }
         gone.subtract(listed)
         outcome.accessChanges += Self.hidden(gone.filter { notes[$0] == true })
         for id in listed.union(gone) { notes[id] = nil }
-        for id in outcome.unsure where notes[id] == nil { notes[id] = false }
-        guard notes != owed[bookID]?.notes ?? [:] else { return }
-        owe(bookID) { $0.notes = notes }
+        for id in outcome.unsure.subtracting(lacking).subtracting(held) where notes[id] == nil { notes[id] = false }
+        guard notes != owed[bookID]?.notes ?? [:] || lacking != owed[bookID]?.lacking ?? [] || held != kept
+            || undecided != owed[bookID]?.undecided ?? [:] else { return }
+        owe(bookID) {
+            ($0.notes, $0.lacking) = (notes, lacking.isEmpty ? nil : lacking)
+            ($0.withheld, $0.undecided) = (held.isEmpty ? nil : held, undecided.isEmpty ? nil : undecided)
+        }
         if retries[bookID] == nil, !settling.contains(bookID) { askLater(bookID) }
+    }
+
+    /// Notes of a book that its server lost in a restore.
+    public func lackingNotes(_ bookID: String) -> Set<String> { owed[bookID]?.lacking ?? [] }
+
+    /// The person sent one of them as a new note, or discarded it.
+    public func decided(_ bookID: String, note id: String) {
+        guard owed[bookID]?.lacking?.contains(id) == true else { return }
+        owe(bookID) { o in
+            o.lacking?.remove(id)
+            if o.lacking?.isEmpty == true { o.lacking = nil }
+        }
+    }
+
+    public enum Standing: Sendable, Equatable { case lacks, isThere, withheld, noAnswer }
+
+    /// Asked right before it is sent as a new note: someone else may have
+    /// put it back, or hidden it since it was offered. Only `lacks` lets it
+    /// be sent.
+    public func standing(_ bookID: String, note id: String) async -> Standing {
+        guard let book = registry.book(bookID), let key = book.accountKey, let vault = book.vaultUUID,
+              isBound(bookID, key, vault), let client = accounts.client(for: key) else { return .noAnswer }
+        let a = await CatchUp.ask(client: client, vaultID: vault, [id], seconds: askSeconds)
+        guard isBound(bookID, key, vault) else { return .noAnswer }
+        if let found = a.found.first {
+            decided(bookID, note: id)
+            onNotesChanged?(bookID, CatchUpOutcome(upserts: [found], newCursor: cursor(bookID)))
+            return .isThere
+        }
+        guard a.gone.contains(id) else { return .noAnswer }
+        let all = await CatchUp.entries(client: client, vaultID: vault, of: [id])
+        guard let all, isBound(bookID, key, vault), !all.live.contains(id) else { return .noAnswer }
+        guard owed[bookID]?.lacking?.contains(id) == true else { return .withheld }
+        if all.isWhole, all.of[id]?.contains(where: { $0.goneReason != .deleted }) != true { return .lacks }
+        decided(bookID, note: id)
+        owe(bookID) { $0.withheld = ($0.withheld ?? []).union([id]) }
+        closed[bookID, default: []].insert(id)
+        var out = CatchUpOutcome(newCursor: cursor(bookID))
+        (out.withheld, out.waiting, out.closing) = ([id], [id], [id])
+        onNotesChanged?(bookID, out)
+        return .withheld
     }
 
     /// Notes that a folder rule took away, as the server would say it.
@@ -527,7 +689,9 @@ public final class BooksSyncEngine {
     }
 
     private func runCatchUpIfBehind(_ bookID: String) async {
-        guard let cu = catchUp[bookID], let head = cu.head, head > cursor(bookID) else {
+        // Behind the cursor: a restored server, or an old `hello`. `/changes`
+        // tells which.
+        guard let cu = catchUp[bookID], let head = cu.head, head != cursor(bookID) || owed[bookID]?.behind == true else {
             markSyncedIfCurrent(bookID)
             return
         }
@@ -552,15 +716,19 @@ public final class BooksSyncEngine {
         cu.phase = .running
         catchUp[bookID] = cu
         do {
-            var outcome = try await CatchUp.run(client: client, vaultID: vault, cursor: cursor(bookID)) {
+            var outcome = try await CatchUp.run(client: client, vaultID: vault, cursor: cursor(bookID), isBehind: owed[bookID]?.behind == true,
+                                                onBehind: { self.wentBack(bookID, to: $0) }, seen: { self.lastSeen?(bookID) ?? [:] }) {
                 (self.knownNotes?(bookID) ?? []).union((self.owed[bookID]?.notes ?? [:]).keys)
             }
             guard isBound(bookID, key, vault) else { return stopCatchUp(bookID) }
             weigh(&outcome, bookID)
             setCursor(bookID, outcome.newCursor)
+            if outcome.restored { owe(bookID) { $0.behind = nil } }
             var done = catchUp[bookID] ?? cu
             done.phase = .idle
             if done.head.map({ $0 < outcome.newCursor }) ?? true { done.head = outcome.newCursor }
+            // The head from before the restore; one heard meanwhile stays.
+            if outcome.restored, done.head == cu.head { done.head = outcome.newCursor }
             catchUp[bookID] = done
             onNotesChanged?(bookID, outcome)
             markSyncedIfCurrent(bookID)
@@ -584,6 +752,17 @@ public final class BooksSyncEngine {
             catchUp[bookID] = failed
             logError(bookID, "catch-up: \(error)")
         }
+    }
+
+    /// Written down before anything else is asked. A head that is past the
+    /// cursor again is not the one it went back to; with notes of an earlier
+    /// restore still undecided, the higher head counts for all.
+    private func wentBack(_ bookID: String, to head: Int64) -> Int64 {
+        let was = owed[bookID]?.wentTo
+        var to = head
+        if head >= cursor(bookID), let was { to = was } else if owed[bookID]?.undecided?.isEmpty == false, let was { to = max(was, head) }
+        owe(bookID) { ($0.behind, $0.wentTo) = (true, to) }
+        return to
     }
 
     // MARK: Helpers

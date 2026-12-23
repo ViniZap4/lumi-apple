@@ -33,6 +33,15 @@ public struct Book: Sendable, Hashable, Identifiable, Codable {
     public var placement: String?
     /// The accepted first-upload disclosure (§3.4); counts only.
     public var disclosure: BookDisclosure?
+    /// YAML of the keys of the row this version does not know, written back
+    /// as they are on disk (§2.3). `keeper` is one of them.
+    public internal(set) var extra = ""
+    /// The program that keeps the row's folder (§2.3.1): `apple`, `tui`,
+    /// `desktop`; nil when the row does not say.
+    public internal(set) var keeper: String?
+
+    /// Another program's row: shown, but never mirrored, changed or removed.
+    public var isKeptElsewhere: Bool { keeper.map { $0 != DeviceLink.appClient } ?? false }
 
     public init(
         id: String,
@@ -86,6 +95,8 @@ public struct BookDisclosure: Sendable, Hashable, Codable {
     public var at: Date
     public var files: Int
     public var bytes: Int64
+    /// YAML of the keys this version does not know.
+    public internal(set) var extra = ""
 
     public init(server: String?, at: Date, files: Int, bytes: Int64) {
         self.server = server

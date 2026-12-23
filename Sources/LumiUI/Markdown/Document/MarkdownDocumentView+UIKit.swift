@@ -95,6 +95,7 @@ final class MarkdownDocumentController: NSObject, UITextViewDelegate {
         let style: MarkdownRenderStyle
         let vaultRoot: URL?
         let embedDepth: Int
+        let remoteMedia: RemoteMediaScope?
     }
 
     override init() {
@@ -197,7 +198,8 @@ final class MarkdownDocumentController: NSObject, UITextViewDelegate {
         vaultRoot: URL?,
         embedDepth: Int,
         keyboardScrolling: Bool,
-        onToggleTask: ((Int) -> Void)? = nil,
+        remoteMedia: RemoteMediaScope? = nil,
+        onToggleTask: ((DrawnTask) -> Void)? = nil,
         sync: SplitScrollSync? = nil
     ) {
         self.linkAction = linkAction
@@ -216,14 +218,15 @@ final class MarkdownDocumentController: NSObject, UITextViewDelegate {
             // Same selection accent as the editor and the explorer row.
             textView.tintColor = UIColor(newStyle.theme.accent)
         }
-        let envKey = HostedEnvKey(style: newStyle, vaultRoot: vaultRoot, embedDepth: embedDepth)
+        let envKey = HostedEnvKey(style: newStyle, vaultRoot: vaultRoot, embedDepth: embedDepth, remoteMedia: remoteMedia)
         if envKey != hostedEnvKey {
             hostedEnvKey = envKey
             overlays.environment = MarkdownHostedEnvironment(
                 style: newStyle,
                 linkAction: MarkdownLinkAction { [weak self] url in self?.linkAction.handle(url) ?? false },
                 vaultRoot: vaultRoot,
-                embedDepth: embedDepth
+                embedDepth: embedDepth,
+                remoteMedia: remoteMedia
             )
         }
         let transformed = interaction.transform(document)
@@ -244,6 +247,12 @@ final class MarkdownDocumentController: NSObject, UITextViewDelegate {
         guard let sink, !sinkAttached else { return }
         sinkAttached = true
         sink.attach(textView)
+    }
+
+    /// The menu of a long press, without the preview: the system would
+    /// fetch the page of the link for it.
+    func textView(_ textView: UITextView, menuConfigurationFor textItem: UITextItem, defaultMenu: UIMenu) -> UITextItem.MenuConfiguration? {
+        UITextItem.MenuConfiguration(preview: nil, menu: defaultMenu)
     }
 
     // Route link taps through the host first (in-app note links), then
@@ -293,7 +302,7 @@ struct MarkdownDocumentView: UIViewRepresentable {
     let document: MarkdownDocument
     let style: MarkdownRenderStyle
     let readingWidth: CGFloat
-    var onToggleTask: ((Int) -> Void)?
+    var onToggleTask: ((DrawnTask) -> Void)?
     /// The Mac view edits tables and shows remote changes with these; this
     /// one only reads.
     var source: String = ""
@@ -305,6 +314,7 @@ struct MarkdownDocumentView: UIViewRepresentable {
     @Environment(\.markdownScrollViewSink) private var scrollSink
     @Environment(\.markdownEmbedDepth) private var embedDepth
     @Environment(\.markdownKeyboardScrolling) private var keyboardScrolling
+    @Environment(\.markdownRemoteMedia) private var remoteMedia
     @Environment(\.markdownAccessory) private var accessory
 
     func makeCoordinator() -> MarkdownDocumentController { MarkdownDocumentController() }
@@ -327,7 +337,7 @@ struct MarkdownDocumentView: UIViewRepresentable {
         controller.update(
             header: header, document: document, style: style, readingWidth: readingWidth,
             linkAction: linkAction, vaultRoot: vaultRoot, embedDepth: embedDepth,
-            keyboardScrolling: keyboardScrolling, onToggleTask: onToggleTask, sync: sync
+            keyboardScrolling: keyboardScrolling, remoteMedia: remoteMedia, onToggleTask: onToggleTask, sync: sync
         )
         controller.attachSink(scrollSink)
     }

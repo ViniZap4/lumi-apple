@@ -224,11 +224,11 @@ public enum FileOperations {
     @discardableResult
     public static func duplicateNote(at url: URL) throws -> URL {
         let parent = url.deletingLastPathComponent()
-        let stem = url.deletingPathExtension().lastPathComponent
-        var candidate = parent.appendingPathComponent(stem + "-copy.md")
+        let stem = url.deletingPathExtension().lastPathComponent, ext = NoteKind.isCanvasPath(url.lastPathComponent) ? "canvas" : "md"
+        var candidate = parent.appendingPathComponent("\(stem)-copy.\(ext)")
         var n = 2
         while FileManager.default.fileExists(atPath: candidate.path) {
-            candidate = parent.appendingPathComponent("\(stem)-copy-\(n).md")
+            candidate = parent.appendingPathComponent("\(stem)-copy-\(n).\(ext)")
             n += 1
         }
         do {
@@ -247,6 +247,16 @@ public enum FileOperations {
             }
         }
         return candidate
+    }
+
+    /// `copy`, a duplicate of the note at `from` that is now at `to`, with
+    /// its relative links and images pointing where they did. Its header
+    /// stays as it is. False: it could not be written.
+    @discardableResult
+    public static func relink(_ copy: URL, from: String, to: String, paths: [String]) -> Bool {
+        guard !NoteKind.isCanvasPath(from), let raw = try? NoteFile.text(at: copy) else { return true }
+        let (header, body) = NoteHeader.split(raw), next = LinkOps.relinked(body, from: from, to: to, paths: paths)
+        return next.utf8.elementsEqual(body.utf8) || NoteFile.replace(raw, with: header.file(next), at: copy)
     }
 
     // MARK: - Helpers

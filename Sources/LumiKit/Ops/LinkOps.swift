@@ -257,6 +257,25 @@ public enum LinkOps {
         return OpsEdits.toWire(t, edits).reversed().map(\.textEdit)
     }
 
+    // MARK: Copies
+
+    /// The body of the note at `from` for a copy of it at `to`: its relative
+    /// links and images keep pointing at the same files. `paths`: every file
+    /// of the book; a link to none of them stays as it is.
+    public static func relinked(_ body: String, from: String, to: String, paths: [String]) -> String {
+        Ops.relinkBody(Ops.LinkIndex(paths.map { GS($0) }), GS(body), GS(from), GS(to)).str
+    }
+
+    /// Whether `body` names a file of the book, not a note, by a relative path.
+    public static func namesFiles(_ body: String) -> Bool {
+        Ops.scanLinks(GS(body), 0).contains { l in
+            guard !l.wiki, Ops.isInternalDest(l.dest) else { return false }
+            let dest = Ops.linkTargetPath(l.dest)
+            guard !GoStr.hasPrefix(dest, "/") else { return false }
+            return AttachmentKind.isAllowed((Ops.decodePercent(dest).0.str as NSString).lastPathComponent)
+        }
+    }
+
     /// Every file of a local book (book-relative), and the texts of its
     /// notes and canvases. Dot-folders are skipped.
     /// `unread`: notes over `maxBytes`, or that could not be read; `always`

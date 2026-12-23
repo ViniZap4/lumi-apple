@@ -45,6 +45,15 @@ public struct ReplicaMeta: Codable, Sendable, Equatable {
     /// join, plus every state acknowledged by a probe round-trip). Inside
     /// one lineage the server's vector only grows (`ReplicaLineage`).
     public var knownServerSV: Data
+    /// The book's `change_seq` when the note was last known to be there: an
+    /// entry of `/changes` that is not newer does not explain why it is gone.
+    /// nil: from before it was kept.
+    public var seenSeq: Int64?
+    /// The note's own `change_seq`, as `/changes` last gave it: what says,
+    /// after a restore, whether the backup is from before its last change.
+    /// `seenSeq` does not: the book may have been read far past that change.
+    /// nil: not known, so the note is never offered.
+    public var changeSeq: Int64?
     /// Local edits not yet acknowledged by the server ("Pendente").
     public var dirty: Bool
     /// LRU clock.
@@ -97,12 +106,16 @@ public struct ReplicaState: Codable, Sendable, Equatable {
     public var noteCreatedAt: Date?
     /// Optional for logs written before the field existed.
     public var crdtEpoch: String?
+    public var seenSeq: Int64?
+    public var changeSeq: Int64?
 
-    public init(dirty: Bool, knownServerSV: Data, noteCreatedAt: Date?, crdtEpoch: String? = nil) {
+    public init(dirty: Bool, knownServerSV: Data, noteCreatedAt: Date?, crdtEpoch: String? = nil, seenSeq: Int64? = nil, changeSeq: Int64? = nil) {
         self.dirty = dirty
         self.knownServerSV = knownServerSV
         self.noteCreatedAt = noteCreatedAt
         self.crdtEpoch = crdtEpoch
+        self.seenSeq = seenSeq
+        self.changeSeq = changeSeq
     }
 }
 
@@ -166,6 +179,9 @@ public struct RecoveredNote: Codable, Sendable, Identifiable, Equatable {
         case accessRevoked = "access_revoked"
         case sessionEnded = "session_ended"
         case accountRemoved = "account_removed"
+        /// The server went back to a backup that does not have the note, and
+        /// the person said to send it as a new one.
+        case serverRestored = "server_restored"
     }
 
     public var id: UUID
@@ -187,13 +203,20 @@ public struct RecoveredNote: Codable, Sendable, Identifiable, Equatable {
     public var refused: String?
     /// It was sent and no answer came: it may be on the server already.
     public var mayHaveArrived: Bool?
+    /// The request that carries the copy, kept before it goes: a later try
+    /// asks for the same note, never for a second one.
+    public var sent: NoteCreationTry?
     /// Read again from files that were set aside: the name of those files,
     /// a hash of the note's id. Its access is the note's: when that is
     /// gone, so is this text (T24).
     public var asideOf: String?
+    /// The history (`crdt_epoch`) the text belongs to; nil: not known. A
+    /// listed note of another one is another note, whatever its id.
+    public var epoch: String?
 
     public init(id: UUID = UUID(), key: ReplicaKey, title: String?, path: String?, text: String,
-                reason: Reason, createdAt: Date = Date(), uploadable: Bool) {
+                reason: Reason, createdAt: Date = Date(), uploadable: Bool, epoch: String? = nil) {
+        self.epoch = epoch
         self.id = id
         self.serverURL = key.serverURL
         self.username = key.username
@@ -210,8 +233,12 @@ public struct RecoveredNote: Codable, Sendable, Identifiable, Equatable {
 
     public var account: AccountKey { AccountKey(serverURL: serverURL, username: username) }
 
+    /// It may be on the server already: said so, or its request still has no
+    /// clear answer.
+    public var mayBeThere: Bool { mayHaveArrived == true || sent != nil }
+
     /// Title of the note the copy is uploaded as.
-    public var conflictTitle: String { kind == nil ? "\(title) (conflito offline)" : title }
+    public var conflictTitle: String { kind == nil && reason != .serverRestored ? "\(title) (conflito offline)" : title }
 }
 
 /// Last-known note list of a book, for the explorer while offline.
@@ -617,6 +644,77 @@ public final class ReplicaStore: Sendable {
         }
     }
 
+    // MARK: A server that went back
+
+    /// The server lists these with this `change_seq`: older entries do not
+    /// explain it when one is gone. An open note's session keeps its own.
+    /// `epochs`: which note each is; another one's number says nothing here.
+    public func markSeen(account: AccountKey, vaultID: UUID, _ seqs: [String: Int64], epochs: [String: String]) {
+        for (id, seq) in seqs {
+            amend(ReplicaKey(account: account, vaultID: vaultID, noteID: id)) {
+                guard ReplicaLineage.compareEpoch(replica: $0.crdtEpoch, server: epochs[id]) == .same else { return }
+                $0.seenSeq = max($0.seenSeq ?? 0, seq)
+                $0.changeSeq = max($0.changeSeq ?? 0, seq)
+            }
+        }
+    }
+
+    /// The history of what is here of a note, in its place or withheld;
+    /// nil: nothing is, or it does not say.
+    func epoch(of key: ReplicaKey) -> String? {
+        locked {
+            let main = replicaURL(key), log = logURL(key)
+            if FileManager.default.fileExists(atPath: main.path) { return Self.read(main, log: log)?.meta.crdtEpoch }
+            return Self.read(main.appendingPathExtension("withheld"), log: log.appendingPathExtension("withheld"))?.meta.crdtEpoch
+        }
+    }
+
+    /// A server that went back lists these: its numbers start over from its
+    /// head, so one seen above it says nothing any more.
+    public func capSeen(account: AccountKey, vaultID: UUID, _ noteIDs: Set<String>, at head: Int64) {
+        for id in noteIDs {
+            amend(ReplicaKey(account: account, vaultID: vaultID, noteID: id)) { s in
+                s.seenSeq = s.seenSeq.map { min($0, head) }
+                s.changeSeq = s.changeSeq.map { min($0, head) }
+            }
+        }
+    }
+
+    /// The server lost these notes in a restore: what is here of them may be
+    /// the only copy, so it counts as not sent, and nothing that clears away
+    /// copies of the server's text takes it. An open note's session does the
+    /// same for its own.
+    public func markUnsent(account: AccountKey, vaultID: UUID, _ noteIDs: Set<String>) {
+        for id in noteIDs { amend(ReplicaKey(account: account, vaultID: vaultID, noteID: id)) { $0.dirty = true } }
+    }
+
+    private func amend(_ key: ReplicaKey, _ change: (inout ReplicaState) -> Void) {
+        let next: ReplicaState? = locked {
+            guard held.withLock({ $0[key] == nil }), let m = loadLocked(key)?.meta else { return nil }
+            let was = ReplicaState(dirty: m.dirty, knownServerSV: m.knownServerSV, noteCreatedAt: m.noteCreatedAt, crdtEpoch: m.crdtEpoch, seenSeq: m.seenSeq,
+                                   changeSeq: m.changeSeq)
+            var s = was
+            change(&s)
+            return s == was ? nil : s
+        }
+        if let next { _ = try? append(key, [.state(next)]) }
+    }
+
+    /// The person sends a note that the server lost as a new one: its text
+    /// becomes a copy to upload, and only then its replica goes. nil: open
+    /// somewhere, unreadable, or not written, and everything is as it was.
+    public func turnIntoCopy(_ key: ReplicaKey, materialize: ([Data]) -> String?) -> RecoveredNote? {
+        locked {
+            guard held.withLock({ $0[key] == nil }), let stored = loadLocked(key), let text = materialize(stored.updates) else { return nil }
+            let rec = RecoveredNote(key: key, title: stored.meta.title, path: stored.meta.path, text: text, reason: .serverRestored, uploadable: true,
+                                    epoch: stored.meta.crdtEpoch)
+            guard (try? saveRecoveredLocked(rec)) != nil else { return nil }
+            removeFilesLocked(key)
+            tidyLocked(key.account)
+            return rec
+        }
+    }
+
     // MARK: Withheld (SPEC-ENTERPRISE §8.8)
 
     private static let withheld = ".withheld"
@@ -624,8 +722,9 @@ public final class ReplicaStore: Sendable {
     /// A folder rule left these notes out and the server has not answered
     /// about each: what it has goes, and what was not sent is kept under
     /// names nothing else reads, so it is not listed, opened, sent or
-    /// exported. A note a session still holds stays as it is.
-    public func withhold(account: AccountKey, vaultID: UUID, noteIDs: Set<String>) {
+    /// exported. A note a session still holds stays as it is. `whole`: of
+    /// these also what was sent is kept, whatever they say of themselves.
+    public func withhold(account: AccountKey, vaultID: UUID, noteIDs: Set<String>, whole: Set<String> = []) {
         locked {
             for id in noteIDs {
                 let key = ReplicaKey(account: account, vaultID: vaultID, noteID: id)
@@ -633,7 +732,7 @@ public final class ReplicaStore: Sendable {
                 let fm = FileManager.default, dir = vaultDir(account, vaultID), name = Self.hex(id, 40)
                 // Stopped halfway before, its edits are in the log already apart.
                 let half = fm.fileExists(atPath: logURL(key).path + Self.withheld)
-                if !half, let stored = loadLocked(key), !stored.meta.dirty { removeFilesLocked(key) }
+                if !half, !whole.contains(id), let stored = loadLocked(key), !stored.meta.dirty { removeFilesLocked(key) }
                 // An earlier one is there: both stay.
                 if fm.fileExists(atPath: replicaURL(key).path), fm.fileExists(atPath: replicaURL(key).path + Self.withheld) { setAsideLocked(key) }
                 // The log first: a replica without it would drop it when saved.
@@ -859,8 +958,27 @@ public final class ReplicaStore: Sendable {
             .sorted { $0.createdAt < $1.createdAt }
     }
 
+    /// The record as it is on disk now; nil: discarded.
+    func recovered(_ id: UUID) -> RecoveredNote? {
+        locked {
+            let url = recoveredDir.appendingPathComponent(id.uuidString.lowercased() + ".json")
+            return (try? Data(contentsOf: url)).flatMap { try? Self.decoder.decode(RecoveredNote.self, from: $0) }
+        }
+    }
+
     public func hasRecovered(_ id: UUID) -> Bool {
         locked { FileManager.default.fileExists(atPath: recoveredDir.appendingPathComponent(id.uuidString.lowercased() + ".json").path) }
+    }
+
+    /// Write down the request that is about to carry the copy. False: it was
+    /// discarded meanwhile, or could not be written.
+    func keep(_ sent: NoteCreationTry?, of id: UUID) -> Bool {
+        locked {
+            let url = recoveredDir.appendingPathComponent(id.uuidString.lowercased() + ".json")
+            guard let data = try? Data(contentsOf: url), var rec = try? Self.decoder.decode(RecoveredNote.self, from: data) else { return false }
+            rec.sent = sent
+            return (try? saveRecoveredLocked(rec)) != nil
+        }
     }
 
     public func deleteRecovered(_ id: UUID) {
@@ -891,7 +1009,7 @@ public final class ReplicaStore: Sendable {
                 url = directory.appendingPathComponent("\(String(safe)) \(i).md")
                 i += 1
             }
-            let note = n.mayHaveArrived == true ? "> " + L("sync.recovery.may_have_arrived") + "\n\n" : ""
+            let note = n.mayBeThere ? "> " + L("sync.recovery.may_have_arrived") + "\n\n" : ""
             try write(Data((note + n.text).utf8), url)
             urls.append(url)
         }
@@ -1197,6 +1315,8 @@ public final class ReplicaStore: Sendable {
                     stored.meta.knownServerSV = s.knownServerSV
                     stored.meta.noteCreatedAt = s.noteCreatedAt ?? stored.meta.noteCreatedAt
                     stored.meta.crdtEpoch = s.crdtEpoch ?? stored.meta.crdtEpoch
+                    stored.meta.seenSeq = s.seenSeq ?? stored.meta.seenSeq
+                    stored.meta.changeSeq = s.changeSeq ?? stored.meta.changeSeq
                 }
             default:
                 break

@@ -175,7 +175,12 @@ struct NoteConversationTests {
         let middle = "- [ ] a\n## Comentários\n- [ ] dentro\n\n| x |\n|---|\n| 1 |\n\n# Depois\n- [ ] b\n\n| y |\n|---|\n| 2 |"
         let m = NoteLine.reading(middle)
         #expect(m.text == "- [ ] a\n# Depois\n- [ ] b\n\n| y |\n|---|\n| 2 |")
-        #expect(m.task(0) == 0 && m.task(1) == 2)   // the section's task is skipped
+        // the section's task is skipped, and a twin in it is counted
+        let drawn = MarkdownParser.parse(m.text).tasks
+        #expect(drawn.compactMap { m.task($0) } == [DrawnTask(line: "- [ ] a"), DrawnTask(line: "- [ ] b")])
+        let twin = NoteLine.reading("## Comentários\n- [ ] b\n\n# Depois\n- [ ] b\n")
+        #expect(MarkdownParser.parse(twin.text).tasks.map { twin.task($0) } == [DrawnTask(line: "- [ ] b", nth: 1, copies: 2)])
+        #expect(twin.task(DrawnTask(line: "- [ ] c")) == nil)
         #expect(m.table(TableRequest(anchor: .ordinal(0), op: .align(column: 0, .left))).anchor == .ordinal(1))
         let shownOffset = (m.text as NSString).range(of: "| y |").location
         let noteOffset = (middle as NSString).range(of: "| y |").location

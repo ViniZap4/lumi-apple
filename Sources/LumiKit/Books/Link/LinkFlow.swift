@@ -121,6 +121,8 @@ public final class LinkFlow {
     /// What happened to the folder's `.lumi/book.yaml` (LUMI-248).
     public private(set) var settingsNote: SettingsNote = .none
     public private(set) var error: String?
+    /// Another program keeps the folder: nothing is written or sent.
+    public private(set) var keeper: MirrorKeeper.Found?
 
     public enum SettingsNote: Equatable, Sendable {
         /// No `.lumi/book.yaml`, or nothing in it the server takes.
@@ -223,7 +225,17 @@ public final class LinkFlow {
         conflictWaiter = nil
     }
 
+    /// A mark or a row may have come since the person looked.
+    private func isKeptElsewhere() async -> Bool {
+        let root = root, rows = registry.keptElsewhere
+        keeper = await Task.detached { MirrorKeeper.other(root, rows: rows, deep: true) }.value
+        guard keeper != nil else { return false }
+        phase = .interrupted(needsSignIn: false)
+        return true
+    }
+
     private func start() async {
+        if await isKeptElsewhere() { return }
         var entries = manifest.entries
         for i in entries.indices where excluded.contains(entries[i].path) && entries[i].state == .pending {
             entries[i].state = .skipped
@@ -257,6 +269,7 @@ public final class LinkFlow {
 
     private func continueRun() async {
         guard var j = job else { return }
+        if await isKeptElsewhere() { return }
         j.resumed += 1
         if let m = try? LinkScan.scan(root: root) {
             if j.refresh(with: m) > 0 { j.dryRunDone = false }
